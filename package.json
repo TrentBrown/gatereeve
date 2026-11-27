@@ -1,0 +1,15 @@
+{
+  "name": "gatereeve-code-health-tooling",
+  "private": true,
+  "description": "Development tooling for GateReeve's own code-health check (Habit Hooks sensors); not shipped",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "eslint": "^10.16.0",
+    "knip": "^6.49.0",
+    "ts-morph": "^28.0.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}

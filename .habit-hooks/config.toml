@@ -1,0 +1,36 @@
+# GateReeve code-health configuration (preset: moderate).
+# Everything under .habit-hooks/ is governed: the code-health check is
+# UNAVAILABLE until a human approves a change to it (human.decide kind
+# approve-code-health-config). Tests are out of scope by design (interview D14).
+# GateReeve: staged resource copies, the site and docs are excluded too.
+plugins = ["gatereeve", "typescript", "python", "generic"]
+files = ["**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts", "**/*.py", "**/*.pyi", "!**/node_modules/**", "!**/.venv/**", "!**/venv/**", "!**/dist/**", "!**/build/**", "!**/coverage/**", "!**/fixtures/**", "!**/test/**", "!**/tests/**", "!**/*.test.*", "!**/*.spec.*", "!.habit-hooks/**", "!apps/desktop/resources/**", "!cli/resources/**", "!workflow-site/**", "!docs/**"]
+
+# duplicated-code is advisory only; enable jscpd here if you want it.
+[sensors.jscpd]
+disabled = true
+
+[sensors.ruff]
+files = ["**/*.py", "**/*.pyi"]
+
+[sensors.deptry]
+files = ["**/*.py", "**/*.pyi"]
+
+[sensors.eslint]
+files = ["**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"]
+
+[sensors.knip]
+files = ["**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"]
+
+[sensors.comment]
+files = ["**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"]
+[smells."@typescript-eslint/no-floating-promises"]
+severity = "enforced"
+guide = "floating-promise.md"
+
+[smells."@typescript-eslint/no-misused-promises"]
+severity = "enforced"
+guide = "misused-promise.md"
+
+[smells.swallowed-exception]
+severity = "enforced"
