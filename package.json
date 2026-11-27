@@ -1,6 +1,7 @@
 {
   "name": "gatereeve-code-health-tooling",
   "private": true,
+  "type": "module",
   "description": "Development tooling for GateReeve's own code-health check (Habit Hooks sensors); not shipped",
   "devDependencies": {
     "@types/node": "^26.6.11",

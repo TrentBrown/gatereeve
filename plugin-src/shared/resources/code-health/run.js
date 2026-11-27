@@ -153,6 +153,7 @@ async function evaluate(result, { cwd, base, approved, env, habitSensors, habitM
       } else {
         const baseTree = await trees.add(result.mergeBase, 'base');
         await trees.overlay(baseTree, result.head, governed.baseHashes, governed.hashes);
+        await trees.rootManifest(baseTree, result.head);
         await trees.neutralize(baseTree, basePaths);
         const baseConfig = await writeRunConfig(baseTree, config, basePaths);
         baseFindings = await sense({ executable: sensors, worktree: baseTree, configPath: baseConfig, env, timeoutMs, side: 'merge base' });
