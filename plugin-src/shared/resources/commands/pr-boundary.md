@@ -21,6 +21,10 @@ record the hosted CI run as a `ci` Verification for the exact head; the
 runner-role CI check qualifies the converged reviews without a re-review. If
 hosted CI fails, fix locally, run one paired delta round on the fix, then rerun
 CI. Pushing before convergence draws a warning, not a denial.
+Include a `purpose: "code-health"` check in each round's Verification and in
+the final `ci` Verification unless a human opted the run out; the core runs the
+wrapper itself (PROTOCOL.md, Code health). A FAIL or UNAVAILABLE receipt keeps
+the round from qualifying until it is fixed, approved or waived by a human.
 Pattern review is optional. Request its gate explicitly when active rules need a
 dedicated assessment. Validate packet reference closure. `milestone.check/pass` acceptance enforces required proof or
 scoped exceptions. In both rigors, run `review.publish` for the PR so its

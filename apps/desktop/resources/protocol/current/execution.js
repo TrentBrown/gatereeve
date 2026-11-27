@@ -29,6 +29,7 @@ import { qualifyCi, isCiVerification } from './ci-qualification.js';
 import { sha256Digest, validateAgentWorkflowStageResult, AGENT_WORKFLOW_PROTOCOL_VERSION, HIGH_CAPABILITY_PROFILE, validateEvaluatorCapability } from '../agent-workflow.js';
 import { validateJsonSchema } from '../json-schema.js';
 import { ContractError, ProtocolError } from '../errors.js';
+import { CODE_HEALTH, codeHealthCheck } from './code-health.js';
 
 const OUTCOMES = ['PASS', 'FAIL', 'UNAVAILABLE'];
 // Severity (spec AC3, D8). Findings retained from earlier contracts have none
@@ -544,8 +545,14 @@ async function commands(core, state, candidate, configuration, completion, envir
   const replaced = configuration.checks.map(checkReplacements); // Validate every declaration before running any check.
   const receipts = [];
   try {
-    for (const [index, check] of configuration.checks.entries()) {
-      const repository = core.context.repositories.find(item => item.alias === check.repository);
+    for (const [index, declared] of configuration.checks.entries()) {
+      const repository = core.context.repositories.find(item => item.alias === declared.repository);
+      requireThat(repository && candidate.repositories.some(item => item.alias === declared.repository), 'Check repository is not in review scope');
+      // A code-health check runs the wrapper the core builds (spec AC3); the
+      // agent's command and arguments for it are ignored.
+      const check = declared.purpose === CODE_HEALTH
+        ? codeHealthCheck(declared, candidate.repositories.find(item => item.alias === declared.repository), state)
+        : declared;
       requireThat(repository && candidate.repositories.some(item => item.alias === check.repository), 'Check repository is not in review scope');
       text(check.command, 'Check executable'); text(check.purpose, 'Check coverage purpose');
       requireThat(Array.isArray(check.args) && check.args.every(value => typeof value === 'string'), 'Check arguments must be strings');
@@ -576,8 +583,11 @@ async function commands(core, state, candidate, configuration, completion, envir
     error.artifacts = [...(error.artifacts ?? []), error.runner, ...receipts.flatMap(item => [item.stdout, item.stderr])];
     throw error;
   }
-  return { receipts, outcome: receipts.some(item => item.outcome === 'UNAVAILABLE') ? 'UNAVAILABLE'
-    : receipts.every(item => item.outcome === 'PASS') ? 'PASS' : 'FAIL' };
+  // The code-health receipt is judged by its own gate, so a code-health FAIL
+  // (exit 1) or UNAVAILABLE (exit 2) leaves the tests' Verification outcome intact.
+  const counted = receipts.filter(item => item.purpose !== CODE_HEALTH);
+  return { receipts, outcome: counted.some(item => item.outcome === 'UNAVAILABLE') ? 'UNAVAILABLE'
+    : counted.every(item => item.outcome === 'PASS') ? 'PASS' : 'FAIL' };
 }
 function findingPathResolver(candidate, gateId) {
   const paths = new Set(candidate.repositories.flatMap(repo => [...repo.files, ...repo.baseFiles, ...repo.targetFiles].map(file => `${repo.alias}/${file.path}`)));
