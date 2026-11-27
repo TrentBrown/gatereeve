@@ -212,6 +212,38 @@ def _hook_file_ready(plugin_root: Path) -> tuple[bool, str]:
     return True, "SessionStart hook is present"
 
 
+def _default_code_health_runner(command: list[str], environment: Mapping[str, str]) -> str:
+    return subprocess.run(command, capture_output=True, text=True, timeout=180, env=dict(environment), check=False).stdout
+
+
+def code_health_checks(
+    *,
+    plugin_root: Path,
+    repository: Path,
+    node_executable: str | None,
+    environment: Mapping[str, str],
+    opted_out: bool,
+    runner: Callable[[list[str], Mapping[str, str]], str] | None = None,
+) -> list[dict[str, str]]:
+    if opted_out:
+        return [check("code-health", "info", "Code health: this run is opted out by a human decision; not checked")]
+    wrapper = plugin_root / "resources" / "code-health" / "cli.js"
+    if not node_executable or not wrapper.is_file():
+        return [check("code-health", "fail", "Code health cannot be inspected: Node.js or the bundled code-health wrapper is missing", "Install Node.js 22.13+ and reinstall the plugin")]
+    command = [node_executable, str(wrapper), "doctor", "--cwd", str(repository), "--json"]
+    try:
+        entries = json.loads((runner or _default_code_health_runner)(command, environment))
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        return [check("code-health", "fail", f"Code health inspection failed: {error}", "Run `gatereeve code-health doctor` in the repository")]
+    if not isinstance(entries, list):
+        return [check("code-health", "fail", "Code health inspection returned an unexpected result", "Run `gatereeve code-health doctor` in the repository")]
+    return [
+        check(str(entry.get("id", "code-health")), str(entry.get("status", "fail")), str(entry.get("message", "")), entry.get("remedy"))
+        for entry in entries
+        if isinstance(entry, dict)
+    ]
+
+
 def run_doctor(
     *,
     plugin_root: Path,
@@ -224,6 +256,8 @@ def run_doctor(
     node_version_check: Callable[
         [str, Mapping[str, str]], tuple[int, int, str]
     ] = _default_node_version,
+    code_health_opted_out: bool = False,
+    code_health_runner: Callable[[list[str], Mapping[str, str]], str] | None = None,
 ) -> dict[str, object]:
     plugin_root = plugin_root.resolve()
     home = home.resolve()
@@ -375,6 +409,14 @@ def run_doctor(
     message = "Present: " + ", ".join(optional_present) if optional_present else "No optional specialist integrations detected"
     checks.append(check("optional-integrations", "info", message))
 
+    # Code health (tb-code-health-step, spec AC7): for a repository that is not
+    # opted out, report what the default-on check needs. Nothing is installed.
+    if repository is not None:
+        checks.extend(code_health_checks(
+            plugin_root=plugin_root, repository=repository, node_executable=node_executable,
+            environment=runtime_environment, opted_out=code_health_opted_out, runner=code_health_runner,
+        ))
+
     # Storage is advisory, never a readiness gate. Quick inspection reads only
     # owned metadata; it creates no root and performs no deletion or size walk.
     storage = None
@@ -431,6 +473,7 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--home", type=Path, default=Path.home())
     command.add_argument("--repository", type=Path)
     command.add_argument("--activation-observed", action="store_true")
+    command.add_argument("--code-health-opted-out", action="store_true", help="The run is opted out of code health by a recorded human decision")
     command.add_argument("--json", action="store_true")
     return command
 
@@ -442,6 +485,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         home=arguments.home,
         repository=arguments.repository,
         activation_observed=arguments.activation_observed,
+        code_health_opted_out=arguments.code_health_opted_out,
     )
     if arguments.json:
         print(json.dumps(result, indent=2))
