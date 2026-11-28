@@ -94,7 +94,7 @@ test('dot-files, dot-directories and minified files are outside the scan, as the
   const root = repository({ 'src/a.js': 'x\n' });
   await initCodeHealth({ cwd: root, preset: 'moderate' });
   const scoped = selector((await parseToml(read(root, '.habit-hooks/config.toml'))).files);
-  for (const path of ['.prettierrc.js', 'src/.build-helper.ts', '.mocharc.cjs', '.github/actions/x/index.js', 'site/.storybook/main.js', '.habit-hooks/gatereeve/sensors/ruff_s110.py', 'vendor/lib.min.js']) assert.equal(scoped(path), false, path);
+  for (const path of ['.prettierrc.js', 'src/.build-helper.ts', '.mocharc.cjs', '.github/actions/x/index.js', 'site/.storybook/main.js', '.habit-hooks/gatereeve/sensors/ruff_s110.py', 'vendor/lib.min.js', 'bower_components/jquery/jquery.js', 'web/jspm_packages/npm/x/index.js']) assert.equal(scoped(path), false, path);
   for (const path of ['src/a.js', 'tool/run.py', 'scripts/smoke.cjs']) assert.equal(scoped(path), true, path);
 });
 

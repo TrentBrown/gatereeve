@@ -15,13 +15,14 @@ const JS_FILE = /\.(?:[cm]?[jt]sx?)$/;
 const PY_FILE = /\.pyi?$/;
 const JS_GLOBS = ['**/*.js', '**/*.mjs', '**/*.cjs', '**/*.jsx', '**/*.ts', '**/*.tsx', '**/*.mts', '**/*.cts'];
 const PY_GLOBS = ['**/*.py', '**/*.pyi'];
-// Dot-files (.prettierrc.js), dot-directories (.github/, .habit-hooks/) and
-// minified files are out of scope: TypeScript's include wildcards skip them,
-// so a file there would be a parse error to the type-aware rules (CH-S2-02,
-// CH-S3-01).
+// Dot-files (.prettierrc.js), dot-directories (.github/, .habit-hooks/),
+// minified files and the package folders bower_components/ and jspm_packages/
+// are out of scope: TypeScript's include wildcards skip them, so a file there
+// would be a parse error to the type-aware rules (CH-S2-02, CH-S3-01, CH-S4-01).
 export const EXCLUDED_GLOBS = Object.freeze([
   '!**/node_modules/**', '!**/.venv/**', '!**/venv/**', '!**/dist/**', '!**/build/**', '!**/coverage/**',
   '!**/fixtures/**', '!**/test/**', '!**/tests/**', '!**/*.test.*', '!**/*.spec.*', '!**/.*', '!**/.*/**', '!**/*.min.js',
+  '!**/bower_components/**', '!**/jspm_packages/**',
 ]);
 export const SCAN_GLOBS = Object.freeze([...JS_GLOBS, ...PY_GLOBS, ...EXCLUDED_GLOBS]);
 
