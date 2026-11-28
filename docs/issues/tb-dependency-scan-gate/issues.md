@@ -9,7 +9,7 @@ Operational task breakdown derived from the plan.
 
 ## I-1 - Stdin for runner processes
 
-- **Status:** todo
+- **Status:** done (on branch, not yet reviewed)
 - **Estimate:** small
 - **Plan steps:** P1
 - **Rubric criteria:** R3
@@ -18,7 +18,7 @@ Operational task breakdown derived from the plan.
 
 ## I-2 - Dependency-scan planning and verdict logic
 
-- **Status:** todo
+- **Status:** done (on branch, not yet reviewed)
 - **Estimate:** medium
 - **Plan steps:** P2
 - **Rubric criteria:** R2, R3, R4, R5
@@ -27,7 +27,7 @@ Operational task breakdown derived from the plan.
 
 ## I-3 - Executable dependency-scan gate
 
-- **Status:** todo
+- **Status:** done (on branch, not yet reviewed)
 - **Estimate:** large
 - **Plan steps:** P3
 - **Rubric criteria:** R3, R4, R5, R6

@@ -78,3 +78,35 @@ check need the real one.
 - **F2 (failure-model evidence):** R5 now lists every Failure model cause,
   including runner timeout, malformed schemaVersion 1 output, malformed
   declaration, and input-preparation and result-reading errors.
+
+## 2026-11-27 - I-1..I-3 implementation choices (agent decision, mandated)
+
+- **Reuse re-decides from retained responses.** A fresh scan keeps its
+  validated vulnicide responses in the runner record (`scans`). A reuse
+  re-runs `decide` on them against the current plan, so a reused result
+  can't carry stale plan-level facts such as unsupported manifests. Only a
+  complete fresh scan (PASS or FAIL, no unavailable item, all receipts exit 0)
+  can be a reuse source. `reusedFrom` always names that original scan, never
+  another reuse. `remoteRepoUrl` is also in the reuse key (it can change
+  `isPrivate`), which is stricter than the design.
+- **Outdated vulnicide.** Versions older than 1.3.0 have no `deps gate`. If
+  the zero-target probe exits nonzero, the gate runs `vulnicide --version`
+  only to name the old version in the reason. That call is a diagnostic. It
+  is not a check receipt, and its args never reach a receipt identity.
+- **Base without a lockfile.** If the base `package.json` has no lockfile,
+  the base reads as empty, so every head high or critical finding counts as
+  introduced. This is stricter, not weaker.
+- **Base unavailable.** If either side of a manifest is unavailable, nothing
+  in that manifest is called introduced or fixed. Other manifests still list
+  theirs.
+- **Multi-repository declarations.** `declined-by-repository` applies only
+  when every repository in scope declines. Otherwise each declined
+  repository is skipped and listed in `declarations`.
+- **Not required yet (P3).** `inspect` obligations, the resume
+  `refreshRequired` list and the adapter's default obligations now go
+  through the same `introduced` check as `enabled()`. Without that, P3 would
+  already list `dependency-scan` as an obligation. STARTED still doesn't
+  record `introducedGates`, so nothing is required until P4.
+- **Test clock.** `core.runtime.dependencyScanClock` (test-only, like
+  `runtime.vulnicide`) drives the 24 h window in tests.
+- **Reversible:** yes.
