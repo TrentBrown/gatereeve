@@ -16,7 +16,7 @@
 | R5 | Unavailability | PASS (local) | pending | one case per Failure model cause |
 | R6 | Reuse | PASS (local) | pending | 24 h window, invalidations, forceRescan |
 | R7 | Reporting, guidance, parity | PASS (local) | pending | summary, explainer, metrics tests; docs; plugin validate/lint/build; full suite 739 pass after main merge |
-| R8 | Live check | PASS (local) | pending | scratchpad AC8 entry, evidence/live-*.json, follow-up #175 |
+| R8 | Live check | PASS (local) | pending | scratchpad AC8 entry, evidence/live-*.json, follow-up #175; Usage counter unobservable per spec Changes 2026-11-28 |
 
 ## Review Log
 

@@ -180,7 +180,10 @@ Mac, run through `gate.execute ["dependency-scan"]` on a fixture repository
   `remoteRepoUrl: https://github.com/TrentBrown/gatereeve.git` reported
   `isPrivate: true`, `testsConsumed: 1`. The exemption does not hold from the
   remote URL alone. The Usage counter isn't readable from the CLI, so it was
-  not observed directly. Follow-up filed: #175 (likely needs `snyk monitor`
+  not observed directly. Trent can't open the Usage page either: the CLI
+  login's only organization is non-personal, inside a group whose details the
+  login is refused. Recorded as unobservable by a human-approved spec
+  amendment (spec Changes, 2026-11-28). Follow-up filed: #175 (likely needs `snyk monitor`
   registration, part of wave 5 item 2).
 - Incidental: GateReeve `cli/` has a pre-existing high
   (`SNYK-JS-CSSOM-19964070`); it would be reported as pre-existing, not

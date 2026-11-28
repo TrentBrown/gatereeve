@@ -117,3 +117,20 @@ existing runner checks do today.
 ## Changes
 
 Append spec amendments here. Do not remove or weaken original criteria.
+
+### 2026-11-28 - Live-check Usage counter (human-approved)
+
+The live-check criterion and its rubric row ask for "whether the Snyk Usage
+counter moved". The counter can't be observed on the verifying account. The
+CLI's Snyk login sees one organization, which Snyk reports as non-personal
+and inside a group, and the login is refused the group's details. Trent
+can't open the Usage page, and the free-plan API has no usage endpoint.
+Trent approved recording the counter as unobservable (2026-11-28, "Go with
+option 2").
+
+The rubric row's Usage counter requirement is met by recording it as
+unobservable, with that reason, plus this substitute evidence: the gate's
+own `testsConsumed` per scan and the GateReeve-manifest probe's
+`isPrivate: true` with `testsConsumed: 1`, which shows the scan is not
+exempt. The open quota question stays on #175. Every other part of the live
+check is unchanged.
