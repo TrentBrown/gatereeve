@@ -8,6 +8,7 @@ import { sha256Digest } from '../../plugin-src/shared/resources/protocol/agent-w
 
 import { selection, prepared, pairedAdapters } from './helpers/paired-review-fixture.js';
 import { branchWith, candidate, fixture, evaluator } from './helpers/lightweight-fixture.js';
+import { fixed } from './helpers/sweep-fixture.js';
 
 for (const rigor of ['light', 'full']) test(`two complete ${rigor} boundary reviews run concurrently and retain both receipts`, async t => {
   const f = await prepared(t, rigor);
@@ -643,7 +644,7 @@ test('a claim naming a finding GateReeve no longer holds is dropped and recorded
     const run = adapter.runStage.bind(adapter);
     adapter.runStage = async (request, hooks) => { packets.push(request.input); return run(request, hooks); };
   }
-  const done = await f.request('review.execute', { claims: [{ findingId: 'codex/stale-id', claim: 'Fixed in this revision.' }] }, 'stale-claim');
+  const done = await f.request('review.execute', { claims: [fixed('codex/stale-id')] }, 'stale-claim');
   assert.equal(launches(), 4, 'Both reviewers launched for the claimed revision (issue #141)');
   assert.equal(packets.length, 2);
   for (const packet of packets) assert.deepEqual(packet.claims, [], 'The stale claim is not in the packet');
@@ -840,7 +841,7 @@ test('an individual review with a stale claim runs without it and records the dr
   const packets = [];
   const adapter = f.core.runtime.evaluators.codex, run = adapter.runStage.bind(adapter);
   adapter.runStage = async (request, hooks) => { packets.push(request.input); return run(request, hooks); };
-  const done = await f.request('gate.execute', { gates: ['review'], claims: [{ findingId: 'codex/stale-id', claim: 'Fixed.' }],
+  const done = await f.request('gate.execute', { gates: ['review'], claims: [fixed('codex/stale-id', 'Fixed.')],
     configuration: { provider: 'codex', model: 'fixture', reviewerSelection: selected.event } }, 'individual-stale-claim');
   assert.equal(packets.length, 1, 'The reviewer ran');
   assert.deepEqual(packets[0].claims, []);
@@ -861,7 +862,7 @@ test('a stale claim on an otherwise reusable review runs the reviewer and record
   const same = await f.request('gate.execute', { gates: ['review'], configuration }, 'reused-pass');
   assert.equal(launches, 1, 'Unchanged inputs reuse the PASS');
   assert.equal(same.reused, true);
-  const done = await f.request('gate.execute', { gates: ['review'], claims: [{ findingId: 'codex/stale-id', claim: 'Fixed.' }], configuration }, 'stale-claim-after-pass');
+  const done = await f.request('gate.execute', { gates: ['review'], claims: [fixed('codex/stale-id', 'Fixed.')], configuration }, 'stale-claim-after-pass');
   assert.equal(launches, 2, 'The stale claim is a recorded correction, so the reviewer runs (review round 2, Codex)');
   assert.deepEqual((await f.core.store.json(done.event.payload.results[0])).normalized, [{ rule: 'claim-not-retained', field: 'claims[0]', id: 'codex/stale-id' }]);
 });
@@ -883,4 +884,44 @@ test('a prose unwrap is still recorded when the unwrapped object fails the envel
     assert.equal(result.rejectionRule, 'envelope');
     assert.deepEqual(result.normalized, [{ rule: 'prose-unwrapped', field: 'output', id: null }], 'Review round 4, Codex R-141-4');
   }
+});
+
+// Issue #142: each outcome row lists its attempts in order, with kind,
+// status, results, provider usage and duration; receipts name the attempt.
+for (const provider of ['codex', 'claude-code']) test(`${provider}: a repair turn's tokens and duration are recorded with its attempt`, async t => {
+  const f = await prepared(t, 'full');
+  pairedAdapters(f);
+  const adapter = f.core.runtime.evaluators[provider], run = adapter.runStage.bind(adapter);
+  const usage = repair => ({ tokens: { input: repair ? 40 : 100, output: repair ? 10 : 20, cachedInput: null, cacheCreation: null }, cost: null });
+  adapter.runStage = async request => {
+    const result = await run(request);
+    if (!request.input.repair) delete result.output.verdicts[0].summary;
+    result.receipt.metrics = usage(Boolean(request.input.repair));
+    result.receipt.digests.output = sha256Digest(result.output);
+    return result;
+  };
+  const done = await f.request('review.execute', {}, `attempts-${provider}`);
+  const row = done.event.payload.outcomes.find(item => item.provider === provider);
+  assert.equal(row.status, 'completed', JSON.stringify(row));
+  assert.deepEqual(row.attempts.map(item => [item.kind, item.status]), [['initial', 'verdict-rejected'], ['repair', 'completed']]);
+  assert.deepEqual(row.attempts.map(item => item.tokens), [usage(false).tokens, usage(true).tokens]);
+  assert.ok(row.attempts.every(item => Number.isFinite(item.durationMs) && item.durationMs >= 0));
+  assert.deepEqual(row.attempts[1].results, row.results);
+  const receipts = await Promise.all(row.attempts.map(async item => f.core.store.json((await f.core.store.json(item.results[0])).receipt)));
+  assert.deepEqual(receipts.map(item => item.attempt), ['initial', 'repair']);
+  const peer = done.event.payload.outcomes.find(item => item.provider !== provider);
+  assert.deepEqual(peer.attempts.map(item => [item.kind, item.status]), [['initial', 'completed']]);
+  assert.equal(peer.attempts[0].tokens, null, 'A fixture receipt without usage stays unknown');
+});
+test('a transient retry is recorded as its own attempt', async t => {
+  const f = await prepared(t, 'full'); pairedAdapters(f);
+  const adapter = f.core.runtime.evaluators.codex, run = adapter.runStage.bind(adapter);
+  let calls = 0;
+  adapter.runStage = async request => { if (++calls === 1) throw transientError(); return run(request); };
+  const done = await f.request('review.execute', {}, 'attempts-transient');
+  const row = done.event.payload.outcomes.find(item => item.provider === 'codex');
+  assert.deepEqual(row.attempts.map(item => [item.kind, item.status]), [['initial', 'provider-failed'], ['transient-retry', 'completed']]);
+  assert.equal(row.attempts[0].tokens, null);
+  const receipt = await f.core.store.json((await f.core.store.json(row.attempts[1].results[0])).receipt);
+  assert.equal(receipt.attempt, 'transient-retry');
 });

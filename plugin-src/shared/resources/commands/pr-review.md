@@ -20,14 +20,30 @@ qualified delta priors for follow-up; the implementer cannot author reviewer
 clearance. Individual `gate.execute review` assessments cannot satisfy the pair
 by themselves. Missing/unavailable review stays unavailable, never approval.
 
-Claim only findings you changed. A claim asks the reviewer to confirm a fix, so
+Label every claim with `disposition`: `fixed` when you changed code to fix the
+finding, `disputed` when you rebut it. A `fixed` claim carries a sweep record
+(PROTOCOL.md, Fix claims and sweep records): fix the defect class, not just the
+reported line. Name the class, run a search for every site of it, list each site
+found (path and line; one site with its search is a valid answer), say where the
+single source of truth now lives (or why there is none), name the class-level
+test that would fail at any site, and say what depends on the changed code and
+how you checked it. Later rounds verify the record, and a missed site of the
+class is a regression of your fix that blocks in rounds 4-5.
+
+Claim only findings you changed or rebut. A claim asks the reviewer to confirm a fix, so
 do not claim advisory findings you intentionally left unchanged; their open
 state already carries forward (a reviewer may still mark one `present` on a
 PASS when it does not block). Limit follow-up fix claims to new or affected
 repairs. Carry forward unchanged closures with supported history applicability;
 repeating a fix claim requires a new supported disposition for that finding. A
 claim naming a finding GateReeve no longer holds is dropped and recorded
-(`claim-not-retained`). In the automatic repair turn the reviewer may supply a
+(`claim-not-retained`). A reviewer PASS that gives no disposition for a finding
+its paired peer raised records it `not-assessed` (`peer-not-assessed`); the
+finding stays open, so claim the fix and let the raising reviewer confirm it.
+Reviewers can check their verdict with GateReeve's read-only
+`validate_verdict` tool before they answer. Mark a rubric row that can only be
+checked after merge by starting its criterion with `After merge:`; boundary
+reviews leave it out. In the automatic repair turn the reviewer may supply a
 disposition it omitted, but changing a stated disposition still needs a fresh
 assessment.
 

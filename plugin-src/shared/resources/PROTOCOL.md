@@ -84,10 +84,15 @@ findings log section (with its nested sub-headings), `commitments`
 keeps the authorized subject and no new decision is needed. Whitespace compares
 as Markdown renders it: in prose, trailing whitespace and inner whitespace runs
 are ignored, a blank line counts as a block separator (runs of blank lines count
-as one; blank lines at the ends are ignored), and leading indentation counts (it carries list
-structure); fenced code, lines indented four or more columns (tabs advance to the
-next multiple of four; indented code, including blank lines between such lines)
-and inline code spans compare verbatim. The same
+as one; blank lines at the ends are ignored), leading indentation counts (it carries list
+structure), and a hard line break counts (two or more trailing spaces before a line
+that is neither blank nor a heading; the number of spaces does not matter); fenced
+code, lines indented four or more columns (tabs advance to the
+next multiple of four; indented code, including blank lines between such lines),
+raw HTML `<pre>`, `<textarea>`, `<script>` and `<style>` content (from the line
+that opens the tag, unescaped and outside code and HTML comments, to the line that closes it,
+or to the end when unclosed; tracked outside the findings log only, and headings
+are still found there) and inline code spans compare verbatim. The same
 comparison decides a delegated hand-back. Any other change
 (goal, scope, preamble or another section) no longer matches the authorized
 subject, so implementation, candidates and gates stop until the changed brief is
@@ -211,6 +216,26 @@ Issue/tracker lint checks references; feature coverage and material-decision tri
 are independent judgments batched into existing reviews. No per-task rubric mapping
 or checkbox can grant passage. `spec.validate` refreshes unchanged commitments
 without new implementation authority. Failed validation remains retained.
+
+Under policy `planning-facts/2`, validation also requires a `## Failure model`
+section (present, not empty, no `TODO`) and refuses unbounded wording in
+criteria: a line of the `Acceptance Criteria` or `Rubric` section (or, when that
+heading is absent, an extracted AC or rubric line) that uses `always`, `any`, `all cases`,
+`never fails`, `converges` or `robust`, outside code, fails unless the same line
+carries a failure-model reference, a numeral (requirement IDs do not count) or
+`at most`, `at least`, `up to`, `no more than` or `within`. One diagnostic names
+every offending line. A grandfathered spec gets both rules as warnings instead
+(returned by `spec.validate` and retained in its proof with
+`grandfathered: true`): its exact bytes were validated in this run under an
+earlier policy or already grandfathered, or `run.resume-current` validated it
+while resuming an active run or a retained activation with an observed
+`planning.implementation` approval of the current commitments. Every other spec,
+including a changed spec in an old run and a fresh start through
+`run.resume-current`, is held to them. The portable `lint_spec.py` applies them
+as failures; `--specification-rules=warn` reports them as warnings instead, for
+record checks of feature homes that may hold a grandfathered spec (CI's
+review-artifact validation and the portable-acceptance record check). Light briefs may carry an optional
+`## Failure model` section and are not linted.
 Python remains a leaf provider for Git integration/context checks; it does not
 control semantic planning acceptance.
 
@@ -297,7 +322,14 @@ same fresh independent-evaluator qualification as full. Blocking findings use
 Rubric criteria and spec/planning paths are rejected. `spec`, `judge`,
 `reconcile` and `triage` need a rubric or planning record and are refused for a
 brief-based candidate; `code`, `pattern`, `explanation` and an enabled Whiteboard
-remain available.
+remain available. Light reviewers hold documentation and operations prose to a
+"good enough" bar: a finding about it blocks only when a reader following the text
+as written, in a realistic scenario, reaches a wrong or unsafe outcome (a wrong
+command, flag, path or value; a missing warning before a destructive or
+irreversible step; a contradiction with the shipped code or the brief). Wording,
+style, structure, narrower restatements, unmentioned rare edge cases and
+suggestions to document more are low. Documentation the brief asks for remains a
+requirement. Full-rigor reviews have no such bar.
 
 Use the test pyramid as a heuristic: choose quick focused deterministic checks
 and useful early independent discovery while implementing. Run wider integration
@@ -424,9 +456,23 @@ are not counted. `status.rounds` shows each scope, its round and band, and advic
   block. A regression is a finding new in this round on a path (planning: a
   document) the previous round's fix changed; it keeps the status of the round
   that first raised it, even when re-reported, until it is resolved; a finding
-  fixed and later reintroduced is judged afresh. Peer reviews of one round are
-  judged together: a finding counts as resolved only when no reviewer of that
-  round still marks it present, so a disagreement keeps its regression status. A planning round that failed at
+  fixed and later reintroduced is judged afresh. A finding of a class a `fixed`
+  claim swept (its `classId` equals a sweep record's `classId`, from a round no
+  later than this one) is also a regression of the previous fix, whether it is
+  new or an earlier finding still present, unless it is that record's own
+  claimed finding (see Fix claims and sweep records). Peer reviews of one round are
+  judged together: a finding counts as resolved only when no other reviewer of
+  that round still marks it present or re-reports it as a finding (an ID an
+  earlier report raised), so a disagreement keeps its regression status. Within
+  a round each provider's latest report is its perspective, so a same-revision
+  re-review (for example after a disputed claim) supersedes that provider's
+  earlier report, and the round that first raised a finding can still close
+  it; the next round's history carries the raising review and every later
+  report that reopened or closed the finding, so a finding resolved and later
+  reintroduced keeps being judged from its reintroduction. A round is the round policy's scope epoch (how many times the scope
+  has closed), round and revision (`packet.roundPolicy` carries all of them),
+  so two individual selection-tagged reviews of one revision are judged as one
+  round. A planning round that failed at
   the provider keeps its documents as the next round's regression baseline. Reviewers
   receive `packet.roundPolicy` (scope, round, band and the previous fix's changed
   paths) and apply the band themselves. Other findings stop blocking and stay
@@ -780,9 +826,45 @@ coverage is qualified by the existing independent acceptance review, preserving
 prior failures. A renamed or narrower check cannot hide uncovered behavior.
 
 Relevant open findings are included automatically. `history` can add affected
-closed findings and `claims` names asserted fixes; PASS requires supported
+closed findings and `claims` names asserted fixes and rebuttals; PASS requires supported
 dispositions for open/claimed findings. The CLI accepts `--claims`,
 `--message-id` and `--conversation-id` for these optional inputs.
+
+#### Fix claims and sweep records
+
+Each claim is `{findingId, claim, disposition, sweep?}` (at most 128). The
+`disposition` is `fixed` (the implementer changed code to fix the finding) or
+`disputed` (a rebuttal: not a defect, or intentionally unchanged). A `fixed`
+claim must carry a sweep record and a `disputed` claim must not:
+
+```json
+{"findingId":"codex/R-1","claim":"Both readers now use parseRound.","disposition":"fixed",
+ "sweep":{"class":"Round numbers parsed ad hoc","search":"rg -n 'round' src/","sites":[{"path":"app/src/a.js","line":12},{"path":"app/src/b.js","line":40}],
+  "fix":"parseRound in app/src/round.js is the single source","test":"round.test.js covers every reader","dependents":"status and publish read rounds; both tests pass"}}
+```
+
+All six sweep fields are required: `class`, `search`, `fix`, `test` and
+`dependents` are nonempty text of at most 4096 characters, and `sites` lists 1
+to 256 `{path, line}` entries (path at most 1024 characters, line a positive
+integer). One site with the search that proved it is valid. Unknown keys are
+refused. `gate.execute` and `review.execute` refuse an invalid claim before any
+reviewer starts, naming the field (for example `claims[0].sweep.search`), and
+record nothing. GateReeve checks presence and shape only; reviewers verify truth.
+
+A boundary review's packet carries `sweepRecords: {format: "sweep-record/1",
+guide, records}` whenever records exist: the records of this execution's
+retained `fixed` claims plus those in the inputs of earlier boundary reviews of
+revisions in the same open review scope. Each record has `findingId`, `classId`
+(from the claimed finding in retained history), `round` (the round that received
+the claim; null outside the round policy) and the six sweep fields. Records with
+equal content are carried once; a finding claimed fixed again in a later round
+keeps both records. When the scope closes (integration, split or an amendment
+reset), its records are no longer carried, including by a later scope of the
+same name that reviews the same revision (its epoch differs). The guide tells reviewers to verify
+each record, to report a missed site with the record's `classId`, and that such
+a finding is a regression of the previous fix (see Round policy). GateReeve never
+changes a reviewer's `blocking` flag; the regression status applies when the pair
+is qualified.
 
 Git symlinks are captured as target text and gitlinks as pinned-commit metadata;
 neither is followed during capture or exposed as a live symlink. Recognized
@@ -826,12 +908,14 @@ the verdict itself, and records each correction under `normalized` with its
 | `present-non-blocking` | On a PASS, a required (claimed) earlier finding that does not block (`blocking: false`, or low) carries `present` |
 | `disposition-not-disclosed` | A consolidated-review disposition naming an ID disclosed nowhere (supplied history, claims or the verdict's own findings) is dropped |
 | `claim-not-retained` | An implementer claim naming a finding no retained review reports is dropped before the reviewer starts, recorded on every result of the execution; the reviewer runs without it |
+| `peer-not-assessed` | On a selection-tagged review PASS, an open or claimed earlier finding that the other provider of the selection raised (by its recorded `findingProvenance`) and that the verdict gives no disposition row is recorded with a GateReeve-authored `not-assessed` disposition. `not-assessed` is not in the reviewer schema and closes nothing: the finding stays open in every ledger and the member stays unreconciled for it until it is disposed |
 | `low-never-blocks`, `low-only-fail`, `duplicate-disposition`, `duplicate-affected`, `affected-not-required`, `affected-not-disclosed` | As described below and above |
 
 Anything that changes meaning goes back to the reviewer through the repair turn
 with the exact field path, and is never guessed: a missing or invalid required
 field (for example `review.findings[0].blocking is required`), a missing
-supported disposition for an open or claimed finding on a PASS, an open finding
+supported disposition for an open or claimed finding on a PASS (except a
+peer's finding with no row at all, recorded `not-assessed` above), an open finding
 carried as `unaffected` (`dispositions[i]`), a PASS with a criterion that is not
 PASS (`criteria[i]`), a duplicate disposition with a different status, and an
 ID disclosed nowhere in an assessed `historyAssessment.affected` list. Every
@@ -843,7 +927,17 @@ with its `count`, and one `verdict-rejection` observation per rejected result,
 carrying only the rule and count.
 
 Every finding carries `severity` (`high`, `medium` or `low`, defined by its
-`failureScenario`), a `classId` and a one-line `classStatement`. Low findings
+`failureScenario`), a `classId` and a one-line `classStatement`. Reviewers judge
+likelihood before consequence: a scenario is realistic when it arises in ordinary
+use within the handled conditions, with no one acting unusually; one that needs two or more independent uncommon conditions at
+once is low whatever its consequence, and the failure scenario names those
+conditions. The stated failure model is the `Failure model` section of the
+requirement basis (`spec.md`, or `brief.md` in a light run): a finding whose
+trigger lies outside its handled conditions is low, a failure of its own
+detect-and-refuse behaviour is in the model, and without the section nothing is
+low merely for lying outside a model. Planning reviewers apply the same rules and
+also judge whether a stated model has an obvious gap. These are reviewer
+instructions; GateReeve does not re-rate findings. Low findings
 never block; a low finding marked blocking is recorded non-blocking under
 `normalized`. A historical finding still present but now rated low takes the
 `present-low` disposition, which no longer blocks. Findings retained from
@@ -870,6 +964,35 @@ original said PASS only when the verdict itself shows the blocking finding: the
 original reported it, or a disposition the repair supplied marks an earlier
 blocking finding `present`. A repair that still fails or changes substance is
 UNAVAILABLE.
+**Self-validation (issue #142).** A reviewer can check its verdict against
+this contract before it answers. For an adapter that declares the capability
+(both local adapters do), GateReeve writes the check's context (gates,
+candidate criteria and source paths, delta paths, history results, claims,
+closures to reconsider, coverage claims, mandate, repair original, provider
+and selection) to `validation/context.json` in the reviewer view before it is
+sealed, sets `packet.selfValidation`, and gives the adapter the launch of a
+stdio MCP server, `protocol/current/verdict-check-server.js`, with one tool,
+`validate_verdict` (annotated read-only, idempotent, closed world). The tool
+runs `checkReviewOutput`, the same function the execution records with
+(`checkReviewVerdicts`), and reports per gate whether the verdict is valid,
+the first contract error with its field path (the text a repair turn would
+receive), the outcome GateReeve would record and the correction rules it
+would record; an envelope error is reported once. It never changes the
+verdict. The server is launched under Node's permission model
+(`--permission`, read access only to the protocol resources and its context
+file; no write, child-process, worker, addon or WASI permission), so a write
+or spawn would be refused at runtime; it opens no network connection and
+answers only on standard output. Under Electron's Node mode, which takes no
+permission flags, the launch sets only `ELECTRON_RUN_AS_NODE` (the desktop
+does not run reviews). The Claude Code adapter keeps `--restricted`,
+`--strict-mcp-config` and `--tools Read,Glob,Grep`; its `--mcp-config` names
+only this server, and `mcp__gatereeve__validate_verdict` joins the stage
+agent's tools and `--allowedTools`. The Codex adapter keeps
+`--sandbox read-only` and adds only `mcp_servers.gatereeve` (its command,
+arguments and environment, which turns the server's metrics off). Receipts record
+`isolation.selfValidation`. Other adapters run exactly as before, and the
+recorded verdict is still checked and repaired as above.
+
 Repair turns share the round's baseline and are not rounds. Every UNAVAILABLE
 result carries one `unavailableReason`: `contract`, `malformed-json`,
 `provider-error`, `timeout`, `missing-evidence` or `other`.
@@ -895,6 +1018,15 @@ Each `BOUNDARY_REVIEWED` outcome row has one `status`, and every row that is not
 | `verdict-rejected` | The verdict failed the contract, JSON or schema (`contract`, `malformed-json`) |
 | `could-not-assess` | The reviewer itself returned UNAVAILABLE (`missing-evidence`) |
 
+Each row lists its `attempts` in order, one per execution: `kind`
+(`initial`, `transient-retry` or `repair`), `status`, `results`, the
+provider `tokens` and the execution's `durationMs`. An attempt that launched
+nothing or reused a retained result has null usage and duration; unknown
+usage is null, never zero. Each review execution receipt records its
+`attempt`, and the metrics projection stores every review result's `attempt`,
+`durationMs` and `tokens` on its result observation (not on its finding or
+disposition rows), so repair turns and retries are attributed.
+
 A row describes the reviewer across its attempts in the round (first attempt,
 transient retry, repair turn): it is `refused` only when no attempt launched a
 reviewer, and otherwise follows the latest attempt that did. The local adapters
@@ -909,6 +1041,31 @@ automatically under its own operation identity on the round baseline, and is not
 a new round. Rejections name the offending field path or finding/claim ID.
 Events recorded before these statuses keep their `completed`/`unavailable` values
 and count exactly as before.
+
+### Complete review packets
+
+A full-rigor review packet carries the documents the pinned `spec.md`
+incorporates by reference (issue #142). The global Definition of Done is
+`protocol/DEFINITION-OF-DONE.md`, shipped with the protocol; a spec containing
+the phrase "global Definition of Done" (any case or whitespace; the spec
+template's sentence) incorporates it. Relative Markdown links in `spec.md`
+to feature-home files the packet does not already carry are incorporated
+too. Each document is captured into the execution input (`incorporated`, also
+part of the reuse comparison) and written to `incorporated/gatereeve/` or
+`incorporated/feature/<path>` in the reviewer view; `packet.incorporated`
+lists them. A link that cannot be included (missing, outside the feature
+home, a hidden or workflow-record path, not a regular file, over 256 KiB, or
+past 16 documents) is a non-blocking note there. External links are never
+fetched. Reviewers treat a missing document as a note, not by itself a reason
+for UNAVAILABLE, and fail a selected criterion that cannot be judged without
+it.
+
+A rubric row whose criterion text starts with `After merge:` is checked only
+after merge (release, deployment or live acceptance). `candidate.prepare`
+refuses to select it, and a FEATURE candidate covers every row that is not so
+marked. The packet lists such rows in `afterMergeCriteria`, and reviewers do
+not score them or report them as limitations, findings or UNAVAILABLE.
+Completion does not assess them; the planning parser is unchanged.
 
 Missing historical evidence is recorded in `historyGaps` and shown in status and
 desktop. It never qualifies proof. Fresh full evidence can replace its current
@@ -971,8 +1128,11 @@ passage. Findings and independent dispositions are also recorded automatically.
 **Escaped defects.** Record a defect found after an earlier run or PR let it
 through as an `escaped-defect` note in the run that fixes it. To link the fix to
 its origin, give `fixId` (the fix PR or commit), `links` (origin references such
-as `run:<runId>`, `candidate:<hash>` or `owner/repo#12`), `linkBasis` and the
-observed human `authority`:
+as `run:<runId>`, `candidate:<hash>`, `owner/repo#12` or
+`finding:<result-hash>:<finding-id>` for the review finding that let it through),
+`linkBasis` and the observed human `authority`. A `finding:` link to a demoted
+finding is counted by the convergence measures (PERFORMANCE.md, Convergence
+measures):
 
 ```json
 {"kind":"escaped-defect","fixId":"owner/repo#31","reason":"Export returned 41","links":["owner/repo#12"],"linkBasis":"agent-proposed","authority":{"kind":"human-confirmed","instruction":"Yes, #12 introduced it.","context":"Agent proposed origin #12 from blame of the changed line"}}
