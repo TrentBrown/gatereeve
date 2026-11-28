@@ -99,3 +99,22 @@ test('`code-health doctor --cwd <repo> --json` prints the doctor entries workflo
   assert.equal(configured.find(item => item.id === 'code-health-config').status, 'pass');
   assert.equal(configured.find(item => item.id === 'code-health-habit-sensors').status, 'fail');
 });
+
+test('doctor reads an uncommitted vendored plugin, so a sensor added before commit is checked (S4R2-DOCTOR-1)', async () => {
+  const root = repository({ 'src/app.js': 'export const a = 1;\n' });
+  await initCodeHealth({ cwd: root, preset: 'moderate' });
+  commit(root, 'setup');
+  write(root, { '.habit-hooks/gatereeve/config.toml': 'sensors = ["ruff-s110", "semgrep-check"]\ntransformers = []\n' });
+  const detectors = JSON.stringify([{ plugin: 'gatereeve', name: 'semgrep', kind: 'command', install: 'pip install semgrep', missing: true }]);
+  const PATH = [tools.directory, dirname(process.execPath)].join(delimiter);
+  const checks = byId(await doctorCodeHealth({ cwd: root, env: { PATH, FAKE_DETECTORS: detectors } }));
+  assert.equal(checks['code-health-tool-semgrep']?.status, 'fail', 'the working copy\'s new sensor is asked of Habit Hooks');
+});
+
+test('doctor honours GATEREEVE_HABIT_SENSORS and GATEREEVE_HABIT_MAPPER as the wrapper does (CH-S4R2-03)', async () => {
+  const root = repository({ 'src/app.js': 'export const a = 1;\n' });
+  await initCodeHealth({ cwd: root, preset: 'moderate' });
+  const checks = byId(await doctorCodeHealth({ cwd: root, env: { PATH: '/usr/bin:/bin', GATEREEVE_HABIT_SENSORS: tools.sensors, GATEREEVE_HABIT_MAPPER: tools.mapper } }));
+  assert.equal(checks['code-health-habit-sensors'].status, 'pass');
+  assert.equal(checks['code-health-habit-mapper'].status, 'pass');
+});

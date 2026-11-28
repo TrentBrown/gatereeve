@@ -138,7 +138,7 @@ test('Linux open-file inventory reads /proc links and maps, never fdinfo', { ski
   const { dev: device, ino: held } = await lstat(join(tree, 'held'), { bigint: true });
   const { ino: mapped } = await lstat(join(tree, 'mapped'), { bigint: true });
   const major = ((device >> 8n) & 0xfffn) | ((device >> 32n) & ~0xfffn), minor = (device & 0xffn) | ((device >> 12n) & ~0xffn);
-  const fake = async (pid, { cwd = parent, fds = {}, maps = '' } = {}) => {
+  const fake = async (pid, { cwd = parent, fds = {}, maps = '', capabilities = '0000000000000000' } = {}) => {
     const base = join(proc, String(pid));
     await mkdir(join(base, 'fd'), { recursive: true }); await mkdir(join(base, 'fdinfo'));
     await symlink(cwd, join(base, 'cwd')); await symlink('/', join(base, 'root')); await symlink(process.execPath, join(base, 'exe'));
@@ -147,6 +147,7 @@ test('Linux open-file inventory reads /proc links and maps, never fdinfo', { ski
       assert.equal(spawnSync('mkfifo', [join(base, 'fdinfo', fd)]).status, 0);
     }
     await writeFile(join(base, 'maps'), maps);
+    await writeFile(join(base, 'status'), `Name:\tfake\nCapEff:\t${capabilities}\n`);
   };
   await fake(100, { fds: { 0: '/dev/null', 1: 'socket:[4242]', 5: 'anon_inode:[eventpoll]', 7: join(parent, 'outside') },
     maps: `7f0000000000-7f0000001000 r--p 00000000 ${major.toString(16)}:${minor.toString(16)} ${mapped}                    /elsewhere/mapped\n` +
@@ -166,6 +167,20 @@ test('Linux open-file inventory reads /proc links and maps, never fdinfo', { ski
   assert.equal(await linuxOpenFiles(tree, device, new Set(), controller), true);
   await rm(join(proc, '103'), { recursive: true });
   await assert.rejects(linuxOpenFiles(tree, device, new Set(), { proc, controller: 999 }), /Open-file inventory is incomplete/u);
+  // A live process of the invoking user that cannot be inspected makes the
+  // inventory inconclusive; another user's is outside the 0700 scratch root
+  // (S4R2-SCRATCH-1). Root reads through the denial, so skip that half there.
+  if (process.getuid() !== 0) {
+    await fake(104, { fds: { 3: join(tree, 'held') } });
+    await chmod(join(proc, '104', 'fd'), 0o000);
+    t.after(() => chmod(join(proc, '104', 'fd'), 0o755).catch(() => {}));
+    await assert.rejects(linuxOpenFiles(tree, device, new Set(), controller), /Open-file inventory is incomplete: .*104/u);
+    assert.equal(await linuxOpenFiles(tree, device, new Set(), { ...controller, user: process.getuid() + 1 }), false,
+      "another user's uninspectable process is skipped, as lsof skips it");
+    await writeFile(join(proc, '104', 'status'), 'Name:\tsystemd\nCapEff:\t0000000800000000\n');
+    assert.equal(await linuxOpenFiles(tree, device, new Set(), controller), false, 'a process holding capabilities is more privileged than the user');
+    await chmod(join(proc, '104', 'fd'), 0o755);
+  }
 });
 
 test('retention expires into eligibility; run selection leaves other runs alone', async t => {

@@ -59,9 +59,10 @@ async function loadConfig(root) {
 }
 
 async function habitHooks(root, env) {
-  const sensors = await resolveTool('habit-sensors', { root, env });
+  // The wrapper's overrides apply here too (CH-S4R2-03).
+  const sensors = await resolveTool('habit-sensors', { root, override: env.GATEREEVE_HABIT_SENSORS, env });
   if (!sensors) return { sensors: null, checks: [entry('habit-sensors', 'fail', 'habit-sensors is not installed (project .venv or PATH)', 'pip install habit-hooks (or pipx/uvx), so habit-sensors is on PATH or in .venv')] };
-  const mapper = await resolveTool('habit-mapper', { root, override: join(dirname(sensors), 'habit-mapper'), env });
+  const mapper = await resolveTool('habit-mapper', { root, override: env.GATEREEVE_HABIT_MAPPER ?? join(dirname(sensors), 'habit-mapper'), env });
   return { sensors, checks: [
     entry('habit-sensors', 'pass', `habit-sensors: ${sensors}`),
     mapper ? entry('habit-mapper', 'pass', `habit-mapper: ${mapper}`) : entry('habit-mapper', 'fail', 'habit-mapper is missing next to habit-sensors', 'Reinstall habit-hooks'),
@@ -90,9 +91,9 @@ function gatereeveCheck(root, config) {
 async function toolChecks(root, config, env, sensors) {
   let status;
   try {
-    status = await sensorToolStatus({ root, head: 'HEAD', config, env, sensors });
+    status = await sensorToolStatus({ root, head: null, config, env, sensors });
   } catch (error) {
-    return [entry('tools', 'fail', `The sensor tools could not be inspected: ${error.message ?? error}`, 'Commit the code-health configuration, then rerun the doctor')];
+    return [entry('tools', 'fail', `The sensor tools could not be inspected: ${error.message ?? error}`, 'Check the Habit Hooks installation, then rerun the doctor')];
   }
   const checks = status.rows.map(row => row.present ? entry(`tool-${row.tool}`, 'pass', `${row.tool} is installed (needed by sensor ${row.sensor})`)
     : entry(`tool-${row.tool}`, 'fail', `${row.tool} is missing (needed by sensor ${row.sensor})`, row.install));

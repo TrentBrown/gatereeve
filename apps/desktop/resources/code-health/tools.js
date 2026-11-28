@@ -2,6 +2,7 @@
 // (design §4). Tool identity lives in versions.js, Habit Hooks queries in
 // habit.js; both are re-exported here for the wrapper's callers.
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { declaredDetectors, pluginVersions } from './habit.js';
 import { parseToml, resolveTool } from './process.js';
@@ -22,8 +23,11 @@ export const INSTALL = Object.freeze({
   ruff: 'pip install ruff', deptry: 'pip install deptry', jscpd: 'npm install --save-dev jscpd',
 });
 
+// A vendored plugin's sensors at a commit, or in the working files when head
+// is null (the doctor runs before the setup is committed; S4R2-DOCTOR-1).
 async function vendoredSensors(root, head, plugin) {
-  const text = await readCommitted(root, head, `.habit-hooks/${plugin}/config.toml`);
+  const path = `.habit-hooks/${plugin}/config.toml`;
+  const text = head === null ? await readFile(join(root, path), 'utf8').catch(() => null) : await readCommitted(root, head, path);
   if (text === null) return null;
   try {
     const sensors = (await parseToml(text)).sensors ?? [];

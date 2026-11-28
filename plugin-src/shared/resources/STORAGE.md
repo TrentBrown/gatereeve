@@ -121,8 +121,11 @@ fdinfo can make a running Node process abort (libuv `uv__epoll_ctl_flush`).
 It also avoids recursively scanning the source tree during the activity probe.
 The filesystem walk used to size and validate the run also checks open
 device/inode pairs, including files opened through hard links. The inventory
-has the same OS visibility limits as the invoking user's recursive `lsof`; a
-failed or incomplete probe retains scratch. Other platforms use recursive
+has the same OS visibility limits as the invoking user's recursive `lsof`: it
+skips processes more privileged than the user (another user's, a non-dumpable
+one, or one holding effective capabilities), which the kernel does not let the
+user, or the user's `lsof`, inspect. Any other
+denied observation, or a failed probe, retains scratch. Other platforms use recursive
 `lsof` selection.
 Doctor reads metadata
 only, labels possible interruptions, and does not claim size/reclaimability until

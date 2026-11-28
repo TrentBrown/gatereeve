@@ -250,33 +250,48 @@ async function treeTotals(path, device, openInodes = new Set()) {
 // glibc makedev(), the encoding Node reports as a bigint `stat.dev` on Linux.
 const makedev = (major, minor) => ((major & 0xfffff000n) << 32n) | ((major & 0xfffn) << 8n)
   | ((minor & 0xffffff00n) << 12n) | (minor & 0xffn);
-const gone = error => ['ENOENT', 'ESRCH', 'EACCES', 'EPERM'].includes(error.code);
+const gone = error => ['ENOENT', 'ESRCH'].includes(error.code);
+const denied = error => ['EACCES', 'EPERM'].includes(error.code);
+// A process that exited is skipped. One the invoking user cannot inspect is
+// skipped only when it is more privileged than the user: another user's
+// process, a non-dumpable one (sd-pam, sshd-session), whose entries the kernel
+// gives to root, or one holding effective capabilities (systemd --user), which
+// the kernel's ptrace read check protects from unprivileged readers. The
+// user's lsof cannot see these either. Any other denial makes the
+// inventory inconclusive, so the scratch is retained (S4R2-SCRATCH-1).
+const capable = status => /^CapEff:\s*0*[1-9a-f]/imu.test(status);
+const unobservable = (error, own) => {
+  if (gone(error) || (denied(error) && !own)) return true;
+  assert(!denied(error), `Open-file inventory is incomplete: ${error.path ?? 'a process'} cannot be inspected`);
+  throw error;
+};
 
 // Enumerate process handles straight from /proc, the source lsof reads, without
 // walking the review tree. Never open /proc/PID/fdinfo (lsof does, for every
 // descriptor). Reading an epoll descriptor's fdinfo takes that epoll instance's
 // mutex. io_uring then punts the owning Node process's batched epoll_ctl to a
 // worker, and libuv aborts on the late completion (SIGABRT in
-// uv__epoll_ctl_flush; docs/issues/tb-code-health-step/libuv-abort.md).
+// uv__epoll_ctl_flush; docs/libuv-abort.md).
 // Following a descriptor's link and stat-ing its target take no such lock.
-export async function linuxOpenFiles(path, device, openInodes, { proc = '/proc', controller = process.pid } = {}) {
+export async function linuxOpenFiles(path, device, openInodes, { proc = '/proc', controller = process.pid, user = process.getuid() } = {}) {
   const wanted = Buffer.from(path), below = Buffer.from(`${path}${sep}`), deleted = Buffer.from(`${path} (deleted)`);
   const named = name => name.equals(wanted) || name.equals(deleted) || (name.length > below.length && name.subarray(0, below.length).equals(below));
   const note = (dev, ino) => { if (dev === device) openInodes.add(ino); };
   let open = false, sawControllerCwd = false;
-  const handle = async (pid, link) => {
+  const handle = async (pid, link, own) => {
     let name;
     try { name = await readlink(link, { encoding: 'buffer' }); }
-    catch (error) { if (gone(error)) return; throw error; }
+    catch (error) { if (unobservable(error, own)) return; }
     if (named(name)) open = true;
+    // A target the user cannot stat lies outside the user's own scratch.
     try { const target = await stat(link, { bigint: true }); note(target.dev, target.ino); }
-    catch (error) { if (!gone(error)) throw error; }
+    catch (error) { if (!gone(error) && !denied(error)) throw error; }
     if (pid === String(controller) && link.endsWith('/cwd')) sawControllerCwd = true;
   };
-  const mapped = async pid => {
+  const mapped = async (pid, own) => {
     let maps;
     try { maps = await readFile(join(proc, pid, 'maps')); }
-    catch (error) { if (gone(error)) return; throw error; }
+    catch (error) { if (unobservable(error, own)) return; }
     for (const line of maps.toString('latin1').split('\n')) {
       // address perms offset major:minor inode pathname
       const fields = /^\S+ \S+ \S+ ([0-9a-f]+):([0-9a-f]+) (\d+) +(.*)$/u.exec(line);
@@ -289,11 +304,14 @@ export async function linuxOpenFiles(path, device, openInodes, { proc = '/proc',
   for (let index = 0; index < processes.length && !open; index += 16) {
     await Promise.all(processes.slice(index, index + 16).map(async pid => {
       const base = join(proc, pid);
+      let own;
+      try { own = (await stat(join(base, 'fd'))).uid === user && !capable(await readFile(join(base, 'status'), 'latin1')); }
+      catch (error) { if (gone(error)) return; throw error; }
       let descriptors = [];
       try { descriptors = await readdir(join(base, 'fd')); }
-      catch (error) { if (!gone(error)) throw error; }
-      await Promise.all([...['cwd', 'root', 'exe'].map(name => handle(pid, join(base, name))),
-        ...descriptors.map(fd => handle(pid, join(base, 'fd', fd))), mapped(pid)]);
+      catch (error) { if (unobservable(error, own)) descriptors = []; }
+      await Promise.all([...['cwd', 'root', 'exe'].map(name => handle(pid, join(base, name), own)),
+        ...descriptors.map(fd => handle(pid, join(base, 'fd', fd), own)), mapped(pid, own)]);
     }));
   }
   if (open) return true;

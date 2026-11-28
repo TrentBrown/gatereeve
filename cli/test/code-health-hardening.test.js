@@ -111,6 +111,18 @@ test('a dangling root package.json symlink at the base is never written through 
   assert.equal(existsSync(join(root, 'node_modules/shared/package.json')), false, 'the link target outside the worktree stays absent');
 });
 
+test('editing a root package.json the base borrows never reuses the cached base (CH-S4R2-02)', async () => {
+  const root = fixtureRepository({ files: { 'src/a.js': 'x\n' } });
+  write(root, { 'package.json': '{"name":"first"}\n', 'src/a.js': 'y\n' });
+  commit(root, 'first setup adds a root manifest');
+  const env = { GATEREEVE_CODE_HEALTH_CACHE: join(tools.directory, `cache-manifest-${Date.now()}`) };
+  await check(root, { useCache: true, env });
+  assert.equal((await check(root, { useCache: true, env })).cache.hit, true);
+  write(root, { 'package.json': '{"name":"second","type":"module"}\n' });
+  commit(root, 'edit the manifest');
+  assert.equal((await check(root, { useCache: true, env })).cache.hit, false, 'the borrowed manifest is part of the key');
+});
+
 test('package-local node_modules are linked into the worktrees', async () => {
   const root = fixtureRepository({ files: { 'src/a.js': 'x\n', 'pkg/package.json': '{}\n', '.gitignore': 'node_modules\n' } });
   write(root, { 'pkg/node_modules/marker': 'here\n', 'src/a.js': 'y\n' });

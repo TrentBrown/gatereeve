@@ -103,7 +103,7 @@ git --no-lazy-fetch --version
 Managed scratch cleanup uses `ps`, `mount` and, on Linux, `/proc` (on macOS,
 `lsof`) to protect active work. Linux no longer needs `lsof`, which reads each
 descriptor's fdinfo, which can abort unrelated Node processes
-(`docs/issues/tb-code-health-step/libuv-abort.md`).
+(`docs/libuv-abort.md`).
 If these probes are unavailable or inconclusive, GateReeve retains the files
 and reports the reason instead of deleting them.
 

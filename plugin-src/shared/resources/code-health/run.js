@@ -140,10 +140,19 @@ async function senseHead({ result, trees, config, sensors, env, timeoutMs }, hea
   return { tree, config: configPath, findings };
 }
 
+// The head's root package.json blob when the base has none, since the base run
+// then borrows it (rootManifest): an edit to it must not reuse a cached base
+// (CH-S4R2-02).
+async function borrowedManifest(root, mergeBase, head) {
+  const blob = async commit => (await git(root, ['rev-parse', '--verify', '-q', `${commit}:package.json`]).catch(() => '')).trim() || null;
+  return await blob(mergeBase) ? null : blob(head);
+}
+
 async function senseBase({ result, trees, root, config, files, governed, sensors, env, timeoutMs, useCache }) {
   const basePaths = files.filter(file => file.base).map(file => file.base);
   if (!basePaths.length) return [];
-  const key = identity({ policy: POLICY, mergeBase: result.mergeBase, files: files.filter(file => file.base), governed: governed.hashes, tools: result.tools, config });
+  const manifest = await borrowedManifest(root, result.mergeBase, result.head);
+  const key = identity({ policy: POLICY, mergeBase: result.mergeBase, files: files.filter(file => file.base), governed: governed.hashes, tools: result.tools, config, manifest });
   const path = join(await cacheDirectory(root, env), `${key.slice(7)}.json`);
   const reusable = useCache && await identifiable({ root, head: result.head, config });
   const hit = reusable ? await cached(path) : null;
