@@ -36,7 +36,7 @@ Operational task breakdown derived from the plan.
 
 ## I-4 - Required at acceptance
 
-- **Status:** todo
+- **Status:** done (on branch, not yet reviewed)
 - **Estimate:** medium
 - **Plan steps:** P4
 - **Rubric criteria:** R1

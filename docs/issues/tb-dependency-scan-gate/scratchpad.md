@@ -110,3 +110,28 @@ check need the real one.
 - **Test clock.** `core.runtime.dependencyScanClock` (test-only, like
   `runtime.vulnicide`) drives the 24 h window in tests.
 - **Reversible:** yes.
+
+## 2026-11-27 - I-4 required at acceptance (agent decision, mandated)
+
+- **Cutover.** `start()` records
+  `introducedGates: GATES.filter(g => g.introduced).map(g => g.id)` in
+  STARTED. A STARTED without the field is a legacy run, and
+  `dependency-scan` isn't required of it. `run.resume-current` keeps the old
+  STARTED. A replacement or recovered run goes through `start()` and gets the
+  marker.
+- **Fixtures.** Every test path that reaches acceptance now runs
+  `gate.execute ["dependency-scan"]`, which records a no-dependency-change
+  PASS with no vulnicide call. This covers the `gates()` and `prepared()`
+  helpers, `reviewAll` and each `['packet']` site. Core-role gates
+  (`packet`, `context`) are evaluated live at check time, so the scan only
+  has to exist for the current candidate.
+- **No 24 h expiry at acceptance** (coordinator-confirmed). A PASS stays
+  current for its exact candidate content. The 24 h window governs only
+  reuse, as in the design.
+- **Known limitation: SNYK_TOKEN identity** (coordinator-confirmed, kept as
+  is). When `SNYK_TOKEN` is set it becomes part of the runner environment
+  identity (an HMAC, never the value). Rotating or unsetting it makes an
+  earlier dependency-scan result stale at acceptance ("Execution environment
+  changed"), and the gate has to be rerun. `snyk auth` config under HOME
+  doesn't have this problem, except that HOME itself is part of the
+  identity, as it is for every runner gate.
