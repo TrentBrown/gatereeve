@@ -312,14 +312,15 @@ function grouped(findings) {
   const groups = new Map();
   for (const finding of findings) {
     const key = pairKey(finding), group = groups.get(key);
-    if (!group) { groups.set(key, { ...finding, versions: [finding.version] }); continue; }
+    if (!group) { groups.set(key, { ...finding, versions: [finding.version], ignoredVersions: finding.branchIgnore ? [finding.version] : [] }); continue; }
     if (!group.versions.includes(finding.version)) group.versions.push(finding.version);
+    if (finding.branchIgnore && !group.ignoredVersions.includes(finding.version)) group.ignoredVersions.push(finding.version);
     if (rank(finding.severity) > rank(group.severity)) Object.assign(group, { severity: finding.severity, title: finding.title, cvss: finding.cvss });
     group.branchIgnore ??= finding.branchIgnore;
     group.fixedIn = [...new Set([...group.fixedIn, ...finding.fixedIn])];
     group.direct = group.direct || finding.direct;
   }
-  for (const group of groups.values()) group.versions.sort();
+  for (const group of groups.values()) { group.versions.sort(); group.ignoredVersions.sort(); }
   return groups;
 }
 // scans: [{ manifest (plan entry), base: validated target | null, head: validated target }]
@@ -343,7 +344,8 @@ export function decide(plan, scans, failures = []) {
       introduced.push({ id: findingId(manifest.manifest, finding.vulnId, finding.package), repository: manifest.repository, manifest: manifest.manifest,
         vulnId: finding.vulnId, package: finding.package, versions: finding.versions, severity: finding.severity, title: finding.title,
         cvss: finding.cvss, fixedIn: finding.fixedIn, direct: finding.direct, dev: finding.dev,
-        suppressedOnBranch: finding.branchIgnore ? { reason: finding.branchIgnore.reason, expires: finding.branchIgnore.expires } : null });
+        // A path-scoped head ignore can cover some versions only; the label names them.
+        suppressedOnBranch: finding.branchIgnore ? { reason: finding.branchIgnore.reason, expires: finding.branchIgnore.expires, versions: finding.ignoredVersions } : null });
     }
     for (const [key, finding] of base) {
       if (!BLOCKING_SEVERITIES.includes(finding.severity)) continue;
@@ -357,10 +359,15 @@ export function decide(plan, scans, failures = []) {
   return { outcome, introduced, preExisting, unavailable: unavailableItems, targets,
     testsConsumed: targets.reduce((sum, target) => sum + target.testsConsumed, 0) };
 }
+// Names the covered versions when a branch ignore covers only some of them.
+const partialSuppression = item => {
+  const covered = item.suppressedOnBranch?.versions;
+  return Array.isArray(covered) && covered.length && covered.length < item.versions.length ? ` (${covered.join(', ')} only)` : '';
+};
 // Blocking findings carry stable ids, so a human findings-scoped waiver can name each one.
 export function blockingFindings(introduced) {
   return introduced.map(item => ({ id: item.id, blocking: true, severity: 'high', criterion: `gate:${DEPENDENCY_SCAN_GATE}`, path: item.manifest,
-    evidence: `${item.severity} ${item.vulnId} in ${item.package}@${item.versions.join(', ')} is new on this branch${item.suppressedOnBranch ? `; suppressed on this branch: ${item.suppressedOnBranch.reason ?? 'no reason given'}` : ''}`,
+    evidence: `${item.severity} ${item.vulnId} in ${item.package}@${item.versions.join(', ')} is new on this branch${item.suppressedOnBranch ? `; suppressed on this branch${partialSuppression(item)}: ${item.suppressedOnBranch.reason ?? 'no reason given'}` : ''}`,
     vulnerability: { vulnId: item.vulnId, package: item.package, versions: item.versions, severity: item.severity, fixedIn: item.fixedIn },
     suppressedOnBranch: item.suppressedOnBranch }));
 }
@@ -423,6 +430,9 @@ function callFailure(result, what) {
   if (result.termination?.code === 'ENOENT') return new ScanUnavailable('vulnicide-missing', `${what}: vulnicide is not installed or not on PATH (needs ${MIN_VULNICIDE} or later)`);
   if (result.exitCode === 2) return new ScanUnavailable('malformed-request', `${what}: vulnicide rejected the request as malformed (exit 2)`);
   if (result.exitCode !== 0) return new ScanUnavailable('vulnicide-failed', `${what}: vulnicide failed (${result.termination?.reason ?? `exit ${result.exitCode}`})`);
+  // Exit 0 is not enough: the runner can still report an unsuccessful process
+  // (for example scratch finalization failed), and that receipt never qualifies.
+  if (result.outcome !== 'PASS' || result.termination) return new ScanUnavailable('vulnicide-failed', `${what}: vulnicide did not complete (${result.termination?.reason ?? `runner outcome ${result.outcome}`})`);
   return null;
 }
 const parseOutput = (stdout, what) => {
@@ -687,7 +697,7 @@ export function dependencyScanLines(report, escape = value => String(value ?? ''
     for (const item of scan.unscannableBases ?? []) lines.push(`- **Base not scanned (\`${escape(item.manifest)}\`):** ${item.reason === 'no-lockfile'
       ? 'base had no lockfile' : 'base manifest or lockfile is not a regular file'}; head findings compared with an empty base`);
     lines.push('- **Introduced high/critical (blocking):**' + (scan.introduced.length ? '' : ' none'));
-    for (const item of scan.introduced) lines.push(`  - ${escape(finding(item))}${item.title ? ` — ${escape(item.title)}` : ''}${item.suppressedOnBranch ? ` — **suppressed on this branch:** ${escape(item.suppressedOnBranch.reason ?? 'no reason given')} (still blocking; needs a human waiver naming \`${escape(item.id)}\`)` : ''}`);
+    for (const item of scan.introduced) lines.push(`  - ${escape(finding(item))}${item.title ? ` — ${escape(item.title)}` : ''}${item.suppressedOnBranch ? ` — **suppressed on this branch${escape(partialSuppression(item))}:** ${escape(item.suppressedOnBranch.reason ?? 'no reason given')} (still blocking; needs a human waiver naming \`${escape(item.id)}\`)` : ''}`);
     lines.push('- **Pre-existing high/critical (not blocking):**' + (scan.preExisting.length ? '' : ' none'));
     for (const item of scan.preExisting) lines.push(`  - ${escape(finding(item))} — ${item.status === 'fixed' ? 'fixed by this branch' : 'still present'}`);
   }

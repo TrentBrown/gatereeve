@@ -221,6 +221,15 @@ test('R4: introduced high/critical FAIL; both sides, medium and pre-existing do 
   assert.deepEqual(findings.map(item => item.id), ['dependency-scan:app/package.json:SNYK-IGN:f', 'dependency-scan:app/package.json:SNYK-NEW:d']);
   assert.ok(findings.every(item => item.blocking && item.criterion === 'gate:dependency-scan' && item.path === 'app/package.json'));
   assert.match(findings[0].evidence, /suppressed on this branch: Not reachable/u);
+  // A path-scoped head ignore annotating one of two versions: still blocking, and the label names that version only.
+  const partial = decide(plan, [{ manifest, base: side('p#base', []),
+    head: side('p#head', [finding('SNYK-TWO', 'g', 'high', { version: '1.0.0' }),
+      finding('SNYK-TWO', 'g', 'high', { version: '2.0.0', branchIgnore: { reason: 'Only the CLI copy', expires: null, path: 'x > g' } })]) }]);
+  assert.equal(partial.outcome, 'FAIL');
+  assert.deepEqual(partial.introduced[0].versions, ['1.0.0', '2.0.0']);
+  assert.deepEqual(partial.introduced[0].suppressedOnBranch.versions, ['2.0.0']);
+  assert.match(blockingFindings(partial.introduced)[0].evidence, /suppressed on this branch \(2\.0\.0 only\): Only the CLI copy/u);
+  assert.ok(blockingFindings(partial.introduced)[0].blocking);
   // Present on both sides (a new path or a version bump inside the same vuln) and introduced medium: PASS.
   const pass = decide(plan, [{ manifest, base: side('k#base', [finding('SNYK-BOTH', 'a', 'high')]),
     head: side('k#head', [finding('SNYK-BOTH', 'a', 'critical', { version: '2.0.0' }), finding('SNYK-MED', 'e', 'medium')]) }]);
@@ -430,6 +439,11 @@ test('R5: every vulnicide failure cause is UNAVAILABLE with its reason and never
     ['malformed-response', call => scanCall(call) ? ran(JSON.stringify({ schemaVersion: 1, ...VERSIONS })) : null, /targets must be an array/u],
     ['malformed-response', call => scanCall(call) ? ran('Snyk said no') : null, /not JSON/u],
     ['result-reading', call => { if (scanCall(call)) throw new Error('stub exploded while reading'); return null; }, /stub exploded while reading/u],
+    // Exit 0 with clean JSON, but the runner reports scratch finalization failed:
+    // the receipt never qualifies, so the scan must not report PASS.
+    ['vulnicide-failed', call => scanCall(call) ? ran(JSON.stringify({ schemaVersion: 1, ...VERSIONS, targets: call.request.targets.map(target =>
+      ({ key: target.key, status: 'ok', unavailable: null, testsConsumed: 1, isPrivate: false, findings: [] })) }),
+    { outcome: 'UNAVAILABLE', termination: { kind: 'process-error', reason: 'Process could not complete; scratch finalization failed' } }) : null, /scratch finalization failed/u],
   ];
   for (const [index, [reason, respond, detail]] of cases.entries()) {
     stub(f, { respond });
