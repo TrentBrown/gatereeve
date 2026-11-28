@@ -212,3 +212,11 @@ These come from reading the core (`plugin-src/shared/resources/protocol/current/
    - Extra governed paths live in `.habit-hooks/gatereeve.json`.
    - Both files are under the governed `.habit-hooks/**`, so narrowing the scope or the governed set needs the same human approval.
    - The §2 bullet "optional repository settings … in a `codeHealth` object" and the §5 "paths the repository lists in its `codeHealth` config" are superseded by this item.
+
+### C2 — 2026-11-28: the scratch-cleanup abort fix joins the feature (human)
+
+Trent put the intermittent SIGABRT in this feature's scope ("I'd like to try to fix this as part of this feature work so it's behind us, since it's something that bites us when doing our testing here"). It is not a code-health mechanism; it is in scope only by that instruction.
+
+1. **Cause.** GateReeve's scratch cleanup ran `lsof` system-wide on every scratch finish. `lsof` reads every descriptor's `/proc/PID/fdinfo`, and reading an epoll descriptor's fdinfo holds that epoll's mutex. libuv's io_uring-batched `epoll_ctl` then completes late and libuv aborts in `uv__epoll_ctl_flush`, killing unrelated Node processes, including test runs (`libuv-abort.md`).
+2. **Change.** On Linux, the open-file inventory that protects active scratch reads `/proc` itself (process `cwd`, `root`, `exe`, descriptor links and their targets, and `maps`) and never opens fdinfo. Its results are unchanged: an open or mapped path still blocks removal, and an inconclusive probe still retains the files. macOS keeps `lsof`. `STORAGE.md` and `INSTALL.md` follow (Linux no longer needs `lsof`).
+3. **Delivery.** Spec amendment C1 (AC10/R13), shipped in slice S4. No host-level workaround such as `kernel.io_uring_disabled`.

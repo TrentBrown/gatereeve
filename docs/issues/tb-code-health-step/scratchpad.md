@@ -128,3 +128,9 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** `cli/package.json` devDependencies (plan P10's fallback; puts analysers in the shipped package); a Python doctor with its own lookup (diverges from the wrapper, as round 1 found).
 - **Reversibility:** medium; the root package is governed by nothing but convention, and the doctor delegation is internal.
 
+
+## S16 — Trent approved the amendment and the revised dogfood configuration
+
+- **Answered by:** human (Trent, 2026-11-28: "Approve the amendment" for design C2 and spec C1; "Approve the config" for subject `sha256:988b6539feae814d272f458736a8274285b418c5f36e39ee6c8bc733aae445b2`)
+- **Decision:** the scratch-cleanup abort fix is in this feature by design C2 and spec C1 (AC10/R13), recorded as a human `amend`; the planning reviewer had found the fix outside the approved code-health mandate. The dogfood configuration with the preset's dot-path, minified and package-folder exclusions (S4-DOGFOOD-2) is approved at the new subject, which replaces S14's. The subject is the same against `main` and against the integration branch.
+- **Reversibility:** high.
