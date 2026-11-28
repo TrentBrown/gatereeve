@@ -45,7 +45,7 @@ Operational task breakdown derived from the plan.
 
 ## I-5 - Reporting
 
-- **Status:** todo
+- **Status:** done (on branch, not yet reviewed)
 - **Estimate:** medium
 - **Plan steps:** P5
 - **Rubric criteria:** R7
@@ -54,7 +54,7 @@ Operational task breakdown derived from the plan.
 
 ## I-6 - Docs, guidance, packaging
 
-- **Status:** todo
+- **Status:** done (on branch, not yet reviewed)
 - **Estimate:** small
 - **Plan steps:** P6
 - **Rubric criteria:** R7

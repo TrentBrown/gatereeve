@@ -135,3 +135,29 @@ check need the real one.
   changed"), and the gate has to be rerun. `snyk auth` config under HOME
   doesn't have this problem, except that HOME itself is part of the
   identity, as it is for every runner gate.
+
+## 2026-11-27 - I-5/I-6 reporting and docs choices (agent decision, mandated)
+
+- **One compact record everywhere.** `compactDependencyScan` builds the
+  record that the acceptance outcome row, the MILESTONE row, a waiver's
+  `observed` and both published summaries carry. It has no reuse key, object
+  ids or scratch paths. The PR summary and the explainer render the same lines
+  (`dependencyScanLines`), so the two can't drift apart.
+- **When the PR section appears.** It appears whenever the run requires the
+  gate, and says "not run on this candidate head" when no current result
+  exists, or when a result exists even for a legacy run. A legacy run with no
+  result publishes no section, so its republished summary is byte-identical.
+  A new or changed scan result changes the section, so `review.publish` has to
+  be rerun before merge authorization, which is the existing
+  republish-on-change behaviour.
+- **Metrics without a schema change.** Three event rows per dependency-scan
+  result reuse the existing `count` and `strategy` fields:
+  `dependency-scan-tests`, `dependency-scan-targets` and
+  `dependency-scan-private-targets`, with strategy `fresh`, `reused` or
+  `not-applicable`. Only counts are projected; no manifests and no findings
+  text. Introduced findings also appear as ordinary `finding` rows by id, as
+  every result's findings already do.
+- **Next-step commands.** These are checked against the installed vulnicide
+  1.3.0. `--target <path>` is a global vulnicide option, and its own help
+  shows `vulnicide deps build --target ../app`. The text names the directory
+  relative to the repository root and says so.
