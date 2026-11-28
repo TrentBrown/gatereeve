@@ -90,7 +90,7 @@ auth/security, secrets, public API, data deletion, plus the repository's
 ## 5. Acceptance
 
 Light acceptance requires the same gates as full: `context`, `review`,
-`verification` and `packet`, and `retention` at completion.
+`verification`, `dependency-scan` and `packet`, and `retention` at completion.
 
 - Prepare the candidate with `criteria: ["brief"]` (no rubric IDs).
 - Run `verification` with real checks. Record provenance honestly: agent-run
@@ -99,6 +99,16 @@ Light acceptance requires the same gates as full: `context`, `review`,
   interactions, verification sufficiency and scope against the brief's goal and
   scope. `spec`, `judge`, `reconcile` and `triage` are refused for a brief-based
   candidate; `code`, `pattern` and `explanation` remain available.
+- Run `gate.execute ["dependency-scan"]` on the prepared candidate. With no
+  dependency manifest changed it passes without calling vulnicide. Otherwise it
+  needs vulnicide 1.3.0 or later and an authenticated Snyk CLI. While
+  implementing, after any manifest or lockfile change, scan the working tree
+  first (`vulnicide deps build --target <dir>`, then
+  `vulnicide deps explain --target <dir>`) and fix high or critical findings
+  with the remediate-vuln skill. On a FAIL, follow the next step the result
+  names, then rerun the gate. An UNAVAILABLE scan needs a human whole-gate
+  waiver, and a FAIL needs one naming each finding. A delegated or goal run
+  can't accept either.
 - Run `review.publish` so the PR description carries the current review summary
   before presenting the PR for human review or merge authorization.
 - Supervised: present the candidate and risks for the human's `accept`.
