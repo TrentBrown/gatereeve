@@ -161,3 +161,29 @@ check need the real one.
   1.3.0. `--target <path>` is a global vulnicide option, and its own help
   shows `vulnicide deps build --target ../app`. The text names the directory
   relative to the repository root and says so.
+
+## 2026-11-28 - AC8 live check (P7) results
+
+Real vulnicide 1.3.0 (`d32d4cd`), Snyk CLI 1.1305.2, authenticated on Trent's
+Mac, run through `gate.execute ["dependency-scan"]` on a fixture repository
+(temporary test file, not committed). Base: `ms@2.1.3` with a real lockfile.
+
+- **FAIL branch** adds `lodash@4.17.20`: outcome FAIL, 2 introduced highs
+  (`SNYK-JS-LODASH-1040724`, `SNYK-JS-LODASH-15869625`), 2 tests consumed.
+  Result: `evidence/live-fail-result.json`.
+- **PASS branch** adds `is-number@7.0.0`: outcome PASS, 0 introduced,
+  2 tests consumed. Result: `evidence/live-pass-result.json`. A first control
+  using `lodash@4.17.21` FAILed correctly: 4.17.21 has a current high
+  (`SNYK-JS-LODASH-15869625`).
+- **Public exemption:** a direct vulnicide request for GateReeve's
+  `cli/package.json` + lockfile with
+  `remoteRepoUrl: https://github.com/TrentBrown/gatereeve.git` reported
+  `isPrivate: true`, `testsConsumed: 1`. The exemption does not hold from the
+  remote URL alone. The Usage counter isn't readable from the CLI, so it was
+  not observed directly. Follow-up filed: #175 (likely needs `snyk monitor`
+  registration, part of wave 5 item 2).
+- Incidental: GateReeve `cli/` has a pre-existing high
+  (`SNYK-JS-CSSOM-19964070`); it would be reported as pre-existing, not
+  blocking, on branches that touch that manifest.
+- Live Snyk tests consumed in total: 7 (two FAIL, two first-control, two
+  PASS, one exemption probe).

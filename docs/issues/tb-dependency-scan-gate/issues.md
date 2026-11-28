@@ -63,7 +63,7 @@ Operational task breakdown derived from the plan.
 
 ## I-7 - Live check with real vulnicide
 
-- **Status:** todo
+- **Status:** done (not yet reviewed)
 - **Estimate:** small
 - **Plan steps:** P7
 - **Rubric criteria:** R8
