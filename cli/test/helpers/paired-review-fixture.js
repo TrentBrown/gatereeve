@@ -38,6 +38,9 @@ export function pairExistingEvaluator(f) {
 export async function prepared(t, rigor = 'light', scope = 'SLICE') {
   const f = await fixture(t, { rigor });
   await candidate(f, scope, f.base);
+  // Required of new runs; this candidate changes no manifest, so no vulnicide
+  // call. It runs first so the verification stays the latest result.
+  await f.request('gate.execute', { gates: ['dependency-scan'] }, 'dependency-scan');
   await f.request('gate.execute', { gates: ['verification'], configuration: {
     validation: { kind: 'alternative', reason: 'Offline fixture', scope: 'Constant export' },
     checks: [{ repository: 'app', command: process.execPath, args: ['--input-type=module', '-e', "import { answer } from './app.js'; if(answer !== 41) process.exit(1)"], purpose: 'Verify fixture export' }],

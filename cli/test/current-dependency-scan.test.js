@@ -15,7 +15,10 @@ import {
   blockingFindings, stripUserinfo, ScanUnavailable, CHECK, REUSE_MS, MIN_VULNICIDE, DECLARATION_PATH, TARGET_UNAVAILABLE_REASONS,
   DEPENDENCY_SCAN_CONFIGURATION,
 } from '../../plugin-src/shared/resources/protocol/current/dependency-scan.js';
-import { fixture, branchWith, candidate } from './helpers/lightweight-fixture.js';
+import { fixture, branchWith, candidate, gates, human, delegate, openPr } from './helpers/lightweight-fixture.js';
+import { project } from '../../plugin-src/shared/resources/protocol/current/core.js';
+import { checkIdentity } from '../../plugin-src/shared/resources/protocol/current/coverage.js';
+import { currentSnapshot } from '../../plugin-src/shared/resources/protocol/current/adapter.js';
 
 const test = isolatedTests(import.meta.url);
 
@@ -240,7 +243,7 @@ async function dependencyChange(t, changes = {}, files = BASE) {
   return { f, head };
 }
 
-test('R2: a no-change PASS calls no vulnicide, has zero receipts and qualifies; the gate is not yet required', async t => {
+test('R2: a no-change PASS calls no vulnicide, has zero receipts and qualifies', async t => {
   const f = await fixture(t, { files: BASE });
   const calls = stub(f);
   const head = await branchWith(f, 'topic-plain', { 'app.js': 'export const answer = 42;\n' });
@@ -251,9 +254,6 @@ test('R2: a no-change PASS calls no vulnicide, has zero receipts and qualifies; 
   assert.deepEqual((await f.core.store.json(result.runner)).receipts, []);
   assert.equal((await qualifies(f, ref)).outcome, 'PASS');
   assert.equal(gate('dependency-scan').role, 'runner'); assert.equal(gate('dependency-scan').waivable, true);
-  // Registered but not required: a run that did not record it at start has no new obligation.
-  const inspected = await f.request('status', {});
-  assert.ok(!inspected.obligations.some(item => item.id === 'dependency-scan'));
   assert.ok(!(await f.request('milestone.check', { name: 'acceptance' })).missing.some(item => item.startsWith('dependency-scan')));
   // Configuration is fixed: supplied checks are refused, `{}` accepted, forceRescan only for this gate.
   await assert.rejects(f.request('gate.execute', { gates: ['dependency-scan'], configuration: { checks: [{ repository: 'app', command: 'vulnicide', args: [], purpose: 'x' }] } }, 'scan-config'), /fixed built-in configuration/u);
@@ -495,4 +495,156 @@ test('R6: reuse within 24 hours, fresh scans on every invalidating change, age l
   assert.equal((await scan(f, 'scan-offline', { forceRescan: true })).result.outcome, 'UNAVAILABLE');
   await reuses('scan-after-offline', { versions: V2 }, policyScan);
   await lstat(f.repo);
+});
+
+// --- R1: required at acceptance, waivable --------------------------------------
+
+const missing = async f => (await f.request('milestone.check', { name: 'acceptance' })).missing.join('; ');
+const outcomeOf = async (f, id) => (await f.request('milestone.check', { name: 'acceptance' })).outcomes.find(item => item.id === id);
+const failing = { 'app/package.json#head': [finding('SNYK-NEW', 'left', 'critical')] };
+const NEW_FINDING = 'dependency-scan:app/package.json:SNYK-NEW:left';
+const waive = (f, operationId, extra = {}) => f.core.state().then(({ state }) => f.request('human.decide', { kind: 'waive', subject: state.candidate.hash, gates: ['dependency-scan'],
+  authority: { ...human, instruction: 'Waive the dependency scan for this candidate.' }, reason: 'Reviewed the vulnerability', consequences: 'Ships with the named risk', ...extra }, operationId));
+
+for (const rigor of ['light', 'full']) test(`R1 ${rigor}: acceptance is blocked until dependency-scan has a current PASS`, async t => {
+  const f = await fixture(t, { rigor, files: BASE });
+  const head = await branchWith(f, 'topic-plain', { 'app.js': 'export const answer = 42;\n' });
+  await candidate(f, 'SLICE', head);
+  const { events } = await f.core.state();
+  assert.deepEqual(events[0].payload.introducedGates, ['dependency-scan']);
+  assert.ok((await f.request('status', {})).obligations.some(item => item.id === 'dependency-scan'));
+  assert.match(await missing(f), /dependency-scan: /u);
+  const calls = stub(f);
+  await scan(f, 'scan');
+  assert.equal(calls.length, 0);
+  assert.doesNotMatch(await missing(f), /dependency-scan/u);
+  assert.equal((await outcomeOf(f, 'dependency-scan')).outcome, 'PASS');
+  // A later candidate needs its own result.
+  const next = await branchWith(f, 'topic-plain', { 'app.js': 'export const answer = 43;\n' });
+  await candidate(f, 'SLICE', next, 'candidate-next');
+  assert.match(await missing(f), /dependency-scan: /u);
+});
+
+test('R1: a run whose STARTED predates the gate gains no dependency-scan blocker', async t => {
+  const f = await fixture(t, { files: BASE });
+  const head = await branchWith(f, 'topic-plain', { 'app.js': 'export const answer = 42;\n' });
+  await candidate(f, 'SLICE', head);
+  const { events } = await f.core.state();
+  const legacy = structuredClone(events); delete legacy[0].payload.introducedGates;
+  const state = project(legacy);
+  assert.deepEqual(state.introducedGates, []);
+  assert.deepEqual(project(events).introducedGates, ['dependency-scan']);
+  const check = await f.core.check('acceptance', state);
+  assert.ok(!check.outcomes.some(item => item.id === 'dependency-scan'));
+  assert.ok(!check.missing.some(item => item.startsWith('dependency-scan')));
+  assert.ok(check.missing.some(item => item.startsWith('verification')), 'the legacy run keeps its other obligations');
+});
+
+test('R1: the check identity is fixed across differing scanned inputs', async t => {
+  const { f } = await dependencyChange(t);
+  stub(f);
+  const first = await scan(f, 'scan-first');
+  const second = await branchWith(f, 'topic-deps', { 'packages/web/package.json': pkg({ chalk: '^5.0.0' }), 'packages/web/yarn.lock': '# yarn\n' });
+  await candidate(f, 'SLICE', second, 'candidate-second');
+  const calls = stub(f);
+  const later = await scan(f, 'scan-second');
+  assert.equal(scans(calls).length, 2);
+  const receipts = [...(await f.core.store.json(first.result.runner)).receipts, ...(await f.core.store.json(later.result.runner)).receipts];
+  assert.equal(receipts.length, 3);
+  assert.equal(new Set(receipts.map(item => checkIdentity(item))).size, 1);
+  assert.equal(checkIdentity(receipts[0]), checkIdentity({ repository: 'app', command: 'vulnicide', args: ['deps', 'gate', '--json'] }));
+  const requests = await Promise.all(receipts.map(item => f.core.store.json(item.request)));
+  // Every input set differs (stdin only); the identity never does.
+  assert.equal(new Set(requests.map(item => JSON.stringify(item))).size, 3);
+  assert.deepEqual(requests.map(item => item.targets.length), [2, 2, 1]);
+  const inputs = await Promise.all([first, later].map(item => f.core.store.json(item.result.input)));
+  assert.deepEqual(inputs[0].configuration, inputs[1].configuration);
+});
+
+test('R1: a findings-scoped waiver clears a FAIL; UNAVAILABLE needs a whole-gate waiver; verification stays required', async t => {
+  const { f } = await dependencyChange(t);
+  stub(f, { findings: failing });
+  const failed = await scan(f, 'scan-fail');
+  assert.equal(failed.result.outcome, 'FAIL');
+  assert.match(await missing(f), /dependency-scan: FAIL/u);
+  await assert.rejects(waive(f, 'waive-unknown', { findings: ['dependency-scan:app/package.json:SNYK-OTHER:x'] }), /current blocking findings/u);
+  await waive(f, 'waive-finding', { findings: [NEW_FINDING] });
+  const waived = await outcomeOf(f, 'dependency-scan');
+  assert.equal(waived.outcome, 'FAIL'); assert.ok(waived.exception); assert.equal(waived.satisfied, true);
+  assert.doesNotMatch(await missing(f), /dependency-scan/u);
+  assert.match(await missing(f), /verification: /u, 'waiving dependency-scan never waives verification');
+  // An UNAVAILABLE result that still lists the introduced finding.
+  const head = await branchWith(f, 'topic-deps', { 'requirements.txt': 'requests==2.0.0\n' });
+  await candidate(f, 'SLICE', head, 'candidate-unsupported');
+  stub(f, { findings: failing });
+  const unavailable = await scan(f, 'scan-unavailable');
+  assert.equal(unavailable.result.outcome, 'UNAVAILABLE');
+  assert.deepEqual(unavailable.result.findings.map(item => item.id), [NEW_FINDING]);
+  await waive(f, 'waive-unavailable-finding', { findings: [NEW_FINDING] });
+  assert.match(await missing(f), /dependency-scan: UNAVAILABLE/u, 'a findings-scoped waiver never covers UNAVAILABLE');
+  await waive(f, 'waive-unavailable-gate');
+  assert.doesNotMatch(await missing(f), /dependency-scan/u);
+  assert.match(await missing(f), /verification: /u);
+});
+
+test('R1: delegated acceptance refuses a FAIL or UNAVAILABLE dependency scan', async t => {
+  const f = await fixture(t, { files: BASE });
+  await delegate(f);
+  const head = await branchWith(f, 'topic', { 'package.json': pkg({ lodash: '^4.0.0', left: '^1.0.0' }), 'package-lock.json': lock('4.17.21') });
+  await candidate(f, 'SLICE', head);
+  openPr(f, 'topic', f.integration, head);
+  stub(f, { findings: failing });
+  await gates(f);
+  const action = await f.request('merge.prepare', { repository: 'app', number: 12 });
+  await assert.rejects(f.request('delegation.apply', { action }, 'apply-fail'), /every required gate/u);
+  stub(f, { unavailable: { 'app/package.json#head': { reason: 'quota-exceeded', detail: 'monthly limit' } } });
+  assert.equal((await scan(f, 'scan-unavailable', { forceRescan: true })).result.outcome, 'UNAVAILABLE');
+  await assert.rejects(f.request('delegation.apply', { action }, 'apply-unavailable'), /every required gate/u);
+  // With a PASS the gate check is satisfied; only the unpublished summary remains.
+  stub(f);
+  assert.equal((await scan(f, 'scan-pass', { forceRescan: true })).result.outcome, 'PASS');
+  await assert.rejects(f.request('delegation.apply', { action }, 'apply-pass'), /review summary/u);
+});
+
+test('R1: standing acceptance refuses a waived FAIL dependency scan and accepts a PASS', async t => {
+  const f = await fixture(t, { rigor: 'full', files: BASE });
+  const grant = await f.request('human.decide', { kind: 'authorize-standing', subject: (await f.core.commitments()).subject,
+    scope: { actions: ['accept'], candidateScopes: ['SLICE'], repositories: [{ alias: 'app', headPrefix: 'topic', baseBranch: f.integration }], expiresAt: null },
+    authority: { ...human, instruction: 'Accept this approved feature when all gates pass; do not merge.' }, reason: 'Unattended approved scope', consequences: 'Acceptance only' }, 'standing-grant');
+  const head = await branchWith(f, 'topic-deps', { 'package.json': pkg({ lodash: '^4.0.0', left: '^1.0.0' }), 'package-lock.json': lock('4.17.21') });
+  await candidate(f, 'SLICE', head);
+  stub(f, { findings: failing });
+  await gates(f);
+  await waive(f, 'waive-finding', { findings: [NEW_FINDING] });
+  assert.equal((await f.request('milestone.check', { name: 'acceptance' })).allowed, true, await missing(f));
+  await assert.rejects(f.request('authorization.apply', { grant: grant.event.hash }, 'apply-fail'), /current PASS evidence for every required gate/u);
+  stub(f);
+  assert.equal((await scan(f, 'scan-pass', { forceRescan: true })).result.outcome, 'PASS');
+  const applied = await f.request('authorization.apply', { grant: grant.event.hash }, 'apply-pass');
+  assert.ok(applied.event);
+});
+
+test('R1: a goal run gets no ready-pr while the dependency scan fails or is unavailable', async t => {
+  const f = await fixture(t, { files: BASE });
+  const snapshot = () => currentSnapshot(f.context, {}, { entryPoints: { adapter: 'adapter.js', cli: null } });
+  await f.request('run.set-dial', { dial: 'autonomy', value: 'goal', actor: 'human', runId: 'run-one',
+    authority: { ...human, instruction: 'Run run-one at goal within this goal and constraints.' }, reason: 'Explicit unattended mandate',
+    mandate: { goal: 'Export the constant answer.', constraints: ['Keep the public export named answer.'] } }, 'goal');
+  const final = await branchWith(f, f.integration, { 'package.json': pkg({ lodash: '^4.0.0', left: '^1.0.0' }), 'package-lock.json': lock('4.17.21') });
+  await candidate(f, 'FEATURE', final);
+  stub(f, { findings: failing });
+  await gates(f);
+  openPr(f, f.integration, f.release, final);
+  await f.request('review.publish', { repository: 'app', number: 12 }, 'publish-fail');
+  assert.notEqual((await snapshot()).goal.terminal, 'ready-pr');
+  assert.match(await missing(f), /dependency-scan: FAIL/u);
+  stub(f, { unavailable: { 'app/package.json#head': { reason: 'not-authenticated', detail: 'run snyk auth' } } });
+  await scan(f, 'scan-unavailable', { forceRescan: true });
+  await f.request('review.publish', { repository: 'app', number: 12 }, 'publish-unavailable');
+  assert.notEqual((await snapshot()).goal.terminal, 'ready-pr');
+  assert.match(await missing(f), /dependency-scan: UNAVAILABLE/u);
+  stub(f);
+  await scan(f, 'scan-pass', { forceRescan: true });
+  await f.request('review.publish', { repository: 'app', number: 12 }, 'publish-pass');
+  assert.equal((await snapshot()).goal.terminal, 'ready-pr', JSON.stringify((await snapshot()).goal));
 });

@@ -273,7 +273,9 @@ export class CurrentCore {
       const recorded = prepared?.record ? await this.retainWorkspace(prepared) : null;
       // No legacy files are read or overwritten. STARTED is durable before activation.
       await this.store.append(input.runId, 0, 'STARTED', { featureId: this.context.featureId,
-        implementers: [...new Set(input.implementers)], optionalGates: [...new Set(optionalGates)], dials, ...(replacement ? { priorActive: await this.store.put(replacement.bytes) } : {}),
+        implementers: [...new Set(input.implementers)], optionalGates: [...new Set(optionalGates)], dials,
+        // Gates this run is held to; a run started before a gate existed lacks it (legacy).
+        introducedGates: GATES.filter(item => item.introduced).map(item => item.id), ...(replacement ? { priorActive: await this.store.put(replacement.bytes) } : {}),
         ...(recorded ? { workspace: recorded } : {}) }, operation);
     } catch (error) { await prepared?.rollback?.(); throw error; }
     if (replacement) await this.store.supersedeActive(input.runId, replacement);
