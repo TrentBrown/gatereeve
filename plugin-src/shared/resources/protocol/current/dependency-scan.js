@@ -79,14 +79,18 @@ export function parseDeclaration(bytes) {
   try { value = JSON.parse(Buffer.from(bytes).toString('utf8')); }
   catch { throw new ScanUnavailable('malformed-declaration', `${DECLARATION_PATH} is not valid JSON`); }
   if (!plain(value)) throw new ScanUnavailable('malformed-declaration', `${DECLARATION_PATH} must be a JSON object`);
+  // Unknown keys are rejected, never ignored: a misspelt field (for example
+  // "devDependecies") must not silently fall back to the default.
   const unknown = Object.keys(value).filter(key => !['scanner', 'devDependencies', 'reason'].includes(key));
   if (unknown.length) throw new ScanUnavailable('malformed-declaration', `${DECLARATION_PATH} has unknown fields: ${unknown.join(', ')}`);
-  const scanner = value.scanner ?? 'snyk', devDependencies = value.devDependencies ?? true;
+  // Only an absent field takes its default. An explicit null or a wrong type is malformed.
+  const present = key => Object.hasOwn(value, key);
+  const scanner = present('scanner') ? value.scanner : 'snyk', devDependencies = present('devDependencies') ? value.devDependencies : true;
   if (!['snyk', 'none'].includes(scanner)) throw new ScanUnavailable('malformed-declaration', `${DECLARATION_PATH} scanner must be "snyk" or "none"`);
   if (typeof devDependencies !== 'boolean') throw new ScanUnavailable('malformed-declaration', `${DECLARATION_PATH} devDependencies must be true or false`);
-  if (value.reason !== undefined && (typeof value.reason !== 'string' || !value.reason.trim()))
+  if (present('reason') && (typeof value.reason !== 'string' || !value.reason.trim()))
     throw new ScanUnavailable('malformed-declaration', `${DECLARATION_PATH} reason must be a non-empty string`);
-  const reason = value.reason?.trim() ?? null;
+  const reason = present('reason') ? value.reason.trim() : null;
   if ((scanner !== 'snyk' || devDependencies !== true) && !reason)
     throw new ScanUnavailable('malformed-declaration', `${DECLARATION_PATH} needs a reason for a non-default value`);
   return { scanner, devDependencies, reason };
@@ -185,9 +189,12 @@ export async function planDependencyScan(context, candidate) {
           continue;
         }
         const usableBase = basePackage && !basePackage.entryKind && baseLock && !baseLock.entry.entryKind;
+        // A base package.json that can't be scanned is compared as an empty base
+        // (stricter, never weaker), but it is not new on the branch.
+        const baseUnscannable = !basePackage || usableBase ? null : !baseLock ? 'no-lockfile' : 'not-regular-file';
         plan.manifests.push({ repository: repo.alias, dir, manifest, includeDev: record.declaration.devDependencies,
           // A manifest new on the branch (or with no base lockfile) has an empty base: one test.
-          base: usableBase ? { packageJson: basePackage.oid, lockfile: baseLock.name, lockfileOid: baseLock.entry.oid } : null,
+          base: usableBase ? { packageJson: basePackage.oid, lockfile: baseLock.name, lockfileOid: baseLock.entry.oid } : null, baseUnscannable,
           head: { packageJson: headPackage.oid, lockfile: headLock.name, lockfileOid: headLock.entry.oid },
           basePolicy: basePolicy?.oid ?? null, headPolicy: headPolicy?.oid ?? null });
       }
@@ -222,43 +229,57 @@ export function buildRequest({ includeDev, policyPath, annotatePolicyPath, remot
     }) };
 }
 const malformed = message => new ScanUnavailable('malformed-response', `vulnicide response is not a valid schemaVersion 1 response: ${message}`);
-const name = (value, label) => { if (!plain(value) || typeof value.name !== 'string' || !value.name || typeof value.version !== 'string' || !value.version) throw malformed(`${label} needs a name and version`); return { name: value.name, version: value.version }; };
-// Validate a parsed response against the request it answers. Returns only the
-// fields the core relies on; unknown fields are ignored, never interpreted.
+const nonEmpty = value => typeof value === 'string' && value.length > 0;
+const stringOrNull = value => value === null || typeof value === 'string';
+// Validate a parsed response against the request it answers. Every field the
+// contract defines is pinned to its type; a violation is malformed output
+// (UNAVAILABLE), never a silent default. Fields the contract doesn't define are
+// ignored, never interpreted (a breaking change needs a new schemaVersion).
 export function validateResponse(value, request) {
   if (!plain(value)) throw malformed('not a JSON object');
   if (value.schemaVersion !== 1) throw new ScanUnavailable('unknown-schema', `vulnicide answered with schemaVersion ${JSON.stringify(value.schemaVersion ?? null)}; this GateReeve understands schemaVersion 1`);
-  const tool = name(value.tool, 'tool'), scanner = name(value.scanner, 'scanner');
+  if (!plain(value.tool) || !nonEmpty(value.tool.name) || !nonEmpty(value.tool.version)) throw malformed('tool needs a name and version');
+  // vulnicide reports a null scanner version when Snyk can't be started; its targets then say why.
+  if (!plain(value.scanner) || !nonEmpty(value.scanner.name) || !(value.scanner.version === null || nonEmpty(value.scanner.version))) throw malformed('scanner needs a name and a version or null');
   if (!Array.isArray(value.targets)) throw malformed('targets must be an array');
-  const expected = request.targets.map(item => item.key);
-  const keys = value.targets.map(item => item?.key);
-  if (keys.length !== expected.length || new Set(keys).size !== keys.length || !expected.every(key => keys.includes(key))) throw malformed('targets do not match the request');
+  if (!value.targets.every(target => plain(target) && nonEmpty(target.key))) throw malformed('every target must be an object with a key');
+  const expected = request.targets.map(item => item.key), keys = value.targets.map(item => item.key);
+  if (keys.length !== expected.length || new Set(keys).size !== keys.length || !expected.every(key => keys.includes(key))) throw malformed('targets do not match the request one to one');
   const targets = value.targets.map(target => {
-    if (!['ok', 'unavailable'].includes(target.status)) throw malformed(`target ${target.key} has an unknown status`);
-    if (!Number.isSafeInteger(target.testsConsumed) || target.testsConsumed < 0) throw malformed(`target ${target.key} testsConsumed must be a nonnegative integer`);
-    if (![true, false, null].includes(target.isPrivate)) throw malformed(`target ${target.key} isPrivate must be a boolean or null`);
+    const where = `target ${target.key}`;
+    if (!['ok', 'unavailable'].includes(target.status)) throw malformed(`${where} has an unknown status`);
+    if (![0, 1].includes(target.testsConsumed)) throw malformed(`${where} testsConsumed must be 0 or 1`);
+    if (![true, false, null].includes(target.isPrivate)) throw malformed(`${where} isPrivate must be a boolean or null`);
+    if (!Array.isArray(target.findings)) throw malformed(`${where} findings must be an array`);
     const base = { key: target.key, status: target.status, testsConsumed: target.testsConsumed, isPrivate: target.isPrivate };
     if (target.status === 'unavailable') {
-      if (!plain(target.unavailable) || !TARGET_UNAVAILABLE_REASONS.includes(target.unavailable.reason)) throw malformed(`target ${target.key} unavailable needs a known reason`);
-      return { ...base, unavailable: { reason: target.unavailable.reason, detail: typeof target.unavailable.detail === 'string' ? target.unavailable.detail.slice(0, 2048) : '' }, findings: [] };
+      if (!plain(target.unavailable) || !TARGET_UNAVAILABLE_REASONS.includes(target.unavailable.reason) || typeof target.unavailable.detail !== 'string')
+        throw malformed(`${where} unavailable needs a known reason and a detail`);
+      if (target.findings.length) throw malformed(`${where} is unavailable but reports findings`);
+      return { ...base, unavailable: { reason: target.unavailable.reason, detail: target.unavailable.detail.slice(0, 2048) }, findings: [] };
     }
-    if (!Array.isArray(target.findings)) throw malformed(`target ${target.key} findings must be an array`);
+    if (target.unavailable !== null) throw malformed(`${where} is ok, so unavailable must be null`);
     return { ...base, unavailable: null, findings: target.findings.map((finding, index) => {
-      const where = `target ${target.key} finding ${index}`;
-      if (!plain(finding)) throw malformed(`${where} is not an object`);
-      for (const field of ['vulnId', 'package', 'version']) if (typeof finding[field] !== 'string' || !finding[field]) throw malformed(`${where} ${field} must be a non-empty string`);
-      if (!SEVERITY_LEVELS.includes(finding.severity)) throw malformed(`${where} has an unknown severity`);
-      if (finding.branchIgnore !== null && finding.branchIgnore !== undefined && !plain(finding.branchIgnore)) throw malformed(`${where} branchIgnore must be null or an object`);
+      const at = `${where} finding ${index}`;
+      if (!plain(finding)) throw malformed(`${at} is not an object`);
+      for (const field of ['vulnId', 'package', 'version']) if (!nonEmpty(finding[field])) throw malformed(`${at} ${field} must be a non-empty string`);
+      if (!SEVERITY_LEVELS.includes(finding.severity)) throw malformed(`${at} severity must be one of ${SEVERITY_LEVELS.join(', ')}`);
+      for (const field of ['dev', 'direct']) if (typeof finding[field] !== 'boolean') throw malformed(`${at} ${field} must be a boolean`);
+      if (!stringOrNull(finding.title)) throw malformed(`${at} title must be a string or null`);
+      if (!(finding.cvss === null || typeof finding.cvss === 'number' && Number.isFinite(finding.cvss))) throw malformed(`${at} cvss must be a number or null`);
+      if (!Array.isArray(finding.fixedIn) || !finding.fixedIn.every(item => typeof item === 'string')) throw malformed(`${at} fixedIn must be an array of strings`);
+      if (!Array.isArray(finding.paths) || !finding.paths.every(path => Array.isArray(path) && path.every(step => typeof step === 'string'))) throw malformed(`${at} paths must be arrays of strings`);
+      if (!Array.isArray(finding.upgradeAdvice)) throw malformed(`${at} upgradeAdvice must be an array`);
+      const ignore = finding.branchIgnore;
+      if (!(ignore === null || plain(ignore) && stringOrNull(ignore.reason) && stringOrNull(ignore.expires) && nonEmpty(ignore.path)))
+        throw malformed(`${at} branchIgnore must be null or {reason, expires, path}`);
       return { vulnId: finding.vulnId, package: finding.package, version: finding.version, severity: finding.severity,
-        title: typeof finding.title === 'string' ? finding.title.slice(0, 512) : null,
-        dev: typeof finding.dev === 'boolean' ? finding.dev : null, direct: typeof finding.direct === 'boolean' ? finding.direct : null,
-        cvss: typeof finding.cvss === 'number' && Number.isFinite(finding.cvss) ? finding.cvss : null,
-        fixedIn: Array.isArray(finding.fixedIn) ? finding.fixedIn.filter(item => typeof item === 'string').slice(0, 32) : [],
-        branchIgnore: plain(finding.branchIgnore) ? { reason: typeof finding.branchIgnore.reason === 'string' ? finding.branchIgnore.reason.slice(0, 2048) : null,
-          expires: typeof finding.branchIgnore.expires === 'string' ? finding.branchIgnore.expires : null } : null };
+        title: finding.title === null ? null : finding.title.slice(0, 512), dev: finding.dev, direct: finding.direct, cvss: finding.cvss,
+        fixedIn: finding.fixedIn.slice(0, 32),
+        branchIgnore: ignore ? { reason: ignore.reason === null ? null : ignore.reason.slice(0, 2048), expires: ignore.expires } : null };
     }) };
   });
-  return { tool, scanner, targets };
+  return { tool: { name: value.tool.name, version: value.tool.version }, scanner: { name: value.scanner.name, version: value.scanner.version }, targets };
 }
 // Strict numeric x.y.z comparison; a prerelease of the minimum is older.
 export function parseVersion(text) {
@@ -500,7 +521,8 @@ export async function executeDependencyScan(core, state, candidate, { configurat
     declarations: (plan?.repositories ?? []).map(item => ({ repository: item.alias, path: DECLARATION_PATH, commit: item.base, oid: item.declarationOid,
       scanner: item.declaration?.scanner ?? null, devDependencies: item.declaration?.devDependencies ?? null, reason: item.declaration?.reason ?? null,
       branchDeclarationChanged: item.branchDeclarationChanged })),
-    manifests: (plan?.manifests ?? []).map(item => ({ repository: item.repository, manifest: item.manifest, newOnBranch: !item.base, includeDev: item.includeDev,
+    manifests: (plan?.manifests ?? []).map(item => ({ repository: item.repository, manifest: item.manifest, newOnBranch: !item.base && !item.baseUnscannable,
+      baseUnscannable: item.baseUnscannable ?? null, includeDev: item.includeDev,
       baseLockfile: item.base?.lockfile ?? null, headLockfile: item.head.lockfile })),
     skipped: plan?.skipped ?? [], unsupported: plan?.unsupported ?? [],
     tool: versions?.tool ?? null, scanner: versions?.scanner ?? null, reuseKey: key, forceRescan: Boolean(forceRescan),
@@ -612,9 +634,10 @@ export function compactDependencyScan(record) {
     declarations: (record.declarations ?? []).filter(item => item.scanner !== 'snyk' || item.devDependencies === false || item.branchDeclarationChanged)
       .map(item => ({ repository: item.repository, scanner: item.scanner, devDependencies: item.devDependencies, reason: item.reason, branchDeclarationChanged: Boolean(item.branchDeclarationChanged) })),
     manifests: (record.manifests ?? []).map(item => item.manifest),
+    unscannableBases: (record.manifests ?? []).filter(item => item.baseUnscannable).map(item => ({ manifest: item.manifest, reason: item.baseUnscannable })),
     scannedAt: record.scannedAt ?? null,
     reusedFrom: record.reusedFrom ? { result: record.reusedFrom.result.hash, scannedAt: record.reusedFrom.scannedAt, reusedAt: record.reusedFrom.reusedAt } : null,
-    tool: record.tool?.version ?? null, scanner: record.scanner ? `${record.scanner.name} ${record.scanner.version}` : null,
+    tool: record.tool?.version ?? null, scanner: record.scanner ? `${record.scanner.name} ${record.scanner.version ?? '(version unknown)'}` : null,
     testsConsumed: record.testsConsumed ?? 0,
     targets: (record.targets ?? []).length, privateTargets: (record.targets ?? []).filter(item => item.isPrivate === true).length,
     unknownPrivacyTargets: (record.targets ?? []).filter(item => item.isPrivate === null || item.isPrivate === undefined).length,
@@ -652,6 +675,8 @@ export function dependencyScanLines(report, escape = value => String(value ?? ''
     lines.push(`- **Scanned:** ${scan.reusedFrom ? `reused scan \`${scan.reusedFrom.result}\` from ${scan.reusedFrom.scannedAt} (reused at ${scan.reusedFrom.reusedAt})` : scan.scannedAt ?? 'not scanned'}; vulnicide ${escape(scan.tool ?? 'unknown')}, ${escape(scan.scanner ?? 'scanner unknown')}`,
       `- **Tests consumed:** ${scan.testsConsumed} (${scan.targets} target${scan.targets === 1 ? '' : 's'}, ${scan.privateTargets} private${scan.unknownPrivacyTargets ? `, ${scan.unknownPrivacyTargets} unknown` : ''})`);
     if (scan.manifests.length) lines.push(`- **Manifests:** ${scan.manifests.map(item => `\`${escape(item)}\``).join(', ')}`);
+    for (const item of scan.unscannableBases ?? []) lines.push(`- **Base not scanned (\`${escape(item.manifest)}\`):** ${item.reason === 'no-lockfile'
+      ? 'base had no lockfile' : 'base manifest or lockfile is not a regular file'}; head findings compared with an empty base`);
     lines.push('- **Introduced high/critical (blocking):**' + (scan.introduced.length ? '' : ' none'));
     for (const item of scan.introduced) lines.push(`  - ${escape(finding(item))}${item.title ? ` — ${escape(item.title)}` : ''}${item.suppressedOnBranch ? ` — **suppressed on this branch:** ${escape(item.suppressedOnBranch.reason ?? 'no reason given')} (still blocking; needs a human waiver naming \`${escape(item.id)}\`)` : ''}`);
     lines.push('- **Pre-existing high/critical (not blocking):**' + (scan.preExisting.length ? '' : ' none'));

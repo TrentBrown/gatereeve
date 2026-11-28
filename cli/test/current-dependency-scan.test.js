@@ -108,7 +108,11 @@ test('R2: the base declaration decides; a branch-only declaration has no effect;
   const devOff = await diff(t, { [DECLARATION_PATH]: '{"devDependencies":false,"reason":"Dev tools never ship"}\n' },
     { 'package.json': pkg({ lodash: '^4.0.0' }), 'package-lock.json': lock('4.17.20') });
   assert.equal(devOff.manifests[0].includeDev, false);
-  for (const body of ['{"scanner":"none"}', '{"devDependencies":false}', '{"scanner":"trivy","reason":"x"}', 'not json', '[]', '{"scanner":"snyk","extra":1}', '{"reason":""}']) {
+  for (const body of ['{"scanner":"none"}', '{"devDependencies":false}', '{"scanner":"trivy","reason":"x"}', 'not json', '[]', '{"scanner":"snyk","extra":1}', '{"reason":""}',
+    // An explicit null or wrong type never falls back to the default.
+    '{"scanner":null}', '{"devDependencies":null}', '{"reason":null}', '{"scanner":1}', '{"devDependencies":"false","reason":"x"}', '{"reason":5}',
+    // Unknown keys are rejected, so a misspelling can't silently keep the default.
+    '{"devDependecies":false,"reason":"typo"}']) {
     const bad = await diff(t, { [DECLARATION_PATH]: `${body}\n` }, { 'app.js': 'x\n' });
     assert.deepEqual(reasons(bad), ['malformed-declaration'], body);
     assert.equal(planApplicability(bad), null, body);
@@ -123,7 +127,11 @@ test('R2/R3: planning records base and head inputs, lockfile choice, policies an
   assert.deepEqual(plan.manifests.map(item => item.manifest), ['app/package.json', 'app/packages/new/package.json']);
   const [root, added] = plan.manifests;
   assert.equal(root.base.lockfile, 'package-lock.json'); assert.ok(root.basePolicy && root.headPolicy && root.basePolicy !== root.headPolicy);
-  assert.equal(added.base, null); assert.equal(added.head.lockfile, 'pnpm-lock.yaml');
+  assert.equal(added.base, null); assert.equal(added.head.lockfile, 'pnpm-lock.yaml'); assert.equal(added.baseUnscannable, null);
+  assert.equal(root.baseUnscannable, null);
+  // A base package.json with no lockfile is compared as an empty base, but it is not new.
+  const unlocked = await diff(t, { 'package.json': pkg({ lodash: '^4.0.0' }) }, { 'package-lock.json': lock('4.17.21') });
+  assert.equal(unlocked.manifests[0].base, null); assert.equal(unlocked.manifests[0].baseUnscannable, 'no-lockfile');
   const key = versions => reuseKey(plan, versions, { app: 'https://github.com/fixture/project.git' });
   const versions = { tool: { name: 'vulnicide', version: '1.3.0' }, scanner: { name: 'snyk', version: '1.1305.2' } };
   assert.equal(key(versions), key(structuredClone(versions)));
@@ -155,6 +163,29 @@ test('R3: requests are complete schemaVersion 1 values; responses are validated 
   failure({ ...ok, targets: [{ ...ok.targets[0], findings: [{ ...finding('S', 'p', 'severe') }] }] }, 'malformed-response');
   failure({ ...ok, targets: [{ ...ok.targets[0], status: 'unavailable', unavailable: { reason: 'cosmic-rays' } }] }, 'malformed-response');
   failure({ ...ok, targets: [{ ...ok.targets[0], testsConsumed: -1 }] }, 'malformed-response');
+  // Every field is pinned to the v1 contract.
+  const target = ok.targets[0], first = target.findings[0];
+  const bad = { 'testsConsumed 2': { ...target, testsConsumed: 2 }, 'testsConsumed 1.5': { ...target, testsConsumed: 1.5 }, 'testsConsumed "1"': { ...target, testsConsumed: '1' },
+    'isPrivate string': { ...target, isPrivate: 'yes' }, 'status missing': { ...target, status: undefined },
+    'ok with unavailable': { ...target, unavailable: { reason: 'network', detail: 'x' } }, 'ok without unavailable': { ...target, unavailable: undefined },
+    'unavailable with findings': { ...target, status: 'unavailable', unavailable: { reason: 'network', detail: 'x' } },
+    'unavailable without detail': { ...target, status: 'unavailable', unavailable: { reason: 'network' }, findings: [] },
+    'findings missing': { ...target, findings: undefined }, 'target not an object': 'app/package.json#base' };
+  for (const [field, value] of [['severity', null], ['severity', 'severe'], ['dev', undefined], ['direct', 'yes'], ['title', 5], ['cvss', '7.5'], ['vulnId', ''],
+    ['fixedIn', ['1.0.1', 2]], ['paths', [['a', 3]]], ['paths', undefined], ['upgradeAdvice', undefined], ['branchIgnore', undefined], ['branchIgnore', 'ignored'],
+    ['branchIgnore', { reason: 'x', expires: null }], ['branchIgnore', { reason: 3, expires: null, path: '*' }], ['branchIgnore', { reason: null, expires: 7, path: '*' }]])
+    bad[`finding ${field} ${JSON.stringify(value)}`] = { ...target, findings: [{ ...first, [field]: value }] };
+  for (const [label, value] of Object.entries(bad)) assert.throws(() => validateResponse({ ...ok, targets: [value] }, request),
+    error => error instanceof ScanUnavailable && error.scanReason === 'malformed-response', label);
+  const twoTargets = buildRequest({ ...request, targets: [...request.targets, { key: 'app/package.json#head', dir: '/tmp/t/0-head', lockfile: 'package-lock.json' }] });
+  failure({ ...ok, targets: [target, target] }, 'malformed-response');
+  assert.throws(() => validateResponse({ ...ok, targets: [target, target] }, twoTargets), /one to one/u, 'duplicate keys never stand in for a missing target');
+  // Accepted: a null scanner version (Snyk can't start; targets say why), branchIgnore with its three fields, unknown extra fields.
+  const lenient = validateResponse({ ...ok, scanner: { name: 'snyk', version: null }, extra: true,
+    targets: [{ ...target, extra: 1, findings: [{ ...first, extra: 'x', branchIgnore: { reason: null, expires: '2027-01-01T00:00:00.000Z', path: 'a > b' } }] }] }, request);
+  assert.equal(lenient.scanner.version, null);
+  assert.deepEqual(lenient.targets[0].findings[0].branchIgnore, { reason: null, expires: '2027-01-01T00:00:00.000Z' });
+  assert.equal(validateResponse({ ...ok, targets: [{ key: target.key, status: 'unavailable', unavailable: { reason: 'scanner-error', detail: 'bad output' }, testsConsumed: 1, isPrivate: null, findings: [] }] }, request).targets[0].testsConsumed, 1);
   assert.equal(supportedVersion('1.3.0'), true); assert.equal(supportedVersion('1.10.0'), true); assert.equal(supportedVersion('2.0.0'), true);
   assert.equal(supportedVersion('1.2.9'), false); assert.equal(supportedVersion('1.3.0-rc.1'), false); assert.equal(supportedVersion('garbage'), false);
   assert.equal(MIN_VULNICIDE, '1.3.0');
@@ -740,4 +771,94 @@ test('R7: a reused scan is published as reused with zero tests consumed', async 
   assert.ok(published.section.includes(`reused scan \`${fresh.ref.hash}\` from ${fresh.result.dependencyScan.scannedAt}`), published.section);
   assert.ok(published.section.includes('- **Tests consumed:** 0 (2 targets, 2 private)'), published.section);
   assert.ok(published.section.includes('- **Outcome:** PASS'));
+});
+
+// --- Round 1 review fixes ----------------------------------------------------------
+
+test('R2: an explicit null declaration field is malformed end to end, never a no-change PASS', async t => {
+  const f = await fixture(t, { files: { ...BASE, [DECLARATION_PATH]: '{"scanner":null}\n' } });
+  const calls = stub(f);
+  const head = await branchWith(f, 'topic-plain', { 'app.js': 'export const answer = 42;\n' });
+  await candidate(f, 'SLICE', head);
+  const { result } = await scan(f, 'scan-null');
+  assert.equal(calls.length, 0);
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.applicability, null);
+  assert.deepEqual(result.dependencyScan.unavailable.map(item => item.reason), ['malformed-declaration']);
+});
+
+test('R4: a base package.json without a lockfile is recorded as unscannable, not new on the branch', async t => {
+  const f = await fixture(t, { files: { 'package.json': pkg({ lodash: '^4.0.0' }) } });
+  const calls = stub(f, { findings: { 'app/package.json#head': [finding('SNYK-OLDER', 'lodash', 'high')] } });
+  const head = await branchWith(f, 'topic-lock', { 'package-lock.json': lock('4.17.21') });
+  await candidate(f, 'SLICE', head);
+  const { ref, result } = await scan(f, 'scan-unlocked-base');
+  assert.deepEqual(scans(calls)[0].request.targets.map(item => item.key), ['app/package.json#head']);
+  assert.deepEqual(result.dependencyScan.manifests.map(item => [item.newOnBranch, item.baseUnscannable]), [[false, 'no-lockfile']]);
+  assert.equal(result.outcome, 'FAIL', 'compared with an empty base, a head high finding is introduced');
+  const lines = dependencyScanLines({ ref, scan: compactDependencyScan(result.dependencyScan) });
+  assert.ok(lines.includes('- **Base not scanned (`app/package.json`):** base had no lockfile; head findings compared with an empty base'), lines.join('\n'));
+});
+
+// Commit `files` on `branch` starting from `from`, publish it, and return the SHA.
+async function commitOn(f, branch, from, files) {
+  await git(f.repo, ['checkout', '-q', '-B', branch, from]);
+  for (const [path, body] of Object.entries(files)) {
+    if (body === null) { await git(f.repo, ['rm', '-q', path]); continue; }
+    await mkdir(dirname(join(f.repo, path)), { recursive: true }); await writeFile(join(f.repo, path), body);
+  }
+  await git(f.repo, ['add', '-A']); await git(f.repo, ['commit', '-q', '--allow-empty', '-m', `${branch}`]);
+  await git(f.repo, ['push', '-q', '--force', 'origin', `HEAD:refs/heads/${branch}`]);
+  return (await git(f.repo, ['rev-parse', 'HEAD'])).trim();
+}
+async function pinned(f, base, head, operationId) {
+  const target = (await git(f.repo, ['ls-remote', 'origin', `refs/heads/${f.integration}`])).split(/\s/u)[0];
+  return f.request('candidate.prepare', { repositories: [{ alias: 'app', base, head, target }], scope: 'SLICE', criteria: f.criteria }, operationId);
+}
+
+test('R6: each reuse-key input alone forces a fresh scan within the window', async t => {
+  const HEAD = { 'package.json': pkg({ lodash: '^4.0.0', left: '^1.0.0' }), 'package-lock.json': lock('4.17.21') };
+  const { f, head } = await dependencyChange(t);
+  const clock = Date.now();
+  f.core.runtime.dependencyScanClock = () => clock; // Every scan is inside the 24 h window.
+  stub(f);
+  const baseline = await scan(f, 'scan-baseline');
+  assert.equal(baseline.result.dependencyScan.reusedFrom, null);
+  const reused = async operationId => { const calls = stub(f); const done = await scan(f, operationId); return { calls: scans(calls), done }; };
+  assert.equal((await reused('scan-same')).calls.length, 0, 'unchanged inputs reuse the baseline');
+  const fresh = async (label, extra = () => {}) => {
+    const { calls, done } = await reused(`scan-${label}`);
+    assert.equal(calls.length, 1, `${label} must scan again`);
+    assert.equal(done.result.dependencyScan.reusedFrom, null, label);
+    assert.notEqual(done.result.dependencyScan.reuseKey, baseline.result.dependencyScan.reuseKey, label);
+    await extra(calls[0], done);
+    return done;
+  };
+  // The head package.json's dependency fields only (same lockfile).
+  const edited = await commitOn(f, 'topic-deps', head, { 'package.json': pkg({ lodash: '^4.0.0', left: '^1.0.1' }) });
+  await pinned(f, f.base, edited, 'candidate-package-json');
+  await fresh('package-json');
+  // A new base whose lockfile differs, with byte-identical head inputs.
+  const lockBase = await commitOn(f, 'base-lockfile', f.base, { 'package-lock.json': lock('4.17.19') });
+  const lockHead = await commitOn(f, 'topic-base-lockfile', lockBase, HEAD);
+  await pinned(f, lockBase, lockHead, 'candidate-base-lockfile');
+  await fresh('base-lockfile');
+  // Only the base .snyk changes; the head .snyk keeps its original bytes.
+  const policyBase = await commitOn(f, 'base-policy', f.base, { '.snyk': 'version: v1.25.0\nignore: {base-changed: true}\n' });
+  const policyHead = await commitOn(f, 'topic-base-policy', policyBase, { ...HEAD, '.snyk': BASE['.snyk'] });
+  await pinned(f, policyBase, policyHead, 'candidate-base-policy');
+  await fresh('base-policy', call => assert.match(call.policies.policyPath, /base-changed/u));
+  // Only the base declaration's devDependencies (includeDev).
+  const devBase = await commitOn(f, 'base-dev', f.base, { [DECLARATION_PATH]: '{"devDependencies":false,"reason":"Dev tools never ship"}\n' });
+  const devHead = await commitOn(f, 'topic-base-dev', devBase, HEAD);
+  await pinned(f, devBase, devHead, 'candidate-base-dev');
+  await fresh('include-dev', call => assert.equal(call.request.includeDev, false));
+  // Only the remote URL, on the original candidate.
+  await git(f.repo, ['checkout', '-q', '-B', 'topic-original', head]);
+  await pinned(f, f.base, head, 'candidate-original');
+  assert.equal((await reused('scan-original-again')).calls.length, 0, 'the original inputs still reuse the baseline');
+  const bare = join(f.root, 'host.git');
+  await git(f.repo, ['config', `url.${bare}.insteadOf`, 'https://github.com/fixture/renamed.git', '--add']);
+  await git(f.repo, ['config', 'remote.origin.url', 'https://github.com/fixture/renamed.git']);
+  await fresh('remote-url', call => assert.equal(call.request.remoteRepoUrl, 'https://github.com/fixture/renamed.git'));
 });
