@@ -187,3 +187,44 @@ Mac, run through `gate.execute ["dependency-scan"]` on a fixture repository
   blocking, on branches that touch that manifest.
 - Live Snyk tests consumed in total: 7 (two FAIL, two first-control, two
   PASS, one exemption probe).
+
+## 2026-11-27 - Boundary review round 1 fixes (agent decision, mandated)
+
+- **codex/review-01, declaration types.** Only an absent field takes its
+  default. An explicit `null`, or any wrong type, for `scanner`,
+  `devDependencies` or `reason` is malformed, which makes the gate
+  UNAVAILABLE. **Unknown keys: rejected**, not ignored. A misspelt field such
+  as `devDependecies` would otherwise fall back to the default silently, and
+  the base-read declaration exists to stop the scan being narrowed by accident.
+- **codex/review-02, response contract.** `validateResponse` now pins every v1
+  field. Checked against vulnicide 1.3.0's `src/commands/gate.js`:
+  - `testsConsumed` must be 0 or 1. vulnicide can report 1 on an unavailable
+    `scanner-error` target, so that is allowed.
+  - `status` is an enum; `isPrivate` is a boolean or null.
+  - `unavailable` is null on an ok target. On an unavailable target it must be
+    `{reason, detail}` with a known reason, and `findings` must be empty.
+  - Each finding has typed `vulnId`, `package`, `version`, `severity` (enum,
+    so null is rejected), `dev`, `direct`, `title`, `cvss`, `fixedIn`, `paths`
+    and `upgradeAdvice`, plus a `branchIgnore` that is null or
+    `{reason, expires, path}`.
+  - Targets must match the request keys one to one.
+  - `scanner.version` may be null: vulnicide writes null when Snyk can't
+    start, and its targets then report `not-installed`. Rejecting that would
+    have hidden the real reason.
+  - Fields the contract doesn't define are ignored, never interpreted. A
+    breaking change needs a new schemaVersion.
+- **codex/review-08, base without a lockfile.** It is still compared as an
+  empty base. The record now says `newOnBranch: false` and
+  `baseUnscannable: "no-lockfile"` (or `"not-regular-file"`), and the
+  summaries add "base had no lockfile; head findings compared with an empty
+  base". The reuse key is unchanged.
+- **codex/review-04/06, tests.** A CLI test shows `--force-rescan` reaches the
+  core as top-level `forceRescan` while the configuration stays the fixed
+  built-in one. End-to-end reuse tests force a fresh scan, each after a
+  single change: the head `package.json` dependency fields, a new base whose
+  lockfile differs, the base `.snyk`, the base declaration's
+  `devDependencies`, and the remote URL.
+- **claude-code/RV-1/2.** The suites that came in with the main merge
+  (`sweep-records`, `self-validation`) and the acceptance-reaching suites
+  pass unchanged. The desktop suite (`npm test --prefix apps/desktop`, after
+  `npm ci --prefix apps/desktop` as CI does) passes.
