@@ -67,3 +67,31 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** per-language init (the round 1 behaviour, which leaves later files unchecked); listing dot-paths explicitly in the `tsconfig.json` `include` (keeps CI and config scripts in scope, but `**/.*` patterns are fragile across TypeScript versions and pull in unrelated tool configs).
 - **Consequence:** a JavaScript-only project also needs `ruff` and `deptry` for the configured python plugin, or the check is UNAVAILABLE. Init's follow-up message and the doctor name the installs.
 - **Reversibility:** high; the scope is governed configuration a project can widen with an approval.
+
+## S9 — How the core models the code-health requirement
+
+- **Answered by:** agent (mandated autonomy, 2026-11-28)
+- **Decision:**
+  - `code-health` is an optional runner gate that runs started under policy `code-health/1` carry by default. Only a human decision removes it, either at `run.start` or with `opt-out-code-health`, bound to a run-derived subject so an opt-out can't be replayed into another run.
+  - The core builds the wrapper command itself and ignores the agent's command, args and `ciCheck`.
+  - The receipt is excluded from the tests' Verification outcome, so a code-health FAIL is judged by its own requirement, which a human can waive per candidate, rather than failing the test evidence.
+  - Every candidate repository needs its own passing receipt (S3-1).
+  - Receipts are recognized by command shape, not by an installation's absolute path, so the CLI, the plugin and the desktop app accept each other's receipts (S3-3).
+  - Code-health receipts are not durable command-coverage obligations, because their command carries the recorded approvals (CH-S3R1-02).
+  - In CI qualification, a consumed code-health receipt is covered by a passing same-repository code-health receipt on the identical tree, or excused by the human code-health waiver (S3-2, AC5).
+  - A Verification whose code-health receipt didn't pass is never reused (CH-S3R1-03).
+- **Alternatives:** make code-health a required core gate (no human opt-out path within the existing gate model); count the receipt in the Verification outcome (a waived code-health regression would then also need a Verification waiver); key receipts by the exact absolute wrapper path (breaks consumers in other installations).
+- **Reversibility:** medium; the contract is in PROTOCOL.md.
+
+## S10 — R12 is assessed whole in S4
+
+- **Answered by:** agent (mandated autonomy, 2026-11-28)
+- **Decision:** R12 covers docs and mirrors for the whole feature, including the AC9 `USER-GUIDE.md` section and the workflow-doctor skill. Both describe the S4 doctor (`gatereeve code-health doctor`, `workflow-doctor --repository`), so S3 can't satisfy R12 by itself. The S3 candidate selects R5–R8. S3's PROTOCOL.md, pr-boundary, CLI-help, metrics and desktop-mirror changes are reviewed as part of the S3 diff, and R12 is assessed in full at S4, which already selects it.
+- **Alternatives:** move the guide into S3 (documents a command S3 doesn't ship); amend the spec to split R12.
+- **Reversibility:** high.
+
+## S11 — Fixing the libuv SIGABRT is in scope
+
+- **Answered by:** human (Trent, 2026-11-28: "I'd like to try to fix this as part of this feature work so it's behind us")
+- **Decision:** the intermittent `current-core` SIGABRT (S7) is fixed within this feature as its own slice, `tb-code-health-step-05-libuv-abort`. The work runs in a separate T3 thread and comes back through the normal slice review. No host-level workarounds (no `kernel.io_uring_disabled`): they would be needed on every Linux machine. Upstream libuv treats the abort as intentional when an application closes a descriptor libuv still owns (libuv #5129), so the fix is expected in GateReeve code or tests, or an upstream Node report if the cause is in Node core.
+- **Reversibility:** n/a.

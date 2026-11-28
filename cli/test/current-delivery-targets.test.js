@@ -16,6 +16,7 @@ import { externalBlocker } from '../../plugin-src/shared/resources/protocol/curr
 import { SUMMARY_START, SUMMARY_END, renderSummary, withSummary, publishedSection } from '../../plugin-src/shared/resources/protocol/current/publication.js';
 import { failureResult } from '../../plugin-src/shared/resources/protocol/result.js';
 import { sha256Digest } from '../../plugin-src/shared/resources/protocol/agent-workflow.js';
+import { CODE_HEALTH_OPT_OUT } from './helpers/lightweight-fixture.js';
 
 const test = isolatedTests(import.meta.url);
 const human = { kind: 'human-confirmed', instruction: 'Merge #12 into main.', context: 'test user conversation' };
@@ -50,7 +51,7 @@ async function fixture(t, { rigor = 'full', integration = 'feature-int', release
   const core = await CurrentCore.at(context);
   const request = (operation, input = {}, operationId) => core.execute({ operation, input, operationId });
   await request('run.start', { runId: 'run-one', implementers: ['implementer-one'],
-    ...(rigor === 'light' ? { rigor: { value: 'light', authority: { ...human, instruction: 'Light for this one.' }, reason: 'Small change' } } : {}) }, 'start');
+    ...(rigor === 'light' ? { rigor: { value: 'light', authority: { ...human, instruction: 'Light for this one.' }, reason: 'Small change' } } : {}), codeHealth: CODE_HEALTH_OPT_OUT }, 'start');
   if (rigor === 'light') {
     await request('human.decide', { kind: 'authorize-implementation', subject: (await core.commitments()).subject, authority: { ...human, instruction: 'The brief looks right.' }, reason: 'Confirmed brief', consequences: 'May implement' }, 'authorize');
   } else {

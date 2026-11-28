@@ -31,6 +31,7 @@ import { isDelegated, isAutonomous, isGoal, hasRunAuthority, requireProtection, 
 import { sourcePreparation, ensurePins, releasePins } from './source-retention.js';
 import { cleanupViews, viewStatus } from './source-views.js';
 import { prepareWorkspace, workspaceInstruction, WORKSPACE_PREPARED } from './workspace.js';
+import { CODE_HEALTH, isWrapperReceipt, startCodeHealth, projectCodeHealth, bindCodeHealthDecision, codeHealthStatus, consumedCodeHealth } from './code-health.js';
 
 const LIVE_PROOFS = Symbol('qualified live proof inputs');
 const RETAINED_CLOSURE = Symbol('retained bytes verified in this observation');
@@ -86,7 +87,9 @@ export function project(events) {
   requireThat(events[0]?.type === 'STARTED', 'Current run is not initialized');
   const first = events[0].payload;
   const state = { contract: CONTRACT, runId: events[0].runId, featureId: first.featureId,
-    phase: 'DESIGNING', implementers: first.implementers, optionalGates: first.optionalGates,
+    phase: 'DESIGNING', implementers: first.implementers, optionalGates: [...first.optionalGates],
+    // Runs started before code-health/1 carry no record and no requirement.
+    codeHealth: first.codeHealth ? { ...first.codeHealth, approvals: [] } : null,
     decisions: [], pendingDecisions: [], validationFailures: [], results: [], jobs: {}, actions: {}, expectations: {}, candidate: null, specValidation: null, integrated: null, integrations: {},
     sourcePreparations: [], sourcePreparationStatus: {}, sourceCleanup: null, ready: false, paused: false, eventCount: events.length,
     externalBlockers: [], externalBlocker: null, park: null, goalReady: null, interviewPin: null, tripwires: null, tripwireHistory: [], planningReviews: [], handBack: null, delegationBlocked: null,
@@ -111,6 +114,7 @@ export function project(events) {
           && state.dials.rigor.value === 'light' && latestImplementation(state) && latestImplementation(state).subject !== value.subject))) resetRounds(state, event.hash);
         if (value.kind === 'review-rounds') recordRoundDecision(state, value, event.hash);
         state.decisions.push({ ...value, event: event.hash });
+        projectCodeHealth(state, value, event.hash);
         if (value.interview?.hash && ['approve-design', 'amend'].includes(value.kind)) state.interviewPin = value.interview;
         // A hand-back stops for the human until a human decision is observed.
         if (value.authority?.kind === 'human-confirmed') state.handBack = null;
@@ -219,11 +223,14 @@ export function validateStart(input) {
   if (input.runId !== undefined) identifier(input.runId, 'run');
   requireThat(Array.isArray(input.implementers) && input.implementers.length > 0, 'Identify the implementing contexts');
   input.implementers.forEach(value => text(value, 'Implementer context'));
-  const optionalGates = input.optionalGates ?? [];
-  requireThat(Array.isArray(optionalGates) && optionalGates.every(id => gate(id).optional), 'Only optional gates may be selected');
+  const requested = input.optionalGates ?? [];
+  requireThat(Array.isArray(requested) && requested.every(id => gate(id).optional), 'Only optional gates may be selected');
+  requireThat(!requested.includes(CODE_HEALTH), 'code-health is on by default; opt out with codeHealth: {optOut: true, authority}');
+  const codeHealth = startCodeHealth(input.codeHealth);
+  const optionalGates = [...requested, ...(codeHealth.enabled ? [CODE_HEALTH] : [])];
   const dials = Object.fromEntries(Object.keys(DIALS).map(dial => [dial, startDial(dial, input[dial])]));
   workspaceInstruction(input.workspace);
-  return { optionalGates, dials };
+  return { optionalGates, dials, codeHealth: codeHealth.record };
 }
 export class CurrentCore {
   constructor(context, store, runtime = {}) {
@@ -250,7 +257,7 @@ export class CurrentCore {
     return { state, events };
   }
   async start(input, operation, replacement = null, { workspace = false, workspaceOperation = 'run.start' } = {}) {
-    const { optionalGates, dials } = validateStart(input);
+    const { optionalGates, dials, codeHealth } = validateStart(input);
     identifier(input.runId, 'run');
     const active = replacement ? null : await this.store.active();
     requireThat(!active || active.runId === input.runId, 'A current run already exists; resume that run');
@@ -266,7 +273,7 @@ export class CurrentCore {
       const recorded = prepared?.record ? await this.retainWorkspace(prepared) : null;
       // No legacy files are read or overwritten. STARTED is durable before activation.
       await this.store.append(input.runId, 0, 'STARTED', { featureId: this.context.featureId,
-        implementers: [...new Set(input.implementers)], optionalGates: [...new Set(optionalGates)], dials, ...(replacement ? { priorActive: await this.store.put(replacement.bytes) } : {}),
+        implementers: [...new Set(input.implementers)], optionalGates: [...new Set(optionalGates)], dials, codeHealth, ...(replacement ? { priorActive: await this.store.put(replacement.bytes) } : {}),
         ...(recorded ? { workspace: recorded } : {}) }, operation);
     } catch (error) { await prepared?.rollback?.(); throw error; }
     if (replacement) await this.store.supersedeActive(input.runId, replacement);
@@ -462,7 +469,9 @@ export class CurrentCore {
     // amendment. Whatever authority approves it, delegation hands back (AC5);
     // the delegated-evaluator path is refused below, a human one is recorded.
     let scopeHandBack = false;
-    if (value.kind === 'approve-design') {
+    if (['opt-out-code-health', 'approve-code-health-config'].includes(value.kind)) {
+      value = bindCodeHealthDecision(state, value);
+    } else if (value.kind === 'approve-design') {
       requireThat(['DESIGNING', 'SPECIFYING', 'PLANNING'].includes(state.phase), 'Use an amendment to change approved delivery requirements');
       const doc = await this.store.capture('design.md');
       requireThat(doc.hash === value.subject, 'Design approval does not match current bytes');
@@ -698,7 +707,10 @@ export class CurrentCore {
       // Only executed checks establish durable coverage obligations. Malformed or
       // unstarted declarations retain diagnostics but cannot poison future coverage.
       let execution; try { execution = result.runner ? await this.store.json(result.runner) : null; } catch { continue; }
-      const checks = (execution?.receipts ?? []).filter(check => candidate.repositories.some(repo => repo.alias === check.repository));
+      // A code-health receipt is proven by the code-health requirement on the
+      // current candidate; its command carries the recorded approvals, so it
+      // is no durable command obligation for later candidates (CH-S3R1-02).
+      const checks = (execution?.receipts ?? []).filter(check => check.purpose !== CODE_HEALTH && candidate.repositories.some(repo => repo.alias === check.repository));
       const ids = checks.map(checkIdentity);
       // Completed checks establish coverage obligations, not mere job launches.
       for (const id of ids) required.add(id);
@@ -892,7 +904,10 @@ export class CurrentCore {
       const runner = result.runner ? await this.store.json(result.runner) : null;
       requireThat(Array.isArray(inputs.configuration.checks) && (inputs.configuration.checks.length > 0 || runner?.validation?.kind === 'ci')
         && runner?.receipts?.length === inputs.configuration.checks.length
-        && runner.receipts.every((item, index) => item.outcome === 'PASS' && item.exitCode === 0
+        && runner.receipts.every((item, index) => inputs.configuration.checks[index].purpose === CODE_HEALTH
+          // The core built this command (code-health.js); its own gate judges the outcome.
+          ? isWrapperReceipt(item) && item.repository === inputs.configuration.checks[index].repository
+          : item.outcome === 'PASS' && item.exitCode === 0
           && identity({ repository: item.repository, command: item.command, args: item.args })
             === identity({ repository: inputs.configuration.checks[index].repository, command: inputs.configuration.checks[index].command, args: inputs.configuration.checks[index].args })),
         'Passing runner proof requires every declared check and actual successful receipts');
@@ -1122,6 +1137,14 @@ export class CurrentCore {
           break;
         } catch (failure) { error = failure.message; }
       }
+      // Spec AC3/AC5: the code-health outcome is the receipt in the accepted Verification.
+      if (candidate && definition.id === CODE_HEALTH) {
+        const verification = outcomes.find(item => item.id === 'verification');
+        const health = await consumedCodeHealth(this.store, verification?.result ? [verification.result] : [], candidate.repositories.map(repo => repo.alias));
+        accepted = { outcome: health.outcome, summary: health.summary };
+        acceptedRef = verification?.result ?? null;
+        error = null;
+      }
       let waiver = null;
       if (candidate && state.decisions.some(item => decisionHas(item, 'waive') && item.gates.includes(definition.id))) {
         try { waiver = waiverFor(state, definition.id, state.candidate?.hash, contentIdentity(candidate),
@@ -1300,6 +1323,7 @@ export class CurrentCore {
           : await standingValidity(this, state, grant, candidate, null, { allowIntegratedTargets: true })),
     })));
     return { ...state, temporaryViews: await viewStatus(this.store), commitments, standingAuthorizations, delegation: delegationStatus(this, state),
+      codeHealth: codeHealthStatus(state),
       rounds: roundStatus(state, { light: lightRun(state), goal: isGoal(state) }), historyGaps: await this.historyGaps(state, memo), obligations: GATES.filter(item => !item.supplemental && (!item.optional || state.optionalGates.includes(item.id))),
       enforcement: ENFORCEMENT, ...await (async () => { const milestones = await Promise.all(MILESTONES.map(name => this.check(name, null, memo)));
         return { milestones, goal: goalStatus(state, milestones, isGoal(state) ? await agentDecisions(this.context.featureHome) : []) }; })() };

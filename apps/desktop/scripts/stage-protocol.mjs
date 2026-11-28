@@ -17,6 +17,7 @@ await stageProtocolResources({
     'release',
     'storage',
     'performance',
+    'code-health',
     ...(await helperTree(resolve(desktopRoot, '../../plugin-src/shared/resources/scripts'))).map(([path]) => `scripts/${path}`),
   ],
 });

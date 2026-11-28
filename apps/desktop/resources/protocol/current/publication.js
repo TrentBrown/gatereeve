@@ -6,6 +6,7 @@ import { boundaryReviews } from './boundary-review.js';
 import { currentAdjudication } from './autonomous.js';
 import { finalHandoff, requireFinalHandoff } from './final-handoff.js';
 import { agentDecisions } from './goal.js';
+import { codeHealthStatus } from './code-health.js';
 
 // The independent review summary is published into a delimited section of the
 // PR description (spec AC6/R9). The section is rendered deterministically from
@@ -134,6 +135,13 @@ export function withDecisions(section, decisions) {
   for (const entry of decisions) lines.push(`- \`${inline(entry.file)}\` ${inline(entry.heading)}`);
   return section.replace(SUMMARY_END, () => `${lines.join('\n')}\n${SUMMARY_END}`);
 }
+// Spec AC4: an opted-out run says so where the human reviews the PR.
+export function withCodeHealth(section, status) {
+  if (!status?.policy || status.required) return section;
+  const by = status.optOut?.authority?.instruction ? ` — human instruction: "${inline(status.optOut.authority.instruction)}"` : '';
+  const line = `\n- **Code health:** opted out for this run by a human decision (${status.optOut?.at ?? 'unknown'})${by}; the code-health check was not required.`;
+  return section.replace(SUMMARY_END, () => `${line}\n${SUMMARY_END}`);
+}
 export function publishedSection(body) {
   const text = normalize(body);
   if (!occurrences(text, SUMMARY_START) && !occurrences(text, SUMMARY_END)) return null;
@@ -161,7 +169,7 @@ async function reviewTarget(core, input) {
   requireThat(review, 'No current independent review result for this candidate head; run the review gate on the current candidate before publishing or requesting merge authorization');
   const decisions = state.dials.autonomy.value === 'goal' ? await agentDecisions(core.context.featureHome) : null;
   return { state, candidate, pin, repository, ownerRepo, review, number: input.number,
-    section: withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions) };
+    section: withCodeHealth(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), codeHealthStatus(state)) };
 }
 async function readPullRequest(core, path, ownerRepo, number) {
   const run = core.runtime.gh ?? gh;

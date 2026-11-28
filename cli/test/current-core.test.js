@@ -10,6 +10,7 @@ import { CurrentCore } from '../../plugin-src/shared/resources/protocol/current/
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { git, contentIdentity } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { selection, pairedAdapters } from './helpers/paired-review-fixture.js';
+import { CODE_HEALTH_OPT_OUT } from './helpers/lightweight-fixture.js';
 
 const test = isolatedTests(import.meta.url);
 const corruptFirst = f => database(f.home,true,db=>db.prepare("UPDATE events SET body='{}' WHERE run_id='run-one' AND sequence=1").run());
@@ -39,7 +40,7 @@ async function fixture(t, { nested = true, optionalGates = [] } = {}) {
   const context = { featureId: 'feature', featureHome: home, workspaceRoot: root, repositories: [{ alias: 'app', path: repo, featureBaseSha: head }] };
   const core = await CurrentCore.at(context);
   const request = (operation, input = {}, operationId) => core.execute({ operation, input, operationId });
-  await request('run.start', { runId: 'run-one', implementers: ['implementer-one'], optionalGates }, 'start-one');
+  await request('run.start', { runId: 'run-one', implementers: ['implementer-one'], optionalGates, codeHealth: CODE_HEALTH_OPT_OUT }, 'start-one');
   return { root, repo, home, head, context, core, request };
 }
 async function authorize(f) {
@@ -99,7 +100,7 @@ test('repeat operations return original passage; conflicting reuse and concurren
 test('interrupted startup reconciles durable run before activating it', async t => {
   const f = await fixture(t);
   await database(f.home,true,db=>db.prepare("DELETE FROM metadata WHERE key='active'").run());
-  await f.request('run.start', {runId:'run-one',implementers:['implementer-one'],optionalGates:[]}, 'start-one');
+  await f.request('run.start', {runId:'run-one',implementers:['implementer-one'],optionalGates:[],codeHealth:CODE_HEALTH_OPT_OUT}, 'start-one');
   assert.equal((await f.request('status')).runId,'run-one');
   assert.deepEqual((await f.core.store.events('run-one')).map(event=>event.type),['STARTED']);
 });

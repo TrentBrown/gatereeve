@@ -88,6 +88,9 @@ export const STAGED_PYTHON_RUNTIME_PATHS = Object.freeze([
   '/resources/scripts/pattern/rules.py',
   '/resources/scripts/pattern/simple_yaml.py',
   '/resources/scripts/pattern/status.py',
+  // The code-health preset's vendored Habit Hooks sensor, copied into a
+  // project by `code-health init`; the app never executes it.
+  '/resources/code-health/preset/habit-hooks/gatereeve/sensors/ruff_s110.py',
 ]);
 
 export const STAGED_PROVIDER_PATHS = Object.freeze([
@@ -163,7 +166,7 @@ export function electronPackagerOptions(options) {
     appCategoryType: MACOS_PRODUCT.category,
     icon: options.iconPath,
     asar: {
-      unpack: '{**/node_modules/node-pty/prebuilds/**/*,**/main/providers/**/*,**/resources/scripts/**/*}',
+      unpack: '{**/node_modules/node-pty/prebuilds/**/*,**/main/providers/**/*,**/resources/scripts/**/*,**/resources/code-health/**/*}',
     },
     osxUniversal: {
       mergeASARs: true,

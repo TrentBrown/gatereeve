@@ -186,7 +186,7 @@ export function currentCommands() {
     ...(options.repair ? { repair: await readJsonFile(options.repair) } : {}),
     ...(options.prior ? { prior: await readJsonFile(options.prior) } : {}) }));
   const decide = command('decide', 'Record one concrete observed human instruction')
-    .argument('<kind>', 'approve-design, authorize-implementation, accept, waive, amend, policy-amend, authorize-merge, authorize-standing, revoke-standing, stay-light')
+    .argument('<kind>', 'approve-design, authorize-implementation, accept, waive, amend, policy-amend, authorize-merge, authorize-standing, revoke-standing, stay-light, review-rounds, approve-code-health-config, opt-out-code-health')
     .requiredOption('--subject <hash>', 'Exact document, commitment or candidate identity')
     .requiredOption('--instruction <quote>', 'Observed human instruction')
     .requiredOption('--context <text>', 'Proposal/conversation context')
