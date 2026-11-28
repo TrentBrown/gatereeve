@@ -334,9 +334,13 @@ export function blockingFindings(introduced) {
     vulnerability: { vulnId: item.vulnId, package: item.package, versions: item.versions, severity: item.severity, fixedIn: item.fixedIn },
     suppressedOnBranch: item.suppressedOnBranch }));
 }
+// The manifest directory inside its repository checkout ("." for the root).
+export const manifestDir = item => posix.dirname(item.manifest.slice(item.repository.length + 1)) || '.';
+// What an agent does after a FAIL (spec AC7): build and explain the affected
+// manifest directory, remediate the matching packet, then rerun the gate.
 export function nextSteps(introduced) {
-  const dirs = [...new Set(introduced.map(item => posix.dirname(item.manifest)))];
-  return dirs.map(dir => `Run \`vulnicide deps build\` and \`vulnicide deps explain\` in ${dir}, then remediate-vuln on the matching D-### packet, then rerun the dependency-scan gate.`);
+  const dirs = [...new Map(introduced.map(item => [`${item.repository}\u0000${manifestDir(item)}`, item])).values()];
+  return dirs.map(item => `Next step for ${item.repository} (from its repository root): run \`vulnicide deps build --target ${manifestDir(item)}\` and \`vulnicide deps explain --target ${manifestDir(item)}\`, then use the remediate-vuln skill on the matching packet, then rerun \`gate.execute ["dependency-scan"]\`.`);
 }
 export function summarize(record) {
   if (record.applicability === 'no-dependency-change') return 'PASS: no dependency manifest changed; vulnicide was not run';
@@ -596,4 +600,65 @@ export async function qualifyDependencyScan(core, state, result, inputs, candida
   }
   requireThat(runner.receipts.length === record.manifests.length && runner.receipts.every(item => fresh(item) && aliases.has(item.repository)),
     'Passing dependency-scan proof requires a successful vulnicide receipt per scanned manifest');
+}
+
+// --- Reporting ------------------------------------------------------------------
+
+// The compact record carried on the acceptance outcome row, a waiver's
+// `observed` and the published summaries. No keys, object ids or scratch paths.
+export function compactDependencyScan(record) {
+  if (!record) return null;
+  return { outcome: record.outcome, applicability: record.applicability ?? null,
+    declarations: (record.declarations ?? []).filter(item => item.scanner !== 'snyk' || item.devDependencies === false || item.branchDeclarationChanged)
+      .map(item => ({ repository: item.repository, scanner: item.scanner, devDependencies: item.devDependencies, reason: item.reason, branchDeclarationChanged: Boolean(item.branchDeclarationChanged) })),
+    manifests: (record.manifests ?? []).map(item => item.manifest),
+    scannedAt: record.scannedAt ?? null,
+    reusedFrom: record.reusedFrom ? { result: record.reusedFrom.result.hash, scannedAt: record.reusedFrom.scannedAt, reusedAt: record.reusedFrom.reusedAt } : null,
+    tool: record.tool?.version ?? null, scanner: record.scanner ? `${record.scanner.name} ${record.scanner.version}` : null,
+    testsConsumed: record.testsConsumed ?? 0,
+    targets: (record.targets ?? []).length, privateTargets: (record.targets ?? []).filter(item => item.isPrivate === true).length,
+    unknownPrivacyTargets: (record.targets ?? []).filter(item => item.isPrivate === null || item.isPrivate === undefined).length,
+    introduced: (record.introduced ?? []).map(item => ({ id: item.id, repository: item.repository, manifest: item.manifest, vulnId: item.vulnId, package: item.package,
+      versions: item.versions, severity: item.severity, title: item.title ?? null, suppressedOnBranch: item.suppressedOnBranch ?? null })),
+    preExisting: (record.preExisting ?? []).map(item => ({ manifest: item.manifest, vulnId: item.vulnId, package: item.package, versions: item.versions, severity: item.severity, status: item.status })),
+    unsupported: (record.unsupported ?? []).map(item => ({ repository: item.repository, path: item.path, ecosystem: item.ecosystem })),
+    unavailable: (record.unavailable ?? []).map(item => ({ reason: item.reason, detail: item.detail })),
+    nextSteps: record.outcome === 'FAIL' || record.introduced?.length ? nextSteps(record.introduced) : [] };
+}
+// The latest dependency-scan result that qualifies for this candidate, as the
+// acceptance check selects it. A newer non-qualifying result never hides behind an older one.
+export async function currentDependencyScan(core, state, candidate, memo = new Map()) {
+  for (const ref of [...state.results].reverse()) {
+    let raw;
+    try { raw = await core.store.json(ref); } catch { continue; }
+    if (raw.gate !== DEPENDENCY_SCAN_GATE) continue;
+    try { const result = await core.currentResult(ref, candidate, state, new Set(), memo); return { ref, result, scan: compactDependencyScan(result.dependencyScan) }; }
+    catch { /* Not current for this candidate; an older result may be. */ }
+  }
+  return null;
+}
+const APPLICABILITY = { 'no-dependency-change': 'no dependency manifest changed; vulnicide was not run', 'declined-by-repository': 'declined by the repository' };
+const finding = item => `${item.severity} \`${item.vulnId}\` in \`${item.package}@${item.versions.join(', ')}\` (\`${item.manifest}\`)`;
+// Plain lines for a summary; `escape` sanitizes every value vulnicide or a
+// repository supplied (titles, reasons, details, paths).
+export function dependencyScanLines(report, escape = value => String(value ?? '')) {
+  if (!report) return ['- **Outcome:** not run on this candidate head; acceptance requires a current dependency-scan result'];
+  const { scan, ref } = report;
+  const lines = [`- **Outcome:** ${scan.outcome}${scan.applicability ? ` (${APPLICABILITY[scan.applicability]})` : ''}`, `- **Result:** \`${ref.hash}\``];
+  for (const item of scan.declarations) lines.push(item.branchDeclarationChanged && item.scanner === 'snyk' && item.devDependencies !== false
+    ? `- **Declaration (${escape(item.repository)}):** changed on this branch only; the base declaration applies`
+    : `- **Declaration (${escape(item.repository)}):** scanner ${escape(item.scanner)}, devDependencies ${item.devDependencies} — ${escape(item.reason)}${item.branchDeclarationChanged ? ' (a branch change to it has no effect)' : ''}`);
+  if (!scan.applicability) {
+    lines.push(`- **Scanned:** ${scan.reusedFrom ? `reused scan \`${scan.reusedFrom.result}\` from ${scan.reusedFrom.scannedAt} (reused at ${scan.reusedFrom.reusedAt})` : scan.scannedAt ?? 'not scanned'}; vulnicide ${escape(scan.tool ?? 'unknown')}, ${escape(scan.scanner ?? 'scanner unknown')}`,
+      `- **Tests consumed:** ${scan.testsConsumed} (${scan.targets} target${scan.targets === 1 ? '' : 's'}, ${scan.privateTargets} private${scan.unknownPrivacyTargets ? `, ${scan.unknownPrivacyTargets} unknown` : ''})`);
+    if (scan.manifests.length) lines.push(`- **Manifests:** ${scan.manifests.map(item => `\`${escape(item)}\``).join(', ')}`);
+    lines.push('- **Introduced high/critical (blocking):**' + (scan.introduced.length ? '' : ' none'));
+    for (const item of scan.introduced) lines.push(`  - ${escape(finding(item))}${item.title ? ` — ${escape(item.title)}` : ''}${item.suppressedOnBranch ? ` — **suppressed on this branch:** ${escape(item.suppressedOnBranch.reason ?? 'no reason given')} (still blocking; needs a human waiver naming \`${escape(item.id)}\`)` : ''}`);
+    lines.push('- **Pre-existing high/critical (not blocking):**' + (scan.preExisting.length ? '' : ' none'));
+    for (const item of scan.preExisting) lines.push(`  - ${escape(finding(item))} — ${item.status === 'fixed' ? 'fixed by this branch' : 'still present'}`);
+  }
+  if (scan.unsupported.length) lines.push(`- **Unsupported manifests:** ${scan.unsupported.map(item => `\`${escape(item.repository)}/${escape(item.path)}\` (${escape(item.ecosystem)})`).join(', ')}`);
+  for (const item of scan.unavailable) lines.push(`- **Unavailable (${escape(item.reason)}):** ${escape(item.detail)}`);
+  for (const step of scan.nextSteps) lines.push(`- ${escape(step)}`);
+  return lines;
 }

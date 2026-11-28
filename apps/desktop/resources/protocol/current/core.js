@@ -26,7 +26,7 @@ import { countRound, resetRounds, closeScope, recordRoundDecision, planningScope
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
 import { parkGoal, readyRecord, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { evaluateTripwires, describeHits, hitKey } from './tripwires.js';
-import { qualifyDependencyScan, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
+import { qualifyDependencyScan, compactDependencyScan, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
 import { isDelegated, isAutonomous, isGoal, hasRunAuthority, requireProtection, guardDelegatedAction, reviewPlanning, delegatedPlanningAuthority, assertBriefScopeUnchanged, briefScopeChanged, briefScope, applyDelegation, delegationStatus, briefLines } from './delegation.js';
 
 import { sourcePreparation, ensurePins, releasePins } from './source-retention.js';
@@ -566,7 +566,8 @@ export class CurrentCore {
         value.observed = Object.fromEntries(value.gates.map(id => {
           const outcome = observed.find(item => item.id === id);
           return [id, outcome ? { outcome: outcome.outcome, reason: outcome.reason ?? null, waived: Boolean(outcome.exception),
-            ...(outcome.waivedCoverage ? { waivedCoverage: outcome.waivedCoverage } : {}) } : { outcome: null, reason: 'not assessed by this milestone check', waived: false }];
+            ...(outcome.waivedCoverage ? { waivedCoverage: outcome.waivedCoverage } : {}),
+            ...(outcome.dependencyScan ? { dependencyScan: outcome.dependencyScan } : {}) } : { outcome: null, reason: 'not assessed by this milestone check', waived: false }];
         }));
       }
       if (decisionHas(value, 'authorize-merge')) {
@@ -1140,7 +1141,8 @@ export class CurrentCore {
       }
       const satisfied = accepted?.outcome === 'PASS' || waiver || adjudication;
       if (!satisfied && !definition.supplemental) missing.push(`${definition.id}: ${accepted?.outcome ?? error ?? 'missing evidence'}`);
-      outcomes.push({ id: definition.id, required: !definition.supplemental, result: acceptedRef, ...(pair ? { reviews: pair.members.map(member => member.ref), reviewPair: pair.identity } : {}), ...(adjudication ? { adjudication } : {}), reason: accepted?.summary ?? error, outcome: accepted?.outcome ?? 'UNAVAILABLE', exception: waiver ?? null, satisfied: Boolean(satisfied), ...(definition.role === 'core' ? { administrative: accepted } : {}), ...(accepted?.provenance ? { provenance: accepted.provenance } : {}) });
+      outcomes.push({ id: definition.id, required: !definition.supplemental, result: acceptedRef, ...(pair ? { reviews: pair.members.map(member => member.ref), reviewPair: pair.identity } : {}), ...(adjudication ? { adjudication } : {}), reason: accepted?.summary ?? error, outcome: accepted?.outcome ?? 'UNAVAILABLE', exception: waiver ?? null, satisfied: Boolean(satisfied), ...(definition.role === 'core' ? { administrative: accepted } : {}), ...(accepted?.provenance ? { provenance: accepted.provenance } : {}),
+        ...(definition.id === DEPENDENCY_SCAN_GATE && accepted?.dependencyScan ? { dependencyScan: compactDependencyScan(accepted.dependencyScan) } : {}) });
     }
     // GitHub issue #145: the coverage and CI-scope checks below are verification
     // obligations. A current human waiver of verification covers them; each

@@ -95,6 +95,16 @@ export async function projectWorkflow(core, store = new MetricsStore()) {
           const rules = new Map();
           for (const item of Array.isArray(result.normalized) ? result.normalized : []) if (text(item?.rule)) rules.set(item.rule, (rules.get(item.rule) ?? 0) + 1);
           for (const [rule, count] of rules) observations.push(observation({ ...row, id: `${row.id}:normalization:${rule}`, kind: 'event', check: 'verdict-normalization', rule, count }));
+          // Dependency-scan quota record (design "Quota"): Snyk tests consumed (0 when
+          // reused) and private targets, as counts only. No manifests or findings text.
+          const scan = result.gate === 'dependency-scan' ? result.dependencyScan : null;
+          if (scan && Number.isSafeInteger(scan.testsConsumed)) {
+            const targets = Array.isArray(scan.targets) ? scan.targets : [];
+            const strategy = scan.applicability ? 'not-applicable' : scan.reusedFrom ? 'reused' : 'fresh';
+            observations.push(observation({ ...row, id: `${row.id}:dependency-scan:tests`, kind: 'event', check: 'dependency-scan-tests', strategy, count: scan.testsConsumed }));
+            observations.push(observation({ ...row, id: `${row.id}:dependency-scan:targets`, kind: 'event', check: 'dependency-scan-targets', strategy, count: targets.length }));
+            observations.push(observation({ ...row, id: `${row.id}:dependency-scan:private`, kind: 'event', check: 'dependency-scan-private-targets', strategy, count: targets.filter(item => item?.isPrivate === true).length }));
+          }
           if (text(result.rejectionRule)) observations.push(observation({ ...row, id: `${row.id}:rejection:${result.rejectionRule}`, kind: 'event', check: 'verdict-rejection', rule: result.rejectionRule, count: 1 }));
         }
       } else observations.push(observation({ ...common, kind: event.type === 'DECIDED' ? 'decision' : event.type === 'MILESTONE' ? 'milestone' : 'event', check: event.type === 'DECISION_PENDING' && value.asked ? `asked:${value.decision.kind}` : value.kind ?? value.name ?? event.type, ...measured(event.type, value) }));

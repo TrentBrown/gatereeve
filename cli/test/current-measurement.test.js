@@ -423,6 +423,33 @@ test('retained reporting rows and snapshots recorded as autonomous read and impo
   assert.equal((await importSnapshot(snapshot, store)).dataset, dataset);
 });
 
+test('dependency-scan results record tests consumed and private targets as counts only (spec AC6)', async t => {
+  const store = await metricsStore(t);
+  let n = 0;
+  const event = (type, payload) => { n++; return { sequence: n, hash: `event-${n}`, recordedAt: new Date(Date.parse('2026-11-27T00:00:00Z') + n * 1000).toISOString(), type, payload }; };
+  const events = [
+    event('STARTED', { featureId: 'feature', implementers: ['implementer'], optionalGates: [], introducedGates: ['dependency-scan'] }),
+    event('JOB_FINISHED', { jobId: 'job', results: [{ hash: H(11) }, { hash: H(12) }, { hash: H(13) }] }),
+  ];
+  const scanResult = (dependencyScan, outcome = 'PASS') => ({ gate: 'dependency-scan', outcome, mode: 'full', input: { hash: H(8) }, receipt: { hash: H(9) }, findings: [], dispositions: [], dependencyScan });
+  const objects = new Map([
+    [H(11), scanResult({ testsConsumed: 2, reusedFrom: null, applicability: null, targets: [{ isPrivate: true, manifest: 'app/secret-path/package.json' }, { isPrivate: false }] })],
+    [H(12), scanResult({ testsConsumed: 0, reusedFrom: { result: { hash: H(11) } }, applicability: null, targets: [{ isPrivate: true }, { isPrivate: false }] })],
+    [H(13), scanResult({ testsConsumed: 0, reusedFrom: null, applicability: 'no-dependency-change', targets: [] })],
+    [H(8), {}], [H(9), { evaluator: null }],
+  ]);
+  const core = { context: { workspaceRoot: '/project/gatereeve', featureId: 'feature', repositories: [] }, store: { home: '/runs/feature', json: async ref => objects.get(ref.hash) },
+    state: async () => ({ state: { runId: 'run' }, events }) };
+  await projectWorkflow(core, store);
+  assert.equal(await store.captureIncomplete(), false);
+  const rows = (await report(store)).observations;
+  const counted = check => rows.filter(row => row.check === check).map(row => [row.reference, row.strategy, row.count]).sort();
+  assert.deepEqual(counted('dependency-scan-tests'), [[H(11), 'fresh', 2], [H(12), 'reused', 0], [H(13), 'not-applicable', 0]]);
+  assert.deepEqual(counted('dependency-scan-private-targets'), [[H(11), 'fresh', 1], [H(12), 'reused', 1], [H(13), 'not-applicable', 0]]);
+  assert.deepEqual(counted('dependency-scan-targets'), [[H(11), 'fresh', 2], [H(12), 'reused', 2], [H(13), 'not-applicable', 0]]);
+  assert.doesNotMatch(JSON.stringify(rows), /secret-path/u);
+});
+
 test('verdict normalization and rejection rules are counted per rule in the metrics store (issue #141)', async t => {
   const store = await metricsStore(t);
   let n = 0;

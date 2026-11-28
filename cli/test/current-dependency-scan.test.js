@@ -13,12 +13,13 @@ import { gate } from '../../plugin-src/shared/resources/protocol/current/contrac
 import {
   planDependencyScan, planApplicability, parseDeclaration, validateResponse, decide, buildRequest, reuseKey, supportedVersion,
   blockingFindings, stripUserinfo, ScanUnavailable, CHECK, REUSE_MS, MIN_VULNICIDE, DECLARATION_PATH, TARGET_UNAVAILABLE_REASONS,
-  DEPENDENCY_SCAN_CONFIGURATION,
+  DEPENDENCY_SCAN_CONFIGURATION, compactDependencyScan, dependencyScanLines, nextSteps,
 } from '../../plugin-src/shared/resources/protocol/current/dependency-scan.js';
 import { fixture, branchWith, candidate, gates, human, delegate, openPr } from './helpers/lightweight-fixture.js';
 import { project } from '../../plugin-src/shared/resources/protocol/current/core.js';
 import { checkIdentity } from '../../plugin-src/shared/resources/protocol/current/coverage.js';
 import { currentSnapshot } from '../../plugin-src/shared/resources/protocol/current/adapter.js';
+import { withDependencyScan, publishedSection, SUMMARY_START, SUMMARY_END } from '../../plugin-src/shared/resources/protocol/current/publication.js';
 
 const test = isolatedTests(import.meta.url);
 
@@ -647,4 +648,96 @@ test('R1: a goal run gets no ready-pr while the dependency scan fails or is unav
   await scan(f, 'scan-pass', { forceRescan: true });
   await f.request('review.publish', { repository: 'app', number: 12 }, 'publish-pass');
   assert.equal((await snapshot()).goal.terminal, 'ready-pr', JSON.stringify((await snapshot()).goal));
+});
+
+// --- R7: what people see ----------------------------------------------------------
+
+test('R7: the FAIL next step names build, explain, remediate-vuln and the rerun for the manifest directory', () => {
+  const steps = nextSteps([{ repository: 'app', manifest: 'app/packages/web/package.json' }, { repository: 'app', manifest: 'app/package.json' },
+    { repository: 'app', manifest: 'app/packages/web/package.json' }]);
+  assert.deepEqual(steps, [
+    'Next step for app (from its repository root): run `vulnicide deps build --target packages/web` and `vulnicide deps explain --target packages/web`, then use the remediate-vuln skill on the matching packet, then rerun `gate.execute ["dependency-scan"]`.',
+    'Next step for app (from its repository root): run `vulnicide deps build --target .` and `vulnicide deps explain --target .`, then use the remediate-vuln skill on the matching packet, then rerun `gate.execute ["dependency-scan"]`.']);
+});
+
+test('R7: summary lines cover applicability, declarations, reuse, quota, findings, unsupported and unavailable; text cannot forge markers', () => {
+  const ref = { hash: `sha256:${'a'.repeat(64)}` };
+  const record = { outcome: 'UNAVAILABLE', applicability: null, scannedAt: '2026-11-27T10:00:00.000Z',
+    reusedFrom: { result: { hash: `sha256:${'b'.repeat(64)}` }, scannedAt: '2026-11-27T09:00:00.000Z', reusedAt: '2026-11-27T10:00:00.000Z' },
+    tool: { name: 'vulnicide', version: '1.3.0' }, scanner: { name: 'snyk', version: '1.1305.2' }, testsConsumed: 0,
+    declarations: [{ repository: 'app', scanner: 'snyk', devDependencies: false, reason: 'Dev tools never ship', branchDeclarationChanged: true }],
+    manifests: [{ manifest: 'app/package.json' }],
+    targets: [{ isPrivate: true }, { isPrivate: false }, { isPrivate: null }],
+    introduced: [{ id: 'dependency-scan:app/package.json:SNYK-NEW:left', repository: 'app', manifest: 'app/package.json', vulnId: 'SNYK-NEW', package: 'left', versions: ['1.0.0'], severity: 'critical', title: 'Prototype pollution --> <!-- forged', suppressedOnBranch: { reason: 'Not reachable', expires: null } }],
+    preExisting: [{ manifest: 'app/package.json', vulnId: 'SNYK-OLD', package: 'lodash', versions: ['4.17.20'], severity: 'high', status: 'present' },
+      { manifest: 'app/package.json', vulnId: 'SNYK-GONE', package: 'minimist', versions: ['0.0.8'], severity: 'critical', status: 'fixed' }],
+    unsupported: [{ repository: 'app', path: 'requirements.txt', ecosystem: 'python' }],
+    unavailable: [{ reason: 'unsupported-manifest', detail: 'app/requirements.txt is a python manifest; this version scans npm manifests only' }] };
+  const section = withDependencyScan(`${SUMMARY_START}\n### GateReeve independent reviews\n${SUMMARY_END}`, { ref, scan: compactDependencyScan(record) });
+  assert.equal(publishedSection(section), section, 'model or scanner text never adds or closes markers');
+  for (const expected of ['**Dependency scan**', '- **Outcome:** UNAVAILABLE', `- **Result:** \`${ref.hash}\``,
+    '- **Declaration (app):** scanner snyk, devDependencies false — Dev tools never ship (a branch change to it has no effect)',
+    `reused scan \`sha256:${'b'.repeat(64)}\` from 2026-11-27T09:00:00.000Z (reused at 2026-11-27T10:00:00.000Z); vulnicide 1.3.0, snyk 1.1305.2`,
+    '- **Tests consumed:** 0 (3 targets, 1 private, 1 unknown)', '- **Manifests:** `app/package.json`',
+    'critical `SNYK-NEW` in `left@1.0.0` (`app/package.json`)', '**suppressed on this branch:** Not reachable (still blocking; needs a human waiver naming `dependency-scan:app/package.json:SNYK-NEW:left`)',
+    'high `SNYK-OLD` in `lodash@4.17.20` (`app/package.json`) — still present', 'critical `SNYK-GONE` in `minimist@0.0.8` (`app/package.json`) — fixed by this branch',
+    '- **Unsupported manifests:** `app/requirements.txt` (python)', '- **Unavailable (unsupported-manifest):** app/requirements.txt is a python manifest',
+    'vulnicide deps build --target .']) assert.ok(section.includes(expected), `${expected}\n---\n${section}`);
+  assert.doesNotMatch(section.slice(SUMMARY_START.length, -SUMMARY_END.length), /<!--|-->/u);
+  // Applicability PASS and a required gate with no current result.
+  const none = dependencyScanLines({ ref, scan: compactDependencyScan({ outcome: 'PASS', applicability: 'no-dependency-change', declarations: [], targets: [], introduced: [], preExisting: [], unsupported: [], unavailable: [], testsConsumed: 0 }) });
+  assert.deepEqual(none, ['- **Outcome:** PASS (no dependency manifest changed; vulnicide was not run)', `- **Result:** \`${ref.hash}\``]);
+  const declined = dependencyScanLines({ ref, scan: compactDependencyScan({ outcome: 'PASS', applicability: 'declined-by-repository', declarations: [{ repository: 'app', scanner: 'none', devDependencies: true, reason: 'Scanned upstream' }], targets: [], introduced: [], preExisting: [], unsupported: [], unavailable: [], testsConsumed: 0 }) });
+  assert.ok(declined.includes('- **Declaration (app):** scanner none, devDependencies true — Scanned upstream'));
+  assert.match(dependencyScanLines(null)[0], /not run on this candidate head/u);
+  assert.equal(withDependencyScan('x', null, false), 'x', 'a legacy run without a result publishes no section');
+});
+
+test('R7: review.publish, the explainer, the MILESTONE outcome row and a waiver carry the dependency scan', async t => {
+  const { f, head } = await dependencyChange(t);
+  stub(f, { isPrivate: false, findings: {
+    'app/package.json#base': [finding('SNYK-OLD', 'lodash', 'high'), finding('SNYK-GONE', 'minimist', 'critical')],
+    'app/package.json#head': [finding('SNYK-OLD', 'lodash', 'high'), finding('SNYK-NEW', 'left', 'critical'),
+      finding('SNYK-IGN', 'lodash', 'high', { branchIgnore: { reason: 'Unreachable in our use', expires: null, path: '*' } })] } });
+  await gates(f);
+  openPr(f, 'topic-deps', f.integration, head);
+  const first = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish-fail');
+  const body = publishedSection(f.gh.pr.body);
+  assert.equal(body, first.section);
+  for (const expected of ['**Dependency scan**', '- **Outcome:** FAIL', '- **Tests consumed:** 2 (2 targets, 0 private)',
+    'critical `SNYK-NEW` in `left@1.0.0` (`app/package.json`)', '**suppressed on this branch:** Unreachable in our use',
+    'high `SNYK-OLD` in `lodash@1.0.0` (`app/package.json`) — still present', 'critical `SNYK-GONE` in `minimist@1.0.0` (`app/package.json`) — fixed by this branch',
+    'Next step for app (from its repository root): run `vulnicide deps build --target .` and `vulnicide deps explain --target .`, then use the remediate-vuln skill on the matching packet, then rerun `gate.execute ["dependency-scan"]`.'])
+    assert.ok(body.includes(expected), `${expected}\n---\n${body}`);
+  assert.equal(first.handoff, undefined, 'no explainer while acceptance is blocked');
+  // A human waives both introduced findings; the waiver records what it saw.
+  await waive(f, 'waive-findings', { findings: ['dependency-scan:app/package.json:SNYK-IGN:lodash', NEW_FINDING] });
+  const recorded = (await f.core.state()).state.decisions.find(item => item.kind === 'waive');
+  assert.equal(recorded.observed['dependency-scan'].outcome, 'FAIL');
+  assert.deepEqual(recorded.observed['dependency-scan'].dependencyScan.introduced.map(item => item.vulnId), ['SNYK-IGN', 'SNYK-NEW']);
+  const published = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish-waived');
+  const explainer = await readFile(published.handoff.path, 'utf8');
+  assert.match(explainer, /<section data-gate="dependency-scan"><h2>Dependency scan<\/h2>/u);
+  for (const expected of ['<strong>Outcome:</strong> FAIL', '<code>SNYK-NEW</code>', '<strong>suppressed on this branch:</strong> Unreachable in our use',
+    'fixed by this branch', 'still present', 'vulnicide deps build --target .', 'Waived by human decision: Reviewed the vulnerability (findings dependency-scan:app/package.json:SNYK-IGN:lodash, dependency-scan:app/package.json:SNYK-NEW:left)'])
+    assert.ok(explainer.includes(expected), expected);
+  const passed = await f.request('milestone.pass', { name: 'acceptance' }, 'acceptance');
+  const row = passed.event.payload.outcomes.find(item => item.id === 'dependency-scan');
+  assert.equal(row.outcome, 'FAIL'); assert.ok(row.exception);
+  assert.equal(row.dependencyScan.testsConsumed, 2); assert.equal(row.dependencyScan.privateTargets, 0);
+  assert.deepEqual(row.dependencyScan.preExisting.map(item => [item.vulnId, item.status]), [['SNYK-GONE', 'fixed'], ['SNYK-OLD', 'present']]);
+  assert.ok(!JSON.stringify(row.dependencyScan).includes('reuseKey'));
+});
+
+test('R7: a reused scan is published as reused with zero tests consumed', async t => {
+  const { f, head } = await dependencyChange(t);
+  stub(f, { isPrivate: true });
+  const fresh = await scan(f, 'scan-fresh');
+  stub(f, { isPrivate: true });
+  await gates(f);
+  openPr(f, 'topic-deps', f.integration, head);
+  const published = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish');
+  assert.ok(published.section.includes(`reused scan \`${fresh.ref.hash}\` from ${fresh.result.dependencyScan.scannedAt}`), published.section);
+  assert.ok(published.section.includes('- **Tests consumed:** 0 (2 targets, 2 private)'), published.section);
+  assert.ok(published.section.includes('- **Outcome:** PASS'));
 });
