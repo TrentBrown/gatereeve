@@ -166,7 +166,7 @@ export function electronPackagerOptions(options) {
     appCategoryType: MACOS_PRODUCT.category,
     icon: options.iconPath,
     asar: {
-      unpack: '{**/node_modules/node-pty/prebuilds/**/*,**/main/providers/**/*,**/resources/scripts/**/*}',
+      unpack: '{**/node_modules/node-pty/prebuilds/**/*,**/main/providers/**/*,**/resources/scripts/**/*,**/resources/code-health/**/*}',
     },
     osxUniversal: {
       mergeASARs: true,
