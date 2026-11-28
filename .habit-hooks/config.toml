@@ -4,7 +4,7 @@
 # approve-code-health-config). Tests are out of scope by design (interview D14).
 # GateReeve: staged resource copies, the site and docs are excluded too.
 plugins = ["gatereeve", "typescript", "python", "generic"]
-files = ["**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts", "**/*.py", "**/*.pyi", "!**/node_modules/**", "!**/.venv/**", "!**/venv/**", "!**/dist/**", "!**/build/**", "!**/coverage/**", "!**/fixtures/**", "!**/test/**", "!**/tests/**", "!**/*.test.*", "!**/*.spec.*", "!.habit-hooks/**", "!apps/desktop/resources/**", "!cli/resources/**", "!workflow-site/**", "!docs/**"]
+files = ["**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts", "**/*.py", "**/*.pyi", "!**/node_modules/**", "!**/.venv/**", "!**/venv/**", "!**/dist/**", "!**/build/**", "!**/coverage/**", "!**/fixtures/**", "!**/test/**", "!**/tests/**", "!**/*.test.*", "!**/*.spec.*", "!**/.*", "!**/.*/**", "!**/*.min.js", "!**/bower_components/**", "!**/jspm_packages/**", "!apps/desktop/resources/**", "!cli/resources/**", "!workflow-site/**", "!docs/**"]
 
 # duplicated-code is advisory only; enable jscpd here if you want it.
 [sensors.jscpd]

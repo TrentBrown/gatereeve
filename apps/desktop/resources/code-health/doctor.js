@@ -5,13 +5,9 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { git, parseToml, resolveTool, run, Unavailable } from './process.js';
 import { GATEREEVE_SMELLS, PLUGIN } from './run.js';
-import { INSTALL, pluginVersions, SENSOR_TOOLS } from './tools.js';
+import { pluginVersions, sensorToolStatus } from './tools.js';
 
 const entry = (id, status, message, remedy = null) => ({ id: `code-health-${id}`, status, message, ...(remedy ? { remedy } : {}) });
-
-async function nodeModule(root, name) {
-  return existsSync(join(root, 'node_modules', name, 'package.json'));
-}
 
 async function eslintThresholds(root, env) {
   const eslint = await resolveTool('eslint', { root, env });
@@ -91,28 +87,22 @@ function gatereeveCheck(root, config) {
     : entry('gatereeve-plugin', 'pass', 'GateReeve plugin configured; floating/misused Promise and swallowed-exception smells are enforced');
 }
 
-async function vendoredSensorTools(root, plugins) {
-  if (!plugins.includes(PLUGIN)) return [];
+async function toolChecks(root, config, env, sensors) {
+  let status;
   try {
-    const vendored = await parseToml(await readFile(join(root, '.habit-hooks', PLUGIN, 'config.toml'), 'utf8'));
-    return vendored.sensors?.includes('ruff-s110') ? [['ruff-s110', 'command', 'ruff']] : [];
-  } catch {
-    return []; // reported by the plugin check
+    status = await sensorToolStatus({ root, head: 'HEAD', config, env, sensors });
+  } catch (error) {
+    return [entry('tools', 'fail', `The sensor tools could not be inspected: ${error.message ?? error}`, 'Commit the code-health configuration, then rerun the doctor')];
   }
-}
-
-async function toolChecks(root, config, env) {
-  const plugins = config.plugins ?? [];
-  // The vendored GateReeve plugin's sensors come from its own config.
-  const tools = [...plugins.filter(plugin => plugin !== PLUGIN).flatMap(plugin => SENSOR_TOOLS[plugin] ?? []), ...await vendoredSensorTools(root, plugins)];
-  const seen = new Set();
-  const checks = [];
-  for (const [sensor, kind, tool] of tools) {
-    if (config.sensors?.[sensor]?.disabled === true || seen.has(tool)) continue;
-    seen.add(tool);
-    const present = kind === 'node-module' ? await nodeModule(root, tool) : Boolean(await resolveTool(tool, { root, env }));
-    checks.push(present ? entry(`tool-${tool}`, 'pass', `${tool} is installed (needed by sensor ${sensor})`)
-      : entry(`tool-${tool}`, 'fail', `${tool} is missing (needed by sensor ${sensor})`, INSTALL[tool] ?? `Install ${tool}`));
+  const checks = status.rows.map(row => row.present ? entry(`tool-${row.tool}`, 'pass', `${row.tool} is installed (needed by sensor ${row.sensor})`)
+    : entry(`tool-${row.tool}`, 'fail', `${row.tool} is missing (needed by sensor ${row.sensor})`, row.install));
+  if (status.declared === null) {
+    checks.push(entry('tools-declared', 'fail', `The tools declared by plugin ${status.unknown.join(', ')} cannot be checked (Habit Hooks could not report them)`, 'Install habit-hooks so habit-sensors is on PATH or in .venv'));
+  } else {
+    for (const detector of status.declared) {
+      checks.push(detector.missing ? entry(`tool-${detector.name}`, 'fail', `${detector.name} is missing (declared by plugin ${detector.plugin})`, detector.install ?? `Install ${detector.name}`)
+        : entry(`tool-${detector.name}`, 'pass', `${detector.name} is installed (declared by plugin ${detector.plugin})`));
+    }
   }
   return checks;
 }
@@ -136,7 +126,7 @@ export async function doctorCodeHealth({ cwd = process.cwd(), env = process.env 
     ...hooks.checks,
     ...(config.plugins ?? []).map(plugin => pluginCheck(root, plugin, installed)),
     gatereeveCheck(root, config),
-    ...await toolChecks(root, config, env),
+    ...await toolChecks(root, config, env, hooks.sensors),
     await thresholdCheck(root, env),
   ];
 }

@@ -96,6 +96,21 @@ test('a governed symlink is replaced in the base worktree, never written through
   assert.equal(read(root, 'node_modules/shared/eslint.config.js'), 'ORIGINAL\n');
 });
 
+test('a dangling root package.json symlink at the base is never written through (S4-MANIFEST-1)', async () => {
+  const root = fixtureRepository({ files: { 'src/a.js': 'x\n', '.gitignore': 'node_modules\n' } });
+  write(root, { 'node_modules/shared/marker': 'here\n' });
+  gitIn(root, 'checkout', '-q', 'main');
+  symlinkSync('node_modules/shared/package.json', join(root, 'package.json'));
+  commit(root, 'base tracks a dangling manifest link');
+  gitIn(root, 'checkout', '-q', 'feature');
+  gitIn(root, 'merge', '-q', '--ff-only', 'main');
+  rmSync(join(root, 'package.json'));
+  write(root, { 'package.json': '{"name":"head"}\n', 'src/a.js': 'y\n' });
+  commit(root, 'head replaces the link with a manifest');
+  await check(root);
+  assert.equal(existsSync(join(root, 'node_modules/shared/package.json')), false, 'the link target outside the worktree stays absent');
+});
+
 test('package-local node_modules are linked into the worktrees', async () => {
   const root = fixtureRepository({ files: { 'src/a.js': 'x\n', 'pkg/package.json': '{}\n', '.gitignore': 'node_modules\n' } });
   write(root, { 'pkg/node_modules/marker': 'here\n', 'src/a.js': 'y\n' });

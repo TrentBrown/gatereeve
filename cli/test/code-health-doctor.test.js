@@ -1,9 +1,11 @@
 import './helpers/private-scratch.js';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { doctorCodeHealth } from '../../plugin-src/shared/resources/code-health/doctor.js';
 import { initCodeHealth } from '../../plugin-src/shared/resources/code-health/init.js';
 import { commit, fakeTools, gitIn, write } from './helpers/code-health-fixture.js';
@@ -59,4 +61,41 @@ test('doctor flags a GateReeve plugin whose smells are not enforced', async () =
   const checks = byId(await doctorCodeHealth({ cwd: root, env: { PATH: '/nonexistent' } }));
   assert.equal(checks['code-health-gatereeve-plugin'].status, 'fail');
   assert.match(checks['code-health-gatereeve-plugin'].message, /not enforced/);
+});
+
+test('doctor accepts ESLint and knip resolved as commands, as the wrapper does (S4-DOCTOR-2)', async () => {
+  const root = repository({ 'src/app.js': 'export const a = 1;\n' });
+  await initCodeHealth({ cwd: root, preset: 'moderate' });
+  write(tools.eslintDirectory, { knip: '#!/bin/sh\nexit 0\n' });
+  chmodSync(join(tools.eslintDirectory, 'knip'), 0o755);
+  const checks = byId(await doctorCodeHealth({ cwd: root, env: { PATH: [tools.directory, tools.eslintDirectory].join(delimiter) } }));
+  assert.equal(checks['code-health-tool-eslint'].status, 'pass', 'no root node_modules/eslint, but eslint is on PATH');
+  assert.equal(checks['code-health-tool-knip'].status, 'pass');
+});
+
+test('doctor checks the tools a plugin outside the table declares (S4-DOCTOR-1)', async () => {
+  const root = repository({ 'src/app.js': 'export const a = 1;\n', '.habit-hooks/config.toml': 'plugins = ["custom"]\n' });
+  const detectors = JSON.stringify([{ plugin: 'custom', name: 'semgrep', kind: 'command', install: 'pip install semgrep', missing: true },
+    { plugin: 'custom', name: 'shellcheck', kind: 'command', install: null, missing: false }]);
+  // The fake Python is a node script, so node must be on PATH.
+  const PATH = [tools.directory, dirname(process.execPath)].join(delimiter);
+  const checks = byId(await doctorCodeHealth({ cwd: root, env: { PATH, FAKE_DETECTORS: detectors } }));
+  assert.equal(checks['code-health-tool-semgrep'].status, 'fail');
+  assert.equal(checks['code-health-tool-semgrep'].remedy, 'pip install semgrep');
+  assert.equal(checks['code-health-tool-shellcheck'].status, 'pass');
+  const unknown = byId(await doctorCodeHealth({ cwd: root, env: { PATH, FAKE_DETECTORS_MODE: 'fail' } }));
+  assert.equal(unknown['code-health-tools-declared'].status, 'fail', 'an unanswerable plugin is never reported ready');
+});
+
+test('`code-health doctor --cwd <repo> --json` prints the doctor entries workflow-doctor reads (CH-S4R1-02)', async () => {
+  const root = repository({ 'src/app.js': 'export const a = 1;\n' });
+  const cli = fileURLToPath(new URL('../../plugin-src/shared/resources/code-health/cli.js', import.meta.url));
+  const result = spawnSync(process.execPath, [cli, 'doctor', '--cwd', root, '--json'], { encoding: 'utf8', env: { ...process.env, PATH: '/usr/bin:/bin' } });
+  const entries = JSON.parse(result.stdout);
+  assert.ok(Array.isArray(entries), result.stderr);
+  assert.deepEqual(entries.map(item => [item.id, item.status]), [['code-health-config', 'fail']], 'an unconfigured repository is one failing entry');
+  write(root, { '.habit-hooks/config.toml': 'plugins = ["gatereeve"]\n' });
+  const configured = JSON.parse(spawnSync(process.execPath, [cli, 'doctor', '--cwd', root, '--json'], { encoding: 'utf8', env: { ...process.env, PATH: '/usr/bin:/bin' } }).stdout);
+  assert.equal(configured.find(item => item.id === 'code-health-config').status, 'pass');
+  assert.equal(configured.find(item => item.id === 'code-health-habit-sensors').status, 'fail');
 });

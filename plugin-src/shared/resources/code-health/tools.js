@@ -298,15 +298,33 @@ export async function missingTooling({ root, head, config, env, sensors }) {
     if (!declared) missing.push(`the tools declared by plugin ${unknown.join(', ')} (Habit Hooks could not report them)`);
     else for (const detector of declared.filter(item => item.missing)) missing.push(`${detector.name}, declared by plugin ${detector.plugin} (${detector.install ?? `install ${detector.name}`})`);
   }
-  const seen = new Set();
+  for (const row of await tableTools({ root, config, env, tools })) {
+    if (!row.present) missing.push(`${row.tool}, needed by sensor ${row.sensor} (${row.install})`);
+  }
+  return missing;
+}
+
+// Each enabled table sensor's tool and whether it is reachable. A node module
+// may be a root dependency or only resolvable as a command (.venv/bin,
+// node_modules/.bin, PATH), as Habit Hooks accepts.
+async function tableTools({ root, config, env, tools }) {
+  const rows = [], seen = new Set();
   for (const [sensor, kind, tool] of tools) {
     if (config.sensors?.[sensor]?.disabled === true || seen.has(tool)) continue;
     seen.add(tool);
-    // A node module may be a root dependency or only resolvable as a command
-    // (.venv/bin, node_modules/.bin, PATH), as Habit Hooks accepts.
     const present = (kind === 'node-module' && existsSync(join(root, 'node_modules', tool, 'package.json')))
       || Boolean(await resolveTool(tool, { root, env }));
-    if (!present) missing.push(`${tool}, needed by sensor ${sensor} (${INSTALL[tool] ?? `install ${tool}`})`);
+    rows.push({ tool, sensor, present, install: INSTALL[tool] ?? `install ${tool}` });
   }
-  return missing;
+  return rows;
+}
+
+// What the doctor reports: the same tool lookup the wrapper runs, so the two
+// never disagree (S4-DOCTOR-1/2). Plugins GateReeve's table cannot describe
+// are asked of Habit Hooks; `declared` is null when it cannot answer.
+export async function sensorToolStatus({ root, head, config, env, sensors }) {
+  const { tools, unknown } = await pluginCoverage({ root, head, config });
+  const rows = await tableTools({ root, config, env, tools });
+  const declared = unknown.length && sensors ? await declaredDetectors(sensors, env, unknown, root) : [];
+  return { rows, unknown, declared: unknown.length && !sensors ? null : declared };
 }
