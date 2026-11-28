@@ -26,6 +26,7 @@ import { countRound, resetRounds, closeScope, recordRoundDecision, planningScope
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
 import { parkGoal, readyRecord, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { evaluateTripwires, describeHits, hitKey } from './tripwires.js';
+import { qualifyDependencyScan, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
 import { isDelegated, isAutonomous, isGoal, hasRunAuthority, requireProtection, guardDelegatedAction, reviewPlanning, delegatedPlanningAuthority, assertBriefScopeUnchanged, briefScopeChanged, briefScope, applyDelegation, delegationStatus, briefLines } from './delegation.js';
 
 import { sourcePreparation, ensurePins, releasePins } from './source-retention.js';
@@ -87,6 +88,8 @@ export function project(events) {
   const first = events[0].payload;
   const state = { contract: CONTRACT, runId: events[0].runId, featureId: first.featureId,
     phase: 'DESIGNING', implementers: first.implementers, optionalGates: first.optionalGates,
+    // Gates added after a run started are not required of it (absent = legacy run).
+    introducedGates: Array.isArray(first.introducedGates) ? first.introducedGates : [],
     decisions: [], pendingDecisions: [], validationFailures: [], results: [], jobs: {}, actions: {}, expectations: {}, candidate: null, specValidation: null, integrated: null, integrations: {},
     sourcePreparations: [], sourcePreparationStatus: {}, sourceCleanup: null, ready: false, paused: false, eventCount: events.length,
     externalBlockers: [], externalBlocker: null, park: null, goalReady: null, interviewPin: null, tripwires: null, tripwireHistory: [], planningReviews: [], handBack: null, delegationBlocked: null,
@@ -194,8 +197,12 @@ export function project(events) {
   requireThat(PHASES.includes(state.phase), 'Invalid current phase');
   return state;
 }
+// A required (non-supplemental) gate: optional ones only when enabled, and an
+// introduced one only for runs that recorded it at start.
+const requiredGate = (state, item) => !item.supplemental && (!item.optional || state.optionalGates.includes(item.id))
+  && (!item.introduced || (state.introducedGates ?? []).includes(item.id));
 function enabled(state, at) {
-  return GATES.filter(item => item.at === at && (!item.supplemental && (!item.optional || state.optionalGates.includes(item.id))));
+  return GATES.filter(item => item.at === at && requiredGate(state, item));
 }
 // A delegated implementation authorization counts only while the delegation
 // it cites is current. After any hand-back the supervised run stops until a
@@ -350,7 +357,7 @@ export class CurrentCore {
         history: 'preserved without replay', documents,
         authority: transitioned.decisions.map(item => ({ event: item.event, kind: item.kind, subject: item.subject, authority: item.authority })),
         priorActivation: replacement ? { hash: replacement.hash } : null,
-        evidence: replacement || !active ? { reused: [], refreshRequired: GATES.filter(item => !item.supplemental && (!item.optional || transitioned.optionalGates.includes(item.id))).map(item => item.id),
+        evidence: replacement || !active ? { reused: [], refreshRequired: GATES.filter(item => requiredGate(transitioned, item)).map(item => item.id),
           reason: 'Historical proof lacks the current checker/environment contract. No new execution is inferred.' }
           : { retained: transitioned.results, reason: 'Same-contract evidence remains subject to normal applicability; resume does not rerun it.' } },
       { id: childId('transition'), hash: identity({ run: transitioned.runId, contract: CONTRACT }) });
@@ -872,7 +879,8 @@ export class CurrentCore {
     }
     requireThat(contentIdentity(evaluated) === contentIdentity(candidate), 'Result is not applicable to current inputs');
     for (const dependency of inputs.consumed ?? []) await this.currentResult(dependency, candidate, state, new Set(seen), memo, requireCoverage);
-    if (definition.role === 'runner' && result.outcome === 'PASS') {
+    if (result.gate === DEPENDENCY_SCAN_GATE && result.outcome === 'PASS') await qualifyDependencyScan(this, state, result, inputs, candidate);
+    else if (definition.role === 'runner' && result.outcome === 'PASS') {
       const runner = result.runner ? await this.store.json(result.runner) : null;
       requireThat(Array.isArray(inputs.configuration.checks) && (inputs.configuration.checks.length > 0 || runner?.validation?.kind === 'ci')
         && runner?.receipts?.length === inputs.configuration.checks.length
@@ -1284,7 +1292,7 @@ export class CurrentCore {
           : await standingValidity(this, state, grant, candidate, null, { allowIntegratedTargets: true })),
     })));
     return { ...state, temporaryViews: await viewStatus(this.store), commitments, standingAuthorizations, delegation: delegationStatus(this, state),
-      rounds: roundStatus(state, { light: lightRun(state), goal: isGoal(state) }), historyGaps: await this.historyGaps(state, memo), obligations: GATES.filter(item => !item.supplemental && (!item.optional || state.optionalGates.includes(item.id))),
+      rounds: roundStatus(state, { light: lightRun(state), goal: isGoal(state) }), historyGaps: await this.historyGaps(state, memo), obligations: GATES.filter(item => requiredGate(state, item)),
       enforcement: ENFORCEMENT, ...await (async () => { const milestones = await Promise.all(MILESTONES.map(name => this.check(name, null, memo)));
         return { milestones, goal: goalStatus(state, milestones, isGoal(state) ? await agentDecisions(this.context.featureHome) : []) }; })() };
   }

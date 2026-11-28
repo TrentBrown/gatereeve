@@ -17,7 +17,8 @@ const human = { kind: 'human-confirmed', instruction: 'Light for this one; the b
 const BRIEF = '# Brief\n\n## Goal\nExport the constant answer.\n\n## Scope\napp/app.js only.\n\n## Findings log\n- none yet\n';
 const SPEC = '# Spec\n\n## Acceptance Criteria\n\n- **AC1.** Export the constant answer with value 42.\n\n## Rubric\n\n| # | Criterion | Pass | Fail | Evidence |\n|---|---|---|---|---|\n| R1 | AC1 | 42 | other | test |\n\n## Changes\n';
 const reviewConfig = { provider: 'codex', model: 'fixture' };
-const required = at => GATES.filter(item => item.at === at && !item.supplemental && !item.optional).map(item => item.id).sort();
+// Introduced gates are required only of runs that recorded them at start.
+const required = at => GATES.filter(item => item.at === at && !item.supplemental && !item.optional && !item.introduced).map(item => item.id).sort();
 
 async function writeFullDocuments(home) {
   await writeFile(join(home, 'interview.md'), '# Interview\nSettled decisions.\n');

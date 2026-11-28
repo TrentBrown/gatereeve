@@ -1,0 +1,498 @@
+import './helpers/private-scratch.js';
+// Dependency-scan gate (tb-dependency-scan-gate spec AC2-AC6, rubric R2-R6).
+// vulnicide is a `core.runtime.vulnicide` stub except in one test, which puts a
+// real shebang stub on PATH to prove the default stdin path. No Snyk call runs.
+import assert from 'node:assert/strict';
+import { isolatedTests } from './helpers/isolated-tests.js';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, realpath, chmod, lstat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, dirname, isAbsolute } from 'node:path';
+import { git, checkCandidate } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
+import { treeEntries } from '../../plugin-src/shared/resources/protocol/current/git-source.js';
+import { gate } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
+import {
+  planDependencyScan, planApplicability, parseDeclaration, validateResponse, decide, buildRequest, reuseKey, supportedVersion,
+  blockingFindings, stripUserinfo, ScanUnavailable, CHECK, REUSE_MS, MIN_VULNICIDE, DECLARATION_PATH, TARGET_UNAVAILABLE_REASONS,
+  DEPENDENCY_SCAN_CONFIGURATION,
+} from '../../plugin-src/shared/resources/protocol/current/dependency-scan.js';
+import { fixture, branchWith, candidate } from './helpers/lightweight-fixture.js';
+
+const test = isolatedTests(import.meta.url);
+
+const pkg = (dependencies, extra = {}) => `${JSON.stringify({ name: 'app', version: '1.0.0', ...extra, ...(dependencies ? { dependencies } : {}) }, null, 2)}\n`;
+const lock = version => `${JSON.stringify({ name: 'app', lockfileVersion: 3, packages: { '': {}, 'node_modules/lodash': { version } } })}\n`;
+const finding = (vulnId, packageName, severity, extra = {}) => ({ vulnId, package: packageName, version: '1.0.0', severity, dev: false, direct: true,
+  title: `${severity} issue`, cvss: 7.5, fixedIn: ['1.0.1'], paths: [['app@1.0.0', `${packageName}@1.0.0`]], upgradeAdvice: [], branchIgnore: null, ...extra });
+
+// A two-commit repository and candidate-shaped value, as in current-tripwires.test.js.
+async function diff(t, before, after) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'gatereeve-depscan-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await git(root, ['init', '-b', 'main']);
+  await git(root, ['config', 'user.email', 'fixture@example.test']); await git(root, ['config', 'user.name', 'Fixture']);
+  await git(root, ['config', 'commit.gpgsign', 'false']);
+  const commit = async files => {
+    for (const [path, body] of Object.entries(files)) {
+      if (body === null) { await git(root, ['rm', '-q', path]); continue; }
+      await mkdir(dirname(join(root, path)), { recursive: true }); await writeFile(join(root, path), body);
+    }
+    await git(root, ['add', '-A']); await git(root, ['commit', '--allow-empty', '-m', 'step']);
+    return (await git(root, ['rev-parse', 'HEAD'])).trim();
+  };
+  const base = await commit({ 'README.md': '# Fixture\n', ...before });
+  const head = await commit(after);
+  const repository = { alias: 'app', path: root };
+  const value = { repositories: [{ alias: 'app', base, head, baseFiles: await treeEntries(repository, base, 'sha1'), files: await treeEntries(repository, head, 'sha1') }] };
+  return planDependencyScan({ repositories: [repository] }, value);
+}
+const reasons = plan => plan.unavailable.map(item => item.reason);
+
+// --- R2: applicability (pure planning) -----------------------------------------
+
+test('R2: nothing touched, dependency-free and unchanged-dependency package.json edits do not count', async t => {
+  const none = await diff(t, { 'package.json': pkg({ lodash: '^4.0.0' }), 'package-lock.json': lock('4.17.20') }, { 'app.js': 'x\n' });
+  assert.equal(planApplicability(none), 'no-dependency-change');
+  assert.deepEqual(none.manifests, []);
+  // Only package.json changed, no lockfile at base or head, no dependency field either side.
+  const free = await diff(t, { 'tools/package.json': '{"type":"module"}\n' }, { 'tools/package.json': '{"type":"module","engines":{"node":">=20"}}\n' });
+  assert.equal(planApplicability(free), 'no-dependency-change');
+  assert.deepEqual(free.skipped.map(item => item.rule), ['dependency-free']);
+  // Empty dependency fields declare nothing.
+  const empty = await diff(t, {}, { 'tools/package.json': '{"type":"module","dependencies":{}}\n' });
+  assert.deepEqual(empty.skipped.map(item => item.rule), ['dependency-free']);
+  // Identical dependency fields at base and head, lockfile unchanged.
+  const same = await diff(t, { 'package.json': pkg({ lodash: '^4.0.0' }), 'package-lock.json': lock('4.17.20') },
+    { 'package.json': pkg({ lodash: '^4.0.0' }, { description: 'edited' }) });
+  assert.equal(planApplicability(same), 'no-dependency-change');
+  assert.deepEqual(same.skipped.map(item => item.rule), ['dependencies-unchanged']);
+  // The same edit with a changed lockfile does count.
+  const locked = await diff(t, { 'package.json': pkg({ lodash: '^4.0.0' }), 'package-lock.json': lock('4.17.20') },
+    { 'package.json': pkg({ lodash: '^4.0.0' }, { description: 'edited' }), 'package-lock.json': lock('4.17.21') });
+  assert.equal(planApplicability(locked), null);
+  assert.deepEqual(locked.manifests.map(item => item.manifest), ['app/package.json']);
+  // A deleted manifest is not scanned.
+  const deleted = await diff(t, { 'old/package.json': pkg({ lodash: '^4.0.0' }), 'old/package-lock.json': lock('4.17.20') }, { 'old/package.json': null, 'old/package-lock.json': null });
+  assert.equal(planApplicability(deleted), 'no-dependency-change');
+});
+
+test('R2/R5: non-npm manifests and a dependency package.json without a lockfile are UNAVAILABLE, never no-change', async t => {
+  const python = await diff(t, {}, { 'requirements.txt': 'requests==2.0.0\n', 'service/go.mod': 'module x\n' });
+  assert.equal(planApplicability(python), null);
+  assert.deepEqual(reasons(python), ['unsupported-manifest', 'unsupported-manifest']);
+  assert.deepEqual(python.unsupported.map(item => item.ecosystem).sort(), ['go', 'python']);
+  assert.match(python.unavailable[0].detail, /npm manifests only/u);
+  const unlocked = await diff(t, {}, { 'web/package.json': pkg({ lodash: '^4.0.0' }) });
+  assert.deepEqual(reasons(unlocked), ['missing-lockfile']);
+  assert.match(unlocked.unavailable[0].detail, /web\/package\.json declares dependencies but has no lockfile/u);
+  // Mixed: the npm manifest is still planned alongside the unsupported one.
+  const mixed = await diff(t, {}, { 'package.json': pkg({ lodash: '^4.0.0' }), 'yarn.lock': '# yarn\n', 'Cargo.toml': '[package]\n' });
+  assert.deepEqual(mixed.manifests.map(item => [item.manifest, item.head.lockfile, item.base]), [['app/package.json', 'yarn.lock', null]]);
+  assert.deepEqual(reasons(mixed), ['unsupported-manifest']);
+});
+
+test('R2: the base declaration decides; a branch-only declaration has no effect; malformed or reasonless is UNAVAILABLE', async t => {
+  const declined = await diff(t, { [DECLARATION_PATH]: '{"scanner":"none","reason":"Vendored fork scanned upstream"}\n' },
+    { 'package.json': pkg({ lodash: '^4.0.0' }), 'package-lock.json': lock('4.17.20') });
+  assert.equal(planApplicability(declined), 'declined-by-repository');
+  assert.equal(declined.repositories[0].declaration.reason, 'Vendored fork scanned upstream');
+  const branchOnly = await diff(t, {}, { [DECLARATION_PATH]: '{"scanner":"none","reason":"Opting out on the branch"}\n',
+    'package.json': pkg({ lodash: '^4.0.0' }), 'package-lock.json': lock('4.17.20') });
+  assert.equal(planApplicability(branchOnly), null);
+  assert.equal(branchOnly.repositories[0].declaration.scanner, 'snyk');
+  assert.equal(branchOnly.repositories[0].branchDeclarationChanged, true);
+  assert.equal(branchOnly.manifests.length, 1);
+  const devOff = await diff(t, { [DECLARATION_PATH]: '{"devDependencies":false,"reason":"Dev tools never ship"}\n' },
+    { 'package.json': pkg({ lodash: '^4.0.0' }), 'package-lock.json': lock('4.17.20') });
+  assert.equal(devOff.manifests[0].includeDev, false);
+  for (const body of ['{"scanner":"none"}', '{"devDependencies":false}', '{"scanner":"trivy","reason":"x"}', 'not json', '[]', '{"scanner":"snyk","extra":1}', '{"reason":""}']) {
+    const bad = await diff(t, { [DECLARATION_PATH]: `${body}\n` }, { 'app.js': 'x\n' });
+    assert.deepEqual(reasons(bad), ['malformed-declaration'], body);
+    assert.equal(planApplicability(bad), null, body);
+  }
+  assert.deepEqual(parseDeclaration(Buffer.from('{}')), { scanner: 'snyk', devDependencies: true, reason: null });
+});
+
+test('R2/R3: planning records base and head inputs, lockfile choice, policies and new manifests', async t => {
+  const plan = await diff(t, { 'package.json': pkg({ lodash: '^4.0.0' }), 'package-lock.json': lock('4.17.20'), '.snyk': 'version: v1.25.0\nignore: {}\n' },
+    { 'package.json': pkg({ lodash: '^4.0.0', left: '^1.0.0' }), 'package-lock.json': lock('4.17.21'), '.snyk': 'version: v1.25.0\nignore: {head: true}\n',
+      'packages/new/package.json': pkg({ chalk: '^5.0.0' }), 'packages/new/pnpm-lock.yaml': 'lockfileVersion: 9\n' });
+  assert.deepEqual(plan.manifests.map(item => item.manifest), ['app/package.json', 'app/packages/new/package.json']);
+  const [root, added] = plan.manifests;
+  assert.equal(root.base.lockfile, 'package-lock.json'); assert.ok(root.basePolicy && root.headPolicy && root.basePolicy !== root.headPolicy);
+  assert.equal(added.base, null); assert.equal(added.head.lockfile, 'pnpm-lock.yaml');
+  const key = versions => reuseKey(plan, versions, { app: 'https://github.com/fixture/project.git' });
+  const versions = { tool: { name: 'vulnicide', version: '1.3.0' }, scanner: { name: 'snyk', version: '1.1305.2' } };
+  assert.equal(key(versions), key(structuredClone(versions)));
+  assert.notEqual(key(versions), key({ ...versions, tool: { name: 'vulnicide', version: '1.3.1' } }));
+  assert.notEqual(key(versions), key({ ...versions, scanner: { name: 'snyk', version: '1.1306.0' } }));
+  const headPolicyChanged = structuredClone(plan); headPolicyChanged.manifests[0].headPolicy = 'a'.repeat(40);
+  assert.notEqual(key(versions), reuseKey(headPolicyChanged, versions, { app: 'https://github.com/fixture/project.git' }));
+});
+
+// --- R3/R4/R5: contract and verdict (pure) ---------------------------------------
+
+test('R3: requests are complete schemaVersion 1 values; responses are validated against them', () => {
+  const request = buildRequest({ includeDev: true, policyPath: '/tmp/p/base/.snyk', annotatePolicyPath: null, remoteRepoUrl: null,
+    targets: [{ key: 'app/package.json#base', dir: '/tmp/t/0-base', lockfile: 'package-lock.json' }] });
+  assert.deepEqual(Object.keys(request).sort(), ['annotatePolicyPath', 'includeDev', 'policyPath', 'remoteRepoUrl', 'schemaVersion', 'targets']);
+  assert.throws(() => buildRequest({ ...request, targets: [{ key: 'k', dir: 'relative', lockfile: 'package-lock.json' }] }), /absolute/u);
+  assert.throws(() => buildRequest({ ...request, targets: [{ key: 'k', dir: '/abs', lockfile: 'sub/package-lock.json' }] }), /bare/u);
+  assert.throws(() => buildRequest({ ...request, includeDev: undefined }), /includeDev/u);
+  assert.throws(() => buildRequest({ ...request, policyPath: 'relative/.snyk' }), /absolute/u);
+  const ok = { schemaVersion: 1, tool: { name: 'vulnicide', version: '1.3.0' }, scanner: { name: 'snyk', version: '1.1305.2' },
+    targets: [{ key: 'app/package.json#base', status: 'ok', unavailable: null, testsConsumed: 1, isPrivate: false, findings: [finding('SNYK-1', 'lodash', 'high')] }] };
+  assert.equal(validateResponse(ok, request).targets[0].findings[0].vulnId, 'SNYK-1');
+  const failure = (value, reason) => assert.throws(() => validateResponse(value, request), error => error instanceof ScanUnavailable && error.scanReason === reason);
+  failure({ ...ok, schemaVersion: 2 }, 'unknown-schema');
+  failure({ ...ok, schemaVersion: undefined }, 'unknown-schema');
+  failure({ ...ok, targets: [] }, 'malformed-response');
+  failure({ ...ok, tool: null }, 'malformed-response');
+  failure({ ...ok, targets: [{ ...ok.targets[0], key: 'other' }] }, 'malformed-response');
+  failure({ ...ok, targets: [{ ...ok.targets[0], findings: [{ ...finding('S', 'p', 'severe') }] }] }, 'malformed-response');
+  failure({ ...ok, targets: [{ ...ok.targets[0], status: 'unavailable', unavailable: { reason: 'cosmic-rays' } }] }, 'malformed-response');
+  failure({ ...ok, targets: [{ ...ok.targets[0], testsConsumed: -1 }] }, 'malformed-response');
+  assert.equal(supportedVersion('1.3.0'), true); assert.equal(supportedVersion('1.10.0'), true); assert.equal(supportedVersion('2.0.0'), true);
+  assert.equal(supportedVersion('1.2.9'), false); assert.equal(supportedVersion('1.3.0-rc.1'), false); assert.equal(supportedVersion('garbage'), false);
+  assert.equal(MIN_VULNICIDE, '1.3.0');
+  assert.equal(stripUserinfo('https://user:secret@github.com/o/r.git'), 'https://github.com/o/r.git');
+  assert.equal(stripUserinfo('git@github.com:o/r.git'), 'git@github.com:o/r.git');
+});
+
+test('R4: introduced high/critical FAIL; both sides, medium and pre-existing do not block; branch ignores stay blocking', () => {
+  const manifest = { repository: 'app', manifest: 'app/package.json', base: {}, head: {} };
+  const side = (key, findings) => ({ key, status: 'ok', unavailable: null, testsConsumed: 1, isPrivate: false,
+    findings: findings.map(item => ({ ...item, fixedIn: item.fixedIn ?? [], branchIgnore: item.branchIgnore ?? null })) });
+  const plan = { unavailable: [], repositories: [] };
+  const verdict = decide(plan, [{ manifest,
+    base: side('app/package.json#base', [finding('SNYK-BOTH', 'a', 'high'), finding('SNYK-FIXED', 'b', 'critical'), finding('SNYK-OLDLOW', 'c', 'low')]),
+    head: side('app/package.json#head', [finding('SNYK-BOTH', 'a', 'high', { version: '1.0.5' }), finding('SNYK-NEW', 'd', 'critical'),
+      finding('SNYK-MED', 'e', 'medium'), finding('SNYK-IGN', 'f', 'high', { branchIgnore: { reason: 'Not reachable', expires: null, path: '*' } })]) }]);
+  assert.equal(verdict.outcome, 'FAIL');
+  assert.deepEqual(verdict.introduced.map(item => [item.vulnId, item.severity, item.suppressedOnBranch?.reason ?? null]),
+    [['SNYK-IGN', 'high', 'Not reachable'], ['SNYK-NEW', 'critical', null]]);
+  assert.deepEqual(verdict.preExisting.map(item => [item.vulnId, item.status]), [['SNYK-BOTH', 'present'], ['SNYK-FIXED', 'fixed']]);
+  assert.equal(verdict.testsConsumed, 2);
+  const findings = blockingFindings(verdict.introduced);
+  assert.deepEqual(findings.map(item => item.id), ['dependency-scan:app/package.json:SNYK-IGN:f', 'dependency-scan:app/package.json:SNYK-NEW:d']);
+  assert.ok(findings.every(item => item.blocking && item.criterion === 'gate:dependency-scan' && item.path === 'app/package.json'));
+  assert.match(findings[0].evidence, /suppressed on this branch: Not reachable/u);
+  // Present on both sides (a new path or a version bump inside the same vuln) and introduced medium: PASS.
+  const pass = decide(plan, [{ manifest, base: side('k#base', [finding('SNYK-BOTH', 'a', 'high')]),
+    head: side('k#head', [finding('SNYK-BOTH', 'a', 'critical', { version: '2.0.0' }), finding('SNYK-MED', 'e', 'medium')]) }]);
+  assert.equal(pass.outcome, 'PASS'); assert.deepEqual(pass.introduced, []);
+  // A manifest new on the branch has no base: every head high is introduced.
+  const fresh = decide(plan, [{ manifest: { ...manifest, base: null }, base: null, head: side('k#head', [finding('SNYK-H', 'h', 'high')]) }]);
+  assert.equal(fresh.outcome, 'FAIL'); assert.equal(fresh.testsConsumed, 1);
+});
+
+test('R5: an unavailable target keeps its vulnicide reason and other manifests still list introduced findings', () => {
+  const ok = (key, findings = []) => ({ key, status: 'ok', unavailable: null, testsConsumed: 1, isPrivate: true, findings: findings.map(item => ({ ...item, branchIgnore: null })) });
+  for (const reason of TARGET_UNAVAILABLE_REASONS) {
+    const verdict = decide({ unavailable: [], repositories: [] }, [
+      { manifest: { repository: 'app', manifest: 'app/a/package.json' }, base: ok('a#base'), head: ok('a#head', [finding('SNYK-NEW', 'x', 'high')]) },
+      { manifest: { repository: 'app', manifest: 'app/b/package.json' }, base: ok('b#base'),
+        head: { key: 'b#head', status: 'unavailable', unavailable: { reason, detail: `vulnicide said ${reason}` }, testsConsumed: 0, isPrivate: null, findings: [] } }]);
+    assert.equal(verdict.outcome, 'UNAVAILABLE', reason);
+    assert.deepEqual(verdict.unavailable.map(item => [item.reason, item.targetReason]), [['target-unavailable', reason]]);
+    assert.match(verdict.unavailable[0].detail, new RegExp(`b#head: ${reason} \\(vulnicide said ${reason}\\)`, 'u'));
+    assert.deepEqual(verdict.introduced.map(item => item.vulnId), ['SNYK-NEW'], reason);
+  }
+});
+
+// --- R3-R6: executable gate ------------------------------------------------------
+
+const VERSIONS = { tool: { name: 'vulnicide', version: '1.3.0' }, scanner: { name: 'snyk', version: '1.1305.2' } };
+// A vulnicide stub. `findings[key]` lists findings per target key; `respond`
+// overrides the whole result. Each call records the parsed request and, while
+// the scratch inputs still exist, what each target and policy path holds.
+function stub(f, { findings = {}, versions = VERSIONS, unavailable = {}, respond = null, isPrivate = false } = {}) {
+  const calls = [];
+  f.core.runtime.vulnicide = async (args, options) => {
+    const request = options.input ? JSON.parse(options.input) : null;
+    const call = { args, request, cwd: options.cwd, timeoutMs: options.timeoutMs, environment: options.environment, files: {}, policies: {} };
+    calls.push(call);
+    for (const target of request?.targets ?? []) call.files[target.key] = (await readdir(target.dir)).sort();
+    for (const name of ['policyPath', 'annotatePolicyPath']) if (request?.[name]) call.policies[name] = await readFile(request[name], 'utf8');
+    if (respond) { const value = await respond(call, calls.length); if (value) return value; }
+    const stdout = JSON.stringify({ schemaVersion: 1, ...versions, targets: (request?.targets ?? []).map(target => unavailable[target.key]
+      ? { key: target.key, status: 'unavailable', unavailable: unavailable[target.key], testsConsumed: 0, isPrivate: null, findings: [] }
+      : { key: target.key, status: 'ok', unavailable: null, testsConsumed: 1, isPrivate, findings: findings[target.key] ?? [] }) });
+    return { outcome: 'PASS', exitCode: 0, timeoutMs: options.timeoutMs, termination: null, stdout, stderr: '' };
+  };
+  return calls;
+}
+const scans = calls => calls.filter(call => call.request?.targets?.length);
+async function scan(f, operationId, extra = {}) {
+  const outcome = await f.request('gate.execute', { gates: ['dependency-scan'], ...extra }, operationId);
+  const [ref] = outcome.event.payload.results;
+  return { ref, result: await f.core.store.json(ref) };
+}
+async function qualifies(f, ref) {
+  const { state } = await f.core.state();
+  const value = await checkCandidate(f.core.store, f.core.context, state.candidate);
+  return f.core.currentResult(ref, value, state);
+}
+const BASE = { 'package.json': pkg({ lodash: '^4.0.0' }), 'package-lock.json': lock('4.17.20'), '.snyk': 'version: v1.25.0\nignore: {base: true}\n' };
+async function dependencyChange(t, changes = {}, files = BASE) {
+  const f = await fixture(t, { files });
+  const head = await branchWith(f, 'topic-deps', { 'package.json': pkg({ lodash: '^4.0.0', left: '^1.0.0' }), 'package-lock.json': lock('4.17.21'), ...changes });
+  await candidate(f, 'SLICE', head);
+  return { f, head };
+}
+
+test('R2: a no-change PASS calls no vulnicide, has zero receipts and qualifies; the gate is not yet required', async t => {
+  const f = await fixture(t, { files: BASE });
+  const calls = stub(f);
+  const head = await branchWith(f, 'topic-plain', { 'app.js': 'export const answer = 42;\n' });
+  await candidate(f, 'SLICE', head);
+  const { ref, result } = await scan(f, 'scan-none');
+  assert.equal(calls.length, 0);
+  assert.equal(result.outcome, 'PASS'); assert.equal(result.dependencyScan.applicability, 'no-dependency-change');
+  assert.deepEqual((await f.core.store.json(result.runner)).receipts, []);
+  assert.equal((await qualifies(f, ref)).outcome, 'PASS');
+  assert.equal(gate('dependency-scan').role, 'runner'); assert.equal(gate('dependency-scan').waivable, true);
+  // Registered but not required: a run that did not record it at start has no new obligation.
+  const inspected = await f.request('status', {});
+  assert.ok(!inspected.obligations.some(item => item.id === 'dependency-scan'));
+  assert.ok(!(await f.request('milestone.check', { name: 'acceptance' })).missing.some(item => item.startsWith('dependency-scan')));
+  // Configuration is fixed: supplied checks are refused, `{}` accepted, forceRescan only for this gate.
+  await assert.rejects(f.request('gate.execute', { gates: ['dependency-scan'], configuration: { checks: [{ repository: 'app', command: 'vulnicide', args: [], purpose: 'x' }] } }, 'scan-config'), /fixed built-in configuration/u);
+  assert.equal((await scan(f, 'scan-empty', { configuration: {} })).result.outcome, 'PASS');
+  await assert.rejects(f.request('gate.execute', { gates: ['context'], forceRescan: true }, 'context-force'), /forceRescan/u);
+});
+
+test('R2: base scanner none declines with its reason; a branch-only declaration is ignored; malformed is UNAVAILABLE', async t => {
+  const declined = await dependencyChange(t, {}, { ...BASE, [DECLARATION_PATH]: '{"scanner":"none","reason":"Scanned by the upstream monorepo"}\n' });
+  const calls = stub(declined.f);
+  const { ref, result } = await scan(declined.f, 'scan-declined');
+  assert.equal(calls.length, 0);
+  assert.equal(result.outcome, 'PASS'); assert.equal(result.dependencyScan.applicability, 'declined-by-repository');
+  assert.match(result.summary, /Scanned by the upstream monorepo/u);
+  assert.equal((await qualifies(declined.f, ref)).outcome, 'PASS');
+  const branch = await dependencyChange(t, { [DECLARATION_PATH]: '{"scanner":"none","reason":"Branch opts out"}\n' });
+  const branchCalls = stub(branch.f);
+  const opted = await scan(branch.f, 'scan-branch-declaration');
+  assert.equal(scans(branchCalls).length, 1);
+  assert.equal(opted.result.dependencyScan.applicability, null);
+  assert.equal(opted.result.dependencyScan.declarations[0].branchDeclarationChanged, true);
+  const bad = await dependencyChange(t, {}, { ...BASE, [DECLARATION_PATH]: '{"devDependencies":false}\n' });
+  const badCalls = stub(bad.f);
+  const malformed = await scan(bad.f, 'scan-malformed');
+  assert.equal(badCalls.length, 0);
+  assert.equal(malformed.result.outcome, 'UNAVAILABLE');
+  assert.deepEqual(malformed.result.dependencyScan.unavailable.map(item => item.reason), ['malformed-declaration']);
+  assert.match(malformed.result.summary, /needs a reason/u);
+});
+
+test('R3/R4/R6: the request, scratch inputs, clean checkout and a FAIL with blocking findings and quota record', async t => {
+  const { f, head } = await dependencyChange(t, { '.snyk': 'version: v1.25.0\nignore: {head: true}\n' },
+    { ...BASE, [DECLARATION_PATH]: '{"devDependencies":false,"reason":"Dev tools never ship"}\n' });
+  const calls = stub(f, { isPrivate: false, findings: {
+    'app/package.json#base': [finding('SNYK-OLD', 'lodash', 'high')],
+    'app/package.json#head': [finding('SNYK-OLD', 'lodash', 'high'), finding('SNYK-NEW', 'left', 'critical'),
+      finding('SNYK-IGN', 'lodash', 'high', { branchIgnore: { reason: 'Unreachable in our use', expires: null, path: '*' } })] } });
+  const status = await git(f.repo, ['status', '--porcelain', '--untracked-files=all']);
+  const { ref, result } = await scan(f, 'scan-fail');
+  assert.equal(await git(f.repo, ['status', '--porcelain', '--untracked-files=all']), status);
+  assert.equal((await git(f.repo, ['rev-parse', 'HEAD'])).trim(), head);
+  // Probe first (zero targets), then one call for the manifest with base and head.
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0].request, { schemaVersion: 1, includeDev: true, policyPath: null, annotatePolicyPath: null, remoteRepoUrl: null, targets: [] });
+  const [call] = scans(calls);
+  assert.deepEqual(call.args, ['deps', 'gate', '--json']);
+  assert.deepEqual(Object.keys(call.request).sort(), ['annotatePolicyPath', 'includeDev', 'policyPath', 'remoteRepoUrl', 'schemaVersion', 'targets']);
+  assert.equal(call.request.schemaVersion, 1); assert.equal(call.request.includeDev, false);
+  assert.equal(call.request.remoteRepoUrl, 'https://github.com/fixture/project.git');
+  assert.deepEqual(call.request.targets.map(item => [item.key, item.lockfile]), [['app/package.json#base', 'package-lock.json'], ['app/package.json#head', 'package-lock.json']]);
+  assert.ok(call.request.targets.every(item => isAbsolute(item.dir) && !item.dir.startsWith(f.repo)));
+  assert.ok(isAbsolute(call.request.policyPath) && isAbsolute(call.request.annotatePolicyPath));
+  assert.ok(call.request.targets.every(item => !call.request.policyPath.startsWith(`${item.dir}/`) && !call.request.annotatePolicyPath.startsWith(`${item.dir}/`)));
+  assert.match(call.policies.policyPath, /base: true/u); assert.match(call.policies.annotatePolicyPath, /head: true/u);
+  // Target dirs hold only the manifest and lockfile: never a .snyk (head or base).
+  assert.deepEqual(call.files, { 'app/package.json#base': ['package-lock.json', 'package.json'], 'app/package.json#head': ['package-lock.json', 'package.json'] });
+  assert.equal(call.timeoutMs, 2 * 600000 + 60000);
+  assert.ok(!Object.keys(call.environment).some(name => /^GATEREEVE_/u.test(name)));
+  // The verdict.
+  assert.equal(result.outcome, 'FAIL');
+  const record = result.dependencyScan;
+  assert.deepEqual(record.introduced.map(item => [item.vulnId, item.suppressedOnBranch?.reason ?? null]), [['SNYK-IGN', 'Unreachable in our use'], ['SNYK-NEW', null]]);
+  assert.deepEqual(record.preExisting.map(item => [item.vulnId, item.status]), [['SNYK-OLD', 'present']]);
+  assert.deepEqual(result.findings.map(item => item.id), ['dependency-scan:app/package.json:SNYK-IGN:lodash', 'dependency-scan:app/package.json:SNYK-NEW:left']);
+  assert.ok(result.findings.every(item => item.blocking));
+  assert.match(result.summary, /vulnicide deps build.*vulnicide deps explain.*remediate-vuln/u);
+  assert.equal(record.testsConsumed, 2);
+  assert.deepEqual(record.targets.map(item => [item.side, item.isPrivate, item.testsConsumed]), [['base', false, 1], ['head', false, 1]]);
+  assert.ok(Number.isFinite(Date.parse(record.scannedAt))); assert.equal(record.reusedFrom, null);
+  assert.deepEqual(record.tool, VERSIONS.tool); assert.deepEqual(record.scanner, VERSIONS.scanner);
+  // The receipt carries the fixed identity and no SHAs or paths in args.
+  const runner = await f.core.store.json(result.runner);
+  assert.equal(runner.receipts.length, 1);
+  assert.deepEqual([runner.receipts[0].repository, runner.receipts[0].command, runner.receipts[0].args], ['app', 'vulnicide', ['deps', 'gate', '--json']]);
+  assert.deepEqual(await f.core.store.json(runner.receipts[0].request), call.request);
+  const input = await f.core.store.json(result.input);
+  assert.deepEqual(input.configuration, DEPENDENCY_SCAN_CONFIGURATION);
+  assert.deepEqual(CHECK, { command: 'vulnicide', args: ['deps', 'gate', '--json'] });
+  // Not part of verification coverage.
+  assert.equal((await qualifies(f, ref)).outcome, 'FAIL');
+  await assert.doesNotReject(f.core.verificationCoverage(await checkCandidate(f.core.store, f.core.context, (await f.core.state()).state.candidate), (await f.core.state()).state, new Map()));
+});
+
+test('R3: the default runner pipes the request to a real vulnicide executable on PATH', async t => {
+  const { f } = await dependencyChange(t);
+  const bin = await realpath(await mkdtemp(join(tmpdir(), 'gatereeve-vulnicide-bin-')));
+  t.after(() => rm(bin, { recursive: true, force: true }));
+  const log = join(bin, 'requests.jsonl');
+  const script = `#!${process.execPath}
+const { appendFileSync, readdirSync } = require('node:fs');
+let input = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', chunk => { input += chunk; });
+process.stdin.on('end', () => {
+  const request = JSON.parse(input);
+  appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), request, files: request.targets.map(t => readdirSync(t.dir).sort()) }) + '\\n');
+  process.stdout.write(JSON.stringify({ schemaVersion: 1, tool: { name: 'vulnicide', version: '1.3.0' }, scanner: { name: 'snyk', version: '1.1305.2' },
+    targets: request.targets.map(t => ({ key: t.key, status: 'ok', unavailable: null, testsConsumed: 1, isPrivate: false, findings: [] })) }));
+});
+`;
+  await writeFile(join(bin, 'vulnicide'), script); await chmod(join(bin, 'vulnicide'), 0o755);
+  const previous = process.env.PATH;
+  process.env.PATH = `${bin}:${previous}`;
+  try {
+    const { ref, result } = await scan(f, 'scan-real');
+    assert.equal(result.outcome, 'PASS', result.summary);
+    const lines = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(lines.length, 2);
+    assert.deepEqual(lines.map(line => line.argv), [['deps', 'gate', '--json'], ['deps', 'gate', '--json']]);
+    assert.deepEqual(lines[0].request.targets, []);
+    assert.deepEqual(lines[1].request.targets.map(item => item.key), ['app/package.json#base', 'app/package.json#head']);
+    assert.deepEqual(lines[1].files, [['package-lock.json', 'package.json'], ['package-lock.json', 'package.json']]);
+    assert.equal(result.dependencyScan.testsConsumed, 2);
+    assert.equal((await qualifies(f, ref)).outcome, 'PASS');
+  } finally { process.env.PATH = previous; }
+});
+
+const ran = (stdout, extra = {}) => ({ outcome: 'PASS', exitCode: 0, timeoutMs: 1, termination: null, stdout, stderr: '', ...extra });
+const exited = code => ({ outcome: 'FAIL', exitCode: code, timeoutMs: 1, termination: { kind: 'exit', reason: `Process exited with code ${code}` }, stdout: '', stderr: 'boom' });
+
+test('R5: every vulnicide failure cause is UNAVAILABLE with its reason and never PASS', async t => {
+  const { f } = await dependencyChange(t);
+  const scanCall = call => call.request?.targets?.length > 0;
+  const cases = [
+    ['vulnicide-missing', () => ({ outcome: 'UNAVAILABLE', exitCode: null, timeoutMs: 1, termination: { kind: 'process-error', reason: 'Process could not complete', code: 'ENOENT' }, stdout: '', stderr: '' }), /not installed/u],
+    ['vulnicide-outdated', call => call.request ? ran(JSON.stringify({ schemaVersion: 1, tool: { name: 'vulnicide', version: '1.2.9' }, scanner: VERSIONS.scanner, targets: [] })) : null, /1\.2\.9 is older than 1\.3\.0/u],
+    ['vulnicide-outdated', call => call.args[0] === '--version' ? ran('vulnicide 1.2.0\n') : exited(1), /1\.2\.0 is older than 1\.3\.0/u],
+    ['malformed-request', call => scanCall(call) ? exited(2) : null, /malformed \(exit 2\)/u],
+    ['vulnicide-failed', call => scanCall(call) ? exited(3) : null, /exit(ed with code)? 3/u],
+    ['timeout', call => scanCall(call) ? { outcome: 'UNAVAILABLE', exitCode: null, timeoutMs: call.timeoutMs, termination: { kind: 'timeout', reason: 'Timed out', timeoutMs: call.timeoutMs }, stdout: '', stderr: '' } : null, /timed out after 1260000 ms/u],
+    ['unknown-schema', call => scanCall(call) ? ran(JSON.stringify({ schemaVersion: 2, ...VERSIONS, targets: [] })) : null, /schemaVersion 2/u],
+    ['malformed-response', call => scanCall(call) ? ran(JSON.stringify({ schemaVersion: 1, ...VERSIONS })) : null, /targets must be an array/u],
+    ['malformed-response', call => scanCall(call) ? ran('Snyk said no') : null, /not JSON/u],
+    ['result-reading', call => { if (scanCall(call)) throw new Error('stub exploded while reading'); return null; }, /stub exploded while reading/u],
+  ];
+  for (const [index, [reason, respond, detail]] of cases.entries()) {
+    stub(f, { respond });
+    const { result } = await scan(f, `scan-failure-${index}`, { forceRescan: true });
+    assert.equal(result.outcome, 'UNAVAILABLE', reason);
+    assert.deepEqual(result.dependencyScan.unavailable.map(item => item.reason), [reason], reason);
+    assert.match(result.summary, detail, reason);
+    assert.ok(['timeout', 'contract', 'missing-evidence'].includes(result.unavailableReason), reason);
+  }
+  for (const reason of TARGET_UNAVAILABLE_REASONS) {
+    stub(f, { unavailable: { 'app/package.json#head': { reason, detail: `detail for ${reason}` } } });
+    const { result } = await scan(f, `scan-target-${reason}`, { forceRescan: true });
+    assert.equal(result.outcome, 'UNAVAILABLE', reason);
+    assert.deepEqual(result.dependencyScan.unavailable.map(item => item.targetReason), [reason]);
+    assert.match(result.summary, new RegExp(`${reason} \\(detail for ${reason}\\)`, 'u'));
+  }
+  // The checkout is unchanged throughout.
+  assert.equal(await git(f.repo, ['status', '--porcelain', '--untracked-files=all']), '');
+});
+
+test('R5: input causes (missing lockfile, non-npm, bad package.json) are UNAVAILABLE; mixed runs still list introduced findings', async t => {
+  const f = await fixture(t, { files: BASE });
+  const calls = stub(f, { findings: { 'app/package.json#head': [finding('SNYK-NEW', 'left', 'high')] } });
+  const first = await branchWith(f, 'topic-mixed', { 'package.json': pkg({ lodash: '^4.0.0', left: '^1.0.0' }), 'package-lock.json': lock('4.17.21'),
+    'requirements.txt': 'requests==2.0.0\n', 'web/package.json': pkg({ chalk: '^5.0.0' }) });
+  await candidate(f, 'SLICE', first);
+  const { result } = await scan(f, 'scan-mixed');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.deepEqual(result.dependencyScan.unavailable.map(item => item.reason).sort(), ['missing-lockfile', 'unsupported-manifest']);
+  assert.deepEqual(result.dependencyScan.unsupported.map(item => item.path), ['requirements.txt']);
+  assert.deepEqual(result.dependencyScan.introduced.map(item => item.vulnId), ['SNYK-NEW']);
+  assert.deepEqual(result.findings.map(item => item.id), ['dependency-scan:app/package.json:SNYK-NEW:left']);
+  assert.equal(scans(calls).length, 1);
+  const second = await branchWith(f, 'topic-broken', { 'package.json': '{ not json', 'package-lock.json': lock('4.17.22') });
+  await candidate(f, 'SLICE', second, 'candidate-broken');
+  const broken = await scan(f, 'scan-broken');
+  assert.equal(broken.result.outcome, 'UNAVAILABLE');
+  // The branch builds on the mixed one, so its earlier causes remain alongside.
+  assert.deepEqual(broken.result.dependencyScan.unavailable.map(item => item.reason).sort(), ['input-preparation', 'missing-lockfile', 'unsupported-manifest']);
+  assert.match(broken.result.summary, /not a valid JSON object/u);
+});
+
+test('R6: reuse within 24 hours, fresh scans on every invalidating change, age limit and forceRescan', async t => {
+  const { f } = await dependencyChange(t);
+  let clock = Date.now();
+  f.core.runtime.dependencyScanClock = () => clock;
+  let calls = stub(f, { isPrivate: true });
+  const first = await scan(f, 'scan-first');
+  assert.equal(first.result.outcome, 'PASS'); assert.equal(scans(calls).length, 1);
+  assert.equal(first.result.dependencyScan.testsConsumed, 2);
+  assert.ok(first.result.dependencyScan.targets.every(item => item.isPrivate === true));
+  // Same inputs, an hour later: reused, naming the scan and its time, with zero tests.
+  clock += 60 * 60 * 1000;
+  calls = stub(f, { isPrivate: true });
+  const reused = await scan(f, 'scan-reused');
+  assert.equal(scans(calls).length, 0); assert.equal(calls.length, 1); // Only the version probe.
+  assert.equal(reused.result.outcome, 'PASS');
+  assert.deepEqual(reused.result.dependencyScan.reusedFrom.result, first.ref);
+  assert.equal(reused.result.dependencyScan.scannedAt, first.result.dependencyScan.scannedAt);
+  assert.equal(reused.result.dependencyScan.testsConsumed, 0);
+  assert.ok(reused.result.dependencyScan.targets.every(item => item.testsConsumed === 0 && item.isPrivate === true));
+  assert.match(reused.result.summary, /reused scan from/u);
+  assert.equal((await qualifies(f, reused.ref)).outcome, 'PASS');
+  const fresh = async (operationId, options = {}, extra = {}) => {
+    const recorded = stub(f, options);
+    const done = await scan(f, operationId, extra);
+    assert.equal(scans(recorded).length, 1, operationId);
+    assert.equal(done.result.dependencyScan.reusedFrom, null, operationId);
+    assert.ok(done.result.dependencyScan.testsConsumed > 0, operationId);
+    return done;
+  };
+  const reuses = async (operationId, options, prior) => {
+    const recorded = stub(f, options);
+    const done = await scan(f, operationId);
+    assert.equal(scans(recorded).length, 0, operationId);
+    assert.deepEqual(done.result.dependencyScan.reusedFrom.result, prior.ref, operationId);
+    assert.equal((await qualifies(f, done.ref)).outcome, 'PASS', operationId);
+    return done;
+  };
+  const V2 = { tool: { name: 'vulnicide', version: '1.3.1' }, scanner: { name: 'snyk', version: '1.1306.0' } };
+  await fresh('scan-force', {}, { forceRescan: true });
+  await fresh('scan-tool-upgrade', { versions: { ...VERSIONS, tool: V2.tool } });
+  const upgraded = await fresh('scan-snyk-upgrade', { versions: V2 });
+  await reuses('scan-upgraded-reused', { versions: V2 }, upgraded);
+  // 24 hours or more after the latest fresh scan: scan again.
+  clock += REUSE_MS;
+  const aged = await fresh('scan-aged', { versions: V2 });
+  // Within the window and with the same versions, a changed lockfile and a
+  // head-.snyk-only change each need a fresh scan.
+  const lockfile = await branchWith(f, 'topic-deps', { 'package-lock.json': lock('4.17.30') });
+  await candidate(f, 'SLICE', lockfile, 'candidate-lockfile');
+  assert.ok(aged.result.dependencyScan.reuseKey);
+  const lockScan = await fresh('scan-lockfile', { versions: V2 });
+  assert.notEqual(lockScan.result.dependencyScan.reuseKey, aged.result.dependencyScan.reuseKey);
+  const policy = await branchWith(f, 'topic-deps', { '.snyk': 'version: v1.25.0\nignore: {changed: true}\n' });
+  await candidate(f, 'SLICE', policy, 'candidate-policy');
+  const policyScan = await fresh('scan-policy', { versions: V2 });
+  // An unrelated source change on the same manifests reuses that scan.
+  const unrelated = await branchWith(f, 'topic-deps', { 'app.js': 'export const answer = 43;\n' });
+  await candidate(f, 'SLICE', unrelated, 'candidate-unrelated');
+  const carried = await reuses('scan-unrelated', { versions: V2 }, policyScan);
+  assert.equal(carried.result.dependencyScan.scannedAt, policyScan.result.dependencyScan.scannedAt);
+  // An UNAVAILABLE scan is never a reuse source: the earlier complete scan is.
+  stub(f, { versions: V2, unavailable: { 'app/package.json#head': { reason: 'network', detail: 'offline' } } });
+  assert.equal((await scan(f, 'scan-offline', { forceRescan: true })).result.outcome, 'UNAVAILABLE');
+  await reuses('scan-after-offline', { versions: V2 }, policyScan);
+  await lstat(f.repo);
+});

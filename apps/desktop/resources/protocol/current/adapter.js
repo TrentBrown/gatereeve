@@ -127,7 +127,7 @@ export async function currentSnapshot(context, options = {}, runtime = {}) {
       integrationBranch: item.integrationBranch, releaseBranch: item.releaseBranch || item.integrationBranch })),
     entryPoints: { adapter: entry.adapter, cli: entry.cli },
     workspace: await workspaceSummary(context, data, entry, cwd, runtime),
-    phases: PHASES, obligations: data?.obligations ?? GATES.filter(item => !item.optional && !item.supplemental),
+    phases: PHASES, obligations: data?.obligations ?? GATES.filter(item => !item.optional && !item.supplemental && !item.introduced),
     milestones: data?.milestones ?? [], database: core ? await core.store.inspect() : null, artifacts, enforcement: ENFORCEMENT,
     events: { count: events.length, lastEventId: events.at(-1)?.hash ?? null },
     recentEvents: events.slice(-10), sources: options.sources ?? {},

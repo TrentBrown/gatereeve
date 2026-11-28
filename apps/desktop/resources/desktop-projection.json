@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:fdd8e91347d08783fc4f01a439c16adf408b5ab0fad8a2cf590be4e40ab06a65",
+  "protocolHash": "sha256:dbbe2b4e2f44f57d4fcad20913aded863b643cc21204ffe76d7fab21a623d298",
   "contract": "gatereeve/current/8",
-  "contractSha256": "1df0afc21301595b72a5f9bdad3ab2aade7452ad1c5a4f97455bde354bf1120a",
+  "contractSha256": "80fd9d80d357dd5f422c7fa3168f08a80fe1e80aa5bb5739413bb561bf63c342",
   "files": [
     {
       "path": "agent-workflow.js",
@@ -27,8 +27,8 @@
     },
     {
       "path": "current/adapter.js",
-      "size": 18295,
-      "sha256": "3773f1d696195faa370d43a877e3ea5b67c0d0a1194d4685e9f4190e1b5e3398"
+      "size": 18315,
+      "sha256": "e9f7e55a77cc36876b807404a3c905569bf20811ec65c2443a9455c1992ce4b6"
     },
     {
       "path": "current/authorization.js",
@@ -57,13 +57,13 @@
     },
     {
       "path": "current/contracts.js",
-      "size": 26255,
-      "sha256": "1df0afc21301595b72a5f9bdad3ab2aade7452ad1c5a4f97455bde354bf1120a"
+      "size": 26558,
+      "sha256": "80fd9d80d357dd5f422c7fa3168f08a80fe1e80aa5bb5739413bb561bf63c342"
     },
     {
       "path": "current/core.js",
-      "size": 115210,
-      "sha256": "ae023989cb9fb65d7c65df0b7d0f319e54d2fa5b8d7b67c30bd2dd04f0d1e8bf"
+      "size": 115784,
+      "sha256": "346bb8cd74543ee439a6efd9897eedc1bcad6b096046bfda29f8f2ac96a62b51"
     },
     {
       "path": "current/coverage.js",
@@ -79,6 +79,11 @@
       "path": "current/delivery.js",
       "size": 7831,
       "sha256": "ff5ebc96c18510562eff4da259e1d09aedb6d5758da29a06e707d4e0aaf95f46"
+    },
+    {
+      "path": "current/dependency-scan.js",
+      "size": 46064,
+      "sha256": "d51cd596d6ca207dd0ff2ab3659a5c9b125a16514084fc7294e706f57c6e8bf6"
     },
     {
       "path": "current/diagnostics.js",
@@ -102,8 +107,8 @@
     },
     {
       "path": "current/execution.js",
-      "size": 113522,
-      "sha256": "d126165c7552e7b383942d62ae9dac826d790339700955cd7c313b626911335a"
+      "size": 115428,
+      "sha256": "174caa96f602122a97d00c85974ee0f5c50c010891ec815afc472cb839dedd61"
     },
     {
       "path": "current/final-handoff.js",

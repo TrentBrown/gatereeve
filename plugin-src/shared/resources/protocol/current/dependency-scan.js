@@ -1,0 +1,599 @@
+import { mkdir, open, realpath } from 'node:fs/promises';
+import { join, posix } from 'node:path';
+import { identity, requireThat } from './contracts.js';
+import { withObjects } from './git-source.js';
+import { assertClean, git } from './evidence.js';
+import { withScratch } from '../../storage/scratch.js';
+import { runnerDiagnostics } from './diagnostics.js';
+
+// Dependency scan gate (design "The dependency-scan gate"; spec AC2-AC6).
+// GateReeve decides what to scan, compares base and head and owns the verdict.
+// vulnicide (`vulnicide deps gate --json`, schemaVersion 1) is the only part
+// that knows about Snyk. The pure functions below never run a process; the
+// executor at the end runs vulnicide through the injected runner.
+export const DEPENDENCY_SCAN_POLICY = 'dependency-scan/1';
+export const DEPENDENCY_SCAN_GATE = 'dependency-scan';
+// Read from the candidate's pinned BASE, like `.gatereeve/tripwires.json`, so a
+// branch cannot opt itself out or narrow its own scan.
+export const DECLARATION_PATH = '.gatereeve/dependency-scan.json';
+// A fresh scan may be reused for this long when every reuse-key input is identical.
+export const REUSE_MS = 24 * 60 * 60 * 1000;
+export const MIN_VULNICIDE = '1.3.0';
+// The fixed check identity. Manifests, SHAs and paths travel only in stdin.
+export const CHECK = Object.freeze({ command: 'vulnicide', args: Object.freeze(['deps', 'gate', '--json']) });
+// vulnicide's default per-target timeout. The fixed args never override it, so
+// the runner allows every target its full time plus a margin.
+export const TARGET_TIMEOUT_MS = 600000;
+export const TIMEOUT_MARGIN_MS = 60000;
+export const PROBE_TIMEOUT_MS = 60000;
+// The fixed built-in runner configuration. It is the configuration identity of
+// every dependency-scan result; callers may not supply checks. SNYK_TOKEN reaches
+// vulnicide only when it is set; HOME (Snyk's `snyk auth` config) is always inherited.
+export const DEPENDENCY_SCAN_CONFIGURATION = Object.freeze({ builtIn: DEPENDENCY_SCAN_POLICY,
+  environment: Object.freeze({ inherit: Object.freeze(['SNYK_TOKEN']) }) });
+// Lockfile preference when a directory has more than one (npm's own order first).
+export const LOCKFILES = Object.freeze(['npm-shrinkwrap.json', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml']);
+export const DEPENDENCY_FIELDS = Object.freeze(['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies',
+  'overrides', 'resolutions', 'workspaces']);
+// Recognized manifests of ecosystems this version cannot scan (design item 3).
+export const UNSUPPORTED_MANIFESTS = Object.freeze([
+  ['maven', /^pom\.xml$/u],
+  ['gradle', /^build\.gradle(?:\.kts)?$|^settings\.gradle(?:\.kts)?$|^gradle\.lockfile$/u],
+  ['python', /^requirements[^/]*\.txt$|^pyproject\.toml$|^poetry\.lock$|^Pipfile(?:\.lock)?$|^setup\.py$|^setup\.cfg$|^uv\.lock$/u],
+  ['go', /^go\.mod$|^go\.sum$/u],
+  ['cargo', /^Cargo\.toml$|^Cargo\.lock$/u],
+  ['ruby', /^Gemfile(?:\.lock)?$|^[^/]+\.gemspec$/u],
+  ['php', /^composer\.json$|^composer\.lock$/u],
+  ['dotnet', /^packages\.config$|^[^/]+\.csproj$|^packages\.lock\.json$|^paket\.dependencies$/u],
+  ['swift', /^Package\.swift$|^Package\.resolved$|^Podfile(?:\.lock)?$|^Cartfile(?:\.resolved)?$/u],
+  ['elixir', /^mix\.exs$|^mix\.lock$/u],
+  ['dart', /^pubspec\.yaml$|^pubspec\.lock$/u],
+]);
+export const SEVERITY_LEVELS = Object.freeze(['low', 'medium', 'high', 'critical']);
+export const BLOCKING_SEVERITIES = Object.freeze(['high', 'critical']);
+export const TARGET_UNAVAILABLE_REASONS = Object.freeze(['not-installed', 'not-authenticated', 'quota-exceeded', 'network', 'unsupported', 'scanner-error']);
+// Every handled Failure-model cause has its own code (spec AC5, Failure model).
+export const SCAN_UNAVAILABLE_REASONS = Object.freeze(['vulnicide-missing', 'vulnicide-outdated', 'malformed-request', 'vulnicide-failed',
+  'timeout', 'unknown-schema', 'malformed-response', 'target-unavailable', 'malformed-declaration', 'missing-lockfile',
+  'unsupported-manifest', 'input-preparation', 'result-reading']);
+const PACKAGE_JSON_LIMIT = 8 * 1024 * 1024;
+const DECLARATION_LIMIT = 64 * 1024;
+
+export class ScanUnavailable extends Error {
+  constructor(reason, message, details = {}) {
+    super(message);
+    requireThat(SCAN_UNAVAILABLE_REASONS.includes(reason), `Unknown dependency-scan unavailable reason: ${reason}`);
+    this.scanReason = reason; this.details = details;
+  }
+}
+const unavailable = (reason, detail, details = {}) => ({ reason, detail, ...details });
+const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+// --- Declaration -----------------------------------------------------------
+
+export const DEFAULT_DECLARATION = Object.freeze({ scanner: 'snyk', devDependencies: true, reason: null });
+// `{"scanner":"snyk"|"none","devDependencies":true|false,"reason":"..."}`. A
+// non-default value needs a reason. Anything else is malformed (UNAVAILABLE).
+export function parseDeclaration(bytes) {
+  let value;
+  try { value = JSON.parse(Buffer.from(bytes).toString('utf8')); }
+  catch { throw new ScanUnavailable('malformed-declaration', `${DECLARATION_PATH} is not valid JSON`); }
+  if (!plain(value)) throw new ScanUnavailable('malformed-declaration', `${DECLARATION_PATH} must be a JSON object`);
+  const unknown = Object.keys(value).filter(key => !['scanner', 'devDependencies', 'reason'].includes(key));
+  if (unknown.length) throw new ScanUnavailable('malformed-declaration', `${DECLARATION_PATH} has unknown fields: ${unknown.join(', ')}`);
+  const scanner = value.scanner ?? 'snyk', devDependencies = value.devDependencies ?? true;
+  if (!['snyk', 'none'].includes(scanner)) throw new ScanUnavailable('malformed-declaration', `${DECLARATION_PATH} scanner must be "snyk" or "none"`);
+  if (typeof devDependencies !== 'boolean') throw new ScanUnavailable('malformed-declaration', `${DECLARATION_PATH} devDependencies must be true or false`);
+  if (value.reason !== undefined && (typeof value.reason !== 'string' || !value.reason.trim()))
+    throw new ScanUnavailable('malformed-declaration', `${DECLARATION_PATH} reason must be a non-empty string`);
+  const reason = value.reason?.trim() ?? null;
+  if ((scanner !== 'snyk' || devDependencies !== true) && !reason)
+    throw new ScanUnavailable('malformed-declaration', `${DECLARATION_PATH} needs a reason for a non-default value`);
+  return { scanner, devDependencies, reason };
+}
+
+// --- Planning --------------------------------------------------------------
+
+const within = (dir, name) => dir ? `${dir}/${name}` : name;
+export const manifestPath = (alias, dir) => `${alias}/${within(dir, 'package.json')}`;
+export function dependencyFields(manifest) {
+  return Object.fromEntries(DEPENDENCY_FIELDS.filter(field => manifest[field] !== undefined).map(field => [field, manifest[field]]));
+}
+// A field declares something unless it is empty ({} or []).
+export function declaresDependencies(fields) {
+  return Object.values(fields).some(value => plain(value) ? Object.keys(value).length > 0 : Array.isArray(value) ? value.length > 0 : value !== null);
+}
+export function unsupportedEcosystem(path) {
+  const name = posix.basename(path);
+  return UNSUPPORTED_MANIFESTS.find(([, pattern]) => pattern.test(name))?.[0] ?? null;
+}
+const lockfileIn = (files, dir) => {
+  for (const name of LOCKFILES) { const entry = files.get(within(dir, name)); if (entry) return { name, entry }; }
+  return null;
+};
+async function readBlob(reader, oid, limit, label) {
+  const chunks = []; let size = 0;
+  await reader.read(oid, bytes => { size += bytes.length; if (size <= limit) chunks.push(Buffer.from(bytes)); });
+  if (size > limit) throw new ScanUnavailable('input-preparation', `${label} exceeds ${limit} bytes`);
+  return Buffer.concat(chunks);
+}
+const parseJson = bytes => { try { const value = JSON.parse(bytes.toString('utf8')); return plain(value) ? value : null; } catch { return null; } };
+
+// Deterministic for pinned source. Reads only git objects, never the checkout.
+// Returns the per-repository declaration, the npm manifests to scan, the skipped
+// manifests with the rule that skipped them, unsupported manifests and every
+// input-level unavailability (each with its reason).
+export async function planDependencyScan(context, candidate) {
+  const plan = { policy: DEPENDENCY_SCAN_POLICY, repositories: [], manifests: [], skipped: [], unsupported: [], unavailable: [] };
+  for (const repo of candidate.repositories) {
+    const repository = context.repositories.find(item => item.alias === repo.alias);
+    requireThat(repository, `Dependency-scan repository is not configured: ${repo.alias}`);
+    const base = new Map(repo.baseFiles.map(file => [file.path, file]));
+    const head = new Map(repo.files.map(file => [file.path, file]));
+    const changed = [...new Set([...base.keys(), ...head.keys()])]
+      .filter(path => identity(base.get(path) ?? null) !== identity(head.get(path) ?? null)).sort();
+    await withObjects(repository, {}, async reader => {
+      const entry = base.get(DECLARATION_PATH);
+      const record = { alias: repo.alias, base: repo.base, head: repo.head, declarationOid: entry?.oid ?? null, declaration: null,
+        // Visible but ineffective: only the base declaration counts (AC2).
+        branchDeclarationChanged: identity(entry ?? null) !== identity(head.get(DECLARATION_PATH) ?? null) };
+      plan.repositories.push(record);
+      try {
+        if (entry?.entryKind) throw new ScanUnavailable('malformed-declaration', `${DECLARATION_PATH} must be a regular file`);
+        record.declaration = entry ? parseDeclaration(await readBlob(reader, entry.oid, DECLARATION_LIMIT, DECLARATION_PATH)) : { ...DEFAULT_DECLARATION };
+      } catch (error) {
+        if (!(error instanceof ScanUnavailable)) throw error;
+        plan.unavailable.push(unavailable('malformed-declaration', error.message, { repository: repo.alias, path: DECLARATION_PATH }));
+        return;
+      }
+      if (record.declaration.scanner === 'none') return;
+      for (const path of changed) {
+        const ecosystem = unsupportedEcosystem(path);
+        if (ecosystem && head.has(path)) plan.unsupported.push({ repository: repo.alias, path, ecosystem });
+      }
+      const npm = new Set(['package.json', ...LOCKFILES]);
+      const dirs = [...new Set(changed.filter(path => npm.has(posix.basename(path))).map(path => {
+        const dir = posix.dirname(path); return dir === '.' ? '' : dir;
+      }))].sort();
+      for (const dir of dirs) {
+        const manifest = manifestPath(repo.alias, dir);
+        const skip = rule => plan.skipped.push({ repository: repo.alias, manifest, rule });
+        const headPackage = head.get(within(dir, 'package.json')), basePackage = base.get(within(dir, 'package.json'));
+        if (!headPackage) { skip('deleted'); continue; } // Deleted manifests (or a lockfile alone) are not scanned.
+        const headLock = lockfileIn(head, dir), baseLock = lockfileIn(base, dir);
+        const headPolicy = head.get(within(dir, '.snyk')) ?? null, basePolicy = base.get(within(dir, '.snyk')) ?? null;
+        const special = [headPackage, headLock?.entry, headPolicy, basePolicy].find(item => item?.entryKind);
+        if (special) {
+          plan.unavailable.push(unavailable('input-preparation', `${manifest}: a manifest, lockfile or .snyk is a ${special.entryKind}, not a regular file`, { repository: repo.alias, manifest }));
+          continue;
+        }
+        const headJson = parseJson(await readBlob(reader, headPackage.oid, PACKAGE_JSON_LIMIT, manifest));
+        if (!headJson) { plan.unavailable.push(unavailable('input-preparation', `${manifest} is not a valid JSON object at head`, { repository: repo.alias, manifest })); continue; }
+        // An unreadable base reads as unknown: it never lets a rule skip the scan.
+        const baseJson = basePackage && !basePackage.entryKind ? parseJson(await readBlob(reader, basePackage.oid, PACKAGE_JSON_LIMIT, manifest)) : null;
+        const headFields = dependencyFields(headJson), baseFields = baseJson ? dependencyFields(baseJson) : null;
+        const lockChanged = LOCKFILES.some(name => identity(base.get(within(dir, name)) ?? null) !== identity(head.get(within(dir, name)) ?? null));
+        // Not a dependency manifest: no lockfile on either side and no dependency
+        // field in either version (GateReeve's own `{"type":"module"}` files).
+        if (!headLock && !baseLock && !declaresDependencies(headFields) && (!basePackage || baseFields && !declaresDependencies(baseFields))) { skip('dependency-free'); continue; }
+        // A package.json edit outside its dependency fields, lockfile unchanged.
+        if (basePackage && baseFields && !lockChanged && identity(baseFields) === identity(headFields)) { skip('dependencies-unchanged'); continue; }
+        if (!headLock) {
+          if (declaresDependencies(headFields)) plan.unavailable.push(unavailable('missing-lockfile',
+            `${manifest} declares dependencies but has no lockfile at head (${LOCKFILES.join(', ')}); resolved versions are unknown`, { repository: repo.alias, manifest }));
+          else skip('no-dependencies-at-head');
+          continue;
+        }
+        const usableBase = basePackage && !basePackage.entryKind && baseLock && !baseLock.entry.entryKind;
+        plan.manifests.push({ repository: repo.alias, dir, manifest, includeDev: record.declaration.devDependencies,
+          // A manifest new on the branch (or with no base lockfile) has an empty base: one test.
+          base: usableBase ? { packageJson: basePackage.oid, lockfile: baseLock.name, lockfileOid: baseLock.entry.oid } : null,
+          head: { packageJson: headPackage.oid, lockfile: headLock.name, lockfileOid: headLock.entry.oid },
+          basePolicy: basePolicy?.oid ?? null, headPolicy: headPolicy?.oid ?? null });
+      }
+    });
+  }
+  for (const item of plan.unsupported) plan.unavailable.push(unavailable('unsupported-manifest',
+    `${item.repository}/${item.path} is a ${item.ecosystem} manifest; this version scans npm manifests only`, { repository: item.repository, path: item.path }));
+  return plan;
+}
+// No manifest of any recognized ecosystem touched, and nothing unavailable.
+export function planApplicability(plan) {
+  if (plan.manifests.length || plan.unavailable.length) return null;
+  const declined = plan.repositories.filter(item => item.declaration?.scanner === 'none');
+  return declined.length && declined.length === plan.repositories.length ? 'declined-by-repository' : 'no-dependency-change';
+}
+
+// --- Contract (schemaVersion 1) ---------------------------------------------
+
+export const targetKey = (manifest, side) => `${manifest}#${side}`;
+export function buildRequest({ includeDev, policyPath, annotatePolicyPath, remoteRepoUrl, targets }) {
+  requireThat(typeof includeDev === 'boolean', 'Dependency-scan includeDev must be a boolean');
+  for (const [name, value] of Object.entries({ policyPath, annotatePolicyPath })) requireThat(value === null || typeof value === 'string' && posix.isAbsolute(value) || typeof value === 'string' && /^[A-Za-z]:[\\/]/u.test(value),
+    `Dependency-scan ${name} must be an absolute path or null`);
+  requireThat(remoteRepoUrl === null || typeof remoteRepoUrl === 'string' && remoteRepoUrl.length > 0, 'Dependency-scan remoteRepoUrl must be a string or null');
+  requireThat(Array.isArray(targets) && new Set(targets.map(item => item.key)).size === targets.length, 'Dependency-scan targets must have distinct keys');
+  return { schemaVersion: 1, includeDev, policyPath, annotatePolicyPath, remoteRepoUrl,
+    targets: targets.map(({ key, dir, lockfile }) => {
+      requireThat(typeof key === 'string' && key.length > 0, 'Dependency-scan target key is required');
+      requireThat(typeof dir === 'string' && posix.isAbsolute(dir), 'Dependency-scan target dir must be absolute');
+      requireThat(LOCKFILES.includes(lockfile), 'Dependency-scan lockfile must be a bare supported lockfile name');
+      return { key, dir, lockfile };
+    }) };
+}
+const malformed = message => new ScanUnavailable('malformed-response', `vulnicide response is not a valid schemaVersion 1 response: ${message}`);
+const name = (value, label) => { if (!plain(value) || typeof value.name !== 'string' || !value.name || typeof value.version !== 'string' || !value.version) throw malformed(`${label} needs a name and version`); return { name: value.name, version: value.version }; };
+// Validate a parsed response against the request it answers. Returns only the
+// fields the core relies on; unknown fields are ignored, never interpreted.
+export function validateResponse(value, request) {
+  if (!plain(value)) throw malformed('not a JSON object');
+  if (value.schemaVersion !== 1) throw new ScanUnavailable('unknown-schema', `vulnicide answered with schemaVersion ${JSON.stringify(value.schemaVersion ?? null)}; this GateReeve understands schemaVersion 1`);
+  const tool = name(value.tool, 'tool'), scanner = name(value.scanner, 'scanner');
+  if (!Array.isArray(value.targets)) throw malformed('targets must be an array');
+  const expected = request.targets.map(item => item.key);
+  const keys = value.targets.map(item => item?.key);
+  if (keys.length !== expected.length || new Set(keys).size !== keys.length || !expected.every(key => keys.includes(key))) throw malformed('targets do not match the request');
+  const targets = value.targets.map(target => {
+    if (!['ok', 'unavailable'].includes(target.status)) throw malformed(`target ${target.key} has an unknown status`);
+    if (!Number.isSafeInteger(target.testsConsumed) || target.testsConsumed < 0) throw malformed(`target ${target.key} testsConsumed must be a nonnegative integer`);
+    if (![true, false, null].includes(target.isPrivate)) throw malformed(`target ${target.key} isPrivate must be a boolean or null`);
+    const base = { key: target.key, status: target.status, testsConsumed: target.testsConsumed, isPrivate: target.isPrivate };
+    if (target.status === 'unavailable') {
+      if (!plain(target.unavailable) || !TARGET_UNAVAILABLE_REASONS.includes(target.unavailable.reason)) throw malformed(`target ${target.key} unavailable needs a known reason`);
+      return { ...base, unavailable: { reason: target.unavailable.reason, detail: typeof target.unavailable.detail === 'string' ? target.unavailable.detail.slice(0, 2048) : '' }, findings: [] };
+    }
+    if (!Array.isArray(target.findings)) throw malformed(`target ${target.key} findings must be an array`);
+    return { ...base, unavailable: null, findings: target.findings.map((finding, index) => {
+      const where = `target ${target.key} finding ${index}`;
+      if (!plain(finding)) throw malformed(`${where} is not an object`);
+      for (const field of ['vulnId', 'package', 'version']) if (typeof finding[field] !== 'string' || !finding[field]) throw malformed(`${where} ${field} must be a non-empty string`);
+      if (!SEVERITY_LEVELS.includes(finding.severity)) throw malformed(`${where} has an unknown severity`);
+      if (finding.branchIgnore !== null && finding.branchIgnore !== undefined && !plain(finding.branchIgnore)) throw malformed(`${where} branchIgnore must be null or an object`);
+      return { vulnId: finding.vulnId, package: finding.package, version: finding.version, severity: finding.severity,
+        title: typeof finding.title === 'string' ? finding.title.slice(0, 512) : null,
+        dev: typeof finding.dev === 'boolean' ? finding.dev : null, direct: typeof finding.direct === 'boolean' ? finding.direct : null,
+        cvss: typeof finding.cvss === 'number' && Number.isFinite(finding.cvss) ? finding.cvss : null,
+        fixedIn: Array.isArray(finding.fixedIn) ? finding.fixedIn.filter(item => typeof item === 'string').slice(0, 32) : [],
+        branchIgnore: plain(finding.branchIgnore) ? { reason: typeof finding.branchIgnore.reason === 'string' ? finding.branchIgnore.reason.slice(0, 2048) : null,
+          expires: typeof finding.branchIgnore.expires === 'string' ? finding.branchIgnore.expires : null } : null };
+    }) };
+  });
+  return { tool, scanner, targets };
+}
+// Strict numeric x.y.z comparison; a prerelease of the minimum is older.
+export function parseVersion(text) {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u.exec(String(text ?? '').trim());
+  return match ? { parts: match.slice(1, 4).map(Number), prerelease: Boolean(match[4]) } : null;
+}
+export function supportedVersion(text, minimum = MIN_VULNICIDE) {
+  const version = parseVersion(text), floor = parseVersion(minimum);
+  if (!version) return false;
+  for (let index = 0; index < 3; index++) if (version.parts[index] !== floor.parts[index]) return version.parts[index] > floor.parts[index];
+  return !version.prerelease;
+}
+
+// --- Verdict -----------------------------------------------------------------
+
+const pairKey = finding => `${finding.vulnId}\u0000${finding.package}`;
+export const findingId = (manifest, vulnId, packageName) => `dependency-scan:${manifest}:${vulnId}:${packageName}`;
+const rank = severity => SEVERITY_LEVELS.indexOf(severity);
+// Group a side's findings by (vulnId, package), keeping every version and the worst severity.
+function grouped(findings) {
+  const groups = new Map();
+  for (const finding of findings) {
+    const key = pairKey(finding), group = groups.get(key);
+    if (!group) { groups.set(key, { ...finding, versions: [finding.version] }); continue; }
+    if (!group.versions.includes(finding.version)) group.versions.push(finding.version);
+    if (rank(finding.severity) > rank(group.severity)) Object.assign(group, { severity: finding.severity, title: finding.title, cvss: finding.cvss });
+    group.branchIgnore ??= finding.branchIgnore;
+    group.fixedIn = [...new Set([...group.fixedIn, ...finding.fixedIn])];
+    group.direct = group.direct || finding.direct;
+  }
+  for (const group of groups.values()) group.versions.sort();
+  return groups;
+}
+// scans: [{ manifest (plan entry), base: validated target | null, head: validated target }]
+// The blocking rule (AC4): a high or critical head finding whose (vulnId,
+// package) is absent from the base scan of the same manifest. Base high and
+// critical findings are pre-existing (present or fixed) and never block. A head
+// `.snyk` ignore never clears a finding; it is shown as a branch suppression.
+export function decide(plan, scans, failures = []) {
+  const introduced = [], preExisting = [], unavailableItems = [...plan.unavailable, ...failures], targets = [];
+  for (const scan of scans) {
+    const { manifest } = scan;
+    for (const [side, target] of [['base', scan.base], ['head', scan.head]]) if (target) targets.push({ key: target.key, repository: manifest.repository, manifest: manifest.manifest, side,
+      status: target.status, testsConsumed: target.testsConsumed, isPrivate: target.isPrivate, unavailable: target.unavailable });
+    const lost = [scan.base, scan.head].filter(target => target?.status === 'unavailable');
+    for (const target of lost) unavailableItems.push(unavailable('target-unavailable', `${target.key}: ${target.unavailable.reason}${target.unavailable.detail ? ` (${target.unavailable.detail})` : ''}`,
+      { repository: manifest.repository, manifest: manifest.manifest, target: target.key, targetReason: target.unavailable.reason }));
+    if (lost.length) continue; // Without both sides nothing can be called introduced or fixed.
+    const head = grouped(scan.head.findings), base = grouped(scan.base?.findings ?? []);
+    for (const [key, finding] of head) {
+      if (!BLOCKING_SEVERITIES.includes(finding.severity) || base.has(key)) continue;
+      introduced.push({ id: findingId(manifest.manifest, finding.vulnId, finding.package), repository: manifest.repository, manifest: manifest.manifest,
+        vulnId: finding.vulnId, package: finding.package, versions: finding.versions, severity: finding.severity, title: finding.title,
+        cvss: finding.cvss, fixedIn: finding.fixedIn, direct: finding.direct, dev: finding.dev,
+        suppressedOnBranch: finding.branchIgnore ? { reason: finding.branchIgnore.reason, expires: finding.branchIgnore.expires } : null });
+    }
+    for (const [key, finding] of base) {
+      if (!BLOCKING_SEVERITIES.includes(finding.severity)) continue;
+      preExisting.push({ repository: manifest.repository, manifest: manifest.manifest, vulnId: finding.vulnId, package: finding.package,
+        versions: finding.versions, severity: finding.severity, title: finding.title, status: head.has(key) ? 'present' : 'fixed' });
+    }
+  }
+  const order = (a, b) => `${a.manifest}|${a.vulnId}|${a.package}`.localeCompare(`${b.manifest}|${b.vulnId}|${b.package}`);
+  introduced.sort(order); preExisting.sort(order);
+  const outcome = unavailableItems.length ? 'UNAVAILABLE' : introduced.length ? 'FAIL' : 'PASS';
+  return { outcome, introduced, preExisting, unavailable: unavailableItems, targets,
+    testsConsumed: targets.reduce((sum, target) => sum + target.testsConsumed, 0) };
+}
+// Blocking findings carry stable ids, so a human findings-scoped waiver can name each one.
+export function blockingFindings(introduced) {
+  return introduced.map(item => ({ id: item.id, blocking: true, severity: 'high', criterion: `gate:${DEPENDENCY_SCAN_GATE}`, path: item.manifest,
+    evidence: `${item.severity} ${item.vulnId} in ${item.package}@${item.versions.join(', ')} is new on this branch${item.suppressedOnBranch ? `; suppressed on this branch: ${item.suppressedOnBranch.reason ?? 'no reason given'}` : ''}`,
+    vulnerability: { vulnId: item.vulnId, package: item.package, versions: item.versions, severity: item.severity, fixedIn: item.fixedIn },
+    suppressedOnBranch: item.suppressedOnBranch }));
+}
+export function nextSteps(introduced) {
+  const dirs = [...new Set(introduced.map(item => posix.dirname(item.manifest)))];
+  return dirs.map(dir => `Run \`vulnicide deps build\` and \`vulnicide deps explain\` in ${dir}, then remediate-vuln on the matching D-### packet, then rerun the dependency-scan gate.`);
+}
+export function summarize(record) {
+  if (record.applicability === 'no-dependency-change') return 'PASS: no dependency manifest changed; vulnicide was not run';
+  if (record.applicability === 'declined-by-repository') return `PASS: dependency scanning declined by the repository (${record.declarations.filter(item => item.scanner === 'none').map(item => `${item.repository}: ${item.reason}`).join('; ')})`;
+  const parts = [`${record.outcome}: ${record.introduced.length} introduced high/critical, ${record.preExisting.length} pre-existing`];
+  if (record.introduced.some(item => item.suppressedOnBranch)) parts.push(`${record.introduced.filter(item => item.suppressedOnBranch).length} suppressed on this branch`);
+  if (record.unsupported.length) parts.push(`unsupported manifests: ${record.unsupported.map(item => `${item.repository}/${item.path}`).join(', ')}`);
+  if (record.unavailable.length) parts.push(`unavailable: ${record.unavailable.map(item => `${item.reason}: ${item.detail}`).join('; ')}`);
+  parts.push(record.reusedFrom ? `reused scan from ${record.scannedAt}` : record.scannedAt ? `scanned at ${record.scannedAt}` : 'not scanned');
+  parts.push(`tests consumed: ${record.testsConsumed}`);
+  if (record.outcome === 'FAIL') parts.push(...nextSteps(record.introduced));
+  return parts.join('; ');
+}
+
+// --- Reuse -------------------------------------------------------------------
+
+// Every input that can change a scan's answer: the manifests, lockfiles and
+// .snyk files at base and head (head .snyk keeps suppression annotations
+// current), the declaration, includeDev, the remote and both tool versions.
+export function reuseKey(plan, versions, remotes) {
+  return identity({ policy: DEPENDENCY_SCAN_POLICY, tool: versions.tool, scanner: versions.scanner,
+    declarations: plan.repositories.map(item => ({ repository: item.alias, oid: item.declarationOid, declaration: item.declaration })),
+    remotes, manifests: plan.manifests.map(({ manifest, includeDev, base, head, basePolicy, headPolicy }) => ({ manifest, includeDev, base, head, basePolicy, headPolicy })) });
+}
+export const reusable = (scannedAt, now = Date.now()) => Number.isFinite(Date.parse(scannedAt)) && now - Date.parse(scannedAt) >= 0 && now - Date.parse(scannedAt) < REUSE_MS;
+
+// --- Execution ----------------------------------------------------------------
+
+export function stripUserinfo(url) {
+  if (typeof url !== 'string' || !url.trim()) return null;
+  const text = url.trim();
+  try { const parsed = new URL(text); if (parsed.username || parsed.password) { parsed.username = ''; parsed.password = ''; } return parsed.toString(); }
+  catch { return text; } // scp-like git@host:owner/repo carries no secret.
+}
+async function remoteUrl(repository) {
+  try { return stripUserinfo(await git(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`], { gitExecutable: repository.gitExecutable })); }
+  catch { return null; }
+}
+async function writeBlob(reader, oid, path) {
+  const handle = await open(path, 'wx', 0o600);
+  try {
+    await reader.read(oid, async bytes => {
+      let offset = 0;
+      while (offset < bytes.length) offset += (await handle.write(bytes, offset, bytes.length - offset)).bytesWritten;
+    });
+  } finally { await handle.close(); }
+}
+function callFailure(result, what) {
+  if (result.termination?.kind === 'timeout') return new ScanUnavailable('timeout', `${what}: vulnicide timed out after ${result.timeoutMs} ms`);
+  if (result.termination?.code === 'ENOENT') return new ScanUnavailable('vulnicide-missing', `${what}: vulnicide is not installed or not on PATH (needs ${MIN_VULNICIDE} or later)`);
+  if (result.exitCode === 2) return new ScanUnavailable('malformed-request', `${what}: vulnicide rejected the request as malformed (exit 2)`);
+  if (result.exitCode !== 0) return new ScanUnavailable('vulnicide-failed', `${what}: vulnicide failed (${result.termination?.reason ?? `exit ${result.exitCode}`})`);
+  return null;
+}
+const parseOutput = (stdout, what) => {
+  try { return JSON.parse(stdout); }
+  catch { throw new ScanUnavailable('malformed-response', `${what}: vulnicide output is not JSON`); }
+};
+// The generic outcome code every UNAVAILABLE result carries (execution.js).
+export const unavailableCode = reasons => reasons.includes('timeout') ? 'timeout'
+  : reasons.some(reason => ['malformed-response', 'unknown-schema', 'malformed-request'].includes(reason)) ? 'contract' : 'missing-evidence';
+
+// Run the gate on a prepared candidate. Returns { verdict, runner } where runner
+// is the retained runner record. A dirty or moved checkout throws, exactly as
+// the generic runner does; every Failure-model cause is UNAVAILABLE data.
+export async function executeDependencyScan(core, state, candidate, { configuration, environment, forceRescan = false, runCheck, now = core.runtime.dependencyScanClock ?? Date.now }) {
+  const invoke = core.runtime.vulnicide ?? ((args, options) =>
+    runCheck({ command: CHECK.command, args, timeoutMs: options.timeoutMs }, configuration, options.cwd, options.environment, { input: options.input }));
+  const repositories = candidate.repositories.map(pin => ({ pin, repository: core.context.repositories.find(item => item.alias === pin.alias) }));
+  const heads = {};
+  for (const { pin, repository } of repositories) {
+    requireThat(repository, `Dependency-scan repository is not configured: ${pin.alias}`);
+    await assertClean(repository, core.store);
+    heads[pin.alias] = (await git(repository.path, ['rev-parse', 'HEAD'], { gitExecutable: repository.gitExecutable })).trim();
+  }
+  const receipts = [], scans = [], failures = [];
+  let plan = null, probe = null, versions = null, key = null, reusedFrom = null, scannedAt = null, remotes = null;
+  const call = async (args, { input, cwd, timeoutMs, repository, purpose, source }) => {
+    const startedAt = new Date(now()).toISOString();
+    const result = await invoke(args, { input, cwd, environment, timeoutMs });
+    const logs = runnerDiagnostics(result, configuration, environment);
+    return { result, receipt: { evaluatedSource: source, command: CHECK.command, args: [...args], repository, purpose, startedAt, completedAt: new Date(now()).toISOString(),
+      outcome: result.outcome, exitCode: result.exitCode, timeoutMs: result.timeoutMs ?? timeoutMs, termination: result.termination ?? null, diagnostic: logs.diagnostic,
+      request: await core.store.putJson(JSON.parse(input)), stdout: await core.store.put(logs.stdout), stderr: await core.store.put(logs.stderr) } };
+  };
+  try {
+    try { plan = await planDependencyScan(core.context, candidate); }
+    catch (error) { throw error instanceof ScanUnavailable ? error : new ScanUnavailable('input-preparation', `Preparing dependency-scan inputs failed: ${error.message}`); }
+    if (plan.manifests.length) await withScratch({ purpose: 'dependency-scan' }, async scratch => {
+      const root = await realpath(scratch.path);
+      // Version probe: a zero-target request answers tool and scanner versions without a Snyk test.
+      const probeRequest = buildRequest({ includeDev: true, policyPath: null, annotatePolicyPath: null, remoteRepoUrl: null, targets: [] });
+      const probed = await call(CHECK.args, { input: JSON.stringify(probeRequest), cwd: root, timeoutMs: PROBE_TIMEOUT_MS,
+        repository: plan.manifests[0].repository, purpose: 'Dependency-scan version probe', source: null });
+      probe = probed.receipt;
+      const probeFailure = callFailure(probed.result, 'Version probe');
+      if (probeFailure?.scanReason === 'vulnicide-failed' || probeFailure?.scanReason === 'malformed-request') {
+        // An older vulnicide has no `deps gate`; name its version when it reports one.
+        const version = await invoke(['--version'], { input: '', cwd: root, environment, timeoutMs: PROBE_TIMEOUT_MS }).catch(() => null);
+        const reported = version?.outcome === 'PASS' ? /\d+\.\d+\.\d+[^\s]*/u.exec(version.stdout)?.[0] : null;
+        if (reported && !supportedVersion(reported)) throw new ScanUnavailable('vulnicide-outdated', `vulnicide ${reported} is older than ${MIN_VULNICIDE}, which added \`deps gate\``);
+      }
+      if (probeFailure) throw probeFailure;
+      const probeResponse = validateResponse(parseOutput(probed.result.stdout, 'Version probe'), probeRequest);
+      if (!supportedVersion(probeResponse.tool.version)) throw new ScanUnavailable('vulnicide-outdated', `vulnicide ${probeResponse.tool.version} is older than ${MIN_VULNICIDE}`);
+      versions = { tool: probeResponse.tool, scanner: probeResponse.scanner };
+      remotes = {};
+      for (const { pin, repository } of repositories) remotes[pin.alias] = await remoteUrl(repository);
+      key = reuseKey(plan, versions, remotes);
+      if (!forceRescan) {
+        const prior = await findReusableScan(core, state, key, now());
+        if (prior) { reusedFrom = prior.reusedFrom; scannedAt = prior.scannedAt; scans.push(...prior.scans(plan)); return; }
+      }
+      scannedAt = new Date(now()).toISOString();
+      let materialised;
+      try { materialised = await materialise(core, plan, root); }
+      catch (error) { throw error instanceof ScanUnavailable ? error : new ScanUnavailable('input-preparation', `Writing dependency-scan inputs failed: ${error.message}`); }
+      for (const [index, manifest] of plan.manifests.entries()) {
+        const dirs = materialised[index];
+        const targets = [...(manifest.base ? [{ key: targetKey(manifest.manifest, 'base'), dir: dirs.base, lockfile: manifest.base.lockfile }] : []),
+          { key: targetKey(manifest.manifest, 'head'), dir: dirs.head, lockfile: manifest.head.lockfile }];
+        const request = buildRequest({ includeDev: manifest.includeDev, policyPath: dirs.basePolicy, annotatePolicyPath: dirs.headPolicy,
+          remoteRepoUrl: remotes[manifest.repository], targets });
+        const ran = await call(CHECK.args, { input: JSON.stringify(request), cwd: root, timeoutMs: targets.length * TARGET_TIMEOUT_MS + TIMEOUT_MARGIN_MS,
+          repository: manifest.repository, purpose: `Dependency scan of ${manifest.manifest}`, source: repositories.find(item => item.pin.alias === manifest.repository).pin.head });
+        receipts.push(ran.receipt);
+        try {
+          const failure = callFailure(ran.result, manifest.manifest);
+          if (failure) throw failure;
+          const response = validateResponse(parseOutput(ran.result.stdout, manifest.manifest), request);
+          if (identity(response.tool) !== identity(versions.tool) || identity(response.scanner) !== identity(versions.scanner))
+            throw new ScanUnavailable('malformed-response', `${manifest.manifest}: vulnicide or scanner version changed during the scan`);
+          const byKey = new Map(response.targets.map(target => [target.key, target]));
+          scans.push({ manifest, base: manifest.base ? byKey.get(targetKey(manifest.manifest, 'base')) : null, head: byKey.get(targetKey(manifest.manifest, 'head')) });
+        } catch (error) {
+          if (!(error instanceof ScanUnavailable)) throw error;
+          failures.push(unavailable(error.scanReason, error.message, { repository: manifest.repository, manifest: manifest.manifest }));
+        }
+      }
+    });
+  } catch (error) {
+    // Anything unexpected once inputs were planned is a result-reading error:
+    // UNAVAILABLE with the error named, never PASS. Checkout checks run outside.
+    if (!(error instanceof ScanUnavailable)) failures.push(unavailable(plan ? 'result-reading' : 'input-preparation', `Dependency scan failed unexpectedly: ${error?.message ?? error}`));
+    else failures.push(unavailable(error.scanReason, error.message));
+  }
+  // The checkout must be exactly as it was (design: inputs come from git objects).
+  for (const { pin, repository } of repositories) {
+    requireThat((await git(repository.path, ['rev-parse', 'HEAD'], { gitExecutable: repository.gitExecutable })).trim() === heads[pin.alias], 'Runner source changed during execution');
+    await assertClean(repository, core.store);
+  }
+  let decided;
+  try { decided = decide(plan ?? { unavailable: [], repositories: [] }, scans, failures); }
+  catch (error) { decided = decide({ unavailable: [], repositories: [] }, [], [...failures, unavailable('result-reading', `Reading dependency-scan results failed: ${error.message}`)]); }
+  const applicability = plan && !failures.length ? planApplicability(plan) : null;
+  const record = { policy: DEPENDENCY_SCAN_POLICY, outcome: applicability ? 'PASS' : decided.outcome, applicability,
+    declarations: (plan?.repositories ?? []).map(item => ({ repository: item.alias, path: DECLARATION_PATH, commit: item.base, oid: item.declarationOid,
+      scanner: item.declaration?.scanner ?? null, devDependencies: item.declaration?.devDependencies ?? null, reason: item.declaration?.reason ?? null,
+      branchDeclarationChanged: item.branchDeclarationChanged })),
+    manifests: (plan?.manifests ?? []).map(item => ({ repository: item.repository, manifest: item.manifest, newOnBranch: !item.base, includeDev: item.includeDev,
+      baseLockfile: item.base?.lockfile ?? null, headLockfile: item.head.lockfile })),
+    skipped: plan?.skipped ?? [], unsupported: plan?.unsupported ?? [],
+    tool: versions?.tool ?? null, scanner: versions?.scanner ?? null, reuseKey: key, forceRescan: Boolean(forceRescan),
+    scannedAt, reusedFrom, testsConsumed: reusedFrom ? 0 : decided.testsConsumed,
+    targets: decided.targets.map(target => reusedFrom ? { ...target, testsConsumed: 0 } : target),
+    introduced: decided.introduced, preExisting: decided.preExisting, unavailable: decided.unavailable };
+  const runner = { policy: DEPENDENCY_SCAN_POLICY, probe, receipts,
+    // Retained validated responses: a later reuse re-decides from these, never from a summary.
+    scans: reusedFrom ? [] : scans.map(scan => ({ manifest: scan.manifest.manifest, base: scan.base, head: scan.head })) };
+  const verdict = { gate: DEPENDENCY_SCAN_GATE, outcome: record.outcome, summary: summarize(record), findings: blockingFindings(record.introduced), dispositions: [],
+    dependencyScan: record, ...(record.outcome === 'UNAVAILABLE' ? { unavailableReason: unavailableCode(record.unavailable.map(item => item.reason)) } : {}) };
+  return { verdict, runner };
+}
+async function materialise(core, plan, root) {
+  const dirs = [];
+  for (const [index, manifest] of plan.manifests.entries()) {
+    const repository = core.context.repositories.find(item => item.alias === manifest.repository);
+    // Snyk reads any .snyk inside a target dir, so target dirs hold only the
+    // manifest and lockfile; both policies live in a sibling tree.
+    const entry = { base: null, head: join(root, 'targets', `${index}-head`), basePolicy: null, headPolicy: null };
+    await withObjects(repository, {}, async reader => {
+      await mkdir(entry.head, { recursive: true, mode: 0o700 });
+      await writeBlob(reader, manifest.head.packageJson, join(entry.head, 'package.json'));
+      await writeBlob(reader, manifest.head.lockfileOid, join(entry.head, manifest.head.lockfile));
+      if (manifest.base) {
+        entry.base = join(root, 'targets', `${index}-base`);
+        await mkdir(entry.base, { recursive: true, mode: 0o700 });
+        await writeBlob(reader, manifest.base.packageJson, join(entry.base, 'package.json'));
+        await writeBlob(reader, manifest.base.lockfileOid, join(entry.base, manifest.base.lockfile));
+      }
+      for (const side of ['base', 'head']) {
+        const oid = manifest[`${side}Policy`];
+        if (!oid) continue;
+        const dir = join(root, 'policies', `${index}-${side}`);
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+        entry[`${side}Policy`] = join(dir, '.snyk');
+        await writeBlob(reader, oid, entry[`${side}Policy`]);
+      }
+    });
+    dirs.push(entry);
+  }
+  return dirs;
+}
+// The latest earlier fresh scan with the same key, complete (every target ok)
+// and under 24 hours old. Its retained responses are re-decided on this plan.
+export async function findReusableScan(core, state, key, now) {
+  for (const ref of [...state.results].reverse()) {
+    let result;
+    try { result = await core.store.json(ref); } catch { continue; }
+    const record = result.gate === DEPENDENCY_SCAN_GATE ? result.dependencyScan : null;
+    if (!record || record.reusedFrom || record.reuseKey !== key || !reusable(record.scannedAt, now)) continue;
+    if (!['PASS', 'FAIL'].includes(record.outcome) || record.unavailable.length) continue;
+    try {
+      await core.recordedResult(ref, state);
+      const runner = await core.store.json(result.runner);
+      requireThat(Array.isArray(runner.scans) && runner.receipts.length === runner.scans.length && runner.receipts.every(fresh), 'Prior dependency scan lacks retained receipts');
+      return { reusedFrom: { result: ref, scannedAt: record.scannedAt, reusedAt: new Date(now).toISOString() }, scannedAt: record.scannedAt,
+        scans: plan => runner.scans.map(scan => {
+          const manifest = plan.manifests.find(item => item.manifest === scan.manifest);
+          requireThat(manifest, 'Prior dependency scan does not match this plan');
+          return { manifest, base: scan.base, head: scan.head };
+        }) };
+    } catch { continue; }
+  }
+  return null;
+}
+const fresh = receipt => receipt.outcome === 'PASS' && receipt.exitCode === 0 && receipt.command === CHECK.command && identity(receipt.args) === identity(CHECK.args);
+
+// Qualification of a dependency-scan PASS (core.qualifyResult). A no-change or
+// declined PASS has zero receipts; a reused PASS cites a recorded fresh scan
+// with the same key that was under 24 hours old when reused; a fresh PASS has
+// one successful receipt per scanned manifest with the fixed check identity.
+export async function qualifyDependencyScan(core, state, result, inputs, candidate) {
+  const record = result.dependencyScan;
+  requireThat(record?.policy === DEPENDENCY_SCAN_POLICY && identity(inputs.configuration) === identity(DEPENDENCY_SCAN_CONFIGURATION),
+    'Dependency-scan proof needs the built-in configuration and its scan record');
+  const runner = result.runner ? await core.store.json(result.runner) : null;
+  requireThat(runner && Array.isArray(runner.receipts), 'Dependency-scan proof lacks its runner record');
+  if (record.applicability) {
+    requireThat(['no-dependency-change', 'declined-by-repository'].includes(record.applicability) && runner.receipts.length === 0
+      && record.introduced.length === 0 && record.unavailable.length === 0, 'Dependency-scan applicability proof is inconsistent');
+    return;
+  }
+  requireThat(record.introduced.length === 0 && record.unavailable.length === 0 && record.manifests.length > 0, 'Dependency-scan PASS must scan every touched manifest');
+  const aliases = new Set(candidate.repositories.map(item => item.alias));
+  if (record.reusedFrom) {
+    requireThat(runner.receipts.length === 0 && record.testsConsumed === 0, 'A reused dependency scan runs no new scan');
+    const { result: prior } = await core.recordedResult(record.reusedFrom.result, state);
+    const original = prior.dependencyScan;
+    requireThat(prior.gate === DEPENDENCY_SCAN_GATE && original && !original.reusedFrom && original.reuseKey === record.reuseKey
+      && original.scannedAt === record.scannedAt && record.reusedFrom.scannedAt === original.scannedAt
+      && reusable(original.scannedAt, Date.parse(record.reusedFrom.reusedAt)), 'Reused dependency scan does not qualify');
+    const priorRunner = await core.store.json(prior.runner);
+    requireThat(priorRunner.receipts.length === record.manifests.length && priorRunner.receipts.every(item => fresh(item) && aliases.has(item.repository)),
+      'Reused dependency scan lacks successful receipts');
+    return;
+  }
+  requireThat(runner.receipts.length === record.manifests.length && runner.receipts.every(item => fresh(item) && aliases.has(item.repository)),
+    'Passing dependency-scan proof requires a successful vulnicide receipt per scanned manifest');
+}

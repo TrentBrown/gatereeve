@@ -25,6 +25,7 @@ import { findingObligations, reviewScope } from './review-findings.js';
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
 import { sha256Digest, validateAgentWorkflowStageResult, AGENT_WORKFLOW_PROTOCOL_VERSION, HIGH_CAPABILITY_PROFILE, validateEvaluatorCapability } from '../agent-workflow.js';
 import { validateJsonSchema } from '../json-schema.js';
+import { executeDependencyScan, DEPENDENCY_SCAN_CONFIGURATION, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
 import { ContractError, ProtocolError } from '../errors.js';
 
 const OUTCOMES = ['PASS', 'FAIL', 'UNAVAILABLE'];
@@ -819,7 +820,15 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   const brief = briefBased(candidate);
   requireThat(!brief || !input.gates.some(id => RUBRIC_GATES.includes(id)),
     `${RUBRIC_GATES.join(', ')} need a specification rubric or planning record; a light run's brief-based candidate is assessed by the consolidated review`);
-  const configuration = input.configuration ?? {};
+  // The dependency scan has a fixed built-in configuration (its check identity
+  // never varies); a caller may send only `{}`. forceRescan is a top-level
+  // request field, outside the configuration identity.
+  const dependencyScan = input.gates[0] === DEPENDENCY_SCAN_GATE;
+  requireThat(input.forceRescan === undefined || dependencyScan && typeof input.forceRescan === 'boolean', 'forceRescan is a boolean for the dependency-scan gate only');
+  if (dependencyScan) requireThat(input.configuration === undefined || input.configuration !== null && typeof input.configuration === 'object'
+    && !Array.isArray(input.configuration) && Object.keys(input.configuration).length === 0,
+  'The dependency-scan gate uses its fixed built-in configuration; do not supply checks or a configuration');
+  const configuration = dependencyScan ? DEPENDENCY_SCAN_CONFIGURATION : input.configuration ?? {};
   const supplied = await coverageClaims(core, state, candidate, input.coverageClaims ?? []);
   requireThat(!supplied.length || input.gates.some(id => ['review', 'spec', 'judge'].includes(id)), 'Coverage replacement needs an existing spec or Judge assessment');
   const consumed = await consumedProof(core, state, candidate, input, applicabilityMemo);
@@ -999,12 +1008,13 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     integrations: definitions[0].at === 'completion' ? state.integrations : null,
     reviewContract: reviewContract(input.gates, candidate), coverageClaims: replacements, repair, claims, ...(claimDrops.length ? { droppedClaims: claimDrops } : {}), requestedHistory: [...(input.history ?? [])].sort((a, b) => a.hash.localeCompare(b.hash)),
     history: history.map(item => item.reference), historyGaps: missingHistory, reconsiderClosures: reconsiderClosures.filter(item => history.some(entry => entry.reviewerResult.findings?.some(finding => finding.id === item.id && entry.reviewerResult.gate === item.gate))), prior: input.prior ?? null,
-    validUntil: configuration.validUntil ?? null };
+    validUntil: configuration.validUntil ?? null, ...(dependencyScan ? { dependencyScan: { forceRescan: input.forceRescan === true } } : {}) };
   if (value.validUntil) requireThat(Number.isFinite(Date.parse(value.validUntil)) && Date.parse(value.validUntil) > Date.now(), 'Invalid external validity window');
   const prepared = await core.store.putJson(value);
   // Reuse all requested verdicts only when each latest applicable result is
   // passing under these exact declared inputs. Never reach behind a later FAIL.
-  if (!input.prior && !input.repair) {
+  // The dependency scan decides its own 24-hour reuse from its inputs and tool versions.
+  if (!input.prior && !input.repair && !dependencyScan) {
     const reusable = new Map(), ciQualified = new Set();
     const examined = new Set();
     for (const ref of [...state.results].reverse()) {
@@ -1152,6 +1162,14 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
             ...(original ? { unvalidatedVerdict: original, unvalidatedFindings: original.findings ?? [] } : {}) };
         }
       });
+    } else if (dependencyScan) {
+      const scanned = await executeDependencyScan(core, state, candidate, { configuration, environment: runnerEnvironment,
+        forceRescan: input.forceRescan === true, runCheck: runCheckProcess });
+      runner = await core.store.putJson(scanned.runner);
+      artifacts.push(runner, ...[scanned.runner.probe, ...scanned.runner.receipts].filter(Boolean).flatMap(item => [item.request, item.stdout, item.stderr]));
+      const observed = await executionEnvironment(core.context, candidate, configuration, true, process.env, { retainDiagnostics: true });
+      assertEnvironmentCurrent(value.environment, observed, 'Execution environment changed during the dependency scan');
+      verdicts = [scanned.verdict];
     } else if (role === 'runner') {
       const ran = await commands(core, state, candidate, configuration, definitions[0].at === 'completion', runnerEnvironment, prepared.hash);
       // Persist completed checks before observing the broad validation backstop.
