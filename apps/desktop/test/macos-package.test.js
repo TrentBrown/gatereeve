@@ -101,8 +101,12 @@ test('runtime package allowlist admits scoped parents but rejects unstaged sibli
 
 test('Python runtime allowlist admits the current validation closure and excludes development code', async () => {
   const { readdir } = await import('node:fs/promises');
-  const scripts = resolve(import.meta.dirname, '../resources/scripts');
-  const paths = (await readdir(scripts, { recursive: true })).filter(path => path.endsWith('.py')).map(path => `/resources/scripts/${path}`).sort();
+  const paths = [];
+  for (const tree of ['scripts', 'code-health']) {
+    const root = resolve(import.meta.dirname, '../resources', tree);
+    paths.push(...(await readdir(root, { recursive: true })).filter(path => path.endsWith('.py')).map(path => `/resources/${tree}/${path}`));
+  }
+  paths.sort();
   assert.deepEqual(paths, [...STAGED_PYTHON_RUNTIME_PATHS].sort());
   for (const path of STAGED_PYTHON_RUNTIME_PATHS) {
     assert.equal(isApprovedPythonRuntimePath(path), true);
