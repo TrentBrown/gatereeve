@@ -228,3 +228,29 @@ Mac, run through `gate.execute ["dependency-scan"]` on a fixture repository
   (`sweep-records`, `self-validation`) and the acceptance-reaching suites
   pass unchanged. The desktop suite (`npm test --prefix apps/desktop`, after
   `npm ci --prefix apps/desktop` as CI does) passes.
+
+## 2026-11-27 - Boundary review round 2 fixes (agent decision, mandated)
+
+- **codex/review-09.** An ok target must have `testsConsumed: 1`, because ok
+  means snyk exited 0 or 1. An unavailable target may have 0 or 1, since
+  vulnicide reports 1 for an unparsable `scanner-error` result. I also
+  rejected two other combinations the contract rules out:
+  - a repeated `(vulnId, package, version)` finding, since the contract gives
+    one finding per triple;
+  - `dev: true` when the request had `includeDev: false`, since `dev` is
+    `includeDev` AND dev-only paths.
+
+  Findings on an unavailable target were already rejected. I didn't require
+  `isPrivate: null` on unavailable targets. Such a target already makes the
+  gate UNAVAILABLE, and rejecting it would only swap vulnicide's real reason
+  for "malformed-response".
+- **codex/review-06.** Both requested single-input cases force a fresh scan:
+  only the base `package.json` bytes, and only the declaration `reason` with
+  `includeDev` unchanged. The base `package.json` oid and the whole
+  declaration are reuse-key inputs, so there is no design question.
+- **codex/review-05, idle-inhibitor.** Run alone on this Mac with a 900 s
+  limit, all its cases finish in about 3 s: 7 pass and 2 Linux-only cases
+  skip. The test process then never exits and is killed at 900 s (exit
+  124). That makes it a hang after completion, consistent with a handle left
+  open. This branch doesn't change that test or `local-agent-adapters.js`.
+  It stays out of the local suite command; CI on Linux is the evidence for it.
