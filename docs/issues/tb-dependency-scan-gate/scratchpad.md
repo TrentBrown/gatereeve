@@ -188,6 +188,8 @@ Mac, run through `gate.execute ["dependency-scan"]` on a fixture repository
 - Incidental: GateReeve `cli/` has a pre-existing high
   (`SNYK-JS-CSSOM-19964070`); it would be reported as pre-existing, not
   blocking, on branches that touch that manifest.
+- Rerun on 2026-11-28 with a retained runner, fixtures and raw outputs:
+  `evidence/live-check/` (see the round 3 fixes entry).
 - Live Snyk tests consumed in total: 7 (two FAIL, two first-control, two
   PASS, one exemption probe).
 
@@ -257,3 +259,42 @@ Mac, run through `gate.execute ["dependency-scan"]` on a fixture repository
   124). That makes it a hang after completion, consistent with a handle left
   open. This branch doesn't change that test or `local-agent-adapters.js`.
   It stays out of the local suite command; CI on Linux is the evidence for it.
+
+## 2026-11-28 - Boundary review round 3 fixes (agent decision, mandated)
+
+Round 3 (after merging origin/main at `257be006`): Claude PASS with three
+lows; Codex UNAVAILABLE (missing evidence for R8 and the #150 mandate
+constraint) with one low.
+
+- **R8 evidence (Codex).** The live check is now a retained, rerunnable
+  runner: `evidence/live-check/live-check.test.js` with its fixtures in
+  `evidence/live-check/fixtures/`. It is opt-in, outside `npm test`. It was
+  rerun on 2026-11-28 against the real vulnicide 1.3.0 and Snyk 1.1305.2:
+  FAIL branch 2 introduced lodash highs, PASS branch 0, 2 tests each. Its
+  output is in `evidence/live-check/out/`: the TAP log, each gate result,
+  and every retained artifact, including the raw vulnicide requests and
+  responses. Temporary paths and the home directory are redacted.
+- **Exemption probe (Codex).** `evidence/live-check/probe-gatereeve.mjs`
+  scans GateReeve's `cli/` manifest at a commit, with the GitHub remote URL.
+  Its output, `out/gatereeve-probe.json`, records `isPrivate: true`,
+  `testsConsumed: 1`. The Usage counter is unobservable (spec Changes,
+  2026-11-28).
+- **Issue records (Codex).** `evidence/issues/issue-150.json` and
+  `issue-175.json` are `gh issue view` snapshots, taken after the #150 wave 5
+  item 3 line was updated for round 4.
+- **codex/dependency-scan-supervisor-status.** Exit 0 no longer counts as
+  success on its own: a runner result whose outcome isn't PASS, or which has
+  a termination (for example "scratch finalization failed"), is UNAVAILABLE
+  `vulnicide-failed`. Regression case added to the R5 cause table.
+- **claude-code/RV-3.** A branch suppression now records the versions it
+  covers (`suppressedOnBranch.versions`). Where a path-scoped ignore covers
+  only some versions, the label says "(2.0.0 only)". Still blocking. Test
+  added in R4.
+- **claude-code/RV-1.** The CI plan now includes the Desktop runtime jobs
+  (Ubuntu 22.04/24.04 and macOS), because the staged desktop protocol copies
+  changed.
+- **claude-code/RV-2.** No change: the idle-inhibitor exclusion is stated in
+  the validation scope, and hosted Ubuntu acceptance runs that suite.
+- **Local note.** Verification 6 failed one check only because the ignored
+  `cli/resources` copy was stale after the main merge. The full suite's
+  pretest restaged it. Verification 7, with the same checks, passed.
