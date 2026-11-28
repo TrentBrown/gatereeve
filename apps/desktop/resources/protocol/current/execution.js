@@ -446,13 +446,14 @@ async function independent(core, state, candidate, prepared, configuration, pack
   }
   finally { await view.close(); }
 }
-export async function runCheckProcess(check, configuration, cwd, environment) {
+export async function runCheckProcess(check, configuration, cwd, environment, { input } = {}) {
   const timeoutMs = check.timeoutMs ?? configuration.timeoutMs ?? 600000;
   requireThat(Number.isSafeInteger(timeoutMs) && timeoutMs >= 0 && timeoutMs <= 2147483647,
     'Check timeoutMs must be an integer from 0 through 2147483647; zero disables the timeout');
   try {
     const result = await runScratchCommand(check.command, check.args, {
       purpose: 'validation-check', cwd, env: environment, capture: true, timeoutMs,
+      ...(input !== undefined ? { input } : {}),
     });
     return { outcome: 'PASS', exitCode: 0, timeoutMs, termination: null, stdout: result.stdout, stderr: result.stderr };
   } catch (error) {

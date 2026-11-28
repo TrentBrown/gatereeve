@@ -581,7 +581,14 @@ export async function runScratchCommand(command, args, options = {}) {
       await saveOwner(scratch.path, { ...owner, supervisionPending: true });
     });
     const child = spawn(command, args, { cwd: options.cwd ?? scratch.path,
-      env: await scratchEnvironment(scratch, options.env ?? process.env), detached: true, stdio: [options.capture ? 'ignore' : 'inherit', 'pipe', 'pipe'] });
+      env: await scratchEnvironment(scratch, options.env ?? process.env), detached: true,
+      stdio: [options.input !== undefined ? 'pipe' : options.capture ? 'ignore' : 'inherit', 'pipe', 'pipe'] });
+    if (options.input !== undefined && child.stdin) {
+      // A child may exit or close stdin before reading all of it. EPIPE then
+      // belongs to the child's outcome, not to this process.
+      child.stdin.on('error', error => { if (error.code !== 'EPIPE' && error.code !== 'ERR_STREAM_DESTROYED') child.emit('error', error); });
+      child.stdin.end(options.input);
+    }
     const completed = new Promise((resolveResult, reject) => {
       child.once('error', reject);
       child.once('close', (code, signal) => resolveResult({ code, signal }));
