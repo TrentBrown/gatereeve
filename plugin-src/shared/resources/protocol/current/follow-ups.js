@@ -263,7 +263,7 @@ export function issueReference(core, tracking, host) {
   if (host && tracking.repository === host) return `#${tracking.number}`;
   const listed = core.context.repositories.flatMap(item => item.followUpRedactions ?? []);
   const named = listed.some(term => new RegExp(`(?<![A-Za-z0-9])${escape(term)}(?![A-Za-z0-9])`, 'iu').test(String(tracking.url ?? '')));
-  return named ? `issue #${tracking.number} (repository name withheld)` : tracking.url;
+  return named ? `issue ${tracking.number} (repository name withheld)` : tracking.url;
 }
 
 // One redactor per follow-up repository, for every public surface: filed
@@ -328,7 +328,7 @@ async function prBacklink(core, record, pr) {
   const url = `https://github.com/${target}/pull/${pr.number}`;
   const listed = core.context.repositories.flatMap(item => item.followUpRedactions ?? []);
   const named = listed.some(term => new RegExp(`(?<![A-Za-z0-9])${escape(term)}(?![A-Za-z0-9])`, 'iu').test(url));
-  return named ? `PR #${pr.number} (repository name withheld)` : url;
+  return named ? `PR ${pr.number} (repository name withheld)` : url;
 }
 async function fileIssue(core, state, record, pr, gh) {
   const repository = core.context.repositories.find(item => item.alias === record.repository);

@@ -57,3 +57,11 @@ Append pull-request review boundary entries here.
   committed follow-ups.md). follow-ups.md now always uses the URL; the link
   conflict was settled by Trent as spec amendment 2 (withhold), which resets
   the review counter.
+- 2026-11-28 after merging main (#147), round 1 (head f2c84f2): claude-code
+  PASS (lows); codex FAIL (high: a cross-repository PR backlink `#N`
+  resolves in the issue's repository). Fixed with `prRepository`.
+- Round 2 (head de0028b): both FAIL. The withheld forms still contained a
+  bare `#N`, and two Mac-skipped test files had no local receipt. Trent
+  approved amendment 3: withheld forms carry no `#`. metrics-repair and the
+  desktop staged-measurement case now run locally with a real-path TMPDIR.
+  The desktop runtime jobs joined the required CI checks.

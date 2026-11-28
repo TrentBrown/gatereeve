@@ -270,3 +270,20 @@ in `followUpRedactions`.
   read `issue #N (repository name withheld)` instead of the link; the URL
   stays in the local record (`gatereeve follow-ups --json`, `status`).
   Rubric rows R5, R7 and R8 are assessed against this rule.
+
+### Amendment 3: references outside their own repository (2026-11-28)
+
+Found after merging main: GitHub autolinks a bare `#N` within the repository
+where the text appears, so a reference to another repository's item must not
+contain `#N`.
+
+- A withheld reference carries no `#`: `issue N (repository name withheld)`
+  for a filed issue (replacing amendment 2's `issue #N (...)`) and
+  `PR N (repository name withheld)` for a PR backlink.
+- An issue's PR backlink (AC5 "With `pr`, the body links the PR") is `#N`
+  when the issue is filed in the PR's repository, otherwise the PR URL.
+  `followup.decide` takes `prRepository` (the PR's repository alias),
+  required with `pr` when the workspace has more than one repository. The
+  backlink is template text, not free text: like amendment 2's issue URLs it
+  is withheld only when the URL contains a `followUpRedactions` name.
+  Rubric rows R3, R5, R7 and R8 are assessed against this rule.

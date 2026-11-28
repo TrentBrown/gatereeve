@@ -78,10 +78,21 @@ their alternatives and **Reversibility:**.
   optional `prRepository` alias, required with `pr` when the workspace has
   more than one repository (single-repository runs are unchanged). An issue
   in the PR's repository links `#N`; one elsewhere links the PR URL, withheld
-  as "PR #N (repository name withheld)" when the URL contains a
+  as "PR N (repository name withheld)" when the URL contains a
   `followUpRedactions` name, following amendment 2. This completes AC5's
   "With `pr`, the body links the PR" rather than changing it.
 - **Alternatives:** inferring the PR repository from published review
   summaries (no summary exists before the goal run's ready PR); `pr` as an
   object (a second shape for one field).
+- **Reversibility:** high.
+
+## S9. Amendment 3 (references outside their own repository)
+
+- **Answered by:** human
+- **Decision:** Round 2 after the main merge: both reviewers found that the
+  withheld forms still contain a bare `#N`, which GitHub autolinks in the
+  repository where the text appears. Trent chose "Approve Amend. 3":
+  withheld references carry no `#` (`issue N (repository name withheld)`,
+  `PR N (repository name withheld)`), and the cross-repository PR backlink
+  follows amendment 2's URL rule in issue text too.
 - **Reversibility:** high.

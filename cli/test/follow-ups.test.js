@@ -331,7 +331,8 @@ test('R5: filing creates a marked, backlinked issue in the follow-up\'s reposito
   f.core.sourceContext.repositories[1].followUpRedactions = ['project'];
   const [withheldId] = await recordFollowUps(f.core, { origin: scanOrigin, findings: [scan({ repository: 'tools', version: '4.17.17' })] });
   await decide(f, { followUps: [withheldId], decision: 'new-work', pr: 12, prRepository: 'app' }, 'cross-withheld');
-  assert.match(host.issues.at(-1).body, /Raised in the review of PR #12 \(repository name withheld\)\./u);
+  assert.match(host.issues.at(-1).body, /Raised in the review of PR 12 \(repository name withheld\)\./u);
+  assert.doesNotMatch(host.issues.at(-1).body, /#12/u, 'a withheld backlink has no #N to autolink in the wrong repository (amendment 3)');
   assert.doesNotMatch(host.issues.at(-1).body, /fixture\/project/u);
   f.core.sourceContext.repositories[1].followUpRedactions = [];
   // No GitHub remote: a seed, without calling gh.
@@ -361,7 +362,7 @@ test('R5: filing creates a marked, backlinked issue in the follow-up\'s reposito
   const [clientRecord] = await redactedRecords(f.core, state, [(await records(f)).find(row => row.repository === 'tools')]);
   assert.equal(clientRecord.repository, '<redacted>');
   assert.ok(!JSON.stringify(clientRecord).includes('tools'), JSON.stringify(clientRecord));
-  assert.equal(clientRecord.decision.tracking.reference, 'issue #7 (repository name withheld)', 'a URL naming a listed client is withheld, not mangled');
+  assert.equal(clientRecord.decision.tracking.reference, 'issue 7 (repository name withheld)', 'a URL naming a listed client is withheld without an autolinking #N (amendment 3)');
   // A reference in the surface's own repository is #N; an unlisted name in a URL is kept as a working link.
   const { issueReference } = await import('../../plugin-src/shared/resources/protocol/current/follow-ups.js');
   assert.equal(issueReference(f.core, { kind: 'issue', repository: 'tools', number: 7, url: 'https://github.com/fixture/tools/issues/7' }, 'tools'), '#7');
