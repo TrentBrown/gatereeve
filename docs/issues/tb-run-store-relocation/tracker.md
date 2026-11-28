@@ -1,0 +1,37 @@
+# Branch Tracker - tb-run-store-relocation
+
+**Spec:** [`spec.md`](spec.md)
+**Plan:** [`plan.md`](plan.md)
+**Issues:** [`issues.md`](issues.md)
+**Created:** 2026-11-28
+
+## Rubric Status
+
+| # | Criterion (short) | Status | Review | Notes |
+|---|-------------------|--------|----|-------|
+| R1 | Root | TODO | - | - |
+| R2 | Keys | TODO | - | - |
+| R3 | Creation | TODO | - | - |
+| R4 | Use | TODO | - | - |
+| R5 | Shared run | TODO | - | - |
+| R6 | Migration | TODO | - | - |
+| R7 | Copy and recovery | TODO | - | - |
+| R8 | Other worktrees and conflicts | TODO | - | - |
+| R9 | Migrate command | TODO | - | - |
+| R10 | Write re-check | TODO | - | - |
+| R11 | Fingerprint | TODO | - | - |
+| R12 | Receipt currency | TODO | - | - |
+| R13 | Lock | TODO | - | - |
+| R14 | Sweep preview | TODO | - | - |
+| R15 | Removal | TODO | - | - |
+| R16 | Worktree sweep | TODO | - | - |
+| R17 | Desktop | TODO | - | - |
+| R18 | Test isolation | TODO | - | - |
+| R19 | Compatibility | TODO | - | - |
+| R20 | Records and public text | TODO | - | - |
+
+## Review Log
+
+Append pull-request review boundary entries here.
+
+- 2026-11-28, design: independent planning reviews (Codex) rounds 1 to 5. Rounds 1 to 4 failed (3, 4, 3 and 3 findings, all fixed in the design). Round 5 assessed the mandate PASS with 3 medium findings, carried into the spec as AC6, AC7 and AC13. Design approved under mandated authority.
