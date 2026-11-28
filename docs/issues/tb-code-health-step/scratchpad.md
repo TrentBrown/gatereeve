@@ -110,3 +110,9 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Decision:** the slice 5 commits (S12) are delivered as part of S4 (`tb-code-health-step-04-doctor-dogfood`, rebased onto them) instead of as their own slice. R12 requires that existing suites pass, and the abort made them fail intermittently, locally and on hosted CI. A separate slice needs its own spec criterion, but the run is past planning (`planning.review` is refused once a slice has integrated), and a spec `amend` would return the run to supervised autonomy. S11's "own slice" choice is superseded; S7's `UV_USE_IO_URING=0` workaround is dropped from S4's checks.
 - **Alternatives:** amend the spec with a new criterion (needs the human and resets autonomy); deliver S5 under R12 alone (R12 also covers the S4 user guide and doctor docs, so it can't pass there).
 - **Reversibility:** high.
+
+## S14 — Trent approved GateReeve's code-health configuration
+
+- **Answered by:** human (Trent, 2026-11-28, "Approve it", answering whether he approves the dogfood configuration at subject `sha256:1cf3eeea15f2d022b04512694acdfcd07f5949bd25b9507061382ec37c6647fe`)
+- **Decision:** the governed files added by the dogfood (`.habit-hooks/config.toml`, the vendored `gatereeve` plugin's config, guides and `ruff-s110` sensor, `eslint.config.mjs`, `ruff.toml`, `tsconfig.json`) are approved at that exact subject. This run started before `code-health/1`, and the installed adapter predates the `approve-code-health-config` kind, so the approval is recorded here and passed to the dogfood check as `--approved`. Any later edit to those files needs a new approval.
+- **Reversibility:** high; a later edit invalidates it.
