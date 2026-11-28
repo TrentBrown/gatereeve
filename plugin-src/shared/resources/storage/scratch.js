@@ -273,6 +273,19 @@ const unobservable = (error, own) => {
 // worker, and libuv aborts on the late completion (SIGABRT in
 // uv__epoll_ctl_flush; docs/libuv-abort.md).
 // Following a descriptor's link and stat-ing its target take no such lock.
+// One process's handles: its cwd, root and exe links, its descriptors and its
+// mappings, judged against whether the invoking user may inspect it.
+async function observeProcess(base, pid, user, handle, mapped) {
+  let own;
+  try { own = (await stat(join(base, 'fd'))).uid === user && !capable(await readFile(join(base, 'status'), 'latin1')); }
+  catch (error) { if (gone(error)) return; throw error; }
+  let descriptors = [];
+  try { descriptors = await readdir(join(base, 'fd')); }
+  catch (error) { if (unobservable(error, own)) descriptors = []; }
+  await Promise.all([...['cwd', 'root', 'exe'].map(name => handle(pid, join(base, name), own)),
+    ...descriptors.map(fd => handle(pid, join(base, 'fd', fd), own)), mapped(pid, own)]);
+}
+
 export async function linuxOpenFiles(path, device, openInodes, { proc = '/proc', controller = process.pid, user = process.getuid() } = {}) {
   const wanted = Buffer.from(path), below = Buffer.from(`${path}${sep}`), deleted = Buffer.from(`${path} (deleted)`);
   const named = name => name.equals(wanted) || name.equals(deleted) || (name.length > below.length && name.subarray(0, below.length).equals(below));
@@ -302,17 +315,7 @@ export async function linuxOpenFiles(path, device, openInodes, { proc = '/proc',
   };
   const processes = (await readdir(proc)).filter(name => /^\d+$/u.test(name));
   for (let index = 0; index < processes.length && !open; index += 16) {
-    await Promise.all(processes.slice(index, index + 16).map(async pid => {
-      const base = join(proc, pid);
-      let own;
-      try { own = (await stat(join(base, 'fd'))).uid === user && !capable(await readFile(join(base, 'status'), 'latin1')); }
-      catch (error) { if (gone(error)) return; throw error; }
-      let descriptors = [];
-      try { descriptors = await readdir(join(base, 'fd')); }
-      catch (error) { if (unobservable(error, own)) descriptors = []; }
-      await Promise.all([...['cwd', 'root', 'exe'].map(name => handle(pid, join(base, name), own)),
-        ...descriptors.map(fd => handle(pid, join(base, 'fd', fd), own)), mapped(pid, own)]);
-    }));
+    await Promise.all(processes.slice(index, index + 16).map(pid => observeProcess(join(proc, pid), pid, user, handle, mapped)));
   }
   if (open) return true;
   // Like recursive lsof, the inventory covers handles the operating system
