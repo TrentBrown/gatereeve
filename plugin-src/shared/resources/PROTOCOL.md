@@ -323,9 +323,10 @@ optOutSubject, approvals}`; runs started earlier report `required: false`.
   `code-health` check in the final `ci` Verification on the identical tree; a
   passing receipt for the same repository covers each consumed code-health
   receipt, whatever approvals its command carried. The human code-health waiver
-  that let a round qualify also excuses its receipt's coverage. Code-health
-  receipts are not historical command-coverage obligations for later
-  candidates; each candidate proves its own code health.
+  that let a round qualify also excuses its receipt's coverage, and a run
+  opted out of code health owes none. Code-health receipts are not historical
+  command-coverage obligations for later candidates; each candidate proves its
+  own code health.
 - **Config approval.** A change to governed configuration (`.habit-hooks/**`,
   ESLint, tsconfig, Ruff and knip config, the lint tables of `pyproject.toml`,
   and paths listed in `.habit-hooks/gatereeve.json`) is UNAVAILABLE until a

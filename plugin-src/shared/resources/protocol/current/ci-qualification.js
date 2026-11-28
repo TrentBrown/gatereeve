@@ -1,6 +1,6 @@
 import { requireThat } from './contracts.js';
 import { checkIdentity } from './coverage.js';
-import { CODE_HEALTH, codeHealthWaiver, receiptVerdict } from './code-health.js';
+import { CODE_HEALTH, codeHealthRequired, codeHealthWaiver, receiptVerdict } from './code-health.js';
 
 // Runner-role CI qualification after review convergence (spec AC9, D25). No
 // model is called: a passing `ci` Verification for the reviewed tree keeps the
@@ -65,7 +65,9 @@ export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, mem
   // A consumed code-health receipt is covered by a passing code-health
   // receipt for the same repository on this identical tree (its command
   // differs only by recorded approvals and installation path), or excused by
-  // the human code-health waiver that let its round qualify (AC5; S3-2).
+  // the human code-health waiver that let its round qualify (AC5; S3-2). A run
+  // the human has since opted out of code health owes no code-health coverage
+  // (S3R3-OPT-1).
   const healthyTree = new Set();
   for (const item of runner.receipts ?? []) if (item.purpose === CODE_HEALTH && (await receiptVerdict(core.store, item)).outcome === 'PASS') healthyTree.add(item.repository);
   const healthExcused = async receipt => Boolean(await codeHealthWaiver(core, state, candidate, (await receiptVerdict(core.store, receipt)).outcome));
@@ -76,7 +78,8 @@ export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, mem
     if (report.gate !== 'verification' || !report.runner) continue;
     for (const receipt of (await core.store.json(report.runner)).receipts ?? []) {
       const by = receipt.purpose === CODE_HEALTH
-        ? (healthyTree.has(receipt.repository) ? 'same-tree-receipt' : await healthExcused(receipt) ? 'code-health-waiver' : null)
+        ? (!codeHealthRequired(state) ? 'code-health-opt-out' : healthyTree.has(receipt.repository) ? 'same-tree-receipt'
+          : await healthExcused(receipt) ? 'code-health-waiver' : null)
         : passing.get(receipt.repository)?.has(receipt.ciCheck ?? receipt.purpose) ? 'ci-required-check'
           : sameTree.has(checkIdentity(receipt)) ? 'same-tree-receipt' : null;
       (by ? covered : uncovered).push({ verification: ref.hash, receipt: describe(receipt), ...(by ? { by } : {}) });

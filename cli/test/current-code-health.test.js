@@ -249,6 +249,24 @@ test('the code-health waiver that qualified a round also excuses its CI coverage
   assert.ok(!acceptance.missing.some(item => /not covered/u.test(item)), acceptance.missing.join('\n'));
 });
 
+test('opting the run out after a failing round leaves no code-health coverage to owe in CI (S3R3-OPT-1)', async t => {
+  const f = await started(t);
+  const { head } = await round(f, 'r1', { 'src/a.js': 'SMELL:oversized-function:eslint:x\nSMELL:oversized-function:eslint:x\n' }, [focusedCheck('Unit tests', { ciCheck: 'test' }), healthCheck()]);
+  const status = await f.request('status');
+  await f.request('human.decide', { kind: 'opt-out-code-health', subject: status.codeHealth.optOutSubject, authority: human('Turn the code-health check off for this run.'),
+    reason: 'Project not ready for code health', consequences: 'No code-health check for the rest of the run' }, 'opt-out');
+  const treeId = (await git(f.repo, ['rev-parse', `${head}^{tree}`])).trim();
+  f.core.runtime.fetchValidationRun = async () => ({ head_sha: head, status: 'completed', head_commit: { id: head, tree_id: treeId },
+    jobs: [{ id: 1, name: 'test', status: 'completed', conclusion: 'success', started_at: '2026-11-24T00:00:00Z', completed_at: '2026-11-24T00:01:00Z', html_url: 'https://github.com/fixture/project/actions/runs/7/job/1' }] });
+  await f.request('gate.execute', { gates: ['verification'], configuration: {
+    validation: { kind: 'ci', runs: [{ alias: 'app', repository: 'fixture/project', run: 7, attempt: 1, requiredChecks: ['test'] }] }, checks: [] } }, 'ci-opted-out');
+  const acceptance = await f.request('milestone.check', { name: 'acceptance' });
+  const verification = acceptance.outcomes.find(row => row.id === 'verification');
+  assert.equal(verification.ciQualification.outcome, 'PASS', verification.ciQualification.reason);
+  assert.ok(verification.ciQualification.covered.some(row => row.by === 'code-health-opt-out'));
+  assert.ok(!acceptance.missing.some(item => /not covered/u.test(item)), acceptance.missing.join('\n'));
+});
+
 test('an approval-bound code-health command leaves no obligation for later candidates (CH-S3R1-02)', async t => {
   const f = await started(t);
   await revise(f, { '.habit-hooks/gatereeve.json': '{"governedPaths":["custom/**"]}\n' }, 'r1', [focusedCheck('Unit tests'), healthCheck()]);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:940545e482a1db7257a8c05ff46a7ca8aacaf65467c965a87104228112984caf",
+  "protocolHash": "sha256:2484c86f8306c138e112720a53d40c60cf67596299c44bc811e8d09bb8944704",
   "contract": "gatereeve/current/8",
   "contractSha256": "500a8d07960865e2550b04a832d319a0a13bb1222664fa5fe70e4865d97fb564",
   "files": [
@@ -47,8 +47,8 @@
     },
     {
       "path": "current/ci-qualification.js",
-      "size": 7778,
-      "sha256": "cd7b49168dc0fe8cf6146ef37092e2c235a4e5a28937a8b1c46383b87b497bf6"
+      "size": 7965,
+      "sha256": "7a17ee9da52304f320c12e926f8905c2cb3562ebb1e34793e775f9dce5451244"
     },
     {
       "path": "current/code-health.js",
