@@ -15,8 +15,13 @@ import { BASE_CONFIG, commit, fakeTools, fixtureRepository, gitIn, read, write }
 const tools = fakeTools();
 const cache = join(tools.directory, 'cache');
 
+// npm puts every ancestor's node_modules/.bin on PATH, so a checkout with its
+// own analysers installed (GateReeve's dogfood) would leak real tools into
+// these fixtures. Keep only PATH entries outside node_modules/.bin.
+const hostPath = (process.env.PATH ?? '').split(delimiter).filter(entry => !/[\\/]node_modules[\\/]\.bin[\\/]?$/u.test(entry)).join(delimiter);
+
 function check(root, options = {}) {
-  const env = { ...process.env, GATEREEVE_CODE_HEALTH_CACHE: cache, ...options.env };
+  const env = { ...process.env, PATH: hostPath, GATEREEVE_CODE_HEALTH_CACHE: cache, ...options.env };
   return runCodeHealth({ cwd: root, base: 'main', habitSensors: tools.sensors, habitMapper: tools.mapper, useCache: false, ...options, env });
 }
 
@@ -63,7 +68,7 @@ test('effective ESLint thresholds come from the resolved tool and tool versions 
   const root = fixtureRepository({ files: { 'src/a.js': 'SMELL:oversized-function:eslint:x\n' } });
   write(root, { 'src/a.js': 'SMELL:oversized-function:eslint:x\n// touched\n' });
   commit(root, 'touch');
-  const env = { PATH: `${tools.eslintDirectory}${delimiter}${process.env.PATH}`, GATEREEVE_CODE_HEALTH_CACHE: join(tools.directory, `cache-tools-${Date.now()}`) };
+  const env = { PATH: `${tools.eslintDirectory}${delimiter}${hostPath}`, GATEREEVE_CODE_HEALTH_CACHE: join(tools.directory, `cache-tools-${Date.now()}`) };
   const first = await check(root, { useCache: true, env });
   assert.deepEqual(first.thresholds.eslint, { functionLines: 40, parameters: 5, complexity: 15, depth: 4, fileLines: 500 });
   assert.equal(first.tools.eslint, 'v9.0.0');
@@ -368,7 +373,7 @@ test('a custom plugin\'s declared analysers are reported with their versions (ro
   write(root, { 'src/a.js': 'y\n' });
   commit(root, 'touch');
   const detectors = JSON.stringify([{ plugin: 'custom', name: 'eslint', kind: 'command', install: 'npm i eslint', missing: false }, { plugin: 'custom', name: 'some-lib', kind: 'node-module', install: 'npm i some-lib', missing: false }]);
-  const result = await check(root, { env: { PATH: `${tools.eslintDirectory}${delimiter}${process.env.PATH}`, FAKE_DETECTORS: detectors, FAKE_ESLINT_VERSION: '9.1.0' } });
+  const result = await check(root, { env: { PATH: `${tools.eslintDirectory}${delimiter}${hostPath}`, FAKE_DETECTORS: detectors, FAKE_ESLINT_VERSION: '9.1.0' } });
   assert.equal(result.verdict, 'PASS', JSON.stringify(result.reasons));
   assert.deepEqual(result.tools.declared, { 'custom/eslint': 'v9.1.0', 'custom/some-lib': null });
 });
