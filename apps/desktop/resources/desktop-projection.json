@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:5b9ab63088dd1cca864242fbc1124ad9fedfe6d4884e0d7f4210516695c93bf3",
+  "protocolHash": "sha256:34630301be8d4887ad96a9034efb71d048b61521beee504d4abf5fe1be802905",
   "contract": "gatereeve/current/8",
   "contractSha256": "80fd9d80d357dd5f422c7fa3168f08a80fe1e80aa5bb5739413bb561bf63c342",
   "files": [
@@ -27,8 +27,8 @@
     },
     {
       "path": "current/adapter.js",
-      "size": 18315,
-      "sha256": "e9f7e55a77cc36876b807404a3c905569bf20811ec65c2443a9455c1992ce4b6"
+      "size": 19495,
+      "sha256": "20e32878e8d72684f921af640d8fc056c407a0c54b0b387871f7f739bd63773f"
     },
     {
       "path": "current/authorization.js",
@@ -72,8 +72,8 @@
     },
     {
       "path": "current/delegation.js",
-      "size": 51071,
-      "sha256": "c72959c1ea7a40794b60a22262435651029375a22253d4c791caceb3e1cdf0f6"
+      "size": 53780,
+      "sha256": "e00f19aa70c24401bacbc83908bd8928cf135e53ee06dfab97e86dfeb6021920"
     },
     {
       "path": "current/delivery.js",
@@ -107,8 +107,8 @@
     },
     {
       "path": "current/execution.js",
-      "size": 129728,
-      "sha256": "68ebef6c1e0ccd28c511a4dec943434ec972ad9fb19c072fb06ceec5342d08a9"
+      "size": 131255,
+      "sha256": "76fd29644cf79c045e569029e85a1f9be4d901e3804d9a60f4071bdfa6c62e80"
     },
     {
       "path": "current/final-handoff.js",
@@ -159,6 +159,11 @@
       "path": "current/publication.js",
       "size": 19762,
       "sha256": "2a0692a01d73977f50d446cc0f875d09909c0f33edef5e47de872e3b3cd43859"
+    },
+    {
+      "path": "current/review-activity.js",
+      "size": 22412,
+      "sha256": "22936f8b81a5da98d444ca2b3eda835ff676883c1576b1159a8e262e26b67d5e"
     },
     {
       "path": "current/review-findings.js",
@@ -262,8 +267,8 @@
     },
     {
       "path": "local-agent-adapters.js",
-      "size": 29876,
-      "sha256": "073efa0019941b9635c075b58018346ae0c306b5e3576315fd3f9600a5dfc11f"
+      "size": 33926,
+      "sha256": "baeeff91e606f828fd901dd80cdc2e8ab495bd23bb63d39b989049700470d1fa"
     },
     {
       "path": "module-runtime.js",
