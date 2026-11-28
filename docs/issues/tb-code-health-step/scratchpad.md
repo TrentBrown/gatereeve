@@ -96,7 +96,7 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Decision:** the intermittent `current-core` SIGABRT (S7) is fixed within this feature as its own slice, `tb-code-health-step-05-libuv-abort`. The work runs in a separate T3 thread and comes back through the normal slice review. No host-level workarounds (no `kernel.io_uring_disabled`): they would be needed on every Linux machine. Upstream libuv treats the abort as intentional when an application closes a descriptor libuv still owns (libuv #5129), so the fix is expected in GateReeve code or tests, or an upstream Node report if the cause is in Node core.
 - **Reversibility:** n/a.
 
-## S9 — The libuv abort's trigger: fdinfo reads; scratch cleanup stops running lsof on Linux
+## S12 — The libuv abort's trigger: fdinfo reads; scratch cleanup stops running lsof on Linux
 
 - **Answered by:** agent (slice 5 investigation, 2026-11-28)
 - **Decision:** the SIGABRT in S7 is a libuv bug. Batched io_uring `EPOLL_CTL` ops are punted to io-wq when the loop's epoll mutex is held, `io_uring_enter` returns before they complete, and libuv later aborts on a late failed completion (`docs/issues/tb-code-health-step/libuv-abort.md`). Reading `/proc/PID/fdinfo/<epoll fd>` holds that mutex, and lsof reads every descriptor's fdinfo. Scratch cleanup ran `lsof -nP -F0fDin` system-wide on every scratch finish. On Linux, `linuxOpenFiles` now reads `/proc` links, stat targets and `maps` itself (the same inventory, never fdinfo). macOS keeps lsof. A pure-Node reproduction aborts in seconds. `UV_USE_IO_URING=0` has no effect on it, so the S7 workaround does not address the cause.
