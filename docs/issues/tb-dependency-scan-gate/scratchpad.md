@@ -271,7 +271,8 @@ constraint) with one low.
   `evidence/live-check/fixtures/`. It is opt-in, outside `npm test`. It was
   rerun on 2026-11-28 against the real vulnicide 1.3.0 and Snyk 1.1305.2:
   FAIL branch 2 introduced lodash highs, PASS branch 0, 2 tests each. Its
-  output is in `evidence/live-check/out/`: the TAP log, each gate result,
+  output is in `evidence/live-check/out/`: the test runner log
+  (`live-check.tap.txt`), each gate result,
   and every retained artifact, including the raw vulnicide requests and
   responses. Temporary paths and the home directory are redacted.
 - **Exemption probe (Codex).** `evidence/live-check/probe-gatereeve.mjs`
@@ -298,3 +299,43 @@ constraint) with one low.
 - **Local note.** Verification 6 failed one check only because the ignored
   `cli/resources` copy was stale after the main merge. The full suite's
   pretest restaged it. Verification 7, with the same checks, passed.
+
+## 2026-11-28 - Boundary review round 4 fixes (agent decision, mandated)
+
+Round 4: Claude PASS with one low; Codex UNAVAILABLE (missing evidence) with
+a blocking medium and a low.
+
+- **codex/review-01, live-check receipt.** The live-check suite now runs as
+  its own verification check:
+  `/usr/bin/env GIT_CONFIG_GLOBAL=/dev/null LIVE_CHECK_OUT=none <node> --test
+  docs/issues/tb-dependency-scan-gate/evidence/live-check/live-check.test.js`.
+  With `LIVE_CHECK_OUT=none` the runner makes the same assertions but writes
+  nothing, so the candidate tree stays clean. It uses the real vulnicide and
+  Snyk and consumes 4 Snyk tests per verification.
+- **codex/review-02.** No change. This is the same idle-inhibitor exclusion
+  as before, and hosted Ubuntu acceptance covers it.
+- **claude-code/RV-4.** The log does exist: `out/live-check.tap.txt` is
+  committed, and it holds the spec-reporter output despite the name. The
+  round 3 note now names the file.
+- **origin/main merge (`12caffaf`, #176 follow-up records).**
+  - core.js: `start()` keeps both `followUps: 1` and `introducedGates`.
+    `status()` keeps main's follow-up summary, and its obligations use
+    `requiredGate`, which already excludes supplemental gates.
+  - publication.js: the PR summary gets the dependency-scan section, then
+    the follow-ups section.
+  - `cli/test/helpers/round-fixture.js` `revise()` runs the gate before its
+    verification, as the other fixtures do; follow-ups R1 needed it once the
+    gate was required.
+  - Pre-existing dependency-scan findings are not fed into follow-up records
+    in this PR. That would change the approved behaviour; it is a candidate
+    follow-up.
+- **Test-environment flake (pre-existing, not this branch).** In
+  verifications 8 and 9 the full suite hung in `performance.test.js`, test
+  "wrapper forwards termination and preserves terminal signal". The wrapped
+  child (`node -e "console.log('ready');setInterval(...)"`) outlived its
+  wrapper, was reparented to init, and held the test's stdout pipe open, so
+  `close` never fired. That suite has `--test-timeout=0`. Verification 9 was
+  unblocked by killing that orphan, which failed that one test.
+  Verification 10, with the same checks, passed in 30 minutes. Alone, the
+  file passes in 3 s. Neither the test nor `performance/run.js` changed on
+  this branch.

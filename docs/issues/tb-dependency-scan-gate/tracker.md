@@ -30,3 +30,7 @@ Append pull-request review boundary entries here.
 - **Round 3 (2026-11-28, after the origin/main merge).** Claude PASS with
   three lows; Codex UNAVAILABLE because the R8 live-check records weren't
   retained, plus one low. Fixed for round 4 (scratchpad, round 3 fixes).
+- **Round 4 (2026-11-28).** Claude PASS with one low; Codex UNAVAILABLE:
+  the live-check suite had no verification receipt (blocking medium). The
+  live check now runs as a verification check; origin/main (#176) merged.
+  Fixed for round 5 (scratchpad, round 4 fixes).

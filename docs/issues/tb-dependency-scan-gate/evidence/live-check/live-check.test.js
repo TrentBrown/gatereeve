@@ -12,6 +12,9 @@
 // (the vulnicide requests on stdin and responses on stdout), with the
 // fixture root replaced by <fixture>, the temporary directory (the scratch
 // root) by <tmp> and the home directory by ~.
+//
+// With LIVE_CHECK_OUT=none it writes nothing, so it can run as a verification
+// check on a clean candidate tree; the assertions are the same.
 import '../../../../../cli/test/helpers/private-scratch.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { fixture, branchWith, candidate } from '../../../../../cli/test/helpers/lightweight-fixture.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const record = process.env.LIVE_CHECK_OUT !== 'none';
 const files = async name => ({
   'package.json': await readFile(join(here, 'fixtures', name, 'package.json'), 'utf8'),
   'package-lock.json': await readFile(join(here, 'fixtures', name, 'package-lock.json'), 'utf8'),
@@ -37,12 +41,14 @@ for (const [name, expected] of [['bad', 'FAIL'], ['good', 'PASS']]) {
     await candidate(f, 'SLICE', head);
     const outcome = await f.request('gate.execute', { gates: ['dependency-scan'] }, `live-${name}`);
     const result = await f.core.store.json(outcome.event.payload.results[0]);
-    const out = join(here, 'out', name);
-    await rm(out, { recursive: true, force: true }); await mkdir(out, { recursive: true });
-    await writeFile(join(out, 'result.json'), `${redact(JSON.stringify(result, null, 2), f.root)}\n`);
-    for (const [index, ref] of result.artifacts.entries()) {
-      const bytes = (await f.core.store.get(ref)).toString('utf8');
-      await writeFile(join(out, `artifact-${index}-${ref.hash.slice(7, 19)}.${ref.format === 'json' ? 'json' : 'txt'}`), redact(bytes, f.root));
+    if (record) {
+      const out = join(here, 'out', name);
+      await rm(out, { recursive: true, force: true }); await mkdir(out, { recursive: true });
+      await writeFile(join(out, 'result.json'), `${redact(JSON.stringify(result, null, 2), f.root)}\n`);
+      for (const [index, ref] of result.artifacts.entries()) {
+        const bytes = (await f.core.store.get(ref)).toString('utf8');
+        await writeFile(join(out, `artifact-${index}-${ref.hash.slice(7, 19)}.${ref.format === 'json' ? 'json' : 'txt'}`), redact(bytes, f.root));
+      }
     }
     console.log(name, result.outcome, result.summary);
     assert.equal(result.outcome, expected);

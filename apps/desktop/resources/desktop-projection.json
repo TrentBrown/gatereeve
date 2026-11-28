@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:2bfe84addf36ff8a40607c0f685d5a5db52e0fa27e19cc3e6cf1e77c3ffe1e3c",
+  "protocolHash": "sha256:7a80c951e5e5a02da9118f0780a7361dba4df8916df9a79f87a290bce9ae50c5",
   "contract": "gatereeve/current/8",
   "contractSha256": "80fd9d80d357dd5f422c7fa3168f08a80fe1e80aa5bb5739413bb561bf63c342",
   "files": [
@@ -17,8 +17,8 @@
     },
     {
       "path": "context.js",
-      "size": 16961,
-      "sha256": "9a3cc065037f5a6654aca73870615fa6b03d0713401706c6aad7d70fa4e6a62c"
+      "size": 17557,
+      "sha256": "9f92523b1dc3f0b4eb38676463eb6e1de49aa5a2e0e74f85019ea99c6b48a331"
     },
     {
       "path": "current/actions.js",
@@ -62,8 +62,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 117356,
-      "sha256": "8a8b2cfc0767a7c74490d759b70ea6ff9fc936bc71adb63b65ccabafe0b99123"
+      "size": 119955,
+      "sha256": "9f2ae3c33e6397a6826f0fed26b1c1977d425ba9b5fd2628913621f9b3972f90"
     },
     {
       "path": "current/coverage.js",
@@ -116,6 +116,11 @@
       "sha256": "a052d8dbe94063cdb01332af2cddea6ee0cb5b892afa9f702df71e99dea754df"
     },
     {
+      "path": "current/follow-ups.js",
+      "size": 35010,
+      "sha256": "c6de31a61608318366f7f2102d4fdcc8848aa3982688ede12bc96325af043c3e"
+    },
+    {
       "path": "current/generated-inputs.js",
       "size": 2681,
       "sha256": "45a949ceaa60520fd0f4b9e4ff36a1a102c011bed45da8c3b5c0906cffcd646d"
@@ -127,8 +132,8 @@
     },
     {
       "path": "current/goal.js",
-      "size": 9490,
-      "sha256": "e267186fdc04c8a21bc036d68045dfc423528f9a8b63634f3ad9845961dfcb83"
+      "size": 10373,
+      "sha256": "a879d1c03934bf1c9e3268f395a1aef50bf7a4b89ea414ee5f6602964501b4c1"
     },
     {
       "path": "current/observation.js",
@@ -157,8 +162,8 @@
     },
     {
       "path": "current/publication.js",
-      "size": 19762,
-      "sha256": "2a0692a01d73977f50d446cc0f875d09909c0f33edef5e47de872e3b3cd43859"
+      "size": 20372,
+      "sha256": "4633ca2d70eb87f4881ed3ce4efa36ce69d69bf217799973ef83549652a0e1be"
     },
     {
       "path": "current/review-activity.js",
