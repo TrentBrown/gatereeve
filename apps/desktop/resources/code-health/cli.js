@@ -7,10 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { renderText } from './render.js';
 import { exitCode, runCodeHealth } from './run.js';
 import { initCodeHealth, renderInit } from './init.js';
+import { doctorCodeHealth } from './doctor.js';
 
 const USAGE = `Usage: code-health [run] --base <ref> [--json] [--approved <sha256>]... [--cwd <dir>]
                    [--habit-sensors <path>] [--habit-mapper <path>] [--timeout-ms <ms>] [--no-cache]
-       code-health init --preset moderate [--cwd <dir>] [--json]`;
+       code-health init --preset moderate [--cwd <dir>] [--json]
+       code-health doctor [--cwd <dir>] [--json]`;
 
 export function parseArguments(argv) {
   const options = { approved: [], json: false, useCache: true };
@@ -68,6 +70,12 @@ async function init(argv, { stdout, stderr }) {
 
 export async function main(argv, { stdout = process.stdout, stderr = process.stderr, env = process.env } = {}) {
   if (argv[0] === 'init') return init(argv.slice(1), { stdout, stderr });
+  if (argv[0] === 'doctor') {
+    const cwd = argv.includes('--cwd') ? argv[argv.indexOf('--cwd') + 1] : process.cwd();
+    const checks = await doctorCodeHealth({ cwd, env });
+    stdout.write(argv.includes('--json') ? `${JSON.stringify(checks, null, 2)}\n` : checks.map(item => `[${item.status.toUpperCase()}] ${item.message}${item.remedy ? ` — ${item.remedy}` : ''}`).join('\n') + '\n');
+    return checks.some(item => item.status === 'fail') ? 1 : 0;
+  }
   let options;
   try {
     options = parseArguments(argv);
