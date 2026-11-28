@@ -65,7 +65,7 @@ export function bindCodeHealthDecision(state, value) {
 export function codeHealthCheck(check, pin, state, executable = process.execPath) {
   // No ciCheck mapping: hosted CI does not run the wrapper, so coverage comes
   // from a re-run on the identical tree in the final Verification (spec AC5).
-  const { ciCheck, ...declared } = check;
+  const { ciCheck: _ciCheck, ...declared } = check;
   return {
     ...declared,
     command: executable,
@@ -114,18 +114,7 @@ const missingReceipt = alias => ({ outcome: 'UNAVAILABLE', record: null,
 // repository's PASS never hides another's failure or missing receipt (design
 // §2, AC3; S3-1).
 export async function consumedCodeHealth(store, verifications, aliases = []) {
-  const byRepository = new Map();
-  for (const ref of verifications ?? []) {
-    try {
-      const report = await store.json(ref);
-      if (report.gate !== 'verification' || !report.runner) continue;
-      for (const receipt of (await store.json(report.runner)).receipts ?? []) {
-        if (receipt.purpose !== CODE_HEALTH) continue;
-        const verdict = { ...await receiptVerdict(store, receipt), receipt };
-        if (byRepository.get(receipt.repository)?.outcome !== 'PASS') byRepository.set(receipt.repository, verdict);
-      }
-    } catch { /* unreadable proof contributes nothing */ }
-  }
+  const byRepository = await codeHealthByRepository(store, verifications);
   const wanted = aliases.length ? aliases : [...byRepository.keys()];
   if (!wanted.length) return { outcome: 'UNAVAILABLE', summary: 'code-health: the consumed Verification has no code-health receipt; add a check with purpose "code-health" (the core runs it)', record: null, repositories: [] };
   const rows = wanted.map(alias => ({ alias, ...(byRepository.get(alias) ?? missingReceipt(alias)) }));
@@ -138,6 +127,31 @@ export async function consumedCodeHealth(store, verifications, aliases = []) {
   }
   return { outcome: failing.some(row => row.outcome === 'FAIL') ? 'FAIL' : 'UNAVAILABLE', summary: failing.map(label).join('; '),
     record: failing[0].record, receipt: failing[0].receipt, repositories };
+}
+
+// Each repository's code-health verdict across the consumed Verifications; a
+// PASS for a repository is kept once seen.
+async function codeHealthByRepository(store, verifications) {
+  const byRepository = new Map();
+  for (const ref of verifications ?? []) {
+    for (const receipt of await verificationReceipts(store, ref)) {
+      if (receipt.purpose !== CODE_HEALTH) continue;
+      const verdict = { ...await receiptVerdict(store, receipt), receipt };
+      if (byRepository.get(receipt.repository)?.outcome !== 'PASS') byRepository.set(receipt.repository, verdict);
+    }
+  }
+  return byRepository;
+}
+
+// A Verification's receipts; unreadable proof contributes nothing.
+async function verificationReceipts(store, ref) {
+  try {
+    const report = await store.json(ref);
+    if (report.gate !== 'verification' || !report.runner) return [];
+    return (await store.json(report.runner)).receipts ?? [];
+  } catch {
+    return [];
+  }
 }
 
 // Whether every code-health receipt of a Verification passed. A Verification

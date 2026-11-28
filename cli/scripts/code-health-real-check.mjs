@@ -50,7 +50,7 @@ const expectations = [
   ['src/blind.py', 'swallowed-exception', 'ruff:BLE001'],
   ['src/silent.py', 'swallowed-exception', 'ruff:S110'],
 ];
-let failures = [];
+const failures = [];
 try {
   git(root, 'init', '-q', '-b', 'main');
   cpSync(join(fixture, 'package.json'), join(root, 'package.json'));

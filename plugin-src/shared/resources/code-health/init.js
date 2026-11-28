@@ -88,11 +88,9 @@ function hasEslintConfig(root) {
     .some(name => existsSync(join(root, name)));
 }
 
-export async function initCodeHealth({ cwd = process.cwd(), preset = 'moderate' } = {}) {
-  if (!PRESETS.includes(preset)) throw new Error(`Unknown preset "${preset}" (available: ${PRESETS.join(', ')})`);
-  const root = (await git(cwd, ['rev-parse', '--show-toplevel'])).trim();
-  const tracked = (await git(root, ['ls-files', '-z'])).split('\0').filter(Boolean);
-  const languages = { javascript: tracked.some(path => JS_FILE.test(path)), python: tracked.some(path => PY_FILE.test(path)) };
+// The Habit Hooks project config and the vendored GateReeve plugin: its
+// config, guides and the ruff-s110 sensor, as [path, source] pairs.
+async function habitHooksPlan() {
   const plan = [
     ['.habit-hooks/config.toml', { text: projectConfig() }],
     ['.habit-hooks/gatereeve/config.toml', { text: pluginConfig() }],
@@ -103,6 +101,15 @@ export async function initCodeHealth({ cwd = process.cwd(), preset = 'moderate' 
   for (const sensor of ['ruff-s110.toml', 'ruff_s110.py']) {
     plan.push([`.habit-hooks/gatereeve/sensors/${sensor}`, { from: join(PRESET, 'habit-hooks', 'gatereeve', 'sensors', sensor) }]);
   }
+  return plan;
+}
+
+export async function initCodeHealth({ cwd = process.cwd(), preset = 'moderate' } = {}) {
+  if (!PRESETS.includes(preset)) throw new Error(`Unknown preset "${preset}" (available: ${PRESETS.join(', ')})`);
+  const root = (await git(cwd, ['rev-parse', '--show-toplevel'])).trim();
+  const tracked = (await git(root, ['ls-files', '-z'])).split('\0').filter(Boolean);
+  const languages = { javascript: tracked.some(path => JS_FILE.test(path)), python: tracked.some(path => PY_FILE.test(path)) };
+  const plan = await habitHooksPlan();
   const notes = [];
   if (hasEslintConfig(root)) notes.push('An ESLint config already exists; add the moderate limits and the typescript-eslint no-floating-promises/no-misused-promises rules from the preset to it yourself.');
   else plan.push(['eslint.config.mjs', { from: join(PRESET, 'eslint.config.mjs.template') }]);

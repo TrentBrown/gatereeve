@@ -538,6 +538,20 @@ export async function runCheckProcess(check, configuration, cwd, environment) {
       stderr: `${result.stderr ?? ''}${finalizationDiagnostic ? `\n${finalizationDiagnostic}` : ''}` };
   }
 }
+// The check as it runs, its repository and its candidate pin. A code-health
+// check runs the wrapper the core builds (spec AC3); the agent's command and
+// arguments for it are ignored.
+function resolveCheck(core, state, candidate, declared) {
+  const repository = core.context.repositories.find(item => item.alias === declared.repository);
+  requireThat(repository && candidate.repositories.some(item => item.alias === declared.repository), 'Check repository is not in review scope');
+  const check = declared.purpose === CODE_HEALTH
+    ? codeHealthCheck(declared, candidate.repositories.find(item => item.alias === declared.repository), state)
+    : declared;
+  requireThat(repository && candidate.repositories.some(item => item.alias === check.repository), 'Check repository is not in review scope');
+  text(check.command, 'Check executable'); text(check.purpose, 'Check coverage purpose');
+  requireThat(Array.isArray(check.args) && check.args.every(value => typeof value === 'string'), 'Check arguments must be strings');
+  return { repository, check, pin: candidate.repositories.find(item => item.alias === check.repository) };
+}
 async function commands(core, state, candidate, configuration, completion, environment, executionInput) {
   // A final ci Verification may carry no local checks (spec AC9); it then has no
   // receipt on the candidate tree and cannot be a review round's evidence.
@@ -546,17 +560,7 @@ async function commands(core, state, candidate, configuration, completion, envir
   const receipts = [];
   try {
     for (const [index, declared] of configuration.checks.entries()) {
-      const repository = core.context.repositories.find(item => item.alias === declared.repository);
-      requireThat(repository && candidate.repositories.some(item => item.alias === declared.repository), 'Check repository is not in review scope');
-      // A code-health check runs the wrapper the core builds (spec AC3); the
-      // agent's command and arguments for it are ignored.
-      const check = declared.purpose === CODE_HEALTH
-        ? codeHealthCheck(declared, candidate.repositories.find(item => item.alias === declared.repository), state)
-        : declared;
-      requireThat(repository && candidate.repositories.some(item => item.alias === check.repository), 'Check repository is not in review scope');
-      text(check.command, 'Check executable'); text(check.purpose, 'Check coverage purpose');
-      requireThat(Array.isArray(check.args) && check.args.every(value => typeof value === 'string'), 'Check arguments must be strings');
-      const pin = candidate.repositories.find(item => item.alias === check.repository);
+      const { repository, check, pin } = resolveCheck(core, state, candidate, declared);
       const expectedHead = completion ? state.integrations[check.repository]?.integrationSha : pin.head;
       requireThat(expectedHead && (await git(repository.path, ['rev-parse', 'HEAD'], { gitExecutable: repository.gitExecutable })).trim() === expectedHead, 'Runner checkout does not match its evaluated source');
       await assertClean(repository, core.store);
