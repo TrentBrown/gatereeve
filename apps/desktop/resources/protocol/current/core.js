@@ -31,7 +31,7 @@ import { isDelegated, isAutonomous, isGoal, hasRunAuthority, requireProtection, 
 import { sourcePreparation, ensurePins, releasePins } from './source-retention.js';
 import { cleanupViews, viewStatus } from './source-views.js';
 import { prepareWorkspace, workspaceInstruction, WORKSPACE_PREPARED } from './workspace.js';
-import { CODE_HEALTH, startCodeHealth, projectCodeHealth, bindCodeHealthDecision, codeHealthStatus, consumedCodeHealth } from './code-health.js';
+import { CODE_HEALTH, CODE_HEALTH_WRAPPER, startCodeHealth, projectCodeHealth, bindCodeHealthDecision, codeHealthStatus, consumedCodeHealth } from './code-health.js';
 
 const LIVE_PROOFS = Symbol('qualified live proof inputs');
 const RETAINED_CLOSURE = Symbol('retained bytes verified in this observation');
@@ -901,7 +901,10 @@ export class CurrentCore {
       const runner = result.runner ? await this.store.json(result.runner) : null;
       requireThat(Array.isArray(inputs.configuration.checks) && (inputs.configuration.checks.length > 0 || runner?.validation?.kind === 'ci')
         && runner?.receipts?.length === inputs.configuration.checks.length
-        && runner.receipts.every((item, index) => item.outcome === 'PASS' && item.exitCode === 0
+        && runner.receipts.every((item, index) => inputs.configuration.checks[index].purpose === CODE_HEALTH
+          // The core built this command (code-health.js); its own gate judges the outcome.
+          ? item.purpose === CODE_HEALTH && item.repository === inputs.configuration.checks[index].repository && item.args?.[0] === CODE_HEALTH_WRAPPER
+          : item.outcome === 'PASS' && item.exitCode === 0
           && identity({ repository: item.repository, command: item.command, args: item.args })
             === identity({ repository: inputs.configuration.checks[index].repository, command: inputs.configuration.checks[index].command, args: inputs.configuration.checks[index].args })),
         'Passing runner proof requires every declared check and actual successful receipts');

@@ -7,7 +7,7 @@ import { governedChange, identity } from './governed.js';
 import { git, resolveTool, selector, Unavailable } from './process.js';
 import { changedFiles, readCommitted, readConfig, resolveRevisions } from './scope.js';
 import { coach, sense, toolVersion, writeRunConfig } from './sensors.js';
-import { toolVersions } from './tools.js';
+import { identifiable, missingTooling, toolVersions } from './tools.js';
 import { thresholds } from './thresholds.js';
 import { Worktrees } from './worktree.js';
 import { withScratch } from '../storage/scratch.js';
@@ -117,7 +117,9 @@ async function evaluate(result, { cwd, base, approved, env, habitSensors, habitM
     if (!sensors) throw new Unavailable('missing-tool', 'habit-sensors is not installed (install `habit-hooks` and its plugins, for example `pip install habit-hooks habit-hooks-python habit-hooks-typescript`).');
     const mapper = await resolveTool('habit-mapper', { root, override: habitMapper ?? env.GATEREEVE_HABIT_MAPPER ?? join(dirname(sensors), 'habit-mapper'), env });
     if (!mapper) throw new Unavailable('missing-tool', 'habit-mapper (part of habit-hooks) is not installed next to habit-sensors; coaching cannot be rendered.');
-    result.tools = await toolVersions({ root, sensors, sensorsVersion: await toolVersion(sensors, env), env });
+    result.tools = await toolVersions({ root, head: result.head, config, sensors, sensorsVersion: await toolVersion(sensors, env), env });
+    const missing = await missingTooling({ root, head: result.head, config, env, sensors });
+    if (missing.length) throw new Unavailable('missing-tool', `Code-health tooling is missing:\n  ${missing.join('\n  ')}`);
 
     const files = await changedFiles(root, result.mergeBase, result.head, config.files);
     result.scope.files = files;
@@ -134,7 +136,7 @@ async function evaluate(result, { cwd, base, approved, env, habitSensors, habitM
       await trees.neutralize(headTree, headPaths);
       headConfig = await writeRunConfig(headTree, config, [...headPaths, ...probes]);
       const scoped = new Set(headPaths);
-      headFindings = (await sense({ executable: sensors, worktree: headTree, configPath: headConfig, env, timeoutMs, side: 'head' }))
+      headFindings = (await sense({ executable: sensors, worktree: headTree, configPath: headConfig, env, timeoutMs, side: 'head', probes }))
         .map(finding => ({ ...finding, issues: finding.issues.filter(issue => scoped.has(issue.details?.file ?? issue.key)) }))
         .filter(finding => finding.issues.length);
     }
@@ -143,7 +145,8 @@ async function evaluate(result, { cwd, base, approved, env, habitSensors, habitM
     if (basePaths.length) {
       const key = identity({ policy: POLICY, mergeBase: result.mergeBase, files: files.filter(file => file.base), governed: governed.hashes, tools: result.tools, config });
       const path = join(await cacheDirectory(root, env), `${key.slice(7)}.json`);
-      const hit = useCache ? await cached(path) : null;
+      const reusable = useCache && await identifiable({ root, head: result.head, config });
+      const hit = reusable ? await cached(path) : null;
       if (hit) {
         baseFindings = hit;
         result.cache = { hit: true, key };
@@ -153,8 +156,8 @@ async function evaluate(result, { cwd, base, approved, env, habitSensors, habitM
         await trees.neutralize(baseTree, basePaths);
         const baseConfig = await writeRunConfig(baseTree, config, basePaths);
         baseFindings = await sense({ executable: sensors, worktree: baseTree, configPath: baseConfig, env, timeoutMs, side: 'merge base' });
-        result.cache = { hit: false, key };
-        if (useCache) await store(path, baseFindings).catch(() => {});
+        result.cache = reusable ? { hit: false, key } : { hit: false, key, reason: useCache ? 'a configured plugin runs analysers GateReeve cannot identify' : 'disabled' };
+        if (reusable) await store(path, baseFindings).catch(() => {});
       }
     }
 

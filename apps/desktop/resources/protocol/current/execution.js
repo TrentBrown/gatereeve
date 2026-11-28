@@ -1181,6 +1181,9 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   }
   const value = { contract: CONTRACT, gates: input.gates, candidate: state.candidate, configuration, consumed, support, mandate, ...agentDecisionInput,
     ...(roundPolicy ? { roundPolicy } : {}), reviewContractVersion: REVIEW_CONTRACT_VERSION,
+    // A code-health check's command depends on the recorded approvals, so a new
+    // approval is a new execution, never a reuse of the earlier receipt.
+    ...((configuration.checks ?? []).some(check => check?.purpose === CODE_HEALTH) ? { codeHealthApprovals: [...(state.codeHealth?.approvals ?? [])] } : {}),
     reviewRound: reviewBaseline?.round ?? null,
     environment: await executionEnvironment(core.context, candidate, configuration, role === 'runner', runnerEnvironment, { retainDiagnostics: true }),
     pattern: input.gates.includes('pattern') ? await patternInputs(core.store, core.context, candidate, core.runtime.pythonGuardOptions) : null,
@@ -1214,6 +1217,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
         // executed rather than answered from an earlier result (issue #141).
         || identity(previous.droppedClaims ?? []) !== identity(value.droppedClaims ?? [])
         || identity(previous.agentDecisions ?? null) !== identity(value.agentDecisions ?? null)
+        || identity(previous.codeHealthApprovals ?? null) !== identity(value.codeHealthApprovals ?? null)
         // A changed incorporated document is a changed review input (issue #142).
         || identity(previous.incorporated ?? null) !== identity(value.incorporated ?? null)
         || identity(previous.requestedHistory ?? []) !== identity(value.requestedHistory) || identity(previous.historyGaps ?? []) !== identity(missingHistory)) { await record({category:'reuse',startedAt:Date.now(),durationMs:0,outcome:'REJECTED',reason:'inputs-changed'}); continue; }

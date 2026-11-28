@@ -32,7 +32,7 @@ const LINKED = ['node_modules', '.venv', 'venv'];
 
 // Package-local installs (a monorepo's cli/node_modules) are linked too: every
 // directory with a tracked package.json gets its node_modules.
-async function environmentLinks(root) {
+export async function environmentLinks(root) {
   const tracked = (await git(root, ['ls-files', '-z', '--', 'package.json', '*/package.json', '*/*/package.json'])).split('\0').filter(Boolean);
   const nested = tracked.map(path => dirname(path)).filter(directory => directory !== '.').map(directory => join(directory, 'node_modules'));
   return [...LINKED, ...nested].filter(path => existsSync(join(root, path)));
@@ -49,6 +49,23 @@ async function inside(worktree, path) {
     return false;
   }
   return parent === base || parent.startsWith(base + sep);
+}
+
+// Create each missing parent of a repository-relative directory, refusing a
+// symlinked component before anything is created beneath it.
+async function directoriesWithin(worktree, relative) {
+  let current = worktree;
+  for (const part of relative.split('/').filter(segment => segment && segment !== '.')) {
+    current = join(current, part);
+    let stat = null;
+    try {
+      stat = await lstat(current);
+    } catch {
+      await mkdir(current);
+      continue;
+    }
+    if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`Refusing to write outside the temporary worktree: ${relative} passes through ${current}`);
+  }
 }
 
 async function isSymlink(path) {
@@ -85,8 +102,7 @@ export class Worktrees {
   async overlay(path, headCommit, baseHashes, headHashes) {
     for (const file of new Set([...Object.keys(baseHashes), ...Object.keys(headHashes)])) {
       const target = join(path, file);
-      await mkdir(dirname(target), { recursive: true });
-      if (!await inside(path, target)) throw new Error(`Refusing to write outside the temporary worktree: ${file}`);
+      await directoriesWithin(path, dirname(file));
       await rm(target, { force: true });
       if (!(file in headHashes)) continue;
       const entry = (await git(this.root, ['ls-tree', headCommit, '--', file])).split('\t')[0].split(' ');
