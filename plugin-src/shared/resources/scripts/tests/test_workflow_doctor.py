@@ -17,6 +17,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 from workflow_doctor import REQUIRED_SKILLS, run_doctor  # noqa: E402
 import workflow_doctor  # noqa: E402
+import code_health_doctor  # noqa: E402
 from workflow_setup import configure  # noqa: E402
 
 
@@ -228,7 +229,7 @@ class CodeHealthDoctorTest(unittest.TestCase):
         def runner(command, environment):
             self.calls.append(command)
             return entries if isinstance(entries, str) else json.dumps(entries)
-        return workflow_doctor.code_health_checks(
+        return code_health_doctor.code_health_checks(
             plugin_root=self.plugin_root, repository=self.repository, node_executable=node,
             environment={}, opted_out=opted_out, runner=runner,
         )

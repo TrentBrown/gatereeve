@@ -247,7 +247,8 @@
       "workflow_doctor.py",
       "workflow_setup.py",
       "tests/test_workflow_doctor.py",
-      "tests/test_workflow_setup.py"
+      "tests/test_workflow_setup.py",
+      "code_health_doctor.py"
     ],
     "protocol": [
       "DEFINITION-OF-DONE.md",

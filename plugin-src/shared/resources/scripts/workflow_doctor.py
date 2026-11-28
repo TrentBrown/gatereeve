@@ -21,6 +21,7 @@ from workflow_common import (
     read_configuration,
     validate_branch_prefix,
 )
+from code_health_doctor import code_health_checks
 
 
 PLUGIN_ID = "agentic-development-workflow"
@@ -210,38 +211,6 @@ def _hook_file_ready(plugin_root: Path) -> tuple[bool, str]:
     if len(groups) != 1 or len(handlers) != 1 or handlers[0].get("type") != "command":
         return False, "SessionStart hook must contain exactly one command handler"
     return True, "SessionStart hook is present"
-
-
-def _default_code_health_runner(command: list[str], environment: Mapping[str, str]) -> str:
-    return subprocess.run(command, capture_output=True, text=True, timeout=180, env=dict(environment), check=False).stdout
-
-
-def code_health_checks(
-    *,
-    plugin_root: Path,
-    repository: Path,
-    node_executable: str | None,
-    environment: Mapping[str, str],
-    opted_out: bool,
-    runner: Callable[[list[str], Mapping[str, str]], str] | None = None,
-) -> list[dict[str, str]]:
-    if opted_out:
-        return [check("code-health", "info", "Code health: this run is opted out by a human decision; not checked")]
-    wrapper = plugin_root / "resources" / "code-health" / "cli.js"
-    if not node_executable or not wrapper.is_file():
-        return [check("code-health", "fail", "Code health cannot be inspected: Node.js or the bundled code-health wrapper is missing", "Install Node.js 22.13+ and reinstall the plugin")]
-    command = [node_executable, str(wrapper), "doctor", "--cwd", str(repository), "--json"]
-    try:
-        entries = json.loads((runner or _default_code_health_runner)(command, environment))
-    except (OSError, subprocess.SubprocessError, ValueError) as error:
-        return [check("code-health", "fail", f"Code health inspection failed: {error}", "Run `gatereeve code-health doctor` in the repository")]
-    if not isinstance(entries, list):
-        return [check("code-health", "fail", "Code health inspection returned an unexpected result", "Run `gatereeve code-health doctor` in the repository")]
-    return [
-        check(str(entry.get("id", "code-health")), str(entry.get("status", "fail")), str(entry.get("message", "")), entry.get("remedy"))
-        for entry in entries
-        if isinstance(entry, dict)
-    ]
 
 
 def run_doctor(
