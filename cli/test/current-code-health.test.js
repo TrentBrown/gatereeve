@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { boundaryReviews } from '../../plugin-src/shared/resources/protocol/current/boundary-review.js';
 import { project } from '../../plugin-src/shared/resources/protocol/current/core.js';
-import { CODE_HEALTH_WRAPPER, codeHealthStatus } from '../../plugin-src/shared/resources/protocol/current/code-health.js';
+import { CODE_HEALTH_WRAPPER, codeHealthStatus, consumedCodeHealth, isWrapperReceipt } from '../../plugin-src/shared/resources/protocol/current/code-health.js';
 import { withCodeHealth, SUMMARY_START, SUMMARY_END } from '../../plugin-src/shared/resources/protocol/current/publication.js';
 import { fixture } from './helpers/lightweight-fixture.js';
 import { selection } from './helpers/paired-review-fixture.js';
@@ -201,6 +201,77 @@ test('a consumed code-health receipt is covered by a same-tree re-run in the fin
   assert.equal(verification.ciQualification.outcome, 'PASS', verification.ciQualification.reason);
   assert.ok(verification.ciQualification.covered.some(row => row.by === 'same-tree-receipt'));
   assert.equal(acceptance.outcomes.find(row => row.id === 'code-health').outcome, 'PASS');
+});
+
+test('every candidate repository needs its own passing code-health receipt (S3-1)', async () => {
+  const objects = new Map();
+  const put = value => { const hash = `sha256:${String(objects.size).padStart(64, '0')}`; objects.set(hash, value); return { hash }; };
+  const verdict = outcome => put(Buffer.from(JSON.stringify({ verdict: outcome, reasons: outcome === 'PASS' ? [] : [{ message: 'regressed' }] })));
+  const receipt = (repository, outcome) => ({ repository, purpose: 'code-health', outcome: outcome === 'PASS' ? 'PASS' : 'FAIL', stdout: verdict(outcome) });
+  const store = { json: async ref => objects.get(ref.hash), get: async ref => objects.get(ref.hash) };
+  const verification = rows => put({ gate: 'verification', runner: put({ receipts: rows }) });
+  const mixed = await consumedCodeHealth(store, [verification([receipt('app', 'PASS'), receipt('other', 'FAIL')])], ['app', 'other']);
+  assert.equal(mixed.outcome, 'FAIL', 'one repository\'s PASS never hides another\'s FAIL');
+  assert.match(mixed.summary, /^other: code-health FAIL/u);
+  const absent = await consumedCodeHealth(store, [verification([receipt('app', 'PASS')])], ['app', 'other']);
+  assert.equal(absent.outcome, 'UNAVAILABLE');
+  assert.match(absent.summary, /no code-health receipt for repository other/u);
+  const both = await consumedCodeHealth(store, [verification([receipt('app', 'PASS'), receipt('other', 'PASS')])], ['app', 'other']);
+  assert.equal(both.outcome, 'PASS');
+  assert.deepEqual(both.repositories, [{ alias: 'app', outcome: 'PASS' }, { alias: 'other', outcome: 'PASS' }]);
+});
+
+test('a code-health receipt is recognized from any installation of the wrapper (S3-3)', () => {
+  const receipt = path => ({ purpose: 'code-health', args: [path, 'run', '--base', 'x', '--json'] });
+  assert.equal(isWrapperReceipt(receipt(CODE_HEALTH_WRAPPER)), true);
+  assert.equal(isWrapperReceipt(receipt('/Applications/GateReeve.app/Contents/Resources/code-health/cli.js')), true, 'the desktop copy');
+  assert.equal(isWrapperReceipt(receipt('C:\\Program Files\\GateReeve\\resources\\code-health\\cli.js')), true);
+  assert.equal(isWrapperReceipt(receipt('/tmp/other/cli.js')), false);
+  assert.equal(isWrapperReceipt({ ...receipt(CODE_HEALTH_WRAPPER), purpose: 'Unit tests' }), false);
+  assert.equal(isWrapperReceipt({ purpose: 'code-health', args: [CODE_HEALTH_WRAPPER, 'init'] }), false);
+});
+
+test('the code-health waiver that qualified a round also excuses its CI coverage (S3-2, AC5)', async t => {
+  const f = await started(t);
+  const { head } = await round(f, 'r1', { 'src/a.js': 'SMELL:oversized-function:eslint:x\nSMELL:oversized-function:eslint:x\n' }, [focusedCheck('Unit tests', { ciCheck: 'test' }), healthCheck()]);
+  const { state } = await f.core.state();
+  await f.request('human.decide', { kind: 'waive', subject: state.candidate.hash, gates: ['code-health'], authority: human('Waive the code-health regression for this candidate.'),
+    reason: 'Accepted for this slice', consequences: 'Regression tracked separately' }, 'waive-health');
+  const treeId = (await git(f.repo, ['rev-parse', `${head}^{tree}`])).trim();
+  f.core.runtime.fetchValidationRun = async () => ({ head_sha: head, status: 'completed', head_commit: { id: head, tree_id: treeId },
+    jobs: [{ id: 1, name: 'test', status: 'completed', conclusion: 'success', started_at: '2026-11-24T00:00:00Z', completed_at: '2026-11-24T00:01:00Z', html_url: 'https://github.com/fixture/project/actions/runs/7/job/1' }] });
+  await f.request('gate.execute', { gates: ['verification'], configuration: {
+    validation: { kind: 'ci', runs: [{ alias: 'app', repository: 'fixture/project', run: 7, attempt: 1, requiredChecks: ['test'] }] }, checks: [] } }, 'ci-waived');
+  const acceptance = await f.request('milestone.check', { name: 'acceptance' });
+  const verification = acceptance.outcomes.find(row => row.id === 'verification');
+  assert.equal(verification.ciQualification.outcome, 'PASS', verification.ciQualification.reason);
+  assert.ok(verification.ciQualification.covered.some(row => row.by === 'code-health-waiver'));
+  assert.ok(!acceptance.missing.some(item => /not covered/u.test(item)), acceptance.missing.join('\n'));
+});
+
+test('an approval-bound code-health command leaves no obligation for later candidates (CH-S3R1-02)', async t => {
+  const f = await started(t);
+  await revise(f, { '.habit-hooks/gatereeve.json': '{"governedPaths":["custom/**"]}\n' }, 'r1', [focusedCheck('Unit tests'), healthCheck()]);
+  const record = JSON.parse((await f.core.store.get((await receipts(f)).receipts.find(row => row.purpose === 'code-health').stdout)).toString());
+  await f.request('human.decide', { kind: 'approve-code-health-config', subject: record.governed.subject, authority: human('Approve this governed-path setting.'), reason: 'Extra governed path', consequences: 'Wrapper accepts the change' }, 'approve-config');
+  await revise(f, { 'src/a.js': 'SMELL:oversized-function:eslint:x\n// touched\n' }, 'r2', [focusedCheck('Unit tests'), healthCheck()]);
+  const { state } = await f.core.state();
+  await f.core.verificationCoverage(await f.core.store.json(state.candidate), state, new Map());
+});
+
+test('a Verification whose code-health receipt did not pass is never reused (CH-S3R1-03)', async t => {
+  const f = await fixture(t, { codeHealth: true, files: SETUP });
+  const previous = process.env.PATH;
+  process.env.PATH = '/usr/bin:/bin';
+  t.after(() => { process.env.PATH = previous; });
+  await revise(f, { 'src/a.js': 'SMELL:oversized-function:eslint:x\n// touched\n' }, 'r1', [focusedCheck('Unit tests'), healthCheck()]);
+  const first = (await receipts(f)).receipts.find(row => row.purpose === 'code-health');
+  assert.equal(JSON.parse((await f.core.store.get(first.stdout)).toString()).verdict, 'UNAVAILABLE');
+  process.env.PATH = `${tools.directory}${delimiter}${previous}`;
+  const again = await localVerification(f, 'verify-after-install', [focusedCheck('Unit tests'), healthCheck()]);
+  assert.notEqual(again.reused, true, 'installing the tools re-runs the check');
+  const second = (await receipts(f)).receipts.find(row => row.purpose === 'code-health');
+  assert.equal(JSON.parse((await f.core.store.get(second.stdout)).toString()).verdict, 'PASS');
 });
 
 test.after(async () => { const { rmSync } = await import('node:fs'); rmSync(tools.directory, { recursive: true, force: true }); });

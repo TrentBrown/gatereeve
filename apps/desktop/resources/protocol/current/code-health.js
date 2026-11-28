@@ -76,6 +76,14 @@ export function codeHealthCheck(check, pin, state, executable = process.execPath
 
 export const wrapperAvailable = () => existsSync(CODE_HEALTH_WRAPPER);
 
+// A code-health receipt is recognized by the shape of the core-built command,
+// not by this installation's absolute wrapper path, so the CLI, the plugin
+// and the desktop app accept each other's receipts (S3-3). Execution always
+// replaces a declared code-health check with that command, so no agent-built
+// command can carry this purpose.
+export const isWrapperReceipt = receipt => receipt?.purpose === CODE_HEALTH && Array.isArray(receipt.args)
+  && /(?:^|[\\/])code-health[\\/]cli\.js$/u.test(receipt.args[0] ?? '') && receipt.args[1] === 'run';
+
 // A scoped human waiver of `code-health` for this exact candidate (spec AC3).
 export async function codeHealthWaiver(core, state, candidate, outcome) {
   if (!state.decisions.some(item => (item.kind === 'waive' || (item.actions ?? []).includes('waive')) && item.gates?.includes(CODE_HEALTH))) return null;
@@ -98,21 +106,47 @@ export async function receiptVerdict(store, receipt) {
   return { outcome, summary, record };
 }
 
+const missingReceipt = alias => ({ outcome: 'UNAVAILABLE', record: null,
+  summary: `code-health: the consumed Verification has no code-health receipt for repository ${alias}; add a check with purpose "code-health" for it (the core runs it)` });
+
 // The code-health outcome of the Verification(s) a review consumed, or of the
-// Verification acceptance accepted.
-export async function consumedCodeHealth(store, verifications) {
-  let latest = null;
+// Verification acceptance accepted, for every candidate repository: one
+// repository's PASS never hides another's failure or missing receipt (design
+// §2, AC3; S3-1).
+export async function consumedCodeHealth(store, verifications, aliases = []) {
+  const byRepository = new Map();
   for (const ref of verifications ?? []) {
     try {
       const report = await store.json(ref);
       if (report.gate !== 'verification' || !report.runner) continue;
       for (const receipt of (await store.json(report.runner)).receipts ?? []) {
         if (receipt.purpose !== CODE_HEALTH) continue;
-        const verdict = await receiptVerdict(store, receipt);
-        if (verdict.outcome === 'PASS') return { ...verdict, receipt };
-        latest = { ...verdict, receipt };
+        const verdict = { ...await receiptVerdict(store, receipt), receipt };
+        if (byRepository.get(receipt.repository)?.outcome !== 'PASS') byRepository.set(receipt.repository, verdict);
       }
     } catch { /* unreadable proof contributes nothing */ }
   }
-  return latest ?? { outcome: 'UNAVAILABLE', summary: 'code-health: the consumed Verification has no code-health receipt; add a check with purpose "code-health" (the core runs it)', record: null };
+  const wanted = aliases.length ? aliases : [...byRepository.keys()];
+  if (!wanted.length) return { outcome: 'UNAVAILABLE', summary: 'code-health: the consumed Verification has no code-health receipt; add a check with purpose "code-health" (the core runs it)', record: null, repositories: [] };
+  const rows = wanted.map(alias => ({ alias, ...(byRepository.get(alias) ?? missingReceipt(alias)) }));
+  const failing = rows.filter(row => row.outcome !== 'PASS');
+  const label = row => (wanted.length > 1 ? `${row.alias}: ${row.summary}` : row.summary);
+  const repositories = rows.map(({ alias, outcome }) => ({ alias, outcome }));
+  if (!failing.length) {
+    return { outcome: 'PASS', summary: wanted.length > 1 ? `code-health PASS in every repository (${wanted.join(', ')})` : rows[0].summary,
+      record: rows[0].record, receipt: rows[0].receipt, repositories };
+  }
+  return { outcome: failing.some(row => row.outcome === 'FAIL') ? 'FAIL' : 'UNAVAILABLE', summary: failing.map(label).join('; '),
+    record: failing[0].record, receipt: failing[0].receipt, repositories };
+}
+
+// Whether every code-health receipt of a Verification passed. A Verification
+// whose code-health receipt did not is never reused, so installing a missing
+// tool or retrying a crashed wrapper re-runs the check (CH-S3R1-03).
+export async function codeHealthSettled(store, result) {
+  if (result.gate !== 'verification' || !result.runner) return true;
+  for (const receipt of (await store.json(result.runner)).receipts ?? []) {
+    if (receipt.purpose === CODE_HEALTH && (await receiptVerdict(store, receipt)).outcome !== 'PASS') return false;
+  }
+  return true;
 }

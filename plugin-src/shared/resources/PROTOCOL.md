@@ -309,13 +309,23 @@ optOutSubject, approvals}`; runs started earlier report `required: false`.
   `--approved <subject>` for each recorded config approval) on the pinned head.
   The wrapper compares Habit Hooks findings at the merge base and the head and
   exits 0 PASS, 1 FAIL or 2 UNAVAILABLE. Its receipt does not change the
-  Verification outcome of the other checks.
+  Verification outcome of the other checks. Receipts are recognized by that
+  command shape, not by one installation's wrapper path, so the CLI, plugin
+  and desktop app accept each other's receipts. A Verification whose
+  code-health receipt did not pass is never reused: re-requesting it re-runs
+  the check, for example after installing a missing tool.
 - **Rounds.** A review round qualifies only when its consumed Verification has
-  a PASS `code-health` receipt, or a scoped human `waive` with `gates:
-  ["code-health"]` covers the candidate. Acceptance reports the `code-health`
-  outcome from the accepted Verification; a waiver keeps the original outcome.
+  a PASS `code-health` receipt for every candidate repository (one check per
+  repository alias), or a scoped human `waive` with `gates: ["code-health"]`
+  covers the candidate. Acceptance reports the `code-health` outcome from the
+  accepted Verification, per repository; a waiver keeps the original outcome.
 - **CI coverage.** Hosted CI does not run the wrapper. Re-run the
-  `code-health` check in the final `ci` Verification on the identical tree.
+  `code-health` check in the final `ci` Verification on the identical tree; a
+  passing receipt for the same repository covers each consumed code-health
+  receipt, whatever approvals its command carried. The human code-health waiver
+  that let a round qualify also excuses its receipt's coverage. Code-health
+  receipts are not historical command-coverage obligations for later
+  candidates; each candidate proves its own code health.
 - **Config approval.** A change to governed configuration (`.habit-hooks/**`,
   ESLint, tsconfig, Ruff and knip config, the lint tables of `pyproject.toml`,
   and paths listed in `.habit-hooks/gatereeve.json`) is UNAVAILABLE until a

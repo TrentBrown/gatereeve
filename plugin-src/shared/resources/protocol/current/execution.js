@@ -29,7 +29,7 @@ import { qualifyCi, isCiVerification } from './ci-qualification.js';
 import { sha256Digest, validateAgentWorkflowStageResult, AGENT_WORKFLOW_PROTOCOL_VERSION, HIGH_CAPABILITY_PROFILE, validateEvaluatorCapability } from '../agent-workflow.js';
 import { validateJsonSchema } from '../json-schema.js';
 import { ContractError, ProtocolError } from '../errors.js';
-import { CODE_HEALTH, codeHealthCheck } from './code-health.js';
+import { CODE_HEALTH, codeHealthCheck, codeHealthSettled } from './code-health.js';
 
 const OUTCOMES = ['PASS', 'FAIL', 'UNAVAILABLE'];
 // Severity (spec AC3, D8). Findings retained from earlier contracts have none
@@ -1235,6 +1235,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
           ciQualified.add(result.gate);
         }
         const applicable = await core.currentResult(ref, candidate, state, new Set(), applicabilityMemo);
+        if (applicable.outcome === 'PASS' && !await codeHealthSettled(core.store, result)) { await record({category:'reuse',startedAt:Date.now(),durationMs:0,outcome:'REJECTED',reason:'code-health-not-pass'}); continue; }
         if (applicable.outcome === 'PASS') reusable.set(result.gate, ref);
         else await record({category:'reuse',startedAt:Date.now(),durationMs:0,outcome:'REJECTED',reason:'latest-not-pass'});
       } catch { await record({category:'reuse',startedAt:Date.now(),durationMs:0,outcome:'REJECTED',reason:'proof-unavailable'}); }

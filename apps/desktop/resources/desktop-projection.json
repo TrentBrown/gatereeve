@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:9ee2e6c93cbd4b4f54fc7fb0b441bde6706e57c27cf9edfe9785b118a2722298",
+  "protocolHash": "sha256:940545e482a1db7257a8c05ff46a7ca8aacaf65467c965a87104228112984caf",
   "contract": "gatereeve/current/8",
   "contractSha256": "500a8d07960865e2550b04a832d319a0a13bb1222664fa5fe70e4865d97fb564",
   "files": [
@@ -42,18 +42,18 @@
     },
     {
       "path": "current/boundary-review.js",
-      "size": 29146,
-      "sha256": "2f35a50be9ef3b5fa580a9e1b7a485a5c7585af6302231ea862854a5a770975a"
+      "size": 29194,
+      "sha256": "1119406a27336134cff0a09a1e99aefa787cd151fb310e50a93309732b412728"
     },
     {
       "path": "current/ci-qualification.js",
-      "size": 6865,
-      "sha256": "94b6de90efa0318bc63ed3c8b8f69262e1d52e4cf302e35ae8a4ee56446c41e6"
+      "size": 7778,
+      "sha256": "cd7b49168dc0fe8cf6146ef37092e2c235a4e5a28937a8b1c46383b87b497bf6"
     },
     {
       "path": "current/code-health.js",
-      "size": 6494,
-      "sha256": "3a342d7aa9cf962a890256d151ce30dcec1b577dfbef4a3921dd45a45b189e2d"
+      "size": 8923,
+      "sha256": "5188a168c52098b78e5981b92f10668ed0dbc032375e385dbad78eef46070261"
     },
     {
       "path": "current/command-guard.js",
@@ -67,8 +67,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 118035,
-      "sha256": "d3d632c6ec0ca9f06fcb099069e12d2b57b8539a9ffd8bf14b2981f28996ef4f"
+      "size": 118299,
+      "sha256": "8f465f14590dcc60544540580c03ac3338e5ce5ffc4a576d4af9a026651b6f8f"
     },
     {
       "path": "current/coverage.js",
@@ -107,8 +107,8 @@
     },
     {
       "path": "current/execution.js",
-      "size": 128689,
-      "sha256": "599ebb77d9a7e9a0c43ac9ab11f9fb41672d96d7fcc4b5173e26c6025ce0abdf"
+      "size": 128930,
+      "sha256": "a30e64560e6e7d9cd168ba45a933abf6710216237e2628c333141dbfcd8512e6"
     },
     {
       "path": "current/final-handoff.js",

@@ -31,7 +31,7 @@ import { isDelegated, isAutonomous, isGoal, hasRunAuthority, requireProtection, 
 import { sourcePreparation, ensurePins, releasePins } from './source-retention.js';
 import { cleanupViews, viewStatus } from './source-views.js';
 import { prepareWorkspace, workspaceInstruction, WORKSPACE_PREPARED } from './workspace.js';
-import { CODE_HEALTH, CODE_HEALTH_WRAPPER, startCodeHealth, projectCodeHealth, bindCodeHealthDecision, codeHealthStatus, consumedCodeHealth } from './code-health.js';
+import { CODE_HEALTH, isWrapperReceipt, startCodeHealth, projectCodeHealth, bindCodeHealthDecision, codeHealthStatus, consumedCodeHealth } from './code-health.js';
 
 const LIVE_PROOFS = Symbol('qualified live proof inputs');
 const RETAINED_CLOSURE = Symbol('retained bytes verified in this observation');
@@ -707,7 +707,10 @@ export class CurrentCore {
       // Only executed checks establish durable coverage obligations. Malformed or
       // unstarted declarations retain diagnostics but cannot poison future coverage.
       let execution; try { execution = result.runner ? await this.store.json(result.runner) : null; } catch { continue; }
-      const checks = (execution?.receipts ?? []).filter(check => candidate.repositories.some(repo => repo.alias === check.repository));
+      // A code-health receipt is proven by the code-health requirement on the
+      // current candidate; its command carries the recorded approvals, so it
+      // is no durable command obligation for later candidates (CH-S3R1-02).
+      const checks = (execution?.receipts ?? []).filter(check => check.purpose !== CODE_HEALTH && candidate.repositories.some(repo => repo.alias === check.repository));
       const ids = checks.map(checkIdentity);
       // Completed checks establish coverage obligations, not mere job launches.
       for (const id of ids) required.add(id);
@@ -903,7 +906,7 @@ export class CurrentCore {
         && runner?.receipts?.length === inputs.configuration.checks.length
         && runner.receipts.every((item, index) => inputs.configuration.checks[index].purpose === CODE_HEALTH
           // The core built this command (code-health.js); its own gate judges the outcome.
-          ? item.purpose === CODE_HEALTH && item.repository === inputs.configuration.checks[index].repository && item.args?.[0] === CODE_HEALTH_WRAPPER
+          ? isWrapperReceipt(item) && item.repository === inputs.configuration.checks[index].repository
           : item.outcome === 'PASS' && item.exitCode === 0
           && identity({ repository: item.repository, command: item.command, args: item.args })
             === identity({ repository: inputs.configuration.checks[index].repository, command: inputs.configuration.checks[index].command, args: inputs.configuration.checks[index].args })),
@@ -1137,7 +1140,7 @@ export class CurrentCore {
       // Spec AC3/AC5: the code-health outcome is the receipt in the accepted Verification.
       if (candidate && definition.id === CODE_HEALTH) {
         const verification = outcomes.find(item => item.id === 'verification');
-        const health = await consumedCodeHealth(this.store, verification?.result ? [verification.result] : []);
+        const health = await consumedCodeHealth(this.store, verification?.result ? [verification.result] : [], candidate.repositories.map(repo => repo.alias));
         accepted = { outcome: health.outcome, summary: health.summary };
         acceptedRef = verification?.result ?? null;
         error = null;

@@ -193,7 +193,7 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
         // Spec AC3: under code-health/1 a round qualifies only with a PASS
         // code-health receipt in its consumed Verification, or a scoped waiver.
         if (result.outcome !== 'UNAVAILABLE' && codeHealthRequired(state)) {
-          const health = await consumedCodeHealth(core.store, inputs.consumed);
+          const health = await consumedCodeHealth(core.store, inputs.consumed, candidate.repositories.map(repo => repo.alias));
           if (health.outcome !== 'PASS' && !await codeHealthWaiver(core, state, candidate, health.outcome)) qualification ??= health.summary;
         }
         if (schedule.handBack) qualification ??= schedule.handBack;
