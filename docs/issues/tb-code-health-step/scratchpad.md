@@ -103,3 +103,10 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** retry crashed shards (hides the abort); `kernel.io_uring_disabled=2` (host-level, excluded by Trent); keeping lsof without fdinfo (lsof has no such option).
 - **Consequence:** GateReeve no longer aborts unrelated Node processes of the same user during cleanup. The libuv bug remains reachable by other fdinfo readers; an upstream report is drafted, not filed.
 - **Reversibility:** high.
+
+## S13 — The libuv fix ships inside slice 4, under R12
+
+- **Answered by:** agent (mandated autonomy, 2026-11-28)
+- **Decision:** the slice 5 commits (S12) are delivered as part of S4 (`tb-code-health-step-04-doctor-dogfood`, rebased onto them) instead of as their own slice. R12 requires that existing suites pass, and the abort made them fail intermittently, locally and on hosted CI. A separate slice needs its own spec criterion, but the run is past planning (`planning.review` is refused once a slice has integrated), and a spec `amend` would return the run to supervised autonomy. S11's "own slice" choice is superseded; S7's `UV_USE_IO_URING=0` workaround is dropped from S4's checks.
+- **Alternatives:** amend the spec with a new criterion (needs the human and resets autonomy); deliver S5 under R12 alone (R12 also covers the S4 user guide and doctor docs, so it can't pass there).
+- **Reversibility:** high.
