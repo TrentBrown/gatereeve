@@ -8,7 +8,7 @@ import { execFile, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { createScratch, finishScratch, cleanupScratch, inspectScratch, withScratch, processIdentity } from '../../plugin-src/shared/resources/storage/scratch.js';
+import { createScratch, finishScratch, cleanupScratch, inspectScratch, withScratch, processIdentity, linuxOpenFiles } from '../../plugin-src/shared/resources/storage/scratch.js';
 import { verifyLocalPackage } from '../../apps/desktop/scripts/verify-local-package.mjs';
 
 const execute = promisify(execFile);
@@ -104,7 +104,6 @@ test('apply rechecks run identity and activity after preview', async t => {
 });
 
 test('Linux protects a review inode open through an external hard link', { skip: process.platform !== 'linux' }, async t => {
-  if (spawnSync('lsof', ['-v']).error) return t.skip('lsof is required for the real handle check');
   const { root, parent } = await fixture(t);
   const run = await createScratch({ root, purpose: 'review-source-view' });
   const source = join(run.path, 'source'), external = join(parent, 'outside');
@@ -124,6 +123,49 @@ test('Linux protects a review inode open through an external hard link', { skip:
   await stopped;
   assert.equal((await cleanupScratch({ root, run: run.id, apply: true })).removed.length, 1);
   assert.equal(await readFile(external, 'utf8'), 'protected data');
+});
+
+// Regression (libuv SIGABRT): reading an epoll descriptor's /proc fdinfo takes
+// that epoll's mutex, which made io_uring punt a test process's batched
+// epoll_ctl and libuv abort in uv__epoll_ctl_flush. lsof read every
+// descriptor's fdinfo. The inventory reads only links, stat targets and maps:
+// each fdinfo entry here is a FIFO, so opening one would hang the test.
+test('Linux open-file inventory reads /proc links and maps, never fdinfo', { skip: process.platform !== 'linux', timeout: 20000 }, async t => {
+  const { parent } = await fixture(t);
+  const tree = join(parent, 'tree'), proc = join(parent, 'proc');
+  await mkdir(tree); await writeFile(join(tree, 'held'), 'x'); await writeFile(join(tree, 'mapped'), 'y');
+  await link(join(tree, 'held'), join(parent, 'outside'));
+  const { dev: device, ino: held } = await lstat(join(tree, 'held'), { bigint: true });
+  const { ino: mapped } = await lstat(join(tree, 'mapped'), { bigint: true });
+  const major = ((device >> 8n) & 0xfffn) | ((device >> 32n) & ~0xfffn), minor = (device & 0xffn) | ((device >> 12n) & ~0xffn);
+  const fake = async (pid, { cwd = parent, fds = {}, maps = '' } = {}) => {
+    const base = join(proc, String(pid));
+    await mkdir(join(base, 'fd'), { recursive: true }); await mkdir(join(base, 'fdinfo'));
+    await symlink(cwd, join(base, 'cwd')); await symlink('/', join(base, 'root')); await symlink(process.execPath, join(base, 'exe'));
+    for (const [fd, target] of Object.entries(fds)) {
+      await symlink(target, join(base, 'fd', fd));
+      assert.equal(spawnSync('mkfifo', [join(base, 'fdinfo', fd)]).status, 0);
+    }
+    await writeFile(join(base, 'maps'), maps);
+  };
+  await fake(100, { fds: { 0: '/dev/null', 1: 'socket:[4242]', 5: 'anon_inode:[eventpoll]', 7: join(parent, 'outside') },
+    maps: `7f0000000000-7f0000001000 r--p 00000000 ${major.toString(16)}:${minor.toString(16)} ${mapped}                    /elsewhere/mapped\n` +
+      '7f0000001000-7f0000002000 rw-p 00000000 00:00 0 \n' });
+  const controller = { proc, controller: 100 };
+  let inodes = new Set();
+  assert.equal(await linuxOpenFiles(tree, device, inodes, controller), false);
+  assert.ok(inodes.has(held), 'a descriptor opened through an outside hard link marks its inode');
+  assert.ok(inodes.has(mapped), 'a memory-mapped file marks its inode');
+  await fake(101, { fds: { 3: join(tree, 'held') } });
+  assert.equal(await linuxOpenFiles(tree, device, new Set(), controller), true);
+  await rm(join(proc, '101'), { recursive: true });
+  await fake(102, { cwd: tree });
+  assert.equal(await linuxOpenFiles(tree, device, new Set(), controller), true);
+  await rm(join(proc, '102'), { recursive: true });
+  await fake(103, { fds: { 4: `${tree} (deleted)` } });
+  assert.equal(await linuxOpenFiles(tree, device, new Set(), controller), true);
+  await rm(join(proc, '103'), { recursive: true });
+  await assert.rejects(linuxOpenFiles(tree, device, new Set(), { proc, controller: 999 }), /Open-file inventory is incomplete/u);
 });
 
 test('retention expires into eligibility; run selection leaves other runs alone', async t => {

@@ -113,13 +113,17 @@ verified gone, or a lock left without an owner record, is reported as interrupte
 and never removed by age. Each isolated test shard and each test file run directly
 with `node --test` gets its own private scratch root (`cli/test/helpers`). Symlinked roots/records, malformed or missing owners, active owners or child
 groups, mounted directories and uncertain OS observations are protected. PID reuse
-alone does not establish inactivity. Full checks use POSIX `ps`, `mount` and
-`lsof`. On Linux, a process-handle inventory avoids recursively scanning the
-source tree during the activity probe. The filesystem walk used to size and
-validate the run also checks open device/inode pairs, including files opened
-through hard links. The inventory has the same OS visibility limits as the
-invoking user's recursive `lsof`; a failed or incomplete probe retains scratch.
-Other platforms and paths requiring escaped output use recursive selection.
+alone does not establish inactivity. Full checks use POSIX `ps` and `mount`,
+plus a process-handle inventory. On Linux the inventory reads `/proc` directly
+(each process's `cwd`, `root`, `exe`, descriptor links and `maps`). It never
+reads `/proc/PID/fdinfo`, which `lsof` does: reading an epoll descriptor's
+fdinfo can make a running Node process abort (libuv `uv__epoll_ctl_flush`).
+It also avoids recursively scanning the source tree during the activity probe.
+The filesystem walk used to size and validate the run also checks open
+device/inode pairs, including files opened through hard links. The inventory
+has the same OS visibility limits as the invoking user's recursive `lsof`; a
+failed or incomplete probe retains scratch. Other platforms use recursive
+`lsof` selection.
 Doctor reads metadata
 only, labels possible interruptions, and does not claim size/reclaimability until
 a full cleanup preview. Allocated-byte estimates are not guaranteed free-space

@@ -100,7 +100,8 @@ sudo apt install -y git python3 curl gh unzip lsof procps util-linux
 git --no-lazy-fetch --version
 ```
 
-Managed scratch cleanup uses `lsof`, `ps` and `mount` to protect active work.
+Managed scratch cleanup uses `ps`, `mount` and, on Linux, `/proc` (on macOS,
+`lsof`) to protect active work.
 If these probes are unavailable or inconclusive, GateReeve retains the files
 and reports the reason instead of deleting them.
 
