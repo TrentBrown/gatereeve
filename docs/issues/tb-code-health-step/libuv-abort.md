@@ -130,11 +130,23 @@ on Linux without lsof installed.
   apport inspecting another crash. GateReeve no longer does it, and before
   this change its own cleanup could abort *unrelated* Node 24 processes of the
   same user, such as editors or agent CLIs.
-- The trigger attribution is an inference. lsof was the only fdinfo reader
-  found in the suite's process tree, and the mechanism is proven, but no
-  instrumented suite run caught an EARLY completion (two runs, 0 events, 0
-  aborts). The crash is rare enough that reproduction-count proof is weak in
-  both directions. See the numbers in the slice report.
+- The trigger attribution rests on contention measurements, not on a suite
+  crash caught in the act. A sentinel process counts its own EPOLL_CTL ops
+  that the kernel punts because its epoll mutex is held:
+  - idle: 0 punts in about 9–10 million ops over 5 s;
+  - during 5 `lsof -nP -F0fDin` scans: 6, and 14 on the 16-core host;
+  - across the five post-fix suite runs (77 min): 90 punts, every one in a
+    minute when the sampler saw `lsof` running. All of those `lsof` calls came
+    from the *installed* GateReeve plugin (rc.35 `plugin-adapter.js`, the
+    unfixed cleanup), and none came from the fixed suite. There were no punts
+    in minutes without `lsof`.
+
+  `lsof` alone never crashed the standalone repro (600 s idle, 300 s under
+  load), and no instrumented suite run caught an EARLY completion. A crash
+  needs contention, a signal inside the short wait, and a late failing
+  completion all at once, so it stays rare.
+- Until a release with this fix replaces installed plugins, their cleanup still
+  runs `lsof` and can abort other Node processes on the host.
 
 ## Upstream report (draft, not filed)
 
