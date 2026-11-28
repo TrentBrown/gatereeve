@@ -478,9 +478,20 @@ come from records GateReeve already keeps:
   or the governed set are too tight.
 - **Check outcomes and cost:** the `code-health` receipt in each Verification.
   Its `startedAt` and `completedAt` give the duration, and its JSON output
-  (`verdict`, `groups`, `counts`) gives the outcome and the new smells. Every
-  receipt is retained under the feature's `.gatereeve-current/` records, and
-  `gatereeve status` shows the code-health outcome at acceptance.
+  (`verdict`, `groups`, `counts`) gives the outcome and the new smells.
+  `gatereeve status` shows the code-health outcome at acceptance. To list every
+  receipt of a feature's run, from its checkout:
+
+  ```bash
+  store=docs/issues/<feature>/.gatereeve-current/objects
+  for result in $(gatereeve read events --json | jq -r '.data.data.events[] | select(.type=="JOB_FINISHED") | .payload.results[].hash'); do
+    runner=$(gatereeve read result "$result" --json | jq -r '.data.data.result | select(.gate=="verification") | .runner.hash // empty')
+    [ -n "$runner" ] && jq -c '.receipts[] | select(.purpose=="code-health") | {outcome, startedAt, completedAt, output: .stdout.hash}' "$store/${runner#sha256:}"
+  done
+  ```
+
+  Each line is one receipt. Its `output` is the wrapper's JSON record, read with
+  `jq '{verdict, counts}' "$store/<output hash without sha256:>"`.
 
 ## Gates and your authority
 

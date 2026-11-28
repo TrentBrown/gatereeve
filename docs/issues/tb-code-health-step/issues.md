@@ -50,3 +50,14 @@ Add the run policy marker, the core-built command, round qualification, the two 
 - **PR:** -
 
 Add the doctor checks, apply the preset to GateReeve, and write the `USER-GUIDE.md` code-health section (AC9).
+
+## I-5 - Scratch cleanup stops making Node processes abort
+
+- **Status:** open
+- **Estimate:** small
+- **Plan steps:** P12
+- **Rubric criteria:** R13
+- **Depends on:** none (delivered with I-4 in slice S4)
+- **PR:** -
+
+On Linux, inventory open files from `/proc` without reading fdinfo, so test runs stop dying with SIGABRT in libuv (amendment C1).

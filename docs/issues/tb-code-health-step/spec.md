@@ -102,3 +102,14 @@ The global Definition of Done in the software development workflow applies.
 ## Changes
 
 Append spec amendments here. Do not remove or weaken original criteria.
+
+### C1 — AC10 and R13: test runs don't abort (2026-11-28, scratchpad S11–S13)
+
+Added within the mandate after Trent put the fix in scope ("I'd like to try to fix this as part of this feature work so it's behind us"). It ships in slice S4. Original criteria are unchanged.
+
+**AC10.** GateReeve's own scratch cleanup never makes another Node process abort. On Linux, the open-file inventory that protects active scratch reads `/proc` itself (process `cwd`, `root`, `exe`, descriptor links and their targets, and `maps`) and never reads `/proc/PID/fdinfo`, the read that makes libuv abort in `uv__epoll_ctl_flush`. macOS keeps `lsof`. The inventory's results are unchanged: a path that is open, or a file under it that is mapped, still blocks removal, and an inconclusive probe still retains the files. The root cause, a standalone reproduction and the evidence are in `libuv-abort.md`.
+
+| # | Criterion | Pass | Fail | Evidence |
+|---|-----------|------|------|----------|
+| R13 | Scratch cleanup without fdinfo (AC10) | A test runs the Linux inventory against a fake `/proc` whose `fdinfo` entries would hang any reader, and it finds open and mapped paths without touching them; the existing scratch-cleanup and source suites pass; full CLI suite runs on Linux complete without a SIGABRT | The inventory reads `fdinfo` or runs `lsof` on Linux, misses an open or mapped path, or a suite aborts in `uv__epoll_ctl_flush` | `node --test` output for `scratch-cleanup` and `current-source`, plus full CLI suite runs |
+

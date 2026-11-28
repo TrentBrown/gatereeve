@@ -104,11 +104,11 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Consequence:** GateReeve no longer aborts unrelated Node processes of the same user during cleanup. The libuv bug remains reachable by other fdinfo readers; an upstream report is drafted, not filed.
 - **Reversibility:** high.
 
-## S13 — The libuv fix ships inside slice 4, under R12
+## S13 — The libuv fix ships inside slice 4, under a spec amendment
 
 - **Answered by:** agent (mandated autonomy, 2026-11-28)
-- **Decision:** the slice 5 commits (S12) are delivered as part of S4 (`tb-code-health-step-04-doctor-dogfood`, rebased onto them) instead of as their own slice. R12 requires that existing suites pass, and the abort made them fail intermittently, locally and on hosted CI. A separate slice needs its own spec criterion, but the run is past planning (`planning.review` is refused once a slice has integrated), and a spec `amend` would return the run to supervised autonomy. S11's "own slice" choice is superseded; S7's `UV_USE_IO_URING=0` workaround is dropped from S4's checks.
-- **Alternatives:** amend the spec with a new criterion (needs the human and resets autonomy); deliver S5 under R12 alone (R12 also covers the S4 user guide and doctor docs, so it can't pass there).
+- **Decision:** the slice 5 commits (S12) are delivered as part of S4 (`tb-code-health-step-04-doctor-dogfood`, rebased onto them) instead of as their own slice, and the spec gains AC10/R13 for them through an in-mandate amendment (C1). The first attempt to amend failed because `planning.review` is refused while the run is `INTEGRATED` (between slices). It is accepted again once a candidate puts the run back in `IMPLEMENTING`. An `amend` under mandated autonomy is recorded with `autonomous-evaluator` authority and does not hand the run back (only delegated autonomy does), contrary to this entry's first version. S11's "own slice" choice is superseded. S7's `UV_USE_IO_URING=0` workaround is dropped from S4's checks.
+- **Alternatives:** ship the fix under R12 alone (round 1 S4-SCOPE-1: scope without an amendment); a separate S5 slice (needs a second candidate in parallel with S4).
 - **Reversibility:** high.
 
 ## S14 — Trent approved GateReeve's code-health configuration
@@ -116,3 +116,15 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Answered by:** human (Trent, 2026-11-28, "Approve it", answering whether he approves the dogfood configuration at subject `sha256:1cf3eeea15f2d022b04512694acdfcd07f5949bd25b9507061382ec37c6647fe`)
 - **Decision:** the governed files added by the dogfood (`.habit-hooks/config.toml`, the vendored `gatereeve` plugin's config, guides and `ruff-s110` sensor, `eslint.config.mjs`, `ruff.toml`, `tsconfig.json`) are approved at that exact subject. This run started before `code-health/1`, and the installed adapter predates the `approve-code-health-config` kind, so the approval is recorded here and passed to the dogfood check as `--approved`. Any later edit to those files needs a new approval.
 - **Reversibility:** high; a later edit invalidates it.
+
+## S15 — How GateReeve dogfoods its own code health
+
+- **Answered by:** agent (mandated autonomy, 2026-11-28)
+- **Decision:**
+  - The analysers are a root `package.json` with devDependencies only (`private`, `type: module`) rather than additions to `cli/package.json`. The analysers must resolve from the repository root, where the root `eslint.config.mjs` and `tsconfig.json` live, and the CLI package ships to users, so its dependencies stay runtime-only.
+  - When the head adds a root `package.json` that the merge base lacks, the base worktree gets the head's copy (`rootManifest`). Tools such as knip refuse to run without one, so the first setup would otherwise make the base run fail and the comparison UNAVAILABLE. An existing base entry, a dangling symlink included, is never touched (S4-MANIFEST-1).
+  - `workflow-doctor --repository` delegates its code-health checks to `code-health doctor --json` instead of re-implementing them in Python, so the doctor and the wrapper resolve tools and plugins the same way (S4-DOCTOR-1/2).
+  - The dogfood check runs with `--base origin/main`, the feature's integration diff that AC8 names, as well as against the integration branch.
+- **Alternatives:** `cli/package.json` devDependencies (plan P10's fallback; puts analysers in the shipped package); a Python doctor with its own lookup (diverges from the wrapper, as round 1 found).
+- **Reversibility:** medium; the root package is governed by nothing but convention, and the doctor delegation is internal.
+

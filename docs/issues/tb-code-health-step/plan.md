@@ -64,6 +64,7 @@ Delivery: slice branches `tb-code-health-step-NN-<desc>` produce SLICE PRs into 
   - Apply the preset to GateReeve, adapted to its layout: a root `tsconfig.json` and a root `package.json` with devDependencies only, or the existing cli package if root tooling conflicts (decided in the slice and recorded).
   - Install locally and run the wrapper against `main`.
   - Include a `code-health` check in the final acceptance Verification.
+- **P12. Scratch inventory without fdinfo.** `linuxOpenFiles` in `storage/scratch.js` reads `/proc` itself instead of running `lsof`, with a fake-`/proc` regression test, the desktop copy restaged, `STORAGE.md` and `INSTALL.md` updated, and the root cause recorded in `libuv-abort.md` (amendment C1). **Advances:** R13.
 
 ## Slices
 
@@ -72,7 +73,7 @@ Delivery: slice branches `tb-code-health-step-NN-<desc>` produce SLICE PRs into 
 | S1 | `tb-code-health-step-01-wrapper` | P1, P2 | R1–R4 |
 | S2 | `tb-code-health-step-02-init` | P3, P11 | R9 |
 | S3 | `tb-code-health-step-03-core` | P4–P8 | R5–R8, R12 (AC9 user guide in S4) |
-| S4 | `tb-code-health-step-04-doctor-dogfood` | P9, P10 | R10, R11, R12 |
+| S4 | `tb-code-health-step-04-doctor-dogfood` | P9, P10, P12 | R10, R11, R12, R13 (P12 from `tb-code-health-step-05-libuv-abort`, scratchpad S13) |
 
 ## Test strategy
 
