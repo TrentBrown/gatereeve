@@ -303,7 +303,8 @@ test('R5: filing creates a marked, backlinked issue in the follow-up\'s reposito
     failureScenario: `Run from ~/work/${basename(f.root)}/x with tools/ and ${f.home} -> /Users/someone/secret and /srv are read` })]);
   const [record] = await records(f);
   const host = issues(f);
-  const filed = await decide(f, { followUps: [record.id], decision: 'new-work', pr: 12 }, 'file');
+  await assert.rejects(decide(f, { followUps: [record.id], decision: 'new-work', pr: 12 }, 'no-pr-repo'), /pr needs prRepository/u);
+  const filed = await decide(f, { followUps: [record.id], decision: 'new-work', pr: 12, prRepository: 'app' }, 'file');
   const [issue] = host.issues;
   assert.equal(issue.repo, 'fixture/project');
   assert.deepEqual(filed.decided[0].tracking, { kind: 'issue', repository: 'app', number: 100, url: 'https://github.com/fixture/project/issues/100', reused: false });
@@ -320,6 +321,19 @@ test('R5: filing creates a marked, backlinked issue in the follow-up\'s reposito
   const reused = await decide(f, { followUps: [scanId], decision: 'new-work' }, 'reuse');
   assert.deepEqual(reused.decided[0].tracking, { kind: 'issue', repository: 'tools', number: 7, url: 'https://github.com/fixture/tools/issues/7', reused: true });
   assert.ok(host.calls.some(args => args[1] === 'list' && args.includes('fixture/tools')), 'filed in the follow-up\'s own repository');
+  // An issue filed in another repository than the PR's links the PR URL, not a #N that would resolve there.
+  const [crossId] = await recordFollowUps(f.core, { origin: scanOrigin, findings: [scan({ repository: 'tools', version: '4.17.18' })] });
+  await decide(f, { followUps: [crossId], decision: 'new-work', pr: 12, prRepository: 'app' }, 'cross');
+  const cross = host.issues.at(-1);
+  assert.equal(cross.repo, 'fixture/tools');
+  assert.match(cross.body, /Raised in the review of https:\/\/github\.com\/fixture\/project\/pull\/12\./u);
+  assert.doesNotMatch(cross.body, /#12/u);
+  f.core.sourceContext.repositories[1].followUpRedactions = ['project'];
+  const [withheldId] = await recordFollowUps(f.core, { origin: scanOrigin, findings: [scan({ repository: 'tools', version: '4.17.17' })] });
+  await decide(f, { followUps: [withheldId], decision: 'new-work', pr: 12, prRepository: 'app' }, 'cross-withheld');
+  assert.match(host.issues.at(-1).body, /Raised in the review of PR #12 \(repository name withheld\)\./u);
+  assert.doesNotMatch(host.issues.at(-1).body, /fixture\/project/u);
+  f.core.sourceContext.repositories[1].followUpRedactions = [];
   // No GitHub remote: a seed, without calling gh.
   await git(other, ['remote', 'set-url', 'origin', join(f.root, 'host.git')]);
   const [seedId] = await recordFollowUps(f.core, { origin: scanOrigin, findings: [scan({ repository: 'tools', version: '4.17.19' })] });

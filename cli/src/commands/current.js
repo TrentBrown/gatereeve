@@ -301,7 +301,7 @@ export function currentCommands() {
   followUps.addCommand(command('list', 'List the run\'s follow-up records and their decisions')
     .action(options => run(options, 'followup.list')), { isDefault: true });
   followUps.addCommand(command('decide', 'Decide follow-ups (accept-risk, new-work, reject, or the policy defaults); new work is filed as GitHub issues')
-    .argument('<file>', 'Exact followup.decide input: followUps or select, decision or defaults: true, reason, authority, optional pr')
+    .argument('<file>', 'Exact followup.decide input: followUps or select, decision or defaults: true, reason, authority, optional pr and prRepository')
     .action(async (file, options) => run(options, 'followup.decide', await readJsonFile(file))));
   followUps.addCommand(command('render', 'Regenerate follow-ups.md in the feature folder from the workflow records')
     .action(options => run(options, 'followup.render')));

@@ -68,3 +68,20 @@ their alternatives and **Reversibility:**.
   name. Trent chose "Withhold: approve Amend. 2": such an issue reads
   `issue #N (repository name withheld)` on public surfaces; `#N` in the PR
   summary of its own repository; the URL in follow-ups.md otherwise.
+
+## S8. Cross-repository PR backlinks (`prRepository`)
+
+- **Answered by:** agent (mandated autonomy)
+- **Decision:** After merging main (#147), Codex found that an issue filed in
+  a second repository read "Raised in the review of #12", which GitHub
+  resolves in that repository, not the PR's. `followup.decide` now takes an
+  optional `prRepository` alias, required with `pr` when the workspace has
+  more than one repository (single-repository runs are unchanged). An issue
+  in the PR's repository links `#N`; one elsewhere links the PR URL, withheld
+  as "PR #N (repository name withheld)" when the URL contains a
+  `followUpRedactions` name, following amendment 2. This completes AC5's
+  "With `pr`, the body links the PR" rather than changing it.
+- **Alternatives:** inferring the PR repository from published review
+  summaries (no summary exists before the goal run's ready PR); `pr` as an
+  object (a second shape for one field).
+- **Reversibility:** high.

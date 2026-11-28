@@ -25,7 +25,7 @@ export const MAX_DECIDED = 512;
 export const FOLLOW_UPS_FILE = 'follow-ups.md';
 const SCAN_SEVERITIES = Object.freeze(['low', 'medium', 'high', 'critical']);
 const SCAN_FIELDS = Object.freeze(['repository', 'manifest', 'vulnId', 'package', 'version', 'severity', 'title']);
-const DECIDE_FIELDS = Object.freeze(['followUps', 'select', 'decision', 'defaults', 'reason', 'authority', 'pr']);
+const DECIDE_FIELDS = Object.freeze(['followUps', 'select', 'decision', 'defaults', 'reason', 'authority', 'pr', 'prRepository']);
 const SELECT_FIELDS = Object.freeze(['status', 'severity', 'origin']);
 
 const sha256 = value => createHash('sha256').update(value).digest('hex');
@@ -292,7 +292,7 @@ export async function redactedRecords(core, state, records, host = null) {
           reference: issueReference(core, record.decision.tracking, host) } : null } : null };
   }));
 }
-function issueText(record, redact, pr) {
+function issueText(record, redact, backlink) {
   const line = value => redact(value).replace(/\s+/gu, ' ').trim();
   const local = typeof record.finding.path === 'string' && record.finding.path.startsWith(`${record.repository}/`) ? record.finding.path.slice(record.repository.length + 1) : record.finding.path;
   const subject = line(record.finding.class ?? record.origin.title ?? record.finding.findingId ?? 'follow-up');
@@ -305,7 +305,7 @@ function issueText(record, redact, pr) {
     ...(record.finding.criterion ? [`- **Criterion:** ${line(record.finding.criterion)}`] : []),
     ...(local ? [`- **Path:** \`${line(local)}\``] : []),
     ...(record.finding.failureScenario ? ['', '**Failure scenario**', '', `> ${line(record.finding.failureScenario)}`] : []),
-    ...(pr ? ['', `Raised in the review of #${pr}.`] : []),
+    ...(backlink ? ['', `Raised in the review of ${backlink}.`] : []),
     '', `<!-- ${followUpMarker(record.dedupKey)} -->`];
   return { title, body: body.join('\n') };
 }
@@ -316,6 +316,19 @@ async function ownerRepo(core, alias) {
     const url = (await configuredGit(core)(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`])).trim();
     return /^(?:git@github\.com:|https:\/\/github\.com\/)([^/]+\/[^/]+?)(?:\.git)?$/u.exec(url)?.[1] ?? null;
   } catch { return null; }
+}
+// The PR backlink in a filed issue: `#N` autolinks only within the PR's own
+// repository, so an issue filed elsewhere gets the PR URL, withheld when it
+// contains a followUpRedactions name (as issueReference does).
+async function prBacklink(core, record, pr) {
+  if (!pr) return null;
+  if (pr.repository === record.repository) return `#${pr.number}`;
+  const target = await ownerRepo(core, pr.repository);
+  if (!target) return null;
+  const url = `https://github.com/${target}/pull/${pr.number}`;
+  const listed = core.context.repositories.flatMap(item => item.followUpRedactions ?? []);
+  const named = listed.some(term => new RegExp(`(?<![A-Za-z0-9])${escape(term)}(?![A-Za-z0-9])`, 'iu').test(url));
+  return named ? `PR #${pr.number} (repository name withheld)` : url;
 }
 async function fileIssue(core, state, record, pr, gh) {
   const repository = core.context.repositories.find(item => item.alias === record.repository);
@@ -329,7 +342,7 @@ async function fileIssue(core, state, record, pr, gh) {
     .find(issue => String(issue.body ?? '').includes(marker));
   const existing = await find(['--search', `"${marker}" in:body`, '--limit', '20']) ?? await find(['--limit', '100']);
   if (existing) return { kind: 'issue', repository: record.repository, number: existing.number, url: existing.url, reused: true };
-  const { title, body } = issueText(record, redactor(core, state, record.repository, target.split('/')[1]), pr);
+  const { title, body } = issueText(record, redactor(core, state, record.repository, target.split('/')[1]), await prBacklink(core, record, pr));
   const url = (await gh(repository.path, ['issue', 'create', '--repo', target, '--title', title, '--body', body])).trim().split(/\s+/u).at(-1);
   const number = Number(/\/issues\/(\d+)$/u.exec(url)?.[1]);
   requireThat(Number.isSafeInteger(number), `Issue filing for ${record.id} returned no issue URL`);
@@ -362,6 +375,10 @@ export async function decideFollowUps(core, input, operation, gh) {
   if (input.decision !== undefined) requireThat(Object.hasOwn(DECISION_STATUS, input.decision), `decision must be ${Object.keys(DECISION_STATUS).join(', ')}`);
   text(input.reason, 'reason');
   if (input.pr !== undefined) requireThat(Number.isSafeInteger(input.pr) && input.pr > 0, 'pr must be a positive PR number');
+  requireThat(input.prRepository === undefined || input.pr !== undefined, 'prRepository needs pr');
+  if (input.prRepository !== undefined) requireThat(core.context.repositories.some(item => item.alias === input.prRepository), `prRepository ${input.prRepository} is not a configured repository`);
+  requireThat(input.pr === undefined || input.prRepository !== undefined || core.context.repositories.length === 1, 'pr needs prRepository (the PR\'s repository alias) when the workspace has more than one repository');
+  const pr = input.pr === undefined ? null : { repository: input.prRepository ?? core.context.repositories[0].alias, number: input.pr };
   const { state, events } = await core.state();
   const authority = decideAuthority(state, input);
   const { records } = await followUpRecords(core, events);
@@ -395,12 +412,12 @@ export async function decideFollowUps(core, input, operation, gh) {
   for (const { record, decision } of decided) {
     let tracking = null;
     if (decision === 'new-work') {
-      try { tracking = await fileIssue(core, state, record, input.pr, run); }
+      try { tracking = await fileIssue(core, state, record, pr, run); }
       catch (error) { throw new Error(`Filing follow-up ${record.id} as new work failed; nothing was recorded: ${error.message}`); }
     }
     rows.push({ id: record.id, decision, ...(tracking ? { tracking } : {}) });
   }
-  const payload = { authority, reason: input.reason, decisions: rows, ...(input.pr ? { pr: input.pr } : {}) };
+  const payload = { authority, reason: input.reason, decisions: rows, ...(pr ? { pr: pr.number, prRepository: pr.repository } : {}) };
   const recorded = await core.append(state, 'FOLLOW_UP_DECIDED', payload, operation);
   // The decision is recorded; a failed regeneration of the view is reported,
   // and followup.render retries it.
