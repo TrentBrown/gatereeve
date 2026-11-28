@@ -225,13 +225,13 @@ class CodeHealthDoctorTest(unittest.TestCase):
         self.repository.mkdir()
         self.calls: list[list[str]] = []
 
-    def _checks(self, entries, *, opted_out=False, node="/fixture/node"):
+    def _checks(self, entries, *, node="/fixture/node"):
         def runner(command, environment):
             self.calls.append(command)
             return entries if isinstance(entries, str) else json.dumps(entries)
         return code_health_doctor.code_health_checks(
             plugin_root=self.plugin_root, repository=self.repository, node_executable=node,
-            environment={}, opted_out=opted_out, runner=runner,
+            environment={}, runner=runner,
         )
 
     def test_entries_from_the_wrapper_become_doctor_checks(self) -> None:
@@ -244,11 +244,6 @@ class CodeHealthDoctorTest(unittest.TestCase):
         self.assertEqual(checks[1]["status"], "info")
         self.assertEqual(self.calls[0][2:], ["doctor", "--cwd", str(self.repository), "--json"])
         self.assertTrue(self.calls[0][1].endswith("resources/code-health/cli.js"))
-
-    def test_an_opted_out_run_is_not_checked(self) -> None:
-        checks = self._checks([{"id": "x", "status": "fail", "message": "never"}], opted_out=True)
-        self.assertEqual([item["status"] for item in checks], ["info"])
-        self.assertEqual(self.calls, [])
 
     def test_missing_node_wrapper_or_bad_output_fails_without_installing(self) -> None:
         self.assertEqual(self._checks([], node=None)[0]["status"], "fail")
@@ -270,8 +265,11 @@ class CodeHealthDoctorTest(unittest.TestCase):
         with_repo = workflow_doctor.run_doctor(repository=self.repository, **kwargs)
         self.assertIn("code-health-config", {item["id"] for item in with_repo["checks"] if item["status"] == "fail"})
         self.assertFalse(with_repo["ready"])
+        captured.clear()
         opted = workflow_doctor.run_doctor(repository=self.repository, code_health_opted_out=True, **kwargs)
         self.assertFalse(any(item["id"] == "code-health-config" for item in opted["checks"]))
+        self.assertIn("code-health", {item["id"] for item in opted["checks"] if item["status"] == "info"})
+        self.assertEqual(captured, [], "an opted-out run is not inspected")
 
 
 if __name__ == "__main__":

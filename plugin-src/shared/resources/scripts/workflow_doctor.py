@@ -380,10 +380,12 @@ def run_doctor(
 
     # Code health (tb-code-health-step, spec AC7): for a repository that is not
     # opted out, report what the default-on check needs. Nothing is installed.
-    if repository is not None:
+    if repository is not None and code_health_opted_out:
+        checks.append(check("code-health", "info", "Code health: this run is opted out by a human decision; not checked"))
+    elif repository is not None:
         checks.extend(code_health_checks(
             plugin_root=plugin_root, repository=repository, node_executable=node_executable,
-            environment=runtime_environment, opted_out=code_health_opted_out, runner=code_health_runner,
+            environment=runtime_environment, runner=code_health_runner,
         ))
 
     # Storage is advisory, never a readiness gate. Quick inspection reads only
