@@ -42,3 +42,13 @@ The temporary-storage finding is advisory. It reads managed-run metadata without
 walking large artifacts or deleting anything. Use `gatereeve cleanup` for a full
 preview, and `--apply` only for intended cleanup. See
 `<plugin-root>/resources/STORAGE.md`; unknown legacy folders remain excluded.
+
+## Code health
+
+With `--repository`, the doctor also reports code-health readiness for runs that
+are not opted out: `habit-sensors`, `habit-mapper`, each configured Habit Hooks
+plugin (installed or vendored), the GateReeve plugin and its enforced smells, the
+tool each enabled sensor needs (with its install command), and the effective
+thresholds. Pass `--code-health-opted-out` when a human opted the run out.
+Nothing is installed.
+
