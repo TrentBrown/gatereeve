@@ -1,7 +1,7 @@
 // One code-health run: scope, governed-change check, base and head sensor
 // runs, the regression comparison, coaching and the result record.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
+import { cacheDirectory, cached, store } from './cache.js';
 import { compare, regressionFindings } from './compare.js';
 import { governedChange, identity } from './governed.js';
 import { git, resolveTool, selector, Unavailable } from './process.js';
@@ -62,25 +62,6 @@ async function probeFiles(root, head, globs, headPaths) {
   return LANGUAGES.filter(pattern => !headPaths.some(path => pattern.test(path)))
     .map(pattern => files.find(path => pattern.test(path)))
     .filter(Boolean);
-}
-
-async function cacheDirectory(root, env) {
-  if (env.GATEREEVE_CODE_HEALTH_CACHE) return env.GATEREEVE_CODE_HEALTH_CACHE;
-  const common = (await git(root, ['rev-parse', '--git-common-dir'])).trim();
-  return join(isAbsolute(common) ? common : resolve(root, common), 'gatereeve-code-health');
-}
-
-async function cached(path) {
-  try {
-    return JSON.parse(await readFile(path, 'utf8'));
-  } catch {
-    return null;
-  }
-}
-
-async function store(path, value) {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(value));
 }
 
 export async function runCodeHealth({
