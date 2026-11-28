@@ -170,13 +170,23 @@ test('R3: requests are complete schemaVersion 1 values; responses are validated 
     'ok with unavailable': { ...target, unavailable: { reason: 'network', detail: 'x' } }, 'ok without unavailable': { ...target, unavailable: undefined },
     'unavailable with findings': { ...target, status: 'unavailable', unavailable: { reason: 'network', detail: 'x' } },
     'unavailable without detail': { ...target, status: 'unavailable', unavailable: { reason: 'network' }, findings: [] },
-    'findings missing': { ...target, findings: undefined }, 'target not an object': 'app/package.json#base' };
+    'findings missing': { ...target, findings: undefined }, 'target not an object': 'app/package.json#base',
+    // Combinations the contract makes impossible.
+    'ok with testsConsumed 0': { ...target, testsConsumed: 0 },
+    'duplicate (vulnId, package, version)': { ...target, findings: [first, { ...first, severity: 'low' }] } };
   for (const [field, value] of [['severity', null], ['severity', 'severe'], ['dev', undefined], ['direct', 'yes'], ['title', 5], ['cvss', '7.5'], ['vulnId', ''],
     ['fixedIn', ['1.0.1', 2]], ['paths', [['a', 3]]], ['paths', undefined], ['upgradeAdvice', undefined], ['branchIgnore', undefined], ['branchIgnore', 'ignored'],
     ['branchIgnore', { reason: 'x', expires: null }], ['branchIgnore', { reason: 3, expires: null, path: '*' }], ['branchIgnore', { reason: null, expires: 7, path: '*' }]])
     bad[`finding ${field} ${JSON.stringify(value)}`] = { ...target, findings: [{ ...first, [field]: value }] };
   for (const [label, value] of Object.entries(bad)) assert.throws(() => validateResponse({ ...ok, targets: [value] }, request),
     error => error instanceof ScanUnavailable && error.scanReason === 'malformed-response', label);
+  // dev can't be true when the request excluded dev dependencies.
+  const noDev = buildRequest({ ...request, includeDev: false });
+  assert.throws(() => validateResponse({ ...ok, targets: [{ ...target, findings: [{ ...first, dev: true }] }] }, noDev),
+    error => error.scanReason === 'malformed-response' && /excluded dev dependencies/u.test(error.message));
+  assert.equal(validateResponse({ ...ok, targets: [{ ...target, findings: [{ ...first, dev: true }] }] }, request).targets[0].findings[0].dev, true);
+  assert.equal(validateResponse({ ...ok, targets: [{ ...target, findings: [first, { ...first, version: '1.0.1' }] }] }, request).targets[0].findings.length, 2,
+    'a second version of the same vulnerable package is a separate finding');
   const twoTargets = buildRequest({ ...request, targets: [...request.targets, { key: 'app/package.json#head', dir: '/tmp/t/0-head', lockfile: 'package-lock.json' }] });
   failure({ ...ok, targets: [target, target] }, 'malformed-response');
   assert.throws(() => validateResponse({ ...ok, targets: [target, target] }, twoTargets), /one to one/u, 'duplicate keys never stand in for a missing target');
@@ -826,11 +836,11 @@ test('R6: each reuse-key input alone forces a fresh scan within the window', asy
   assert.equal(baseline.result.dependencyScan.reusedFrom, null);
   const reused = async operationId => { const calls = stub(f); const done = await scan(f, operationId); return { calls: scans(calls), done }; };
   assert.equal((await reused('scan-same')).calls.length, 0, 'unchanged inputs reuse the baseline');
-  const fresh = async (label, extra = () => {}) => {
+  const fresh = async (label, extra = () => {}, against = baseline) => {
     const { calls, done } = await reused(`scan-${label}`);
     assert.equal(calls.length, 1, `${label} must scan again`);
     assert.equal(done.result.dependencyScan.reusedFrom, null, label);
-    assert.notEqual(done.result.dependencyScan.reuseKey, baseline.result.dependencyScan.reuseKey, label);
+    assert.notEqual(done.result.dependencyScan.reuseKey, against.result.dependencyScan.reuseKey, label);
     await extra(calls[0], done);
     return done;
   };
@@ -843,6 +853,11 @@ test('R6: each reuse-key input alone forces a fresh scan within the window', asy
   const lockHead = await commitOn(f, 'topic-base-lockfile', lockBase, HEAD);
   await pinned(f, lockBase, lockHead, 'candidate-base-lockfile');
   await fresh('base-lockfile');
+  // Only the base package.json bytes (same base lockfile, same head inputs).
+  const packageBase = await commitOn(f, 'base-package', f.base, { 'package.json': pkg({ lodash: '^4.0.0' }, { description: 'base edit only' }) });
+  const packageHead = await commitOn(f, 'topic-base-package', packageBase, HEAD);
+  await pinned(f, packageBase, packageHead, 'candidate-base-package');
+  await fresh('base-package-json', call => assert.equal(call.request.targets.length, 2));
   // Only the base .snyk changes; the head .snyk keeps its original bytes.
   const policyBase = await commitOn(f, 'base-policy', f.base, { '.snyk': 'version: v1.25.0\nignore: {base-changed: true}\n' });
   const policyHead = await commitOn(f, 'topic-base-policy', policyBase, { ...HEAD, '.snyk': BASE['.snyk'] });
@@ -852,7 +867,12 @@ test('R6: each reuse-key input alone forces a fresh scan within the window', asy
   const devBase = await commitOn(f, 'base-dev', f.base, { [DECLARATION_PATH]: '{"devDependencies":false,"reason":"Dev tools never ship"}\n' });
   const devHead = await commitOn(f, 'topic-base-dev', devBase, HEAD);
   await pinned(f, devBase, devHead, 'candidate-base-dev');
-  await fresh('include-dev', call => assert.equal(call.request.includeDev, false));
+  const devScan = await fresh('include-dev', call => assert.equal(call.request.includeDev, false));
+  // Only the declaration's reason text: includeDev stays false, yet the declaration is a reuse-key input.
+  const reasonBase = await commitOn(f, 'base-reason', f.base, { [DECLARATION_PATH]: '{"devDependencies":false,"reason":"A different reason"}\n' });
+  const reasonHead = await commitOn(f, 'topic-base-reason', reasonBase, HEAD);
+  await pinned(f, reasonBase, reasonHead, 'candidate-base-reason');
+  await fresh('declaration-reason', call => assert.equal(call.request.includeDev, false), devScan);
   // Only the remote URL, on the original candidate.
   await git(f.repo, ['checkout', '-q', '-B', 'topic-original', head]);
   await pinned(f, f.base, head, 'candidate-original');

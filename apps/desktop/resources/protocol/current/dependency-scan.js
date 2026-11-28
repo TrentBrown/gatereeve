@@ -259,12 +259,21 @@ export function validateResponse(value, request) {
       return { ...base, unavailable: { reason: target.unavailable.reason, detail: target.unavailable.detail.slice(0, 2048) }, findings: [] };
     }
     if (target.unavailable !== null) throw malformed(`${where} is ok, so unavailable must be null`);
+    // ok means snyk exited 0 or 1, which always consumes exactly one test.
+    if (target.testsConsumed !== 1) throw malformed(`${where} is ok, so testsConsumed must be 1`);
+    const seen = new Set();
     return { ...base, unavailable: null, findings: target.findings.map((finding, index) => {
       const at = `${where} finding ${index}`;
       if (!plain(finding)) throw malformed(`${at} is not an object`);
       for (const field of ['vulnId', 'package', 'version']) if (!nonEmpty(finding[field])) throw malformed(`${at} ${field} must be a non-empty string`);
       if (!SEVERITY_LEVELS.includes(finding.severity)) throw malformed(`${at} severity must be one of ${SEVERITY_LEVELS.join(', ')}`);
       for (const field of ['dev', 'direct']) if (typeof finding[field] !== 'boolean') throw malformed(`${at} ${field} must be a boolean`);
+      // dev = includeDev and every path is dev-only, so it can't be true without includeDev.
+      if (finding.dev && !request.includeDev) throw malformed(`${at} is dev but the request excluded dev dependencies`);
+      // One finding per (vulnId, package, version).
+      const identityKey = JSON.stringify([finding.vulnId, finding.package, finding.version]);
+      if (seen.has(identityKey)) throw malformed(`${at} repeats ${finding.vulnId} in ${finding.package}@${finding.version}`);
+      seen.add(identityKey);
       if (!stringOrNull(finding.title)) throw malformed(`${at} title must be a string or null`);
       if (!(finding.cvss === null || typeof finding.cvss === 'number' && Number.isFinite(finding.cvss))) throw malformed(`${at} cvss must be a number or null`);
       if (!Array.isArray(finding.fixedIn) || !finding.fixedIn.every(item => typeof item === 'string')) throw malformed(`${at} fixedIn must be an array of strings`);
