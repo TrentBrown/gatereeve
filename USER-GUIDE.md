@@ -292,6 +292,26 @@ the evaluation, judge, review, Explain Diff, and related reports. Treat these as
 the evidence for one delivery slice; treat the feature folder above as the
 cumulative record for the complete feature.
 
+### Where run data lives
+
+The run itself is kept outside your checkout, in a per-user **run store**: its
+workflow database, retained review objects, progress and handoff reports. The
+store is under `~/.local/share/gatereeve/run-stores`, or under
+`GATEREEVE_RUN_STORE_ROOT` when you set it. Removing a worktree never removes
+run data, and nothing in a run store is ever committed. Worktrees of the same
+repository on one machine share a feature's run.
+
+- **Older runs.** A run started before this change kept its store in
+  `docs/issues/<featureId>/.gatereeve-current/`. GateReeve moves it on the next
+  write. To move every idle one in a checkout and its worktrees at once, run
+  `gatereeve store migrate --all <checkout>`.
+- **Cleanup.** `gatereeve store sweep` previews every store and its harvest
+  state. A store is removed only after the telemetry harvester has recorded a
+  harvest covering its last change, and only when you confirm it. Removal is
+  permanent.
+
+`RUN-STORES.md`, in the plugin's resources, has the full layout.
+
 ## Feature identity and workspace configuration
 
 For a single-repository feature, the repository root can also be the workflow

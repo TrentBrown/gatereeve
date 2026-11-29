@@ -210,6 +210,10 @@ jobs:
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
       - run: npm ci --prefix apps/desktop
+      # Issue #173: the run-store root identity (boot-time device rule), process
+      # identity and lock takeover differ by OS, so they also run on macOS.
+      - name: Run-store unit tests on macOS
+        run: node --test cli/test/run-stores.test.js
       - name: Prepare a real governed runtime fixture
         run: >-
           node apps/desktop/scripts/create-smoke-fixture.mjs

@@ -3,7 +3,8 @@
 // receipt pruning. Every mutation here runs under the root's maintenance lock.
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, lstat, mkdir, open, readdir, readFile, rename, rm, utimes } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, utimes } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -155,12 +156,14 @@ async function restoreGitignore(intent) {
 
 // A same-device move keeps the old folder whole, `.gitignore` included (AC7);
 // the worktree gets its own copy back from the intent record.
-async function publishMigration(root, intent) {
+async function publishMigration(root, intent, fs = filesystem) {
   const staging = incomingPath(root, intent.storeKey);
+  // A missing, unparsable or different origin.json (an interrupted write) is
+  // rewritten from the intent record, by staging file and rename.
   let valid = false;
   try { valid = (await readOrigin(staging)).storeId === intent.origin.storeId; } catch { valid = false; }
   if (!valid) await writeOrigin(staging, intent.origin);
-  await rename(staging, storePath(root, intent.storeKey));
+  await fs.rename(staging, storePath(root, intent.storeKey));
   intent.phase = 'published'; await saveIntent(root, intent);
   await rm(intentPath(root, intent.storeKey), { force: true });
 }
@@ -216,6 +219,12 @@ async function continueMigration(root, intent, options = {}) {
     throw new RunStoreError(`A different store already holds ${storePath(root, intent.storeKey)}; the migration of ${intent.stateFolder} is left for the human`, 'MIGRATION_CONFLICT');
   }
   const staging = incomingPath(root, intent.storeKey);
+  // A crash right after the cross-device fallback renamed the old folder aside
+  // leaves the intent in rename mode with the source in the moving folder.
+  if (intent.mode === 'rename' && !await info(staging) && await info(intent.movingFolder)) {
+    intent.mode = 'copy'; intent.origin.migratedFrom.method = 'copy'; intent.phase = 'detached';
+    await saveIntent(root, intent);
+  }
   if (intent.mode === 'rename') {
     if (!await info(staging)) {
       const legacy = await info(intent.stateFolder);
@@ -230,7 +239,7 @@ async function continueMigration(root, intent, options = {}) {
     }
     if (intent.mode === 'rename') {
       await restoreGitignore(intent);
-      await publishMigration(root, intent); await hooks.after?.('published');
+      await publishMigration(root, intent, fs); await hooks.after?.('published');
       return { outcome: 'moved', method: 'rename', directory: storePath(root, intent.storeKey) };
     }
   }
@@ -244,7 +253,7 @@ async function continueMigration(root, intent, options = {}) {
   }
   await restoreGitignore(intent);
   await copyMode(root, intent, { fs, hooks });
-  await publishMigration(root, intent); await hooks.after?.('published');
+  await publishMigration(root, intent, fs); await hooks.after?.('published');
   return { outcome: 'moved', method: 'copy', directory: storePath(root, intent.storeKey) };
 }
 
@@ -347,7 +356,15 @@ export async function describeStore(root, storeKey, { now = Date.now, database =
   const dbName = await currentDatabase(directory);
   let live = null, complete = false, jobs = 0, logical = 0, events = 0;
   if (dbName) {
-    const db = database ?? new DatabaseSync(join(directory, dbName), { readOnly: true });
+    // A preview reads a private snapshot copy (database and -wal), so it never
+    // leaves SQLite sidecar files in the store (AC14: the preview writes
+    // nothing). Removal passes its own exclusively locked connection.
+    let snapshot = null;
+    if (!database) {
+      snapshot = await mkdtemp(join(tmpdir(), 'gatereeve-store-preview-'));
+      for (const suffix of ['', '-wal']) await copyFile(join(directory, dbName + suffix), join(snapshot, dbName + suffix)).catch(error => { if (!absent(error)) throw error; });
+    }
+    const db = database ?? new DatabaseSync(join(snapshot, dbName), { readOnly: true });
     try {
       live = { fingerprintVersion: 1, databases: { [dbName]: databaseFingerprint(db) }, objects: objectsFingerprint(await objectNames(directory)) };
       jobs = db.prepare('SELECT COUNT(*) AS n FROM jobs WHERE claimed=1 AND body IS NULL').get().n;
@@ -359,7 +376,7 @@ export async function describeStore(root, storeKey, { now = Date.now, database =
       }
       const history = db.prepare('SELECT MAX(recorded_at) AS at FROM history').get().at;
       logical = Math.max(logical, Date.parse(history ?? '') || 0);
-    } finally { if (!database) db.close(); }
+    } finally { if (!database) { db.close(); await rm(snapshot, { recursive: true, force: true }); } }
   } else row.reasons.push('no harvestable content: not removable');
   if (jobs) row.reasons.push(`${jobs} open job(s)`);
   for (const name of ['objects', 'progress', 'handoff']) logical = Math.max(logical, await newestMtime(join(directory, name)));

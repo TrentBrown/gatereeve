@@ -1,0 +1,49 @@
+import './helpers/private-scratch.js';
+// Issue #173 (AC20): the public-text scanner and the per-commit run-data check.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { scanText, pathHits, runDataCommits, localTerms } from '../../ci/public-text-scan.mjs';
+
+const run = promisify(execFile);
+
+test('R20: seeded local paths are hits; URL paths, relative paths and the documented root are not', () => {
+  const seeded = ['/Volumes/Data/work/app', '/mnt/build/repo', 'file:///opt/x/y', 'file:/srv/a', 'C:\\Users\\someone\\repo', '~/projects/other'];
+  for (const value of seeded) assert.equal(pathHits(`see ${value} here`).length, 1, `${value} is a hit`);
+  const clean = 'https://github.com/owner/repo/pull/1 docs/issues/feat/.gatereeve-current/ ~/.local/share/gatereeve/run-stores `/*` /usr/bin/env node a/b/c';
+  assert.deepEqual(pathHits(clean), []);
+});
+
+test('R20: host names, other projects and named terms are hits, matched as whole words', async () => {
+  const terms = [{ group: 'host name', term: 'build-box-7' }, { group: 'other project', term: 'secretproject' }];
+  assert.equal(scanText('deployed to build-box-7 from SecretProject', terms).length, 2);
+  assert.equal(scanText('build-box-70 and secretprojects', terms).length, 0, 'only whole words match');
+  const local = await localTerms({ extra: ['named-term'] });
+  assert.ok(local.some(item => item.group === 'host name'));
+  assert.ok(local.some(item => item.term === 'named-term'));
+});
+
+test('R20: a commit adding run-store data or a moving folder is reported, even if a later commit removes it', async t => {
+  const repo = await mkdtemp(join(tmpdir(), 'public-scan-'));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const git = (...args) => run('git', ['-c', 'user.email=a@b', '-c', 'user.name=a', '-c', 'commit.gpgsign=false', ...args], { cwd: repo });
+  await git('init', '-q', '-b', 'main');
+  await mkdir(join(repo, 'docs/issues/f/.gatereeve-current'), { recursive: true });
+  await writeFile(join(repo, 'docs/issues/f/.gatereeve-current/.gitignore'), '/*\n');
+  await git('add', '-f', '-A'); await git('commit', '-q', '-m', 'base');
+  const base = (await git('rev-parse', 'HEAD')).stdout.trim();
+  await writeFile(join(repo, 'docs/issues/f/.gatereeve-current/.gitignore'), '/*\n!/.gitignore\n');
+  await git('commit', '-qam', 'tracked gitignore change is allowed');
+  assert.deepEqual((await runDataCommits(`${base}..HEAD`, { cwd: repo })).hits, []);
+  await writeFile(join(repo, 'docs/issues/f/.gatereeve-current/workflow.sqlite.current-8'), 'db');
+  await mkdir(join(repo, 'docs/issues/f/.gatereeve-moving-k'), { recursive: true }); await writeFile(join(repo, 'docs/issues/f/.gatereeve-moving-k/objects'), 'x');
+  await git('add', '-f', '-A'); await git('commit', '-q', '-m', 'oops');
+  await git('rm', '-q', '-r', '--cached', 'docs/issues/f/.gatereeve-current/workflow.sqlite.current-8', 'docs/issues/f/.gatereeve-moving-k'); await git('commit', '-q', '-m', 'remove');
+  const result = await runDataCommits(`${base}..HEAD`, { cwd: repo });
+  assert.equal(result.commits, 3);
+  assert.deepEqual(result.hits.map(hit => hit.path).sort(), ['docs/issues/f/.gatereeve-current/workflow.sqlite.current-8', 'docs/issues/f/.gatereeve-moving-k/objects']);
+});

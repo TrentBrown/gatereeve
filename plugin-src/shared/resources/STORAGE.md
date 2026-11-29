@@ -158,9 +158,11 @@ current directory, a branch with an open PR, a branch whose PR state cannot be
 read (`pr-state-unknown`), and a `development`/`development-*` branch with
 commits not on the remote. For every candidate it lists what might matter:
 untracked files, modified tracked files, ignored files outside the regenerable
-set, commits not on any remote, a branch with no remote, and workflow state
-(`.gatereeve-current/`) that the telemetry harvester has not copied since its
-last change (`.gatereeve-current/harvested.json` with a newer `harvestedAt`).
+set, commits not on any remote, a branch with no remote, and an old run store
+that hasn't moved to the run-store root yet (`workflow-state-not-moved`, with
+`(conflict)` when the root already holds its key). A worktree holding such a
+store is never removed, in either mode, until `gatereeve store migrate` has
+moved it.
 The regenerable set is the git-ignored directories `node_modules`, `dist`,
 `build`, `out`, `.next`, `.turbo`, `.cache`, `coverage`, `__pycache__`,
 `.pytest_cache`, `.venv` and `target`; a repository adds names only with
@@ -222,3 +224,31 @@ approvals and historical evidence remain intact.
 The historical boundary-cost benchmark still targets its original review API;
 this storage migration does not restore that retired API. Website copies of
 unrelated plugin examples are not GateReeve execution entrypoints.
+
+## Run stores
+
+Run stores live outside every checkout, in the per-user run-store root
+(`GATEREEVE_RUN_STORE_ROOT`, or else `~/.local/share/gatereeve/run-stores`).
+`RUN-STORES.md` is the full contract.
+
+- `gatereeve store migrate [--all <checkout>] [--open-jobs] [--json]` moves old
+  in-worktree stores (`docs/issues/<feature>/.gatereeve-current/`) to the root:
+  - the current feature's store by default;
+  - or every idle old store in a checkout and its linked worktrees.
+
+  It reports `moved`, `already moved`, `conflict`, `refused: <reason>` or
+  `recovered` for each store. `--open-jobs` moves a store whose open jobs have
+  no owner record. It never overrides an owner that is still running.
+- `gatereeve store sweep [--apply | --remove <storeKey>:<fingerprint ID>...] [--json]`
+  previews every store: its feature, checkout, phase, last change and harvest
+  state. The preview writes nothing.
+
+  A store is removed only when all of these hold:
+  - its harvest receipt is current;
+  - the human confirmed it: a `y` at the per-store prompt, or its exact
+    `<storeKey>:<fingerprint ID>` from the preview;
+  - its run is complete, or it has been idle for 30 days.
+
+  Removal is permanent: the harvested telemetry is redacted and is not a
+  backup. A mutating sweep also recovers interrupted removals and migrations,
+  and prunes orphan receipts.
