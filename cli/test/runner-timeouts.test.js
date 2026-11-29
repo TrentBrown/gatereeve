@@ -25,3 +25,12 @@ test('actual timeout is distinguished from a nonzero exit and a failed launch', 
 for (const timeoutMs of [-1, 1.5, '100', 2147483648]) test(`invalid timeout rejects: ${timeoutMs}`, async () => {
   await assert.rejects(runCheckProcess({ ...check(''), timeoutMs }, {}, process.cwd(), process.env), /timeoutMs must be an integer/);
 });
+test('runner checks forward stdin input without changing the check identity', async () => {
+  const echo = check('let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>process.stdout.write(String(s.length)))');
+  const piped = await runCheckProcess(echo, {}, process.cwd(), process.env, { input: '{"schemaVersion":1}' });
+  assert.equal(piped.outcome, 'PASS'); assert.equal(piped.stdout, '19');
+  const none = await runCheckProcess(check('process.stdout.write("ok")'), {}, process.cwd(), process.env);
+  assert.equal(none.outcome, 'PASS'); assert.equal(none.stdout, 'ok');
+  const missing = await runCheckProcess({ command: '/nonexistent/gatereeve-runner-test', args: [] }, {}, process.cwd(), process.env, { input: '{}' });
+  assert.equal(missing.outcome, 'UNAVAILABLE'); assert.equal(missing.termination.code, 'ENOENT');
+});

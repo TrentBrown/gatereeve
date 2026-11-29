@@ -22,7 +22,8 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | Operation | Input and purpose |
 | --- | --- |
 | `status`, `snapshot`, `next` | Current phase, commitment hashes, obligations, applicability, exceptions and milestone blockers |
-| `read` | Top-level `kind` = artifact/events/model/result; artifact/result `id` must come from status |
+| `read` | Top-level `kind` = artifact/events/model/result/activity; artifact/result `id` must come from status. `activity` takes a review record hash (a review result, a planning review, or a failed planning review attempt linked by an `artifact` observation) and rebuilds that review from the run store alone (see Review progress and retained activity) |
+| `review.progress` | Optional `job` (a review job or planning review operation ID). Read-only: one row per review attempt with provider, model, elapsed time, files read, current activity, tokens and state (see Review progress and retained activity) |
 | `run.start` | `implementers`: actual implementing context IDs; optional `runId`, `optionalGates: ["whiteboard"]`, `rigor`/`autonomy` choices `{value, authority?, reason?}` (defaults `full`/`supervised`; every explicit choice needs `authority` or `reason`, and a non-default value needs an observed human `authority`; `delegated` and `autonomous` also need the protected release branch; autonomous additionally needs a fixed human mandate); optional `codeHealth: {optOut: true, authority}` (a human opt-out of the default-on code-health check; see Code health); optional `workspace: {confirmFeature, authority}` or `{replace: true, authority}` (see Workspace configuration). In a repository with a GitHub remote and no workspace configuration it writes a minimal one and records it in `STARTED.workspace` |
 | `workspace.configure` | Optional `{confirmFeature, authority}` or `{replace: true, authority}`. For an existing run without a workspace configuration, write it under the run-start rules and record `WORKSPACE_CONFIGURED`; reports `written: false` when the configuration already names the feature |
 | `run.set-dial` | `dial: rigor|autonomy`, `value`, `actor: human|agent`, `reason`, `authority` (required for `human`, forbidden for `agent`). Raising rigor or returning to supervised is open to either actor. Rigor never falls within a run: to work light, start a new light run on a new topic branch; this run and its evidence stay retained. Asking for `light` on a light run reports that it is already light Delegating (`autonomy: delegated`) is human-only, must name the run (`runId`) and needs the release branch observed as protected (see Delegated autonomy) |
@@ -34,7 +35,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `spec.validate` | Run trusted spec lint after the model's semantic review of AC, rubric and boundary feasibility |
 | `candidate.prepare` | `repositories: [{alias,base,head,target?}]` full commit IDs, `scope: SLICE|FEATURE`, `criteria: ["R1", ...]`; FEATURE requires every rubric row. A full-rigor run fails naming `decisions.md` when the feature's decisions log is missing. A light run has no rubric: `criteria` is exactly `["brief"]` for either scope, and its change is classified by the tripwires (result `tripwires`) |
 | `candidate.ready` | Declare the pinned candidate ready; launches nothing |
-| `gate.execute` | `gates: [id]` or `["code","spec"]`, explicit `configuration`, typed `consumed`, bounded `history`, labeled `claims`, optional `prior` for a delta |
+| `gate.execute` | `gates: [id]` or `["code","spec"]`, explicit `configuration`, typed `consumed`, bounded `history`, labeled `claims`, optional `prior` for a delta. `["dependency-scan"]` takes no configuration (send none or `{}`) and an optional top-level `forceRescan: true` (CLI `gatereeve evaluate dependency-scan --force-rescan`); see Dependency scan |
 | `job.abandon` | `jobId`, `reason`: records `JOB_ABANDONED` for a pending verification or acceptance-assessment job whose owning process is verifiably gone (its recorded process identity no longer matches). An abandoned job no longer invalidates proof recorded before it. Refused for a live process, a job with a retained outcome (reconcile it), a job without an owner record, and delivery (completion) jobs |
 | `milestone.check` | `name: implementation|acceptance|merge|completion`; reports missing proof/authority without writing |
 | `milestone.pass` | Record an allowed milestone; merge must use its protected action |
@@ -46,6 +47,8 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `merge.execute` | Same action selector; requires current proof, human acceptance, authorization bound to the prepared action and the current review summary on the PR. A hosting-rule refusal fails with `EXTERNAL_BLOCKER`, not a gate failure |
 | `integration.observe` | `repository`, optional configured `branch`; fetch and verify actual reviewed-content integration, independent of acceptance |
 | `run.pause`, `run.continue` | Actual `authority` instruction; continuation never follows merely from elapsed time. A human `run.continue` also clears a goal park |
+| `followup.decide` | Exactly `followUps` (1 to 512 IDs) or `select` (`{status?, severity?, origin?}`, at least one key), exactly one of `decision` (`accept-risk`, `new-work`, `reject`) or `defaults: true`, `reason`, `authority` (`human-confirmed`, or `policy-default` with `defaults: true`), optional `pr` (issue backlink) and `prRepository` (the PR's repository alias; required with `pr` when the workspace has more than one repository). An issue filed in the PR's repository links `#N`; one filed in another repository links the PR URL, or `PR N (repository name withheld)` when the URL contains a `followUpRedactions` name. Records one `FOLLOW_UP_DECIDED` event and regenerates `follow-ups.md`; `new-work` files a GitHub issue first (see Follow-up records) |
+| `followup.list`, `followup.render` | Read the run's follow-up records (counts, undecided IDs, open highs, policy defaults and the next step), or regenerate `follow-ups.md` in the feature folder |
 | `goal.park` | Goal autonomy only: `pr: {repository, number}`, non-empty `blockers` and `evidence`. The PR must be open (draft or ready for review) and its description must list every blocker. Records `PARKED`; `status` `goal.terminal` becomes `parked` (see Goal autonomy) |
 
 Unsupported old operations are rejected. Start a current run; do not replay,
@@ -107,8 +110,8 @@ design, spec, plan and issues, then record `approve-design`, `spec.validate` and
 new `authorize-implementation` and prepare a rubric candidate before acceptance.
 Light candidates and their evidence do not qualify for the full candidate.
 
-Light acceptance requires the same gates as full (context, review, verification
-and packet; retention and the other completion obligations at completion).
+Light acceptance requires the same gates as full (context, review, verification,
+dependency-scan and packet; retention and the other completion obligations at completion).
 The step-by-step light procedure is `resources/commands/light-run.md`; skills route
 light runs to it instead of the full planning procedures.
 
@@ -170,7 +173,8 @@ not authentication. Kinds: `approve-design`, `authorize-implementation`, `accept
 `waive`, `amend`, `policy-amend`, `authorize-merge`, `authorize-standing`,
 `revoke-standing`, `stay-light` (see Tripwires), `review-rounds`, `approve-code-health-config`, `opt-out-code-health` (see Code health).
 
-Authority kinds: `human-confirmed` (an observed human instruction),
+Authority kinds: `human-confirmed` (an observed human instruction), `policy-default`
+(follow-up default decisions only; see Follow-up records),
 `delegated-evaluator` under delegated autonomy, and `autonomous-evaluator` under
 explicit autonomous authority (see the current/8 sections below). Status,
 snapshot and decision records always carry the kind; a delegated decision is never
@@ -193,7 +197,10 @@ standing, delegated or autonomous acceptance, adjudication and merge (they still
 need every required gate to PASS), and the PR explainer shows each waived
 residual.
 Optional `findings` narrows an exception to named current blocking findings; it
-cannot satisfy another finding. The core binds command/configuration, evaluator
+cannot satisfy another finding. A findings-scoped waiver applies only to a FAIL:
+an UNAVAILABLE result (for example a dependency scan that could not run) needs a
+whole-gate waiver even when it lists findings. Waivers are per gate, so waiving
+`dependency-scan` never waives `verification`. The core binds command/configuration, evaluator
 rules, blocking findings and live runtime assumptions, including consumed proof
 transitively, external expiry, current pattern policy, support documents and integration state. Changed risk needs a new scoped decision. An interrupted decision
 retains its original risk scope; repeating it never expands that authority.
@@ -340,8 +347,10 @@ optOutSubject, approvals}`; runs started earlier report `required: false`.
 
 ## Execution and evidence
 
-Required acceptance obligations: context, verification, review and packet, in
-both rigors. Two fresh independent cross-provider `review` perspectives each cover code defects/interactions, every approved
+Required acceptance obligations: context, verification, review, dependency-scan
+and packet, in both rigors. `dependency-scan` is required of runs started after
+it was introduced (their `STARTED` records `introducedGates`); a run started
+before has no such blocker. Two fresh independent cross-provider `review` perspectives each cover code defects/interactions, every approved
 criterion, validation sufficiency, scope/decision reconciliation, project rules,
 findings/fixes and a useful human explanation. Each perspective's five explicit responsibility
 conclusions are `code`, `requirements`, `evidence`, `scope`, `findings`.
@@ -376,6 +385,99 @@ changes, uncertain findings, repeated misses or divergent conclusions. Record a
 short strategy/reason through `workflow.observe`, preferably at an existing work
 boundary. Ordinary implementer self-review is not another mandatory gate.
 
+### Dependency scan
+
+`dependency-scan` is a required, waivable runner gate at acceptance (full and
+light). It blocks only **high or critical vulnerabilities the branch
+introduced** in npm dependencies. Run it on the prepared candidate, alone in its
+call: `gate.execute ["dependency-scan"]`. Run it after verification and before
+`packet`, and again after any change to the candidate.
+
+- **Scanner.** GateReeve calls `vulnicide deps gate --json` (vulnicide 1.3.0 or
+  later) and never runs `snyk` itself. vulnicide and an authenticated Snyk CLI
+  (`snyk auth`, or `SNYK_TOKEN` in the environment, which is inherited only when
+  set) must be installed on the host. The check identity is fixed:
+  `{repository, command: "vulnicide", args: ["deps","gate","--json"]}`.
+  Manifests, SHAs and paths travel only in the stdin request, never in the args.
+  The gate takes no configuration and refuses supplied checks. Its receipts are
+  never verification coverage.
+- **Declaration.** `.gatereeve/dependency-scan.json` is read from the candidate's
+  pinned **base**, so a branch can't opt itself out. Its shape is
+  `{"scanner": "snyk" | "none", "devDependencies": true | false, "reason": "..."}`.
+  If the file is absent, the defaults are `snyk` and `true`. Any non-default
+  value needs a `reason`. `scanner: "none"` gives PASS with
+  `applicability: "declined-by-repository"` and the reason. A malformed file is
+  UNAVAILABLE. The file added or changed only on the branch has no effect.
+- **What is scanned.** A directory counts as touched when its `package.json` or
+  its sibling lockfile (`npm-shrinkwrap.json`, `package-lock.json`, `yarn.lock`,
+  `pnpm-lock.yaml`) changed. Two changes don't count: a `package.json` with no
+  dependency fields and no lockfile on either side, and a `package.json` whose
+  dependency fields are identical, with the lockfile unchanged. Deleted
+  manifests are not scanned. With nothing touched the gate is PASS with
+  `applicability: "no-dependency-change"`, and vulnicide is not run. A touched
+  `package.json` that declares dependencies but has no lockfile at head is
+  UNAVAILABLE, and so is any touched recognized non-npm manifest (`pom.xml`,
+  `build.gradle*`, `requirements*.txt`, `pyproject.toml`, `go.mod`,
+  `Cargo.toml`, `Gemfile*` and similar). The npm manifests are still scanned.
+- **Base and head.** For each touched manifest, one vulnicide call scans the
+  pinned base and the exact head. A manifest new on the branch has a head
+  target only. Inputs are written from git objects into run-owned scratch
+  directories holding only `package.json` and the lockfile, so the checkout is
+  never touched. Both sides are scanned under the **base** `.snyk`
+  (`policyPath`). The head `.snyk` is passed only to annotate branch
+  suppressions (`annotatePolicyPath`) and is never placed in a target
+  directory.
+- **Verdict.** A high or critical head finding whose `(vulnId, package)` is
+  absent from the base scan of the same manifest is introduced and makes the
+  gate FAIL. Each introduced finding is a blocking finding with a stable id,
+  `dependency-scan:<repo>/<manifest>:<vulnId>:<package>`, so a human
+  findings-scoped waiver can name it. A head `.snyk` ignore doesn't clear a
+  finding: it is shown as "suppressed on this branch" with its reason.
+  Pre-existing base high and critical findings are listed as still present or
+  fixed, and they never block.
+- **UNAVAILABLE.** The gate is UNAVAILABLE, with its reason shown and never a
+  PASS, when:
+  - vulnicide is missing or older than 1.3.0;
+  - vulnicide exits 2 (malformed request) or with another nonzero code;
+  - the runner times out (each target is allowed 600 s);
+  - the output isn't a valid schemaVersion 1 response, or has an unknown
+    schemaVersion;
+  - a target is reported unavailable (`not-installed`, `not-authenticated`,
+    `quota-exceeded`, `network`, `unsupported`, `scanner-error`);
+  - a declaration, lockfile or manifest problem from the list above applies;
+  - an unexpected input-preparation or result-reading error occurs.
+
+  Introduced findings from the same run are still listed. A dirty or moved
+  checkout fails the gate as it does for other runner gates.
+- **Reuse.** A fresh, complete scan is reused for under **24 hours** when all
+  of these are byte-identical: each manifest's `package.json` and lockfile at
+  base and head, the base and head `.snyk`, the declaration, `includeDev`, the
+  remote URL, and the vulnicide and Snyk versions. The versions come from a
+  zero-target probe request, which consumes no Snyk test. A reused result names
+  the scan it reused and that scan's time, and records `testsConsumed: 0`.
+  `forceRescan: true` always scans again. An UNAVAILABLE scan is never reused.
+  The 24 hours applies only to reuse: a PASS stays current at acceptance for its
+  exact candidate content.
+- **Quota record.** Every result records `testsConsumed` and each target's
+  `isPrivate`. Metrics count tests consumed, targets and private targets per
+  result.
+- **What people see.** The result, the `review.publish` PR summary, the PR
+  explainer, the acceptance `MILESTONE` outcome row and a waiver's `observed`
+  all carry the same compact record:
+  - the outcome, with applicability or the declaration;
+  - the scan time and reuse, and the tests consumed;
+  - introduced findings, with branch suppressions marked;
+  - pre-existing findings (present or fixed);
+  - unsupported manifests and unavailable reasons.
+
+  A FAIL names the next step: in the affected manifest directory, run
+  `vulnicide deps build --target <dir>` and
+  `vulnicide deps explain --target <dir>`, then use the remediate-vuln skill on
+  the matching packet, then rerun `gate.execute ["dependency-scan"]`.
+- **Known limitation.** When `SNYK_TOKEN` is set it is part of the runner
+  environment identity (as an HMAC, never the value). Rotating or unsetting it
+  makes an earlier result stale, so the gate has to be rerun.
+
 ### Round policy
 
 Each review scope has a round counter: the slice PR candidate scope (`slice`),
@@ -399,9 +501,23 @@ are not counted. `status.rounds` shows each scope, its round and band, and advic
   block. A regression is a finding new in this round on a path (planning: a
   document) the previous round's fix changed; it keeps the status of the round
   that first raised it, even when re-reported, until it is resolved; a finding
-  fixed and later reintroduced is judged afresh. Peer reviews of one round are
-  judged together: a finding counts as resolved only when no reviewer of that
-  round still marks it present, so a disagreement keeps its regression status. A planning round that failed at
+  fixed and later reintroduced is judged afresh. A finding of a class a `fixed`
+  claim swept (its `classId` equals a sweep record's `classId`, from a round no
+  later than this one) is also a regression of the previous fix, whether it is
+  new or an earlier finding still present, unless it is that record's own
+  claimed finding (see Fix claims and sweep records). Peer reviews of one round are
+  judged together: a finding counts as resolved only when no other reviewer of
+  that round still marks it present or re-reports it as a finding (an ID an
+  earlier report raised), so a disagreement keeps its regression status. Within
+  a round each provider's latest report is its perspective, so a same-revision
+  re-review (for example after a disputed claim) supersedes that provider's
+  earlier report, and the round that first raised a finding can still close
+  it; the next round's history carries the raising review and every later
+  report that reopened or closed the finding, so a finding resolved and later
+  reintroduced keeps being judged from its reintroduction. A round is the round policy's scope epoch (how many times the scope
+  has closed), round and revision (`packet.roundPolicy` carries all of them),
+  so two individual selection-tagged reviews of one revision are judged as one
+  round. A planning round that failed at
   the provider keeps its documents as the next round's regression baseline. Reviewers
   receive `packet.roundPolicy` (scope, round, band and the previous fix's changed
   paths) and apply the band themselves. Other findings stop blocking and stay
@@ -755,9 +871,45 @@ coverage is qualified by the existing independent acceptance review, preserving
 prior failures. A renamed or narrower check cannot hide uncovered behavior.
 
 Relevant open findings are included automatically. `history` can add affected
-closed findings and `claims` names asserted fixes; PASS requires supported
+closed findings and `claims` names asserted fixes and rebuttals; PASS requires supported
 dispositions for open/claimed findings. The CLI accepts `--claims`,
 `--message-id` and `--conversation-id` for these optional inputs.
+
+#### Fix claims and sweep records
+
+Each claim is `{findingId, claim, disposition, sweep?}` (at most 128). The
+`disposition` is `fixed` (the implementer changed code to fix the finding) or
+`disputed` (a rebuttal: not a defect, or intentionally unchanged). A `fixed`
+claim must carry a sweep record and a `disputed` claim must not:
+
+```json
+{"findingId":"codex/R-1","claim":"Both readers now use parseRound.","disposition":"fixed",
+ "sweep":{"class":"Round numbers parsed ad hoc","search":"rg -n 'round' src/","sites":[{"path":"app/src/a.js","line":12},{"path":"app/src/b.js","line":40}],
+  "fix":"parseRound in app/src/round.js is the single source","test":"round.test.js covers every reader","dependents":"status and publish read rounds; both tests pass"}}
+```
+
+All six sweep fields are required: `class`, `search`, `fix`, `test` and
+`dependents` are nonempty text of at most 4096 characters, and `sites` lists 1
+to 256 `{path, line}` entries (path at most 1024 characters, line a positive
+integer). One site with the search that proved it is valid. Unknown keys are
+refused. `gate.execute` and `review.execute` refuse an invalid claim before any
+reviewer starts, naming the field (for example `claims[0].sweep.search`), and
+record nothing. GateReeve checks presence and shape only; reviewers verify truth.
+
+A boundary review's packet carries `sweepRecords: {format: "sweep-record/1",
+guide, records}` whenever records exist: the records of this execution's
+retained `fixed` claims plus those in the inputs of earlier boundary reviews of
+revisions in the same open review scope. Each record has `findingId`, `classId`
+(from the claimed finding in retained history), `round` (the round that received
+the claim; null outside the round policy) and the six sweep fields. Records with
+equal content are carried once; a finding claimed fixed again in a later round
+keeps both records. When the scope closes (integration, split or an amendment
+reset), its records are no longer carried, including by a later scope of the
+same name that reviews the same revision (its epoch differs). The guide tells reviewers to verify
+each record, to report a missed site with the record's `classId`, and that such
+a finding is a regression of the previous fix (see Round policy). GateReeve never
+changes a reviewer's `blocking` flag; the regression status applies when the pair
+is qualified.
 
 Git symlinks are captured as target text and gitlinks as pinned-commit metadata;
 neither is followed during capture or exposed as a live symlink. Recognized
@@ -935,6 +1087,64 @@ a new round. Rejections name the offending field path or finding/claim ID.
 Events recorded before these statuses keep their `completed`/`unavailable` values
 and count exactly as before.
 
+### Review progress and retained activity
+
+While a reviewer runs, its standard output is appended as it arrives to
+`.gatereeve-current/progress/<job>.<provider>.jsonl` in the feature home (a
+planning review uses its operation ID as the job). The file starts with a
+`gatereeve.progress/1` header line naming the job, provider, model, stage and
+start time. It holds the provider's stdout unchanged, then an `exited` line
+when the provider process ends, and a trailer line with the final outcome. A
+GateReeve line always starts on its own line. When a review starts, finished
+progress files whose trailer is older than 24 hours are removed. The progress
+folder is scratch for the human: nothing reads it for proof, retention never
+depends on it, and it is never part of a reviewer's view or packet. Claude Code
+reviewers run with `--output-format stream-json --verbose`; the verdict, context
+ID, usage and cost come from the stream's last `type: result` event, and a
+stream without one is malformed output.
+
+`review.progress` (CLI `gatereeve review watch [--job <id>] [--follow]
+[--json]`) lists review attempts: review jobs the journal records as started,
+and progress files. Without `job` it lists the attempts not yet in a final
+state, or else the newest launch (attempts started within 60 seconds of the
+newest). Each row gives provider, model, elapsed time, files read (Claude:
+distinct `Read` paths; Codex: commands run), the last tool call (at most 120
+characters), tokens when the stream reports them, and a state: `starting`,
+`running`, `self-validating`, `finished, validating`, `done: <outcome>` or
+`progress unavailable` (a journal job whose outcome is recorded but whose
+progress file is missing or has no trailer). An incomplete last line is ignored;
+non-JSON and unknown lines are counted and change nothing. `--follow` redraws
+every 2 seconds until every listed attempt is in a final state.
+
+Every launched review attempt (initial, repair, delta, boundary, individual or
+planning; whatever its ending) retains a `review-activity/1` JSON object. It
+references, as content-addressed objects in `objects/`, the exact prompt the
+adapter wrote to the provider's standard input, the instructions, the input
+packet, the output schema and the raw stdout stream, plus the adapter receipt
+and output when the attempt got that far. It also records the provider, stage
+and byte counts. A review result or planning-review record references it from
+its `activity` field, never from `artifacts`, so it is never copied into a later
+reviewer's evidence. A planning review that fails after launch still fails as
+before and writes no `PLANNING_REVIEWED` event, so planning rounds and
+delegated decisions read as before; its activity is referenced from a
+`planning-review` record marked `failedAttempt: true` (outcome UNAVAILABLE),
+linked from the journal by an `artifact` observation. An attempt refused before launch retains no activity. Records
+written before this change have no `activity` and read, qualify and count as
+before. `read` kind `activity` rebuilds a review from the database and `objects/`
+alone: it returns the retained prompt, instructions, input, schema, output and
+stream, the stream's JSON lines as `events` and its other non-empty lines as
+`unparsed`, and checks the receipt's instruction, input and output digests. A
+missing or corrupt object fails naming it. The provider output limit is 64 MiB
+per attempt (stdout and stderr together), the run store's object limit; output
+up to the limit is kept. A failed provider run's category is read from stderr
+and the stream's error and result events only, never from tool calls or the
+text the reviewer read.
+
+A run folder (`.gatereeve-current/`) is never committed. The `.gitignore` that
+`run.start` and `run.resume-current` write ignores everything in the folder
+except that file (`/*`, `!/.gitignore`), and an existing one gains the missing
+lines on start or resume.
+
 ### Complete review packets
 
 A full-rigor review packet carries the documents the pinned `spec.md`
@@ -967,6 +1177,98 @@ context only, with lost provenance visible. A fresh execution records the gaps
 it observed in its immutable input. Current qualified references still require
 complete integrity. Provider failures expose structured causes and remedies,
 not raw provider stdout/stderr.
+
+### Follow-up records
+
+A follow-up tracks a finding that did not block, or a pre-existing condition a
+gate reported, to a recorded decision before Completion (issue #148). Format
+`follow-up/1`; the record extends the fix-claim vocabulary (`findingId`,
+`classId`, `class`):
+
+```json
+{"format":"follow-up/1","id":"fu-<12 hex of sha256(dedupKey)>","dedupKey":"review:<result hash>:<finding id>","repository":"app",
+ "origin":{"kind":"review","result":"<hash>","findingId":"codex/F3","provider":"codex","model":"…","reviewScope":"slice","round":4},
+ "finding":{"findingId":"codex/F3","classId":"…","class":"<classStatement>","criterion":"R2","path":"app/src/x.js","severity":"medium","failureScenario":"…"},
+ "reason":"low|reviewer-non-blocking|demoted|pre-existing","status":"undecided|accepted-risk|new-work|rejected|fixed","decision":null}
+```
+
+- **Review follow-ups** are derived on read from the run's retained `review`
+  results; nothing is written on the reviewer path. A finding ID with a
+  severity is a follow-up when its latest report did not block under the
+  raise-time rule (the round schedule with that report's round, regression
+  paths and sweep records; the metrics projection uses the same rule). The
+  first raising result is the origin; `reason` is `low` for a low finding,
+  else `reviewer-non-blocking` when the reviewer's flag is false, else
+  `demoted`. Its repository is the configured alias its path starts with,
+  else the raising candidate's first repository. Rounds are judged as in
+  qualification: a `resolved` disposition with no perspective of that round
+  still marking it present or re-reporting it makes the follow-up `fixed`;
+  `unsupported` changes nothing; a later `present` or re-report reopens it
+  as `undecided`, and decisions recorded before the reopening no longer
+  count. Findings without a severity (earlier contracts) are never
+  follow-ups.
+- **Not waivers.** A finding whose latest report blocked is never a
+  follow-up, whatever closed it: a waiver records how a gate was closed, an
+  adjudication records accepted residual risk on blocking findings, and a
+  follow-up records a decision on a finding that never (or no longer)
+  blocked.
+- **Non-review origins** call `recordFollowUps(core, {origin: {kind}, findings})`
+  (`follow-ups.js`), which appends one `FOLLOW_UP_RECORDED` event per new
+  dedup key and returns each input finding's ID in order. Origin
+  `dependency-scan` takes findings of exactly `repository` (configured
+  alias), `manifest`, `vulnId`, `package`, `version`, `severity`
+  (`low|medium|high|critical`) and `title`; the dedup key is
+  `dependency-scan:<repository>:<manifest>:<vulnId>:<package>@<version>`, and
+  the record's origin carries those fields with `preExisting: true`. The same
+  key twice in one run is one record; across runs the filed issue's marker
+  deduplicates.
+- **Decisions** (`followup.decide`): a later `human-confirmed` decision
+  supersedes earlier ones; a `policy-default` decision applies only to
+  `undecided` records without a current human decision and lists the rest as
+  skipped. The defaults: low `accept-risk`; medium `new-work`; a
+  `preExisting` record `new-work` at every severity; a review high has no
+  default. The agent may record `policy-default` alone under `mandated` or
+  `goal` autonomy; otherwise it must cite the human's "accept the defaults"
+  answer in `authority.instruction` and `authority.context`. It is never
+  reported as human-confirmed; `status.followUps.defaults` lists every
+  current one.
+- **New work.** Before writing, every `new-work` decision of the call files
+  through `gh` in the follow-up's repository: it reuses an open issue whose
+  body carries `gatereeve-follow-up:<sha256 of dedupKey>`, else creates one
+  with that marker. One failed call records nothing for the whole decision;
+  a retry reuses the issues already created. Issue text uses
+  repository-relative fields only, and its free text has absolute and home
+  paths, the workspace root, feature home and repository paths replaced by
+  `<path>` and the host name, run ID, workspace folder name (unless it is
+  the repository's own name), other repository aliases and the repository's
+  `followUpRedactions` workspace setting replaced by `<redacted>`. A
+  repository without a GitHub remote records `{kind: "seed"}`.
+- **Enforcement.** `milestone.check completion` reports undecided and
+  unavailable follow-ups; `merge` reports an undecided non-`preExisting`
+  high (`open high follow-up`) when the candidate targets the release branch
+  (a FEATURE candidate, or integration equal to release). Under goal
+  autonomy `goal.terminal` is not `ready-pr` while a follow-up is undecided,
+  and an undecided high asks for `goal.park`; the agent applies the policy
+  defaults before publishing the ready summary. Follow-up events make a
+  published ready record stale. Light runs follow the same rules.
+- **Surfaces.** `status.followUps` (records, counts, undecided, open highs,
+  defaults, next step); the `review.publish` summary lists every follow-up
+  with its status, authority kind and issue link; `follow-ups.md` is
+  committed with the feature documents. Both public surfaces apply the
+  issue-text redaction to every record's free text, carry no feature ID, and
+  report unreadable review records as a count with the list marked
+  incomplete, never as "none". A filed issue appears as `#N` in the PR
+  summary of its own repository and as its URL elsewhere (always in
+  `follow-ups.md`, where `#N` does not link), unless the URL contains a
+  `followUpRedactions` name, when it reads `issue N (repository name
+  withheld)` (no `#`, which GitHub would link in the wrong repository); `follow-ups.md` is
+  regenerated by every decision and by `followup.render` (a failed
+  regeneration is reported in the result, never undoes the decision). A
+  decision changes the published summary, so publish again before asking for
+  merge authorization. The Completion
+  `MILESTONE` record retains the final list. A run started by this version
+  records `STARTED.followUps: 1`, which the metrics projection reads
+  (PERFORMANCE.md).
 
 ## Source and retained-record classification
 
@@ -1408,9 +1710,12 @@ that authority, `goal` adds attendance rules for a human who is not watching.
   - `reason`;
   - `decisions`: the agent decision entries.
 
-  `parked` takes precedence over `ready-pr`. `ready-pr` requires both of the
+  `parked` takes precedence over `ready-pr`. `ready-pr` requires all of the
   following:
   - the acceptance milestone qualifies for the current FEATURE candidate;
+  - every follow-up is decided (the agent applies the policy defaults; an
+    open high follow-up has no default, so the run parks; see Follow-up
+    records);
   - `review.publish` recorded the current summary on an open, unmerged PR
     whose head is the candidate head (`GOAL_READY`), draft or ready for
     review.

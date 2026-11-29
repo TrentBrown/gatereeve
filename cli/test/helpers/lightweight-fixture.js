@@ -145,7 +145,7 @@ export async function gates(f, suffix = '') {
   pairedAdapters(f);
   refs.push(...await passingReviewRefs(f, `review${suffix}`));
   refs.push(...(await f.request('gate.execute', { gates: ['context'] }, `context${suffix}`)).event.payload.results);
-  await f.request('gate.execute', { gates: ['packet'], consumed: refs }, `packet${suffix}`);
+  await f.request('gate.execute', { gates: ['dependency-scan'] }, `packet${suffix}-dependency-scan`); await f.request('gate.execute', { gates: ['packet'], consumed: refs }, `packet${suffix}`);
   return refs;
 }
 export async function acceptanceMissing(f) {

@@ -88,6 +88,7 @@ test('replacement coverage is qualified in the existing review and cannot be sel
 
 test('two fresh complete assessments consolidate planning/code/spec and administrative gates need no launches', async t => {
   const f = await ready(t); await verify(f);
+  await f.request('gate.execute', { gates: ['dependency-scan'] }, 'dependency-scan');
   const count = evaluator(f, output=>{for(const row of output.verdicts)row.dimensions=['code','requirements','evidence','scope','findings'].map(name=>({name,outcome:'PASS',evidence:'Actual fixture source and receipts'}));});
   await f.request('review.select', selection()); pairExistingEvaluator(f);
   const batch = await f.request('review.execute');

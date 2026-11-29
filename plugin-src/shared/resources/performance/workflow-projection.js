@@ -6,7 +6,8 @@ import { MetricsStore } from './store.js';
 import { reportingDatabase, observation, DIAL_FIELDS, LINK_BASES, reportingDial, replayField } from './fleet.js';
 import { DEFAULT_DIALS, GATES } from '../protocol/current/contracts.js';
 import { captureWarning } from './observe.js';
-import { scheduledBlocking, severityOf, band } from '../protocol/current/round-policy.js';
+import { severityOf, band } from '../protocol/current/round-policy.js';
+import { followUpRecords, raisedBlocking } from '../protocol/current/follow-ups.js';
 import { outcomeStatus, OUTCOME_STATUSES } from '../protocol/current/boundary-review.js';
 import { UNAVAILABLE_REASONS } from '../protocol/current/execution.js';
 
@@ -16,7 +17,10 @@ import { UNAVAILABLE_REASONS } from '../protocol/current/execution.js';
 // and gains only the convergence fields (a new version of the same ID), rows
 // without convergence fields are left untouched, and only new convergence
 // rows (per-reviewer rows) are added.
-export const PROJECTION_VERSION = 2;
+// Version 3 adds follow-up status (issue #148): `followUp` on the finding rows
+// of a follow-up-tracking run (STARTED.followUps) and one `follow-up` row per
+// record, re-emitted whenever a record's status changes.
+export const PROJECTION_VERSION = 3;
 
 const text = value => typeof value === 'string' && value ? value : undefined;
 const defined = value => Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined && item !== null));
@@ -71,12 +75,11 @@ const statement = value => typeof value === 'string' && value.length <= 200 && !
 const roundFields = policy => policy && text(policy.scope) ? defined({ reviewScope: policy.scope, round: Number.isSafeInteger(policy.round) ? policy.round : undefined,
   band: Number.isSafeInteger(policy.round) ? band(policy.round) : undefined }) : {};
 // Whether a finding blocked when it was raised: the round schedule with the
-// result's recorded round and regression paths; with no recorded round, the
-// reviewer's flag where low never blocks (round-policy.js).
-function findingFields(finding, policy) {
-  const round = Number.isSafeInteger(policy?.round) ? policy.round : null;
-  const regression = Array.isArray(policy?.regressionPaths) && typeof finding.path === 'string' && policy.regressionPaths.includes(finding.path);
-  const blocking = scheduledBlocking(finding, { round, regression }), reviewerBlocking = Boolean(finding.blocking);
+// result's recorded round, regression paths and sweep records (a missed site
+// of a swept class, issue #144); with no recorded round, the reviewer's flag
+// where low never blocks (round-policy.js).
+function findingFields(finding, policy, sweepRecords) {
+  const blocking = raisedBlocking(finding, policy, sweepRecords), reviewerBlocking = Boolean(finding.blocking);
   return defined({ severity: severityOf(finding), classId: text(finding.classId), classStatement: statement(finding.classStatement), criterion: text(finding.criterion),
     reviewerBlocking, blocking, demoted: reviewerBlocking && !blocking, hasFailureScenario: Boolean(text(finding.failureScenario)?.trim()) });
 }
@@ -97,6 +100,52 @@ async function readResult(core, ref) {
   try { input = await core.store.json(result.input) ?? {}; } catch { /* lost input: no round fields */ }
   try { receipt = await core.store.json(result.receipt) ?? {}; } catch { /* lost receipt: no evaluator identity */ }
   return { result, input, receipt };
+}
+
+// Follow-up status (issue #148, spec AC9 and amendment 1): the current status
+// of each record on its finding rows (every retained report of that finding
+// ID) and on one follow-up row. Only rows whose stored content differs are
+// emitted (a decision, a fix, a reopening), keeping the stored observation
+// time otherwise. A record that stopped being a follow-up (its latest report
+// blocked) is withdrawn: its row loses `followUp` and records outcome
+// WITHDRAWN, and its finding rows lose `followUp`.
+async function followUpRows(core, events, { base, source, workflow, latestBody, storedIds, pending }) {
+  const { records } = await followUpRecords(core, events);
+  const status = new Map(records.filter(record => record.origin.kind === 'review').map(record => [record.origin.findingId, record.status]));
+  const observedAt = events.at(-1).recordedAt, rows = [];
+  // `next(existing)` returns the row's intended body; emitted only on a change.
+  const update = (id, next) => {
+    const existing = latestBody.get(id);
+    const before = existing ? observation(JSON.parse(existing.body)) : null;
+    const after = next(before);
+    if (!after) return;
+    const kept = observation(before ? { ...after, observedAt: before.observedAt } : after);
+    if (before && JSON.stringify(kept) === JSON.stringify(before)) return;
+    rows.push(observation({ ...after, observedAt }));
+  };
+  const withoutFollowUp = row => { const { followUp, ...rest } = row; return rest; };
+  for (const event of events) if (event.type === 'JOB_FINISHED') for (const ref of event.payload.results ?? []) {
+    let result;
+    try { result = await core.store.json(ref); } catch { continue; }
+    if (result?.gate !== 'review') continue;
+    for (const finding of result.findings ?? []) {
+      const id = `${source}:${ref.hash}:finding:${finding.id}`;
+      // A row projected in this pass gets the field before it is written.
+      if (pending.has(id)) { if (status.has(finding.id)) pending.get(id).followUp = status.get(finding.id); continue; }
+      update(id, before => before && (status.has(finding.id) ? { ...before, followUp: status.get(finding.id) } : before.followUp !== undefined ? withoutFollowUp(before) : null));
+    }
+  }
+  const prefix = `${source}:${workflow}:follow-up:`, current = new Set();
+  for (const record of records) {
+    const id = `${prefix}${record.id}`;
+    current.add(id);
+    update(id, before => ({ ...(before ? withoutFollowUp(before) : {}), ...base, id, observedAt, kind: 'follow-up', check: 'follow-up', followUp: record.status,
+      severity: record.finding.severity === 'critical' ? 'high' : record.finding.severity, reason: record.reason, outcome: undefined,
+      ...defined({ findingId: record.finding.findingId, reference: record.origin.result, reviewScope: text(record.origin.reviewScope),
+        round: Number.isSafeInteger(record.origin.round) ? record.origin.round : undefined, classId: text(record.finding.classId) }) }));
+  }
+  for (const id of storedIds(prefix)) if (!current.has(id)) update(id, before => before && before.outcome !== 'WITHDRAWN' ? { ...withoutFollowUp(before), outcome: 'WITHDRAWN' } : null);
+  return rows;
 }
 
 // Derived, replaceable reporting memory. Failure never changes workflow authority.
@@ -141,7 +190,7 @@ export async function projectWorkflow(core, store = new MetricsStore()) {
         ...Object.fromEntries(Object.keys(DIAL_FIELDS).map(dial => [dial, DIAL_FIELDS[dial].includes(dials[dial]) ? dials[dial] : null])) };
       if (event.type === 'OBSERVATION') observations.push(observation(noted(common, value)));
       else if (event.type === 'STARTED') {
-        observations.push(observation({ ...common, check: event.type }));
+        observations.push(observation({ ...common, check: event.type, ...(value.followUps === 1 ? { followUpTracking: true } : {}) }));
         // Each start dial with its provenance (explicit choice or built-in default).
         for (const dial of Object.keys(DIAL_FIELDS)) if (value.dials?.[dial]) observations.push(observation({ ...common, id: `${common.id}:dial:${dial}`, check: 'DIAL_INITIAL',
           ...defined({ dial, dialValue: text(reportingDial(dial, value.dials[dial].value)), dialSource: text(value.dials[dial].source), actor: text(value.dials[dial].actor), authorityKind: text(value.dials[dial].authority?.kind) }) }));
@@ -158,13 +207,23 @@ export async function projectWorkflow(core, store = new MetricsStore()) {
           const evaluated = receipt.evaluator ? attemptMeasures(receipt) : {};
           observations.push(observation({ ...row, ...evaluated, ...rounds, ...(result.gate === 'review' ? reviewerFields(result) : {}) }));
           for (const finding of result.findings ?? []) observations.push(observation({ ...row, ...rounds, id: `${row.id}:finding:${finding.id}`, kind: 'finding', findingId: finding.id,
-            ...findingFields(finding, input.roundPolicy) }));
+            ...findingFields(finding, input.roundPolicy, input.sweepRecords) }));
           for (const disposition of result.dispositions ?? []) observations.push(observation({ ...row, id: `${row.id}:disposition:${disposition.id}`, kind: 'disposition', findingId: disposition.id, outcome: disposition.status }));
           // Per-rule verdict normalization and rejection counts (issue #141).
           // Only the rule identifier and count are projected, never the text.
           const rules = new Map();
           for (const item of Array.isArray(result.normalized) ? result.normalized : []) if (text(item?.rule)) rules.set(item.rule, (rules.get(item.rule) ?? 0) + 1);
           for (const [rule, count] of rules) observations.push(observation({ ...row, id: `${row.id}:normalization:${rule}`, kind: 'event', check: 'verdict-normalization', rule, count }));
+          // Dependency-scan quota record (design "Quota"): Snyk tests consumed (0 when
+          // reused) and private targets, as counts only. No manifests or findings text.
+          const scan = result.gate === 'dependency-scan' ? result.dependencyScan : null;
+          if (scan && Number.isSafeInteger(scan.testsConsumed)) {
+            const targets = Array.isArray(scan.targets) ? scan.targets : [];
+            const strategy = scan.applicability ? 'not-applicable' : scan.reusedFrom ? 'reused' : 'fresh';
+            observations.push(observation({ ...row, id: `${row.id}:dependency-scan:tests`, kind: 'event', check: 'dependency-scan-tests', strategy, count: scan.testsConsumed }));
+            observations.push(observation({ ...row, id: `${row.id}:dependency-scan:targets`, kind: 'event', check: 'dependency-scan-targets', strategy, count: targets.length }));
+            observations.push(observation({ ...row, id: `${row.id}:dependency-scan:private`, kind: 'event', check: 'dependency-scan-private-targets', strategy, count: targets.filter(item => item?.isPrivate === true).length }));
+          }
           if (text(result.rejectionRule)) observations.push(observation({ ...row, id: `${row.id}:rejection:${result.rejectionRule}`, kind: 'event', check: 'verdict-rejection', rule: result.rejectionRule, count: 1 }));
         }
       } else if (event.type === 'BOUNDARY_REVIEWED') {
@@ -210,6 +269,9 @@ export async function projectWorkflow(core, store = new MetricsStore()) {
       return JSON.stringify(merged) === JSON.stringify(observation(JSON.parse(existing.body))) ? [] : [merged];
     });
     observations.splice(0, firstNew ?? observations.length, ...kept);
+    const storedIds = prefix => db.prepare('SELECT id FROM reporting_latest WHERE id LIKE ? ESCAPE ?').all(`${prefix.replace(/[\\%_]/gu, '\\$&')}%`, '\\').map(row => row.id);
+    if (events[0]?.payload?.followUps === 1) observations.push(...await followUpRows(core, events, { base, source, workflow, latestBody, storedIds,
+      pending: new Map(observations.filter(row => row.kind === 'finding').map(row => [row.id, row])) }));
     const body = { ...base, home: core.store.home, sequence: events.length, projection: PROJECTION_VERSION, projectId, featureId: await store.identity(core.context.featureId) };
     store.transaction(db, () => {
       const current = db.prepare('SELECT body FROM reporting_workflows WHERE id=?').get(workflow);

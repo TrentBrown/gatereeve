@@ -34,7 +34,7 @@ async function reusedCoverageWithUnavailableReviewer(t, rigor, { unavailable = '
   pairedAdapters(f, { unavailable });
   await f.request('review.execute', { consumed: reused.event.payload.results }, 'review');
   await f.request('gate.execute', { gates: ['context'] }, 'context');
-  await f.request('gate.execute', { gates: ['packet'] }, 'packet');
+  await f.request('gate.execute', { gates: ['dependency-scan'] }, 'packet-dependency-scan'); await f.request('gate.execute', { gates: ['packet'] }, 'packet');
   return f;
 }
 
