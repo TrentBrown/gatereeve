@@ -324,7 +324,7 @@ test('a contract-6 run is neither projected nor converted; its resumption projec
   const { executeCurrentRequest } = await import('../../plugin-src/shared/resources/protocol/current/adapter.js');
   const { DatabaseSync } = await import('node:sqlite');
   await writeFile(join(f.root, '.agentic-workflow.json'), JSON.stringify({ schemaVersion: 1, featureId: 'feature', repositories: { app: { path: 'app', integrationBranch: 'main' } } }));
-  const directory = join(f.home, '.gatereeve-current');
+  const directory = f.core.store.area;
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const legacyPath = join(directory, 'workflow.sqlite');
   const legacy = new DatabaseSync(legacyPath);

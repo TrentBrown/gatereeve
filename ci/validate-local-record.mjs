@@ -5,12 +5,14 @@ import { basename, resolve, relative, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CurrentCore } from '../plugin-src/shared/resources/protocol/current/core.js';
 
-export async function validateLocalRecord(featureHome, workspaceRoot = process.cwd()) {
+// The run store lives outside the checkout (issue #173) and is found from the
+// workspace's repositories; it is resolved read-only, so CI never creates one.
+export async function validateLocalRecord(featureHome, workspaceRoot = process.cwd(), { repositories = [] } = {}) {
   const root = await realpath(workspaceRoot);
   const home = resolve(root, featureHome);
   const local = relative(root, home);
   if (isAbsolute(local) || !/^docs\/issues\/[^/]+$/u.test(local)) throw new Error('Expected a canonical feature home in this workspace');
-  const core = await CurrentCore.at({ workspaceRoot: root, featureHome: home, featureId: basename(home), repositories: [] });
+  const core = await CurrentCore.at({ workspaceRoot: root, featureHome: home, featureId: basename(home), repositories }, {}, { mode: 'read' });
   if (!await core.store.active()) return { mode: 'documents-only', journal: 'No tracked current run; historical passage is not replayed.' };
   const { state, events } = await core.state();
   return { mode: 'current-journal', runId: state.runId, events: events.length };

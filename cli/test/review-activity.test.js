@@ -14,7 +14,7 @@ import { providerPrompt } from '../../plugin-src/shared/resources/protocol/local
 import { readCurrent } from '../../plugin-src/shared/resources/protocol/current/adapter.js';
 
 const resultOf = async (f, event) => Promise.all(event.payload.outcomes.flatMap(row => row.results ?? []).map(async ref => ({ ref, result: await f.core.store.json(ref) })));
-const objectsOf = async f => readdir(join(f.home, '.gatereeve-current/objects'));
+const objectsOf = async f => readdir(join(f.core.store.area, 'objects'));
 const reviewJob = configuration => ({ gates: ['review'], configuration: { ...configuration, reasoningEffort: 'high' } });
 
 test('R3/R4: a paired round retains each attempt\'s activity and rebuilds from the run store alone', async t => {
@@ -37,11 +37,12 @@ test('R3/R4: a paired round retains each attempt\'s activity and rebuilds from t
     const objects = await objectsOf(f);
     for (const name of ['prompt', 'instructions', 'input', 'schema', 'events']) assert.ok(objects.includes(activity[name].hash.slice(7)), `${name} is in objects/`);
   }
-  // Remove everything except the database and objects/: progress files and
-  // reviewer views are gone, and the reviews still rebuild.
-  await rm(join(f.home, PROGRESS), { recursive: true, force: true });
-  for (const name of await readdir(join(f.home, '.gatereeve-current'))) {
-    if (name !== 'objects' && !name.startsWith('workflow.sqlite')) await rm(join(f.home, '.gatereeve-current', name), { recursive: true, force: true });
+  // Remove everything except the database and objects/ (and the store's own
+  // origin record, issue #173): progress files and reviewer views are gone,
+  // and the reviews still rebuild.
+  await rm(join(f.core.store.area, PROGRESS), { recursive: true, force: true });
+  for (const name of await readdir(f.core.store.area)) {
+    if (name !== 'objects' && name !== 'origin.json' && !name.startsWith('workflow.sqlite')) await rm(join(f.core.store.area, name), { recursive: true, force: true });
   }
   for (const { ref, result } of results) {
     const rebuilt = await reconstructReview(f.core.store, ref);
@@ -68,9 +69,9 @@ test('R4: reconstruction fails clearly for a missing or corrupt object and a rec
   const activity = await f.core.store.json(result.activity);
   const verification = (await f.core.state()).state.results[0];
   await assert.rejects(readCurrent(f.context, 'activity', verification.hash, f.core.runtime), /no retained activity/);
-  await rm(join(f.home, '.gatereeve-current/objects', activity.events.hash.slice(7)));
+  await rm(join(f.core.store.area, 'objects', activity.events.hash.slice(7)));
   await assert.rejects(reconstructReview(f.core.store, ref), new RegExp(`object events \\(${activity.events.hash}\\) is missing or fails its integrity check`));
-  await writeFile(join(f.home, '.gatereeve-current/objects', activity.prompt.hash.slice(7)), 'tampered');
+  await writeFile(join(f.core.store.area, 'objects', activity.prompt.hash.slice(7)), 'tampered');
   await assert.rejects(reconstructReview(f.core.store, ref), /object (prompt|events)/);
 });
 
@@ -86,8 +87,8 @@ test('R3: failed attempts after launch retain their activity; a pre-launch refus
     const rebuilt = await reconstructReview(f.core.store, ref);
     assert.equal(rebuilt.prompt, seen.prompts['claude-code'], mode);
     assert.equal(rebuilt.stream, seen.streams['claude-code'], mode);
-    const files = await progressFiles(f.home);
-    const trailer = (await readProgress(f.home, files.find(name => name.startsWith(event.payload.jobId)))).trim().split('\n').at(-1);
+    const files = await progressFiles(f.core.store.area);
+    const trailer = (await readProgress(f.core.store.area, files.find(name => name.startsWith(event.payload.jobId)))).trim().split('\n').at(-1);
     assert.deepEqual(JSON.parse(trailer).outcome, 'UNAVAILABLE', mode);
   }
   streamingAdapters(f, { mode: 'refused' });
@@ -107,8 +108,8 @@ test('R2/R5: progress streams while the reviewer runs, and never reaches a peer 
       const deadline = Date.now() + 5000;
       let text = '';
       while (Date.now() < deadline) {
-        const name = (await progressFiles(f.home)).find(item => item.endsWith(`.${provider}.jsonl`));
-        text = name ? await readProgress(f.home, name) : '';
+        const name = (await progressFiles(f.core.store.area)).find(item => item.endsWith(`.${provider}.jsonl`));
+        text = name ? await readProgress(f.core.store.area, name) : '';
         if (text.includes(seen.streams[provider])) break;
         await new Promise(done => setTimeout(done, 20));
       }
@@ -160,15 +161,15 @@ test('R2: the trailer starts its own line, and pruning removes only finished fil
   const f = await prepared(t, 'full');
   streamingAdapters(f, { trailingNewline: false });
   const { event } = await f.request('gate.execute', reviewJob({ provider: 'codex', model: 'fixture' }), 'no-newline');
-  const name = (await progressFiles(f.home)).find(item => item.startsWith(event.payload.jobId));
-  const lines = (await readProgress(f.home, name)).split('\n');
+  const name = (await progressFiles(f.core.store.area)).find(item => item.startsWith(event.payload.jobId));
+  const lines = (await readProgress(f.core.store.area, name)).split('\n');
   assert.equal(lines.at(-1), '', 'the file ends with a newline');
   const trailer = JSON.parse(lines.at(-2));
   assert.equal(trailer.event, 'end');
   assert.equal(JSON.parse(lines.at(-3)).event, 'exited');
   assert.ok(lines.at(-4).startsWith('{"type":"turn.completed"'), 'the unterminated stdout line is kept whole');
   // Pruning.
-  const directory = join(f.home, PROGRESS);
+  const directory = join(f.core.store.area, PROGRESS);
   const line = value => `${JSON.stringify({ type: PROGRESS_TYPE, ...value })}\n`;
   const old = new Date(Date.now() - 25 * 3600 * 1000).toISOString(), recent = new Date().toISOString();
   await writeFile(join(directory, 'old.codex.jsonl'), line({ event: 'start', startedAt: old }) + line({ event: 'end', state: 'done', outcome: 'PASS', endedAt: old }));
@@ -176,7 +177,7 @@ test('R2: the trailer starts its own line, and pruning removes only finished fil
   await writeFile(join(directory, 'running.codex.jsonl'), line({ event: 'start', startedAt: old }) + '{"type":"thread.started"}\n');
   const ancient = new Date(Date.now() - 48 * 3600 * 1000);
   await utimes(join(directory, 'running.codex.jsonl'), ancient, ancient);
-  assert.deepEqual(await pruneProgress(f.home), ['old.codex.jsonl']);
+  assert.deepEqual(await pruneProgress(f.core.store.area), ['old.codex.jsonl']);
   assert.ok((await readdir(directory)).includes('running.codex.jsonl'));
   assert.ok((await readdir(directory)).includes('recent.codex.jsonl'));
 });
@@ -192,7 +193,7 @@ test('R3: planning reviews retain activity; a failed attempt is linked from the 
   assert.equal(rebuilt.prompt, seen.prompts['claude-code']);
   assert.equal(rebuilt.activity.stage, 'planning-review');
   assert.equal(rebuilt.digests.checked, true);
-  assert.ok((await progressFiles(f.home)).includes('plan-1.claude-code.jsonl'));
+  assert.ok((await progressFiles(f.core.store.area)).includes('plan-1.claude-code.jsonl'));
   // A malformed planning answer fails the operation as before, and the
   // attempt's activity is retained and linked.
   const failing = streamingAdapters(f, { mode: 'malformed' });
@@ -226,9 +227,9 @@ test('R6: the watch lists attempts from the journal and progress files with boun
   }
   // A journal job whose progress file is gone is shown, as progress unavailable.
   const [codexJob] = event.payload.outcomes.filter(row => row.provider === 'codex').map(row => row.jobId ?? null);
-  const files = await progressFiles(f.home);
+  const files = await progressFiles(f.core.store.area);
   const codexFile = files.find(name => name.endsWith('.codex.jsonl'));
-  await rm(join(f.home, PROGRESS, codexFile));
+  await rm(join(f.core.store.area, PROGRESS, codexFile));
   watched = await reviewProgress(f.core);
   const codexRow = watched.attempts.find(row => row.provider === 'codex');
   assert.equal(codexRow.state, 'progress unavailable');
@@ -237,7 +238,7 @@ test('R6: the watch lists attempts from the journal and progress files with boun
   // an incomplete final line and non-JSON lines change nothing.
   const header = JSON.stringify({ type: PROGRESS_TYPE, format: 'gatereeve.progress/1', event: 'start', jobId: 'plan-live', provider: 'claude-code', model: 'fixture', stage: 'planning-review', startedAt: new Date().toISOString() });
   const toolUse = JSON.stringify({ type: 'assistant', message: { id: 'm', content: [{ type: 'tool_use', name: 'Grep', input: { pattern: 'x'.repeat(300) } }] } });
-  await writeFile(join(f.home, PROGRESS, 'plan-live.claude-code.jsonl'), `${header}\nnot json\n${toolUse}\n{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","name":"Read","input":{"file_path":"a"}}`);
+  await writeFile(join(f.core.store.area, PROGRESS, 'plan-live.claude-code.jsonl'), `${header}\nnot json\n${toolUse}\n{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","name":"Read","input":{"file_path":"a"}}`);
   watched = await reviewProgress(f.core);
   assert.deepEqual(watched.attempts.map(row => row.job), ['plan-live']);
   const live = watched.attempts[0];
@@ -279,17 +280,17 @@ test('R6: progress summaries count unknown events and read Codex and Claude acti
 
 test('R6: an unknown progress directory entry and an empty store list nothing', async t => {
   const f = await prepared(t, 'full');
-  await mkdir(join(f.home, PROGRESS), { recursive: true });
-  await writeFile(join(f.home, PROGRESS, 'README'), 'not a progress file');
+  await mkdir(join(f.core.store.area, PROGRESS), { recursive: true });
+  await writeFile(join(f.core.store.area, PROGRESS, 'README'), 'not a progress file');
   const watched = await reviewProgress(f.core);
   assert.deepEqual(watched.attempts.filter(row => row.provider !== 'unknown'), []);
 });
 
-test('R9: the run folder ignores everything but its .gitignore, and an old .gitignore is upgraded on resume', async t => {
-  const { mkdtemp, realpath, readFile } = await import('node:fs/promises');
+test('R9 (#173): a run start writes nothing under the worktree run folder; the run data is in the external store', async t => {
+  const { mkdtemp, realpath, readdir } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { git } = await import('../../plugin-src/shared/resources/protocol/current/evidence.js');
-  const { executeCurrentRequest, RUN_FOLDER_IGNORE } = await import('../../plugin-src/shared/resources/protocol/current/adapter.js');
+  const { executeCurrentRequest } = await import('../../plugin-src/shared/resources/protocol/current/adapter.js');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gatereeve-ignore-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   await git(root, ['init', '-b', 'main']);
@@ -301,23 +302,16 @@ test('R9: the run folder ignores everything but its .gitignore, and an old .giti
   const run = async (operation, input) => {
     const result = await executeCurrentRequest({ operation, input, operationId: `${operation.replace(".", "-")}-${Date.now()}`, cwd: root }, runtime);
     assert.ok(result.ok, result.error?.message);
+    return result;
   };
-  const ignoreFile = join(root, 'docs/issues/feature-x/.gatereeve-current/.gitignore');
   await run('run.start', { runId: 'run-ignore', implementers: ['implementer'] });
-  const fresh = (await readFile(ignoreFile, 'utf8')).split('\n');
-  for (const line of RUN_FOLDER_IGNORE) assert.ok(fresh.includes(line), `fresh .gitignore has ${line}`);
-  // Retained objects, a key-like file and progress exist, yet only .gitignore is visible to git.
-  await mkdir(join(root, 'docs/issues/feature-x/.gatereeve-current/progress'), { recursive: true });
-  await writeFile(join(root, 'docs/issues/feature-x/.gatereeve-current/progress/x.codex.jsonl'), '{}\n');
-  await writeFile(join(root, 'docs/issues/feature-x/.gatereeve-current/runner-comparison.key'), 'k');
-  const visible = (await git(root, ['status', '--porcelain', '--untracked-files=all'])).split('\n').filter(line => line.includes('.gatereeve-current'));
-  assert.deepEqual(visible, ['?? docs/issues/feature-x/.gatereeve-current/.gitignore']);
-  // A run folder written before this change keeps its line and gains the two.
-  await writeFile(ignoreFile, '/workflow.sqlite*\n# local note\n');
-  await run('run.resume-current', { implementers: ['implementer'] });
-  assert.equal(await readFile(ignoreFile, 'utf8'), '/workflow.sqlite*\n# local note\n/*\n!/.gitignore\n');
-  await run('run.resume-current', { implementers: ['implementer'] });
-  assert.equal(await readFile(ignoreFile, 'utf8'), '/workflow.sqlite*\n# local note\n/*\n!/.gitignore\n', 'no duplicate lines');
+  const status = await run('status', {});
+  assert.equal(status.data.runStore.location, 'root');
+  assert.ok(!status.data.runStore.directory.startsWith(root), 'the run store is outside the checkout');
+  assert.ok((await readdir(status.data.runStore.directory)).includes('origin.json'));
+  await assert.rejects(readdir(join(root, 'docs/issues/feature-x/.gatereeve-current')), { code: 'ENOENT' });
+  const visible = (await git(root, ['status', '--porcelain', '--untracked-files=all'])).split('\n').filter(Boolean);
+  assert.deepEqual(visible, [], 'the worktree has nothing new for git');
 });
 
 test('R4: reconstruction keeps a non-JSON line as unparsed and a final JSON line without a newline as an event', async t => {
@@ -336,7 +330,7 @@ test('R2/R6: a planning review refused before launch ends its progress file and 
   streamingAdapters(f, { mode: 'refused' });
   f.core.runtime.evaluator = f.core.runtime.evaluators['claude-code'];
   await assert.rejects(f.request('planning.review', { artifact: 'spec', configuration: { provider: 'claude-code', model: 'fixture' } }, 'plan-refused'), /could not start/);
-  const text = await readProgress(f.home, 'plan-refused.claude-code.jsonl');
+  const text = await readProgress(f.core.store.area, 'plan-refused.claude-code.jsonl');
   assert.equal(JSON.parse(text.trim().split('\n').at(-1)).event, 'end');
   const watched = await reviewProgress(f.core, { job: 'plan-refused' });
   assert.equal(watched.attempts[0].state, 'done: UNAVAILABLE');
@@ -349,8 +343,8 @@ test('R6: a journal job whose header write failed is listed with its journal sta
   const f = await prepared(t, 'full');
   streamingAdapters(f);
   await f.request('review.execute', {}, 'round-1');
-  const name = (await progressFiles(f.home)).find(item => item.endsWith('.codex.jsonl'));
-  await writeFile(join(f.home, PROGRESS, name), '');
+  const name = (await progressFiles(f.core.store.area)).find(item => item.endsWith('.codex.jsonl'));
+  await writeFile(join(f.core.store.area, PROGRESS, name), '');
   const watched = await reviewProgress(f.core);
   assert.equal(watched.attempts.length, 2, 'both reviewers of the pair');
   const codex = watched.attempts.find(row => row.provider === 'codex');
@@ -363,10 +357,10 @@ test('R6: review.progress writes nothing', async t => {
   const f = await prepared(t, 'full');
   streamingAdapters(f);
   await f.request('review.execute', {}, 'round-1');
-  const before = JSON.stringify(await treeText(join(f.home, '.gatereeve-current')));
+  const before = JSON.stringify(await treeText(f.core.store.area));
   await reviewProgress(f.core);
   await readCurrent(f.context, 'events', null, f.core.runtime);
-  assert.equal(JSON.stringify(await treeText(join(f.home, '.gatereeve-current'))), before);
+  assert.equal(JSON.stringify(await treeText(f.core.store.area)), before);
 });
 
 test('R6: gatereeve review watch prints one snapshot, or redraws every 2 seconds until every attempt is final', async () => {

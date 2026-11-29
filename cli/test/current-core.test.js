@@ -12,7 +12,7 @@ import { git, contentIdentity } from '../../plugin-src/shared/resources/protocol
 import { selection, pairedAdapters } from './helpers/paired-review-fixture.js';
 
 const test = isolatedTests(import.meta.url);
-const corruptFirst = f => database(f.home,true,db=>db.prepare("UPDATE events SET body='{}' WHERE run_id='run-one' AND sequence=1").run());
+const corruptFirst = f => database(f.area,true,db=>db.prepare("UPDATE events SET body='{}' WHERE run_id='run-one' AND sequence=1").run());
 const human = { kind: 'human-confirmed', instruction: 'Approve the named scope.', context: 'test user conversation' };
 async function fixture(t, { nested = true, optionalGates = [] } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gatereeve-current-')));
@@ -37,10 +37,15 @@ async function fixture(t, { nested = true, optionalGates = [] } = {}) {
   await writeFile(join(home, 'decisions.md'), '# Decisions\nNo changes.\n');
   await writeFile(join(home, 'events.jsonl'), 'old journal preserved verbatim\n');
   const context = { featureId: 'feature', featureHome: home, workspaceRoot: root, repositories: [{ alias: 'app', path: repo, featureBaseSha: head }] };
-  const core = await CurrentCore.at(context);
-  const request = (operation, input = {}, operationId) => core.execute({ operation, input, operationId });
+  // `reopen` resolves the run store again, as a new operation does; a test that
+  // removes the store needs it, because a missing store is never re-created by
+  // a write (issue #173).
+  const holder = { core: await CurrentCore.at(context) };
+  const request = (operation, input = {}, operationId) => holder.core.execute({ operation, input, operationId });
   await request('run.start', { runId: 'run-one', implementers: ['implementer-one'], optionalGates }, 'start-one');
-  return { root, repo, home, head, context, core, request };
+  return { root, repo, home, head, context, request,
+    get core() { return holder.core; }, set core(value) { holder.core = value; }, get area() { return holder.core.store.area; },
+    async reopen() { holder.core = await CurrentCore.at(context); return holder.core; } };
 }
 async function authorize(f) {
   const design = await f.core.store.capture('design.md');
@@ -98,7 +103,7 @@ test('repeat operations return original passage; conflicting reuse and concurren
 
 test('interrupted startup reconciles durable run before activating it', async t => {
   const f = await fixture(t);
-  await database(f.home,true,db=>db.prepare("DELETE FROM metadata WHERE key='active'").run());
+  await database(f.area,true,db=>db.prepare("DELETE FROM metadata WHERE key='active'").run());
   await f.request('run.start', {runId:'run-one',implementers:['implementer-one'],optionalGates:[]}, 'start-one');
   assert.equal((await f.request('status')).runId,'run-one');
   assert.deepEqual((await f.core.store.events('run-one')).map(event=>event.type),['STARTED']);
@@ -111,7 +116,7 @@ test('traversal, symlinks, corrupted retained bytes and source injection fail', 
   await symlink(join(f.root, 'outside'), join(f.home, 'link'));
   await assert.rejects(f.core.store.capture('link'), /Symlink/);
   const ref = await f.core.store.capture('design.md');
-  await writeFile(join(f.home, '.gatereeve-current/objects', ref.hash.slice(7)), 'altered');
+  await writeFile(join(f.area, 'objects', ref.hash.slice(7)), 'altered');
   await assert.rejects(f.core.store.get(ref), /integrity/);
   await assert.rejects(f.core.store.capture('design.md'), /corrupt/);
 });
@@ -131,8 +136,11 @@ test('quality exceptions retain facts and never authorize merge or waive integri
 
 test('foreign active feature identity and damaged journal cannot be used', async t => {
   const f = await fixture(t);
-  const other = await CurrentCore.at({ ...f.context, featureId: 'other' });
-  await assert.rejects(other.execute({ operation: 'status' }), /feature identity/);
+  // The store key includes the feature ID (issue #173), so a context naming
+  // another feature resolves its own store and never sees this run.
+  const other = await CurrentCore.at({ ...f.context, featureId: 'other' }, {}, { mode: 'read' });
+  assert.notEqual(other.store.area, f.area);
+  await assert.rejects(other.execute({ operation: 'status' }), /No current run/);
   await corruptFirst(f);
   await assert.rejects(f.request('status'), /integrity|Conflicting retained journal copies/);
 });
@@ -279,7 +287,7 @@ test('current adapter resolves canonical parent records and gives actionable old
   assert.equal(status.ok, true); assert.equal(status.data.mode, 'governed'); assert.equal(status.data.current.runId, 'run-one');
   const wrong = await executeCurrentRequest({ operation: 'status', cwd: f.repo, featureHome: f.root });
   assert.equal(wrong.ok, false);
-  await rm(join(f.home, `.gatereeve-current/${DATABASE_NAME}`));
+  await rm(join(f.area, `${DATABASE_NAME}`));
   const old = await executeCurrentRequest({ operation: 'status', cwd: f.repo });
   assert.equal(old.ok, true); assert.equal(old.data.mode, 'current-entry');
   assert.match(old.data.blockers[0].message, /not replayed/);
@@ -356,7 +364,7 @@ test('all gates, actual external integration and completion work without evidenc
   const failure = (await f.core.state()).state.validationFailures[0];
   const failedRefs = [failure.proof, failure.documents['spec.md']];
   for (const ref of failedRefs) for (const corrupt of [false, true]) {
-    const path = join(f.home, '.gatereeve-current/objects', ref.hash.slice(7));
+    const path = join(f.area, 'objects', ref.hash.slice(7));
     const bytes = await f.core.store.get(ref);
     if (corrupt) await writeFile(path, 'corrupt failed-validation evidence'); else await rm(path);
     const blocked = await f.request('milestone.check', { name: 'completion' });
@@ -377,7 +385,7 @@ test('all gates, actual external integration and completion work without evidenc
   await writeFile(join(f.home, 'spec.md'), validSpec);
   await f.request('spec.validate', {}, 'corrected-after-retention');
   const later = (await f.core.state()).state.validationFailures.at(-1);
-  const laterPath = join(f.home, '.gatereeve-current/objects', later.proof.hash.slice(7));
+  const laterPath = join(f.area, 'objects', later.proof.hash.slice(7));
   const laterBytes = await f.core.store.get(later.proof); await rm(laterPath);
   assert.equal((await f.request('milestone.check', { name: 'completion' })).outcomes.find(item => item.id === 'retention').satisfied, false);
   await writeFile(laterPath, laterBytes);
@@ -390,7 +398,7 @@ test('all gates, actual external integration and completion work without evidenc
   await assert.rejects(f.request('milestone.pass', { name: 'acceptance' }), /blocked|phase/);
   const result = await f.core.store.json((await f.core.state()).state.results[0]);
   const runner = await f.core.store.json(result.artifacts[0]);
-  await rm(join(f.home, '.gatereeve-current/objects', runner.receipts[0].stdout.hash.slice(7)));
+  await rm(join(f.area, 'objects', runner.receipts[0].stdout.hash.slice(7)));
   assert.equal((await f.request('milestone.check', { name: 'completion' })).allowed, false);
 });
 
@@ -410,7 +418,8 @@ test('amendment can authorize implementation once while retaining old and new re
 
 test('resume uses observed approvals, preserves old files and reconciles repeated entry', async t => {
   const f = await fixture(t);
-  await rm(join(f.home, '.gatereeve-current'), { recursive: true });
+  await rm(f.area, { recursive: true });
+  await f.reopen();
   const commitments = await f.core.commitments();
   const base = { authority: human, reason: 'Observed earlier approval', consequences: 'Proceed within approved scope' };
   const input = { runId: 'resumed', implementers: ['implementer-one'], planning: {
@@ -584,7 +593,7 @@ test('development branch direction is rejected and cannot be waived', async () =
 
 test('status remains read-only and task-breakdown edits preserve implementation authority', async t => {
   const f = await fixture(t); await authorize(f); await candidate(f);
-  const objects = join(f.home, '.gatereeve-current/objects');
+  const objects = join(f.area, 'objects');
   const before = (await readdir(objects)).sort();
   await writeFile(join(f.home, 'plan.md'), 'unapproved edit');
   const state = await f.request('status');
@@ -711,7 +720,7 @@ test('current resume preserves damaged SQLite events and starts without inherite
   await f.request('run.resume-current',{runId:'replacement',implementers:['implementer-one']},'replacement');
   assert.equal((await f.request('status')).phase,'DESIGNING');
   assert.equal((await f.core.check('implementation')).allowed,false);
-  assert.equal(await database(f.home,false,db=>db.prepare("SELECT body FROM events WHERE run_id='run-one' AND sequence=1").get().body),'{}');
+  assert.equal(await database(f.area,false,db=>db.prepare("SELECT body FROM events WHERE run_id='run-one' AND sequence=1").get().body),'{}');
 });
 
 test('incidental host environment preserves proof while declared additions invalidate runner evidence', async t => {
@@ -829,7 +838,7 @@ test('fresh proof recovers historical artifact loss without fabricating lost byt
   const old = await f.core.store.json(first.event.payload.results[0]);
   const receipt = await f.core.store.json(old.artifacts[0]);
   const lost = receipt.receipts[0].stdout;
-  await rm(join(f.home, '.gatereeve-current/objects', lost.hash.slice(7)));
+  await rm(join(f.area, 'objects', lost.hash.slice(7)));
   const refreshed = await f.request('gate.execute', input, 'fresh-observation');
   assert.notEqual(refreshed.reused, true);
   const state = (await f.core.state()).state;
@@ -839,7 +848,7 @@ test('fresh proof recovers historical artifact loss without fabricating lost byt
   assert.equal((await f.core.check('acceptance')).allowed, true);
   assert.ok((await f.request('status')).historyGaps.some(item => item.resultHash === first.event.payload.results[0].hash));
   // Even a lost historical root does not prevent a fresh execution.
-  await rm(join(f.home, '.gatereeve-current/objects', first.event.payload.results[0].hash.slice(7)));
+  await rm(join(f.area, 'objects', first.event.payload.results[0].hash.slice(7)));
   const another = await f.request('gate.execute', input, 'after-root-loss');
   assert.equal((await f.core.store.json((another.event?.payload.results ?? another.results)[0])).outcome, 'PASS');
 });
@@ -860,7 +869,7 @@ test('fresh assessment uses available historical findings as context when origin
   const first = await f.request('gate.execute', input, 'lost-review-original');
   const old = await f.core.store.json(first.event.payload.results[0]);
   const lost = old.artifacts[1];
-  await rm(join(f.home, '.gatereeve-current/objects', lost.hash.slice(7)));
+  await rm(join(f.area, 'objects', lost.hash.slice(7)));
   fakeEvaluator(f, { dispositions: [{ id: 'finding-1', status: 'resolved', evidence: 'Fresh inspection of current source proves correction; missing old output is not assumed passing.' }] });
   const fresh = await f.request('gate.execute', input, 'lost-review-refresh');
   const state = (await f.core.state()).state;
@@ -883,7 +892,7 @@ for (const loss of ['root', 'output']) test(`a missing newer failure ${loss} can
   const failedRef = failed.event.payload.results[0];
   assert.equal((await f.core.store.json(failedRef)).outcome, 'FAIL');
   const lost = loss === 'root' ? failedRef : (await f.core.store.json(failedRef)).artifacts[1];
-  await rm(join(f.home, '.gatereeve-current/objects', lost.hash.slice(7)));
+  await rm(join(f.area, 'objects', lost.hash.slice(7)));
   const state = (await f.core.state()).state, source = await f.core.store.json(state.candidate);
   await assert.rejects(f.core.currentResult(passed.event.payload.results[0], source, state), /loss requires fresh proof/);
   const blocked = await f.core.check('acceptance');
@@ -979,7 +988,7 @@ test('implementation rejects lost retained human decision documents', async t =>
   const f = await fixture(t); await authorize(f);
   const interview = await f.core.store.capture('interview.md');
   assert.equal((await f.core.check('implementation')).allowed, true);
-  await rm(join(f.home, '.gatereeve-current/objects', interview.hash.slice(7)));
+  await rm(join(f.area, 'objects', interview.hash.slice(7)));
   const check = await f.core.check('implementation');
   assert.equal(check.allowed, false);
   assert.match(check.missing.join(';'), /Retained decision closure/);
@@ -1115,9 +1124,10 @@ test('CI validates a retained current journal and accepts optional untracked evi
   const f = await fixture(t);
   const { validateLocalRecord } = await import('../../ci/validate-local-record.mjs');
   const before = await readFile(join(f.home, 'events.jsonl'));
-  assert.equal((await validateLocalRecord(f.home, f.root)).mode, 'current-journal');
-  await rm(join(f.home, `.gatereeve-current/${DATABASE_NAME}`));
-  assert.equal((await validateLocalRecord(f.home, f.root)).mode, 'documents-only');
+  const options = { repositories: f.context.repositories };
+  assert.equal((await validateLocalRecord(f.home, f.root, options)).mode, 'current-journal');
+  await rm(join(f.area, `${DATABASE_NAME}`));
+  assert.equal((await validateLocalRecord(f.home, f.root, options)).mode, 'documents-only');
   assert.deepEqual(await readFile(join(f.home, 'events.jsonl')), before);
   await assert.rejects(validateLocalRecord(f.repo, f.root), /canonical feature home/);
 });
@@ -1549,7 +1559,7 @@ test('lost failed-spec evidence stays visible after correction and blocks retent
   const spec = await readFile(join(f.home, 'spec.md')); await writeFile(join(f.home, 'spec.md'), '# Invalid\n');
   await assert.rejects(f.request('spec.validate', {}, 'bad-spec'), /validation failed/);
   const failure = (await f.core.state()).state.validationFailures[0]; const bytes = await f.core.store.get(failure.proof);
-  await rm(join(f.home, '.gatereeve-current/objects', failure.proof.hash.slice(7)));
+  await rm(join(f.area, 'objects', failure.proof.hash.slice(7)));
   await writeFile(join(f.home, 'spec.md'), spec); await f.request('spec.validate', {}, 'good-spec');
   const commitments = await f.core.commitments(); await f.request('human.decide', { kind: 'authorize-implementation', subject: commitments.subject, authority: human, reason: 'Implement', consequences: 'Current scope' }, 'implement');
   await candidate(f);
@@ -1725,7 +1735,7 @@ for (const assessment of ['unavailable-finding', 'failed-criterion']) test(`curr
 test('transaction rollback preserves pause and original failures across replacement threads', async t => {
   const f=await fixture(t);await authorize(f);await candidate(f);
   await f.request('run.pause',{authority:human},'stop');
-  await assert.rejects(database(f.home,true,db=>{db.exec('DELETE FROM events');throw new Error('interrupted');}),/interrupted/);
+  await assert.rejects(database(f.area,true,db=>{db.exec('DELETE FROM events');throw new Error('interrupted');}),/interrupted/);
   const other=await CurrentCore.at(f.context);
   assert.equal((await other.state()).state.paused,true);
   assert.equal((await other.check('acceptance')).allowed,false);
@@ -1826,8 +1836,8 @@ test('READY/cache conflict remains intact and blocks reconciliation',async t=>{
  fakeEvaluator(f,{blocking:true});const save=f.core.store.saveJob.bind(f.core.store);let saved;
  f.core.store.saveJob=async(id,value)=>{saved={id,value};await save(id,value);throw new Error('after cache crash')};
  await assert.rejects(f.request('gate.execute',raceReviewInput(1),'conflict-ready'),/after cache crash/);f.core.store.saveJob=save;
- const corrupt=JSON.stringify({...saved.value,results:[]});await database(f.home,true,db=>db.prepare('UPDATE jobs SET body=? WHERE id=?').run(corrupt,saved.id));
- await assert.rejects(f.request('candidate.ready',{},'reject-conflict'),/conflicts with its durable outcome/);assert.equal(await database(f.home,false,db=>db.prepare('SELECT body FROM jobs WHERE id=?').get(saved.id).body),corrupt);
+ const corrupt=JSON.stringify({...saved.value,results:[]});await database(f.area,true,db=>db.prepare('UPDATE jobs SET body=? WHERE id=?').run(corrupt,saved.id));
+ await assert.rejects(f.request('candidate.ready',{},'reject-conflict'),/conflicts with its durable outcome/);assert.equal(await database(f.area,false,db=>db.prepare('SELECT body FROM jobs WHERE id=?').get(saved.id).body),corrupt);
  assert.equal((await f.core.state()).state.jobs[saved.id].finished,false);
 });
 test('READY retries journal contention without rerunning provider or erasing pause',async t=>{
@@ -1843,7 +1853,7 @@ test('fresh PASS after failed-receipt loss must recover current authority',async
  const f = await fixture(t); await authorize(f); await candidate(f);
  fakeEvaluator(f,{blocking:true});const failed=await f.request('gate.execute',raceReviewInput(1),'prior-failure');
  const report=await f.core.store.json(failed.event.payload.results[0]);
- const {rm}=await import('node:fs/promises');await rm(join(f.home,'.gatereeve-current/objects',report.receipt.hash.slice(7)));
+ const {rm}=await import('node:fs/promises');await rm(join(f.area, 'objects',report.receipt.hash.slice(7)));
  fakeEvaluator(f,{dispositions:[{id:'finding-1',status:'resolved',evidence:'Fresh full reassessment with historical evidence loss disclosed'}]});
  const fresh=await f.request('gate.execute',raceReviewInput(2),'fresh-after-loss');
  assert.equal((await f.core.store.json(fresh.event.payload.results[0])).outcome,'PASS');
@@ -2039,8 +2049,8 @@ test('source admission rejects configured subdirectories and accepts linked work
 for (const shape of ['current-field', 'renamed-field', 'invalid-current-field']) for (const copies of ['primary', 'witness', 'matching', 'conflicting']) test(`public resume preserves unsupported ${copies} activation records with ${shape}`, async t => {
   const f = await fixture(t); await authorize(f);
   await writeFile(join(f.root, '.agentic-workflow.json'), JSON.stringify({ schemaVersion: 1, featureId: 'feature', repositories: { app: { path: 'app', integrationBranch: 'main', featureBaseSha: f.head } } }));
-  await rm(join(f.home,`.gatereeve-current/${DATABASE_NAME}`));
-  const primary = join(f.home, '.gatereeve-current/active.json'), witness = join(f.home, '.gatereeve-current/active-witness.json');
+  await rm(join(f.area, `${DATABASE_NAME}`));
+  const primary = join(f.area, 'active.json'), witness = join(f.area, 'active-witness.json');
   const bytes = JSON.stringify({ contract: 'unsupported/v0', ...(shape === 'current-field' ? { runId: 'run-one' } : shape === 'renamed-field' ? { activeRun: 'legacy-run' } : { runId: { legacy: 'different schema' } }) });
   await writeFile(primary, bytes); await writeFile(witness, copies === 'conflicting' ? bytes+' ' : bytes);
   if (copies === 'primary') await rm(witness);
@@ -2222,17 +2232,17 @@ test('retained session-contaminated proof becomes context only and never exports
 for (const current of [false, true]) test(`activation successor schema validation applies only to current contract ${current}`, async t => {
   const f = await fixture(t); await authorize(f);
   const previous = await f.core.store.activationHead();
-  await rm(join(f.home,`.gatereeve-current/${DATABASE_NAME}`));
-  await writeFile(join(f.home,'.gatereeve-current/active.json'),previous.bytes);
+  await rm(join(f.area, `${DATABASE_NAME}`));
+  await writeFile(join(f.area, 'active.json'),previous.bytes);
   const bytes = JSON.stringify({ contract: current ? 'gatereeve/current/5' : 'unsupported/v9', runId: 'unknown-shape', ancestor: 'opaque' });
   for (const dir of ['activations', 'activation-witnesses']) {
-    await mkdir(join(f.home, '.gatereeve-current', dir), { recursive: true });
-    await writeFile(join(f.home, '.gatereeve-current', dir, previous.hash.slice(7)+'.json'), bytes);
+    await mkdir(join(f.area, dir), { recursive: true });
+    await writeFile(join(f.area, dir, previous.hash.slice(7)+'.json'), bytes);
   }
   {
     await f.request('run.resume-current', { runId: 'replacement', implementers: ['implementer-one'] }, 'successor-resume');
     assert.equal((await f.request('status')).phase, 'DESIGNING');
-    assert.equal(await readFile(join(f.home, '.gatereeve-current/activations', previous.hash.slice(7)+'.json'), 'utf8'), bytes);
+    assert.equal(await readFile(join(f.area, 'activations', previous.hash.slice(7)+'.json'), 'utf8'), bytes);
     assert.equal((await f.core.check('implementation')).allowed, false);
   }
 });
@@ -2361,7 +2371,7 @@ for (const mismatch of ['scope', 'branch', 'target', 'repository', 'missing-root
   if (mismatch.startsWith('missing-')) {
     const { state } = await f.core.state();
     const selected = await f.core.store.json(state.candidate);
-    if (mismatch === 'missing-root') await rm(join(f.home, '.gatereeve-current/objects', state.candidate.hash.slice(7)));
+    if (mismatch === 'missing-root') await rm(join(f.area, 'objects', state.candidate.hash.slice(7)));
     else { const oid = selected.repositories[0].files[0].oid; await rm(join(f.repo, '.git/objects', oid.slice(0, 2), oid.slice(2))); }
   }
   const status = (await f.request('status')).standingAuthorizations[0];
@@ -2611,7 +2621,7 @@ test('Whiteboard waiver requires retained non-behavioral basis or explicit polic
   await f.request('human.decide', { ...input, waiverBasis: { classification: 'NON_BEHAVIORAL', evidence } }, 'whiteboard-basis');
   let outcome = (await f.request('milestone.check', { name: 'acceptance' })).outcomes.find(row => row.id === 'whiteboard');
   assert.equal(outcome.outcome, 'UNAVAILABLE'); assert.equal(outcome.satisfied, true);
-  await rm(join(f.home, '.gatereeve-current/objects', evidence.hash.slice(7)));
+  await rm(join(f.area, 'objects', evidence.hash.slice(7)));
   const missingBasis = await f.request('milestone.check', { name: 'acceptance' });
   assert.equal(missingBasis.allowed, false);
   assert.equal(missingBasis.outcomes.find(row => row.id === 'whiteboard').satisfied, false);
@@ -2645,13 +2655,13 @@ test('milestone admission rejects unjournaled drift during qualification and bef
   for (const timing of ['during', 'after']) for (const kind of ['source', 'head', 'design', 'spec', 'environment', 'retained-proof', 'retained-job']) {
     const state = (await f.core.state()).state, ref = state.results[0];
     const result = await f.core.store.json(ref), receipt = await f.core.store.json(result.receipt);
-    const file = kind === 'retained-proof' ? join(f.home, '.gatereeve-current/objects', ref.hash.slice(7))
-      : kind === 'retained-job' ? join(f.home, '.gatereeve-current/jobs', `${receipt.jobId}.json`)
+    const file = kind === 'retained-proof' ? join(f.area, 'objects', ref.hash.slice(7))
+      : kind === 'retained-job' ? join(f.area, 'jobs', `${receipt.jobId}.json`)
       : ['design', 'spec'].includes(kind) ? join(f.home, `${kind}.md`) : join(f.repo, 'app.js');
-    const bytes = kind==='retained-job' ? await database(f.home,false,db=>db.prepare('SELECT body FROM jobs WHERE id=?').get(receipt.jobId).body) : await readFile(file), previous = process.env.GATEREEVE_ADMISSION_HOST_MODE;
+    const bytes = kind==='retained-job' ? await database(f.area,false,db=>db.prepare('SELECT body FROM jobs WHERE id=?').get(receipt.jobId).body) : await readFile(file), previous = process.env.GATEREEVE_ADMISSION_HOST_MODE;
     const change = async () => {
       if (kind === 'environment') process.env.GATEREEVE_ADMISSION_HOST_MODE = 'changed-after-proof';
-      else if (kind==='retained-job') await database(f.home,true,db=>db.prepare('UPDATE jobs SET body=NULL WHERE id=?').run(receipt.jobId));
+      else if (kind==='retained-job') await database(f.area,true,db=>db.prepare('UPDATE jobs SET body=NULL WHERE id=?').run(receipt.jobId));
       else if (kind.startsWith('retained-')) await rm(file);
       else {
         await writeFile(file, Buffer.concat([bytes, Buffer.from('\n// changed during admission\n')]));
@@ -2664,7 +2674,7 @@ test('milestone admission rejects unjournaled drift during qualification and bef
       assert.equal(during ?? after, null, `${timing} ${kind} mutation ran`);
       assert.equal((await f.core.state()).state.eventCount, state.eventCount, `${timing} ${kind} cannot record passage`);
     } finally {
-      if (kind === 'head') await git(f.repo, ['reset', '--hard', f.head]); else if(kind==='retained-job') await database(f.home,true,db=>db.prepare('UPDATE jobs SET body=? WHERE id=?').run(bytes,receipt.jobId)); else await writeFile(file, bytes);
+      if (kind === 'head') await git(f.repo, ['reset', '--hard', f.head]); else if(kind==='retained-job') await database(f.area,true,db=>db.prepare('UPDATE jobs SET body=? WHERE id=?').run(bytes,receipt.jobId)); else await writeFile(file, bytes);
       if (previous === undefined) delete process.env.GATEREEVE_ADMISSION_HOST_MODE; else process.env.GATEREEVE_ADMISSION_HOST_MODE = previous;
       during = null; after = null;
     }
@@ -2795,7 +2805,8 @@ test('a resumption with observed approvals grandfathers its unchanged spec', asy
   // A fresh start through run.resume-current has nothing to resume, so its spec is held to the rules.
   const h = await fixture(t);
   await writeFile(join(h.home, 'spec.md'), UNMODELED);
-  await rm(join(h.home, '.gatereeve-current'), { recursive: true });
+  await rm(h.area, { recursive: true });
+  await h.reopen();
   const fresh = await h.core.commitments();
   await assert.rejects(h.request('run.resume-current', { runId: 'fresh-start', implementers: ['implementer-one'], planning: {
     design: { ...base, subject: fresh.docs['design.md'].hash }, implementation: { ...base, subject: fresh.subject } } }, 'resume-fresh'), /validation failed/);

@@ -180,23 +180,24 @@ export async function excludeConfiguration(root, runtime = {}) {
 // Whether run.resume-current would start a fresh run here: no current run and
 // no retained activation (of this or an earlier contract) to resume. Reading
 // creates nothing, so a stale feature home is never created by the check.
-export async function startsFreshRun(home, root) {
+// The run store is resolved from the context, read-only (issue #173).
+export async function startsFreshRun(context, runtime = {}) {
   let store;
-  try { store = await CurrentStore.at(home, root); }
+  try { store = await CurrentStore.forContext(context, { mode: 'read', runtime }); }
   catch (error) { if (error.code === 'ENOENT') return true; throw error; }
   return !(await store.activationHead());
 }
-async function activeRun(home, root) {
+async function activeRun(context, runtime) {
   let store;
-  try { store = await CurrentStore.at(home, root); }
+  try { store = await CurrentStore.forContext(context, { mode: 'read', runtime }); }
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
   return store.active();
 }
 // A run start (run.start, or run.resume-current starting a fresh run) needs the
 // target feature home free; workspace.configure needs the existing run there (it
 // records the write in that run's journal).
-async function requireRunState(operation, home, root) {
-  const active = await activeRun(home, root);
+async function requireRunState(operation, context, runtime) {
+  const active = await activeRun(context, runtime);
   if (operation !== 'workspace.configure') requireThat(!active, 'Current run already exists; use run.resume-current');
   else requireThat(active, 'No current run for this feature. run.start writes the workspace configuration when it starts a run; workspace.configure is for an existing run without one.');
 }
@@ -254,12 +255,12 @@ export async function prepareWorkspace(context, value, runtime = {}, { operation
     const configured = extra => ({ context, record: { status: 'configured', operation, configPath: context.configPath, featureId: context.featureId, branch: branch || null, ...extra } });
     if (match) {
       requireThat(!instruction.kind, `The workspace configuration already names feature ${context.featureId} for ${branch}; no workspace instruction is needed`);
-      if (operation === 'workspace.configure') await requireRunState(operation, context.featureHome, context.workspaceRoot);
+      if (operation === 'workspace.configure') await requireRunState(operation, context, runtime);
       return configured({ match });
     }
     if (instruction.kind === 'confirm') {
       requireThat(instruction.feature === context.featureId, `confirmFeature must name the configured feature ${context.featureId}; to work on another feature, replace the configuration`);
-      if (operation === 'workspace.configure') await requireRunState(operation, context.featureHome, context.workspaceRoot);
+      if (operation === 'workspace.configure') await requireRunState(operation, context, runtime);
       return configured({ match: 'human-confirmed', authority: instruction.authority });
     }
     if (instruction.kind !== 'replace') throw mismatch(context, branch, operation);
@@ -270,14 +271,14 @@ export async function prepareWorkspace(context, value, runtime = {}, { operation
     requireThat(!fixedHome || resolve(fixedHome) === home, 'Replacing the workspace configuration moves the feature home; run the operation again through the adapter or CLI');
     const observed = await observeDelivery(root, branch, runtime);
     requireThat(observed.ok, `The workspace configuration was not replaced: ${observed.reason}`, { observed });
-    await requireRunState(operation, home, root);
+    await requireRunState(operation, { ...context, featureId: branch, featureHome: home, workspaceRoot: root, repositories: [repository], repository }, runtime);
     const bytes = await readFile(context.configPath);
     return written(context, branch, observed, operation, run, { featureId: context.featureId, bytes, authority: instruction.authority });
   }
   // Git fallback: no configuration anywhere above this repository.
   requireThat(!instruction.kind, 'There is no workspace configuration to confirm or replace here');
   const branch = context.featureId;
-  await requireRunState(operation, context.featureHome, context.workspaceRoot);
+  await requireRunState(operation, context, runtime);
   const unconfigured = reason => ({ context, record: { status: 'unconfigured', operation, featureId: branch, branch, reason } });
   if (!createAllowed) return unconfigured('delegation at run start needs a configuration that already names a protected release branch');
   const observed = await observeDelivery(root, branch, runtime);

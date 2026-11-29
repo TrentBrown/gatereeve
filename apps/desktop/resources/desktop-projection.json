@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:7a80c951e5e5a02da9118f0780a7361dba4df8916df9a79f87a290bce9ae50c5",
+  "protocolHash": "sha256:7cf230c07e4135373f34cd1c0df4a3948e1d3d9e71e9053d8ce93f1d1528bd9d",
   "contract": "gatereeve/current/8",
   "contractSha256": "80fd9d80d357dd5f422c7fa3168f08a80fe1e80aa5bb5739413bb561bf63c342",
   "files": [
@@ -27,8 +27,8 @@
     },
     {
       "path": "current/adapter.js",
-      "size": 19495,
-      "sha256": "20e32878e8d72684f921af640d8fc056c407a0c54b0b387871f7f739bd63773f"
+      "size": 19235,
+      "sha256": "cf941865ab1902c457e3d6795aa618fbaca8518a7425abca70fd31ac894cb348"
     },
     {
       "path": "current/authorization.js",
@@ -62,8 +62,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 119955,
-      "sha256": "9f2ae3c33e6397a6826f0fed26b1c1977d425ba9b5fd2628913621f9b3972f90"
+      "size": 120414,
+      "sha256": "d186ef4dca84a7c9aa760c6b2adf20350e806f87f984aa7016dc791a7ee003cb"
     },
     {
       "path": "current/coverage.js",
@@ -117,8 +117,8 @@
     },
     {
       "path": "current/follow-ups.js",
-      "size": 35010,
-      "sha256": "c6de31a61608318366f7f2102d4fdcc8848aa3982688ede12bc96325af043c3e"
+      "size": 35145,
+      "sha256": "8e3ae6fc1d5a2be6dee7c60a0603664015b13047c091458c5bc45e8c44fd1b48"
     },
     {
       "path": "current/generated-inputs.js",
@@ -157,8 +157,8 @@
     },
     {
       "path": "current/pre-tool-use.js",
-      "size": 10000,
-      "sha256": "7d811e2b141572bb41d206f026dc3dd94d2e0286e895ea4227047ee0571a1eaf"
+      "size": 10058,
+      "sha256": "b3472bfa07b088d5e7bf10ccfb33669894c04d1e74cfb9d5dc8ae09da5a25469"
     },
     {
       "path": "current/publication.js",
@@ -167,8 +167,8 @@
     },
     {
       "path": "current/review-activity.js",
-      "size": 22412,
-      "sha256": "22936f8b81a5da98d444ca2b3eda835ff676883c1576b1159a8e262e26b67d5e"
+      "size": 22524,
+      "sha256": "56807be189376bd198c0dc4a4f345b25541ee3571ac6bd6264a41815d83b01c7"
     },
     {
       "path": "current/review-findings.js",
@@ -196,9 +196,14 @@
       "sha256": "ca022f5cad478f0b0d8cb1a4ba41f84ef706059d81d1ec2122a1a72583aba186"
     },
     {
+      "path": "current/run-store.js",
+      "size": 4485,
+      "sha256": "ee0c606225497a7a243c8a3592bc10769b9ed2d3e37e23ce774fdeead9a0bb56"
+    },
+    {
       "path": "current/runner-profile.js",
-      "size": 3995,
-      "sha256": "9e2ac44ecd348ea3b6f3b202c915909d73987f8f4509383e773c19c5bd674d73"
+      "size": 4082,
+      "sha256": "8e987fb6603c4ef5651fa1b382f4a7f423d71ca695fc5d0e72210b006ad4c1a0"
     },
     {
       "path": "current/source-retention.js",
@@ -217,8 +222,8 @@
     },
     {
       "path": "current/store.js",
-      "size": 17183,
-      "sha256": "13ab4bba8d63fe6b0befae5b0b07aa68b1da54abdfda1d05fa3ac4a84e352df4"
+      "size": 18478,
+      "sha256": "1e4e087325a264eb0ac4a007ee548fc29360dddf5860cbfe57e3e992ab940c3a"
     },
     {
       "path": "current/sweep-records.js",
@@ -242,13 +247,13 @@
     },
     {
       "path": "current/workflow-database.js",
-      "size": 7713,
-      "sha256": "31f384f92fcea12c0cde0b884674995ab4846e3598ac3c5a6000e4b53f3525be"
+      "size": 8885,
+      "sha256": "72b91442395d80b4c754cbfa028c90d283df4e3c5e48d1a8719d80d1e45007f8"
     },
     {
       "path": "current/workspace.js",
-      "size": 20010,
-      "sha256": "74b5426c54f18aa3bf8859ab05b101af478587cfae1b3127373c0fe670829a92"
+      "size": 20208,
+      "sha256": "b634cec2b1787b74e6aeba7ac2309aa86a60992633c3c5faf9eb631e84d8883e"
     },
     {
       "path": "DEFINITION-OF-DONE.md",

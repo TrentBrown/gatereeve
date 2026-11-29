@@ -139,8 +139,8 @@ test('nothing is left behind when run start cannot proceed, and delegation at st
   assert.equal(await exists(join(f.root, CONFIG)), false);
   // A failure after the write (here an unreadable local ignore file, which the
   // adapter checks after the configuration is written) removes the unrecorded file.
-  await rm(join(f.home, '.gatereeve-current/.gitignore'), { force: true }); // written by the refused delegated start, as before
-  await mkdir(join(f.home, '.gatereeve-current/.gitignore'));
+  await rm(join(f.core.store.area, '.gitignore'), { force: true }); // written by the refused delegated start, as before
+  await mkdir(join(f.core.store.area, '.gitignore'));
   const unsafe = await f.result('run.start', { runId: 'run-one', implementers: ['x'] }, 'unsafe');
   assert.equal(unsafe.ok, false); assert.match(unsafe.error.message, /unsupported type/u);
   assert.equal(f.host.api.length, 1);

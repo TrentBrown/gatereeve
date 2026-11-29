@@ -39,7 +39,7 @@ function snapshot() {
 const before = snapshot();
 const env = { ...process.env };
 // The suite must isolate itself; never pass the host roots through as private ones.
-for (const key of ['GATEREEVE_SCRATCH_ROOT', 'GATEREEVE_METRICS_DIR', 'GATEREEVE_TEST_ISOLATED']) delete env[key];
+for (const key of ['GATEREEVE_SCRATCH_ROOT', 'GATEREEVE_METRICS_DIR', 'GATEREEVE_RUN_STORE_ROOT', 'GATEREEVE_TEST_ISOLATED']) delete env[key];
 const code = await new Promise((resolveRun, reject) => {
   // Run from cli/ exactly as `npm test --prefix cli` does, so node --test
   // discovers the CLI suite and nothing else in the repository.

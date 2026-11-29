@@ -56,14 +56,13 @@ test('candidate rules: merged branch, merged or closed PR, complete GateReeve ru
   const db = new DatabaseSync(join(state, 'workflow.sqlite.current-8'));
   db.exec('CREATE TABLE events(run_id TEXT, sequence INTEGER, operation_id TEXT, body TEXT)');
   db.prepare('INSERT INTO events VALUES (?,?,?,?)').run('r', 1, 'o', JSON.stringify({ type: 'MILESTONE', payload: { name: 'completion' } })); db.close();
-  await writeFile(join(state, 'harvested.json'), JSON.stringify({ harvestedAt: new Date(Date.now() + 60000).toISOString() }));
   const old = await w.add('stale-one'); await commitAt(old, 'old work', OLD); await git(old, 'push', '-q', '-u', 'origin', 'stale-one');
   const active = await w.add('active-one'); await commitAt(active, 'fresh'); await git(active, 'push', '-q', '-u', 'origin', 'active-one');
   const plan = await planSweep({ repositories: [w.repo], cwd: w.base, tools: prs({ 'pr-merged': 'MERGED', 'pr-closed': 'CLOSED' }) });
   assert.deepEqual(byName(plan, 'pr-merged').reasons, ['pull request merged']);
   assert.deepEqual(byName(plan, 'pr-closed').reasons, ['pull request closed']);
   assert.deepEqual(byName(plan, 'run-done').reasons, ['GateReeve run complete']);
-  assert.deepEqual(byName(plan, 'run-done').matters, [], 'a current harvest marker means the workflow state is not listed');
+  assert.deepEqual(byName(plan, 'run-done').matters.map(item => item.kind), ['workflow-state-not-moved'], 'an old store is listed until it moves (issue #173)');
   assert.equal(byName(plan, 'stale-one').status, 'stale');
   assert.equal(byName(plan, 'active-one').status, 'active');
 });
@@ -101,22 +100,20 @@ test('the list names what might matter and leaves out exactly the regenerable se
   assert.ok(kinds.includes('modified:.gitignore'));
   assert.ok(kinds.includes('ignored:.env'));
   assert.ok(kinds.includes('ignored:local-cache/'));
-  assert.ok(kinds.includes('unharvested-workflow-state:docs/issues/f/.gatereeve-current/'));
+  assert.ok(kinds.includes('workflow-state-not-moved:docs/issues/f/.gatereeve-current/'));
   assert.ok(kinds.includes('commits-not-on-remote:1'));
   assert.ok(kinds.includes('branch-without-remote:messy'));
   assert.ok(!kinds.some(item => item.includes('node_modules')));
   await git(path, 'config', '--add', 'gatereeve.sweepRegenerable', 'local-cache');
-  const marker = join(path, 'docs/issues/f/.gatereeve-current/harvested.json');
-  await writeFile(marker, JSON.stringify({ harvestedAt: new Date(Date.now() + 60000).toISOString() }));
   plan = await planSweep({ repositories: [w.repo], cwd: w.base, tools: prs({ messy: 'CLOSED' }) });
   kinds = byName(plan, 'messy').matters.map(item => `${item.kind}:${item.path ?? ''}`);
   assert.ok(!kinds.includes('ignored:local-cache/'), 'a git-config extension joins the regenerable set');
-  assert.ok(!kinds.some(item => item.startsWith('unharvested')), 'a newer harvest marker clears the workflow state');
-  // A change after the harvest makes the state unharvested again.
-  const later = new Date(Date.now() + 120000);
-  await utimes(join(path, 'docs/issues/f/.gatereeve-current/workflow.sqlite.current-8'), later, later);
+  assert.ok(!kinds.some(item => item.includes('harvested')), 'the retired harvest marker is never read or named');
+  // Issue #173: once the old store has moved, only its tracked .gitignore is left, and nothing is listed.
+  await rm(join(path, 'docs/issues/f/.gatereeve-current/workflow.sqlite.current-8'));
+  await writeFile(join(path, 'docs/issues/f/.gatereeve-current/.gitignore'), '/*\n!/.gitignore\n');
   plan = await planSweep({ repositories: [w.repo], cwd: w.base, tools: prs({ messy: 'CLOSED' }) });
-  assert.ok(byName(plan, 'messy').matters.some(item => item.kind === 'unharvested-workflow-state'));
+  assert.ok(!byName(plan, 'messy').matters.some(item => item.kind === 'workflow-state-not-moved'), 'a .gitignore-only run folder is not listed');
 });
 
 test('apply removes only confirmed worktrees, prunes, deletes only merged local branches and never touches remotes', async t => {
@@ -176,17 +173,57 @@ test('a staged rename is listed by its new path and its original path is not mis
   assert.deepEqual(modified, ['new.txt']);
 });
 
-test('an unreadable part of workflow state is never covered by a harvest marker', { skip: process.getuid?.() === 0 }, async t => {
+test('R16: old stores (database, objects only, scratch only) and a moving folder are listed, and never removed in either mode', async t => {
   const w = await world(t);
-  const path = await w.add('unreadable');
-  const state = join(path, 'docs/issues/f/.gatereeve-current');
-  await mkdir(join(state, 'objects'), { recursive: true }); await writeFile(join(state, 'objects', 'a'), 'x');
-  await writeFile(join(state, 'harvested.json'), JSON.stringify({ harvestedAt: new Date(Date.now() + 60000).toISOString() }));
-  await chmod(join(state, 'objects'), 0o000);
-  let plan;
-  try { plan = await planSweep({ repositories: [w.repo], cwd: w.base, tools: prs({ unreadable: 'CLOSED' }) }); }
-  finally { await chmod(join(state, 'objects'), 0o700); }
-  assert.ok(byName(plan, 'unreadable').matters.some(item => item.kind === 'unharvested-workflow-state'));
+  const forms = { database: ['workflow.sqlite.current-8'], objects: ['objects/a'], scratch: ['runner-comparison.key'] };
+  const paths = {};
+  for (const [name, files] of Object.entries(forms)) {
+    paths[name] = await w.add(`old-${name}`);
+    for (const file of files) { await mkdir(join(paths[name], 'docs/issues/f/.gatereeve-current', file, '..'), { recursive: true }); await writeFile(join(paths[name], 'docs/issues/f/.gatereeve-current', file), 'x'); }
+  }
+  paths.moving = await w.add('old-moving');
+  await mkdir(join(paths.moving, 'docs/issues/f/.gatereeve-moving-abc'), { recursive: true }); await writeFile(join(paths.moving, 'docs/issues/f/.gatereeve-moving-abc/objects'), 'x');
+  const states = Object.fromEntries(Object.keys(paths).map(name => [`old-${name}`, 'CLOSED']));
+  const plan = await planSweep({ repositories: [w.repo], cwd: w.base, tools: prs(states) });
+  for (const name of Object.keys(paths)) assert.ok(byName(plan, `old-${name}`).matters.some(item => item.kind === 'workflow-state-not-moved'), `${name} is listed as not moved`);
+  // Interactive --apply, even after a "y", and --apply --yes both keep them.
+  for (const options of [{ apply: true, confirm: async () => true }, { apply: true, yes: true }]) {
+    const result = await sweep({ repositories: [w.repo], cwd: w.base, tools: prs(states), ...options });
+    for (const path of Object.values(paths)) {
+      assert.ok(await stat(path), `${path} is kept`);
+      assert.ok(result.declined.some(item => item.path === path && /workflow state not moved/u.test(item.reason)));
+    }
+  }
+});
+
+test('R16: completion is read from the run-store root and from an unmoved old store; a conflict is labelled', async t => {
+  const w = await world(t);
+  const { runStores } = await import('../src/storage.js');
+  const writeCompletion = path => {
+    const db = new DatabaseSync(path);
+    db.exec("CREATE TABLE events(run_id TEXT, sequence INTEGER, operation_id TEXT, body TEXT)");
+    db.prepare('INSERT INTO events VALUES (?,?,?,?)').run('r', 1, 'o', JSON.stringify({ type: 'MILESTONE', payload: { name: 'completion' } }));
+    db.close();
+  };
+  // Completion recorded in the root store of a worktree's feature (its branch).
+  const moved = await w.add('done-moved');
+  const identity = await runStores.storeIdentity({ featureId: 'done-moved', featureHome: join(moved, 'docs/issues/done-moved'), workspaceRoot: moved, repositories: [{ alias: 'r', path: moved, remote: 'origin' }] });
+  const store = runStores.storePath(runStores.runStoreRoot(), identity.storeKey);
+  await mkdir(store, { recursive: true }); writeCompletion(join(store, 'workflow.sqlite.current-8'));
+  // Completion recorded in an old in-worktree store that hasn't moved.
+  const old = await w.add('done-old');
+  await mkdir(join(old, 'docs/issues/done-old/.gatereeve-current'), { recursive: true });
+  writeCompletion(join(old, 'docs/issues/done-old/.gatereeve-current/workflow.sqlite.current-8'));
+  // An old store whose key the root already holds is a conflict.
+  const conflicted = await w.add('conflicted');
+  await mkdir(join(conflicted, 'docs/issues/conflicted/.gatereeve-current'), { recursive: true });
+  await writeFile(join(conflicted, 'docs/issues/conflicted/.gatereeve-current/workflow.sqlite.current-8'), 'db');
+  const other = await runStores.storeIdentity({ featureId: 'conflicted', featureHome: join(conflicted, 'docs/issues/conflicted'), workspaceRoot: conflicted, repositories: [{ alias: 'r', path: conflicted, remote: 'origin' }] });
+  await mkdir(runStores.storePath(runStores.runStoreRoot(), other.storeKey), { recursive: true });
+  const plan = await planSweep({ repositories: [w.repo], cwd: w.base, tools: prs({}) });
+  for (const name of ['done-moved', 'done-old']) assert.ok(byName(plan, name).reasons?.includes('GateReeve run complete'), `${name} completion is read`);
+  const conflict = byName(plan, 'conflicted').matters?.find(item => item.kind === 'workflow-state-not-moved') ?? null;
+  assert.equal(conflict?.conflict, true);
 });
 
 test('an open PR outside the all-states listing still protects its worktree; a full open listing is unknown', async t => {

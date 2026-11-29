@@ -162,7 +162,7 @@ export function createDesktopCoordinator({
     watcher?.close();
     watcher = await watcherFactory(featureHome, async () => {
       if (token === generation) await refresh('filesystem');
-    });
+    }, { storeDirectory: snapshot?.runStore?.directory ?? null });
     if (token !== generation) {
       watcher.close();
       watcher = null;

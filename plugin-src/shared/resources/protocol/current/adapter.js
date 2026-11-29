@@ -1,5 +1,5 @@
 import { observe } from '../../performance/observe.js';
-import { mkdir, lstat, appendFile } from 'node:fs/promises';
+import { mkdir, lstat } from 'node:fs/promises';
 import { join, resolve, relative, isAbsolute, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { resolveWorkflowContext } from '../context.js';
@@ -110,7 +110,7 @@ export async function currentSnapshot(context, options = {}, runtime = {}) {
   const entry = runtime.entryPoints ?? await resolveEntryPoints({ env: runtime.environment ?? process.env });
   const cwd = context.repository?.path ?? context.workspaceRoot;
   try {
-    core = await CurrentCore.at(context, runtime);
+    core = await CurrentCore.at(context, runtime, { mode: 'read' });
     if (await core.store.active()) data = await core.inspect();
     else reason = `Resume with the current protocol (run.resume-current; ${recoveryText(entry, ['run.resume-current'], { cwd, requests: { 'run.resume-current': { input: { implementers: ['<implementing-context>'] } } } })}). Existing documents and old journals remain intact; old events are not replayed.`;
   } catch (error) { reason = error.message; }
@@ -129,7 +129,11 @@ export async function currentSnapshot(context, options = {}, runtime = {}) {
     entryPoints: { adapter: entry.adapter, cli: entry.cli },
     workspace: await workspaceSummary(context, data, entry, cwd, runtime),
     phases: PHASES, obligations: data?.obligations ?? GATES.filter(item => !item.optional && !item.supplemental && !item.introduced),
-    milestones: data?.milestones ?? [], database: core ? await core.store.inspect() : null, artifacts, enforcement: ENFORCEMENT,
+    milestones: data?.milestones ?? [], database: core ? await core.store.inspect() : null,
+    // Where this feature's run store lives (issue #173).
+    runStore: core?.store.resolved ? { root: core.store.resolved.root, storeKey: core.store.resolved.storeKey, directory: core.store.resolved.directory,
+      location: core.store.resolved.location, conflict: core.store.resolved.conflict } : null,
+    artifacts, enforcement: ENFORCEMENT,
     events: { count: events.length, lastEventId: events.at(-1)?.hash ?? null },
     recentEvents: events.slice(-10), sources: options.sources ?? {},
     // Delegation scope, protection, hand-backs and delegated decisions, and the
@@ -144,7 +148,8 @@ export async function currentSnapshot(context, options = {}, runtime = {}) {
       ? [{ id: 'configure-workspace', label: 'Write the workspace configuration delivery needs (GitHub default branch as integration and release)', operation: 'workspace.configure', ...operationCommand(entry, 'workspace.configure', { cwd }) }] : [])],
   };
 }
-// The per-run `.gitignore`: nothing in the run folder but this file is committed.
+// The per-run `.gitignore` written before issue #173 (nothing in the old
+// in-worktree run folder but this file is committed). New runs write none.
 export const RUN_FOLDER_IGNORE = Object.freeze(['/*', '!/.gitignore']);
 export async function readCurrent(context, kind, id, runtime = {}) {
   if (kind === 'artifact') {
@@ -155,7 +160,7 @@ export async function readCurrent(context, kind, id, runtime = {}) {
   }
   if (kind === 'model') return { schemaVersion: 1, kind, id: CONTRACT, data: {
     phases: PHASES, obligations: GATES, graph: { mermaid: 'flowchart LR\n  Planning --> Authorization --> Implementation --> Acceptance --> Merge --> Completion' } } };
-  const core = await CurrentCore.at(context, runtime);
+  const core = await CurrentCore.at(context, runtime, { mode: 'read' });
   const { state, events } = await core.state();
   if (kind === 'events') return { schemaVersion: 1, kind, id: state.runId, data: { events } };
   if (kind === 'result') {
@@ -180,7 +185,7 @@ async function executeObservedRequest(request, runtime = {}) {
     // run.resume-current that would start a fresh run (nothing to resume in the
     // resolved feature home) is a run start and follows the same rules (NEW4);
     // genuine resumption of a current run or retained activation is unaffected.
-    const freshResume = operation === 'run.resume-current' && context.mode && await startsFreshRun(context.featureHome, context.workspaceRoot);
+    const freshResume = operation === 'run.resume-current' && context.mode && await startsFreshRun(context, runtime);
     if (operation === 'run.start' || freshResume) {
       validateStart(request.input ?? {});
       prepared = await prepareWorkspace(context, request.input?.workspace, runtime, { operation, createAllowed: request.input?.autonomy?.value !== 'delegated' });
@@ -194,9 +199,11 @@ async function executeObservedRequest(request, runtime = {}) {
     if (operation === 'review.progress') {
       const input = request.input ?? {};
       requireThat(input && typeof input === 'object' && Object.keys(input).every(key => key === 'job'), 'review.progress accepts only an optional job');
-      return successResult(operation, await reviewProgress(await CurrentCore.at(context, runtime), { job: input.job ?? null }));
+      return successResult(operation, await reviewProgress(await CurrentCore.at(context, runtime, { mode: 'read' }), { job: input.job ?? null }));
     }
-    const core = await CurrentCore.at(context, runtime);
+    // Writes resolve the store for writing: interrupted work is recovered and
+    // an old in-worktree store is moved first; a run start may create it.
+    const core = await CurrentCore.at(context, runtime, { mode: ['run.start', 'run.resume-current'].includes(operation) ? 'create' : 'write' });
     if (prepared) core[WORKSPACE_PREPARED] = prepared;
     let input = request.input ?? {};
     if (['run.start', 'run.resume-current'].includes(operation)) {
@@ -211,19 +218,8 @@ async function executeObservedRequest(request, runtime = {}) {
       }
       catch (error) { if (operation !== 'run.resume-current') throw error; active = null; }
       if (active && operation === 'run.start') throw new Error('Current run already exists; use run.resume-current');
-      // Explicit start/resume setup owns this narrow untracked-file policy.
-      // Existing runtime records are never edited or interpreted here.
-      const localStore = join(context.featureHome, '.gatereeve-current');
-      await mkdir(localStore, {recursive:true});
-      requireThat(!(await lstat(localStore)).isSymbolicLink(), 'Unsafe local workflow directory');
-      let ignored = '';
-      try { ignored = (await readSafe(context.featureHome, '.gatereeve-current/.gitignore')).toString(); }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
-      // The run folder is never committed (issue #147, amendment A1): it
-      // ignores everything except this file. An existing file is upgraded by
-      // appending the missing lines; its other lines are kept.
-      const missing = RUN_FOLDER_IGNORE.filter(line => !ignored.split('\n').includes(line));
-      if (missing.length) await appendFile(join(localStore,'.gitignore'), `${ignored && !ignored.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`, {mode:0o600});
+      // The run store lives outside the worktree (issue #173); nothing is
+      // written under the feature home's .gatereeve-current/ any more.
       input = { ...input, runId: input.runId ?? active?.runId ?? request.operationId ?? randomUUID() };
     }
     try { return successResult(operation, await core.execute({ ...request, input })); }

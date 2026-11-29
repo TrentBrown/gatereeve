@@ -1,3 +1,4 @@
+import { mkdtempSync } from 'node:fs';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,6 +6,10 @@ import { executePluginRequest } from '../../../plugin-src/shared/resources/proto
 import { git } from '../../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { CurrentCore } from '../../../plugin-src/shared/resources/protocol/current/core.js';
 import { resolveWorkflowContext } from '../../../plugin-src/shared/resources/protocol/context.js';
+
+// Desktop tests use this fixture without the CLI's private-scratch helper, so
+// make sure no fixture ever resolves the real per-user run-store root (#173).
+if (!process.env.GATEREEVE_RUN_STORE_ROOT) process.env.GATEREEVE_RUN_STORE_ROOT = join(mkdtempSync(join(tmpdir(), 'gatereeve-run-stores-')), 'run-stores');
 
 export async function currentFixture(t, { releaseBranch = null } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'gatereeve-current-surface-'));
