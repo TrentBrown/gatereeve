@@ -332,9 +332,9 @@ process.stdout.write(JSON.stringify({ ok, failed, kinds: [...kinds] }));`;
   });
   const results = await Promise.all([worker(w.repo, 'one'), worker(second, 'two')]);
   assert.deepEqual(results.map(row => row.ok), [20, 20]);
-  // Each failed attempt is a refused concurrent write (the sequence check, or
-  // SQLite's busy timeout under load); it records nothing, as the total shows.
-  for (const row of results) assert.ok(row.kinds.every(kind => ['concurrent update', 'database is locked'].includes(kind)), row.kinds.join(', '));
+  // Each failed attempt is refused by the event-sequence check ("Concurrent
+  // update") and records nothing, as the exact total shows.
+  for (const row of results) assert.deepEqual(row.kinds.filter(kind => kind !== 'concurrent update'), [], `only Concurrent update refusals (${row.kinds.join(', ')})`);
   const store = await CurrentStore.at(w.home, w.repo, w.store);
   const events = await store.events('shared');
   assert.equal(events.length, startCount + 40, 'exactly 40 new events');

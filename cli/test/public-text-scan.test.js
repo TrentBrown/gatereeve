@@ -65,3 +65,21 @@ test('R20 (review): a commit renaming a file into a run folder is reported by it
   await git('mv', 'data.sqlite', 'docs/issues/f/.gatereeve-current/workflow.sqlite.current-8'); await git('commit', '-q', '-m', 'move');
   assert.deepEqual((await runDataCommits(`${base}..HEAD`, { cwd: repo })).hits.map(hit => hit.path), ['docs/issues/f/.gatereeve-current/workflow.sqlite.current-8']);
 });
+
+test('R20 (review round 2): the local terms file, other projects by remote, and paths after ":" are checked', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'public-scan-home-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await mkdir(join(home, '.config/gatereeve'), { recursive: true });
+  await writeFile(join(home, '.config/gatereeve/public-text-terms'), '# linked machines\nbuild-vps\n');
+  const git = (cwd, ...args) => run('git', args, { cwd });
+  // A same-named folder whose remote is another project is still another project.
+  for (const [name, remote] of [['tool', 'https://github.com/other/tool.git'], ['tool-clone', 'https://github.com/me/tool.git']]) {
+    await mkdir(join(home, 'projects', name), { recursive: true }); await git(join(home, 'projects', name), 'init', '-q'); await git(join(home, 'projects', name), 'remote', 'add', 'origin', remote);
+  }
+  const own = join(home, 'projects', 'tool-clone');
+  const terms = await localTerms({ home, cwd: own });
+  assert.ok(terms.some(item => item.term === 'build-vps'), 'the local terms file is read');
+  assert.ok(terms.some(item => item.group === 'other project' && item.term === 'tool'), 'a folder with a different remote is another project');
+  assert.ok(!terms.some(item => item.term === 'tool-clone'), 'a clone of this repository is not');
+  assert.equal(pathHits('PATH=/usr/sbin:/opt/secret/bin').length, 2, 'a path after ":" is a hit');
+});

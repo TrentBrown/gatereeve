@@ -127,9 +127,9 @@ async function migrationKilled(t, { fault, crossDevice }) {
   assert.ok(!(await readdir(w.store)).some(name => name.startsWith('.pending-')), 'no staging file is published');
   assert.deepEqual(await tracked(w.repo), before);
 }
-for (const fault of ['migrate:intent', 'migrate:detached', 'write:origin.json', 'migrate:before-publish', 'migrate:after-publish'])
+for (const fault of ['migrate:intent', 'migrate:detached', 'write:.gitignore', 'write:origin.json', 'migrate:before-publish', 'migrate:after-publish'])
   test(`R7/R13: a same-device migration killed at ${fault} recovers to 1 complete store`, t => migrationKilled(t, { fault, crossDevice: false }));
-for (const fault of ['migrate:intent', 'migrate:detached', 'migrate:copied', 'migrate:verified', 'migrate:source-deleted', 'write:origin.json', 'migrate:before-publish', 'migrate:after-publish'])
+for (const fault of ['migrate:intent', 'migrate:detached', 'write:.gitignore', 'migrate:copied', 'migrate:verified', 'migrate:source-deleted', 'write:origin.json', 'migrate:before-publish', 'migrate:after-publish'])
   test(`R7/R13: a cross-device migration killed at ${fault} recovers to 1 complete store`, t => migrationKilled(t, { fault, crossDevice: true }));
 
 test('R7: a real cross-device migration copies empty directories and holds every database exclusively', async t => {
@@ -196,3 +196,42 @@ test('R13: a takeover is reported on standard error by default', async t => {
   const { stderr } = await run(process.execPath, ['--input-type=module', '-e', `import { withRootLock } from ${JSON.stringify(RUN_STORES)}; await withRootLock(${JSON.stringify(root)}, async () => {});`]);
   assert.match(stderr, /took over the run-store maintenance lock/u);
 });
+
+// ---------------------------------------------------------------- review round 2
+
+test('R1/R3: root creation killed before its publication rename leaves no root; the next run.start creates it whole', async t => {
+  const w = await world(t, { store: false });
+  await rm(w.legacy, { recursive: true });
+  await killedAt('root:before-publish', `await executeCurrentRequest({ operation: 'run.start', input: { runId: 'r1', implementers: ['x'] }, operationId: 'start-1', cwd: ${JSON.stringify(w.repo)} }, { entryPoints: { adapter: null, cli: null } });`, w.root);
+  assert.ok(!await exists(w.root), 'no root is published');
+  const result = await executeCurrentRequest({ operation: 'run.start', input: { runId: 'r1', implementers: ['x'] }, operationId: 'start-2', cwd: w.repo }, { entryPoints: { adapter: null, cli: null }, runStoreRoot: w.root });
+  assert.ok(result.ok, result.error?.message);
+  for (const name of ['owner.json', 'stores', 'receipts']) assert.ok(await exists(join(w.root, name)), `the root has ${name}`);
+});
+
+test('R13: lock acquisition killed before its publication rename leaves no lock; the next acquirer proceeds and cleans the staging', async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'run-store-acquire-')));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const root = join(base, 'run-stores'); await ensureRoot(root);
+  await killedAt('lock:before-publish', `await stores.withRootLock(${JSON.stringify(root)}, async () => {});`, root);
+  assert.ok(!await exists(join(root, LOCK)), 'no lock is published');
+  assert.equal((await readdir(root)).filter(name => name.startsWith(`${LOCK}.`)).length, 1, 'the killed acquirer left its staging folder');
+  const { withRootLock } = await import('../../plugin-src/shared/resources/storage/run-stores.js');
+  const started = Date.now();
+  let entered = false;
+  await withRootLock(root, async () => { entered = true; });
+  assert.ok(entered); assert.ok(Date.now() - started < 10_000);
+  assert.deepEqual((await readdir(root)).filter(name => name.startsWith(LOCK)), [], 'the dead staging folder is removed');
+});
+
+for (const crossDevice of [false, true]) {
+  test(`R7 (review): a top-level .pending- file already in the old store survives a ${crossDevice ? 'cross-device' : 'same-device'} migration`, async t => {
+    const root = crossDevice ? await crossDeviceRoot(t) : null;
+    if (crossDevice && !root) { t.skip('no cross-device directory pair on this host'); return; }
+    const w = await world(t, { root });
+    await writeFile(join(w.legacy, '.pending-left-by-old-work'), 'kept');
+    const result = await migrateFeature(w.context, { root: w.root });
+    assert.equal(result.outcome, crossDevice ? 'moved (copy)' : 'moved (rename)');
+    assert.equal(await readFile(join(w.store, '.pending-left-by-old-work'), 'utf8'), 'kept');
+  });
+}

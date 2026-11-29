@@ -209,8 +209,9 @@ test('R16: completion is read from the run-store root and from an unmoved old st
   // Completion recorded in the root store of a worktree's feature (its branch).
   const moved = await w.add('done-moved');
   const identity = await runStores.storeIdentity({ featureId: 'done-moved', featureHome: join(moved, 'docs/issues/done-moved'), workspaceRoot: moved, repositories: [{ alias: 'r', path: moved, remote: 'origin' }] });
-  const store = runStores.storePath(runStores.runStoreRoot(), identity.storeKey);
-  await mkdir(store, { recursive: true }); writeCompletion(join(store, 'workflow.sqlite.current-8'));
+  // A real store, with its origin record: the sweep opens stores through their identity checks.
+  const { directory: store } = await runStores.createStore(runStores.runStoreRoot(), identity);
+  writeCompletion(join(store, 'workflow.sqlite.current-8'));
   // Completion recorded in an old in-worktree store that hasn't moved.
   const old = await w.add('done-old');
   await mkdir(join(old, 'docs/issues/done-old/.gatereeve-current'), { recursive: true });
@@ -266,4 +267,34 @@ test('R16 (review): an earlier completed feature in the same checkout never mark
   db.prepare('INSERT INTO events VALUES (?,?,?,?)').run('r', 1, 'o', JSON.stringify({ type: 'MILESTONE', payload: { name: 'completion' } })); db.close();
   const plan = await planSweep({ repositories: [w.repo], cwd: w.base, tools: prs({}) });
   assert.equal(byName(plan, 'active-feature').status, 'active', 'the worktree is judged by its own feature only');
+});
+
+test('R16 (review round 2): a completed older-layout database never outweighs the active current one', async t => {
+  const w = await world(t);
+  const { runStores } = await import('../src/storage.js');
+  const path = await w.add('layered');
+  await commitAt(path, 'work'); await git(path, 'push', '-q', '-u', 'origin', 'layered');
+  const identity = await runStores.storeIdentity({ featureId: 'layered', featureHome: join(path, 'docs/issues/layered'), workspaceRoot: path, repositories: [{ alias: 'r', path, remote: 'origin' }] });
+  const { directory } = await runStores.createStore(runStores.runStoreRoot(), identity);
+  const events = (name, completed) => {
+    const db = new DatabaseSync(join(directory, name));
+    db.exec('CREATE TABLE events(run_id TEXT, sequence INTEGER, operation_id TEXT, body TEXT); CREATE TABLE metadata(key TEXT, value TEXT)');
+    db.prepare("INSERT INTO metadata VALUES ('active', ?)").run(JSON.stringify({ runId: 'r' }));
+    if (completed) db.prepare('INSERT INTO events VALUES (?,?,?,?)').run('r', 1, 'o', JSON.stringify({ type: 'MILESTONE', payload: { name: 'completion' } }));
+    db.close();
+  };
+  events('workflow.sqlite.current-7', true);
+  events('workflow.sqlite.current-8', false);
+  const plan = await planSweep({ repositories: [w.repo], cwd: w.base, tools: prs({}) });
+  assert.equal(byName(plan, 'layered').status, 'active');
+});
+
+test('R1/R16 (review round 2): an unsafe run-store root stops the sweep with its identity error', async t => {
+  const w = await world(t);
+  const { chmod } = await import('node:fs/promises');
+  const { runStores } = await import('../src/storage.js');
+  await runStores.ensureRoot(runStores.runStoreRoot());
+  await chmod(runStores.runStoreRoot(), 0o755);
+  t.after(() => chmod(runStores.runStoreRoot(), 0o700));
+  await assert.rejects(planSweep({ repositories: [w.repo], cwd: w.base, tools: prs({}) }), /group or other permissions/u);
 });

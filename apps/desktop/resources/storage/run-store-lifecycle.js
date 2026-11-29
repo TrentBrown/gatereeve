@@ -5,13 +5,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  faultPoint, RunStoreError, STORES, CURRENT_DATABASE, defaultUid, ensureRoot, inspectRoot, withRootLock, storePath, incomingPath, intentPath,
+  stagingPrefix, faultPoint, RunStoreError, STORES, CURRENT_DATABASE, defaultUid, ensureRoot, inspectRoot, withRootLock, storePath, incomingPath, intentPath,
   openStore, readOrigin, makeOrigin, writeOrigin, validateOrigin, storeFingerprint, databaseFingerprint, objectsFingerprint, objectNames,
   readReceipt, harvestState, receiptPath, fingerprintId, sameFingerprint, currentDatabase, storeKeyFor,
 } from './run-stores.js';
@@ -34,9 +34,9 @@ const DAY_MS = 86_400_000;
 async function info(path) { try { return await lstat(path); } catch (error) { if (absent(error)) return null; throw error; } }
 async function names(path) { try { return await readdir(path); } catch (error) { if (absent(error)) return []; throw error; } }
 async function writeAtomic(path, bytes, mode = 0o600) {
-  const pending = join(dirname(path), `.pending-${randomUUID()}`);
+  const pending = join(dirname(path), `${stagingPrefix(basename(path))}${randomUUID()}.pending`);
   const handle = await open(pending, 'wx', mode);
-  try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
+  try { await handle.writeFile(bytes); faultPoint(`write:${basename(path)}`); await handle.sync(); } finally { await handle.close(); }
   await rename(pending, path);
 }
 async function sha256File(path) {
@@ -80,7 +80,9 @@ export async function legacyState(featureHome, workspaceRoot) {
   assert(!stat.isSymbolicLink() && stat.isDirectory(), `Refusing an old run store that is not a real directory: ${directory}`, 'LEGACY_SYMLINK');
   const entries = await names(directory);
   await walk(directory);
-  return { present: true, hasData: entries.some(name => name !== '.gitignore'), directory, entries, moving };
+  // An interrupted .gitignore restore leaves its own staging file; it is not data.
+  const ignoreStaging = name => name.startsWith(stagingPrefix('.gitignore')) && name.endsWith('.pending');
+  return { present: true, hasData: entries.some(name => name !== '.gitignore' && !ignoreStaging(name)), directory, entries, moving };
 }
 
 // Open jobs recorded in an old database, judged by their owner process (D33).
@@ -151,6 +153,7 @@ async function restoreGitignore(intent) {
   const bytes = Buffer.from(intent.gitignore, 'base64');
   const directory = intent.stateFolder;
   await mkdir(directory, { recursive: true });
+  for (const name of await names(directory)) if (name.startsWith(stagingPrefix('.gitignore')) && name.endsWith('.pending')) await rm(join(directory, name), { force: true });
   const current = await readFile(join(directory, '.gitignore')).catch(() => null);
   if (!current || !current.equals(bytes)) await writeAtomic(join(directory, '.gitignore'), bytes, 0o644);
 }
@@ -164,8 +167,9 @@ async function publishMigration(root, intent, fs = filesystem) {
   let valid = false;
   try { valid = (await readOrigin(staging)).storeId === intent.origin.storeId; } catch { valid = false; }
   if (!valid) await writeOrigin(staging, intent.origin);
-  // An interrupted origin write leaves a top-level staging file; it is not store data.
-  for (const name of await names(staging)) if (name.startsWith('.pending-')) await rm(join(staging, name), { force: true });
+  // An interrupted origin write leaves its own staging file; it is not store
+  // data. Every other entry, a carried-over .pending- file included, is kept.
+  for (const name of await names(staging)) if (name.startsWith(stagingPrefix('origin.json')) && name.endsWith('.pending')) await rm(join(staging, name), { force: true });
   faultPoint('migrate:before-publish');
   await fs.rename(staging, storePath(root, intent.storeKey));
   faultPoint('migrate:after-publish');
@@ -343,7 +347,7 @@ export async function pendingWork(root, storeKey) {
 // ---------------------------------------------------------------- sweep
 
 const ALLOWED = [/^workflow\.sqlite\.current-(\d+)(?:-wal|-shm)?$/u, /^objects$/u, /^progress$/u, /^handoff$/u, /^runner-comparison\.key$/u,
-  /^runner-key-[a-f0-9]+\.pending$/u, /^origin\.json$/u, /^\.gitignore$/u, /^\.pending-.+$/u];
+  /^runner-key-[a-f0-9]+\.pending$/u, /^origin\.json$/u, /^\.gitignore$/u, /^\.pending-.+$/u, /^\.origin-.+\.pending$/u];
 
 async function newestMtime(path) {
   let newest = 0;
@@ -387,7 +391,11 @@ export async function describeStore(root, storeKey, { now = Date.now, database =
           await rm(join(snapshot, dbName + suffix), { force: true });
           await copyFile(join(directory, dbName + suffix), join(snapshot, dbName + suffix)).catch(error => { if (!absent(error)) throw error; });
         }
-        if (before === await stamp() || attempt >= 4) break;
+        if (before === await stamp()) break;
+        if (attempt >= 4) {
+          await rm(snapshot, { recursive: true, force: true });
+          return { ...row, state: 'busy', reasons: [`the store kept changing during the preview; preview it again`], removable: false };
+        }
         await delay(50);
       }
     }

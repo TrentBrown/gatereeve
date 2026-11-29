@@ -77,9 +77,11 @@ async function pullRequests(tools, repo) {
   } catch { return null; }
 }
 
+// The highest-numbered current-layout database decides (an older layout
+// carried over by a migration never does).
 async function databaseCompleted(dir) {
-  let names; try { names = await readdir(dir); } catch { return false; }
-  for (const name of names.filter(item => /^workflow\.sqlite\.current-\d+$/u.test(item))) {
+  let name; try { name = await runStores.currentDatabase(dir); } catch { return false; }
+  for (const _ of name ? [name] : []) {
     try {
       const db = new DatabaseSync(join(dir, name), { readOnly: true });
       try {
@@ -105,8 +107,10 @@ async function completedRun(path, root = runStores.runStoreRoot()) {
   try { context = await resolveWorkflowContext({ cwd: path }); } catch { return false; }
   if (await databaseCompleted(join(context.featureHome, '.gatereeve-current'))) return true;
   try {
-    const identity = await runStores.storeIdentity(context);
-    return await databaseCompleted(runStores.storePath(root, identity.storeKey));
+    // The store is opened through its identity checks (AC1, AC4), never read by path alone.
+    if (!await runStores.inspectRoot(root)) return false;
+    const store = await runStores.openStore(root, await runStores.storeIdentity(context));
+    return store ? await databaseCompleted(store.directory) : false;
   } catch { return false; }
 }
 
@@ -130,6 +134,7 @@ async function conflictsWithRoot(worktree, stateDir, root) {
   try {
     const resolved = await resolveWorkflowContext({ cwd: worktree });
     const identity = await runStores.storeIdentity({ featureId: feature, featureHome, workspaceRoot: resolved.workspaceRoot, repositories: resolved.repositories });
+    if (!await runStores.inspectRoot(root)) return false;
     return Boolean(await stat(runStores.storePath(root, identity.storeKey)).catch(() => null));
   } catch { return false; }
 }
@@ -207,6 +212,8 @@ export async function mattersList(tools, worktree, { root = runStores.runStoreRo
 }
 
 export async function planSweep({ repositories, root = join(homedir(), 'Code'), cwd = process.cwd(), now = Date.now(), tools = systemTools } = {}) {
+  // An unsafe run-store root (issue #173) stops the sweep with its identity error.
+  await runStores.inspectRoot(runStores.runStoreRoot());
   const repos = repositories?.length ? repositories.map(item => resolve(item)) : await discoverRepositories(root);
   const here = resolve(cwd);
   const results = [];

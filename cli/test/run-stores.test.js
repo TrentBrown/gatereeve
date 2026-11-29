@@ -111,10 +111,11 @@ test('R2: 8 URL forms of one repository give one key; path, local and multi form
     'ssh://git@github.com:22/TrentBrown/Example.git', 'git://github.com/TrentBrown/Example', 'ssh://github.com/TrentBrown/Example/', 'github.com:TrentBrown/Example.git',
     'git+ssh://git@github.com/trentbrown/example.git'];
   assert.deepEqual([...new Set(forms.map(url => normalizeRemote(url)))], ['github.com/trentbrown/example']);
-  assert.equal(normalizeRemote('file:///srv/git/Tools.git'), 'file/srv/git/Tools', 'a path key keeps its case');
-  assert.equal(normalizeRemote('/srv/git/tools.git'), 'file/srv/git/tools');
+  assert.equal(normalizeRemote('file:///srv/git/Tools.git'), 'file/srv/git/Tools.git', 'a path key is the absolute path, case and .git kept');
+  assert.equal(normalizeRemote('/srv/git/tools.git/'), 'file/srv/git/tools.git');
   assert.notEqual(normalizeRemote('/srv/git/App'), normalizeRemote('/srv/git/app'), 'paths differing only in case stay distinct');
   assert.equal(normalizeRemote('../tools', '/srv/work/app'), 'file/srv/work/tools');
+  assert.notEqual(normalizeRemote('/srv/git/tools'), normalizeRemote('/srv/git/tools.git'), 'a .git directory is a different path');
   assert.equal(storeKeyFor('github.com/example/project', 'tb-vector-feature'), sha256Hex('github.com/example/project/tb-vector-feature'));
   assert.equal(storeKeyFor('github.com/example/project', 'tb-vector-feature'), '3b5a1bf0870a4b9a9c2dca3c6b3b1b8604996254868856e3abcb48d282852c4d');
   const base = await scratch(t);

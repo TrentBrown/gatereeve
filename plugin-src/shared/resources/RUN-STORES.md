@@ -77,7 +77,9 @@ Names under `stores/` that start with `.` are never stores.
   `scp`-like, `ssh://`, `git://` and `http(s)://` URLs become `host/path`. User
   info and port are dropped, a trailing `/` and `.git` are removed, and the
   result is lowercased. For example, `github.com/trentbrown/gatereeve`.
-- **A local path or `file://` remote:** `file/<absolute path>`.
+- **A local path or `file://` remote:** `file` followed by the absolute path,
+  as it is (case and a `.git` suffix kept, only a trailing `/` dropped). For
+  example, `file/srv/git/tools.git`.
 - **No remote:** `local/<sha256 hex of the original checkout's real path>`.
 - **Several repositories:** `multi/` followed by each repository's key, sorted
   and joined with `+`.
@@ -168,8 +170,10 @@ The harvester writes `receipts/<storeKey>.json`:
     differs, or when it can't be parsed.
   - A harvest that finds no change leaves the receipt's bytes unchanged.
   - A harvest that writes no receipt leaves an older one in place.
-- GateReeve ignores `.tmp-*` names, ignores fields outside this schema, and
-  never writes a receipt.
+- GateReeve ignores `.tmp-*` names, ignores fields outside this schema (at
+  every level), and never writes a receipt. A receipt that lacks a schema
+  field (for example `harvesterVersion`, a table digest, or a run's integer
+  sequence) is `receipt unreadable`.
 - The harvester never writes anywhere else under the root, and never deletes a
   receipt it didn't just write.
 
@@ -201,7 +205,8 @@ A store is **removable** only when all of these hold:
 
 - its receipt is current;
 - its run is complete, or its last change is at least 30 days old;
-- it holds only the entries listed above, with 1 current-layout database;
+- it holds only the entries listed above (plus `.pending-*` and
+  `.origin-<id>.pending` staging files), with 1 current-layout database;
 - its database records 0 open jobs.
 
 A store's **last change** is the newest of:

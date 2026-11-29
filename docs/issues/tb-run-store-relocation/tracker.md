@@ -50,3 +50,7 @@ Append pull-request review boundary entries here.
   low). All 25 were fixed and claimed with sweep records. Fault tests now kill
   real processes at every creation, migration and removal point, with a real
   cross-device pair where the host has one.
+- 2026-11-29, paired boundary round 2: Codex FAIL (5 high, 3 medium, 3 low)
+  and Claude FAIL (1 medium, 2 low). All but 2 lows were fixed and claimed.
+  The lows not fixed: Codex F10 (no desktop refresh before the run-store root
+  first exists) and Codex F12 (a narrow takeover race between 2 waiters).

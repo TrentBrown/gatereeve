@@ -30,14 +30,17 @@ const URL_PATTERN = /\b(?!file:)[a-z][a-z0-9+.-]*:\/\/[^\s<>`'")\]]+/giu;
 const TRAILING = /[.,;:!?)\]}>'"`]+$/u;
 export function pathHits(text) {
   const hits = [];
-  const masked = text.replace(URL_PATTERN, match => ' '.repeat(match.length));
-  for (const match of masked.matchAll(/(?<![\w.~:/@\\-])\/[^\s/]+(?:\/[^\s]*)?/gu)) {
+  const FILE_URL = /\bfile:\/{0,3}[^\s)`'"<>]*/giu;
+  for (const match of text.matchAll(FILE_URL)) hits.push({ group: 'local path', match: match[0], index: match.index });
+  // Web URLs and file: URLs (already counted) are masked before the path scan.
+  const masked = text.replace(URL_PATTERN, match => ' '.repeat(match.length)).replace(FILE_URL, match => ' '.repeat(match.length));
+  // URLs are masked, so a path after ":" (a PATH list, host:/path) is a hit too.
+  for (const match of masked.matchAll(/(?<![\w.~/@\\-])\/[^\s/:]+(?:\/[^\s:]*)?/gu)) {
     const value = match[0].replace(TRAILING, '');
     if (value.split('/').filter(Boolean).length < 2) continue;
     if (ALLOWED_PATHS.some(path => value === path || value.startsWith(`${path}/`))) continue;
     hits.push({ group: 'local path', match: value, index: match.index });
   }
-  for (const match of masked.matchAll(/\bfile:\/{0,3}[^\s)`'"<>]*/giu)) hits.push({ group: 'local path', match: match[0], index: match.index });
   for (const match of masked.matchAll(/(?<![\w])~\/[^\s)`'"<>]+/gu)) {
     const value = match[0].replace(TRAILING, '');
     if (!DOCUMENTED_HOME_PATHS.some(path => value === path || value.startsWith(`${path}/`))) hits.push({ group: 'local path', match: value, index: match.index });
@@ -89,13 +92,23 @@ export async function localTerms({ extra = [], own = null, home = homedir(), cwd
     try {
       for (const entry of await readdir(join(home, folder), { withFileTypes: true })) {
         if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-        // Only this repository (or another clone of it) is not another project.
-        const sameRepository = entry.name.toLowerCase() === own.toLowerCase() || (ownRemote && await remoteOf(join(home, folder, entry.name)) === ownRemote);
+        // Only this repository (or another clone of it) is not another
+        // project: decided by remote, and by name only for a folder without one.
+        const remote = await remoteOf(join(home, folder, entry.name));
+        const sameRepository = remote ? remote === ownRemote : entry.name.toLowerCase() === own.toLowerCase();
         if (!sameRepository) terms.push({ group: 'other project', term: entry.name });
       }
     } catch { /* no such folder */ }
   }
   terms.push({ group: 'local path', term: home });
+  // Linked machines' names and other local terms: a local file, never published,
+  // one term per line (the host's linked-environment labels are kept there).
+  try {
+    for (const line of (await readFile(join(home, '.config', 'gatereeve', 'public-text-terms'), 'utf8')).split('\n')) {
+      const term = line.replace(/#.*$/u, '').trim();
+      if (term) terms.push({ group: 'named term', term });
+    }
+  } catch { /* no local terms file */ }
   for (const value of extra) terms.push({ group: 'named term', term: value });
   return terms.filter(item => item.term);
 }

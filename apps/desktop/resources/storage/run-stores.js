@@ -97,8 +97,11 @@ async function privateDirectory(path, uid, label, lstatImpl = lstat) {
   return info;
 }
 
+// Staging names are specific to the file written, so a recovery can remove an
+// abandoned one without touching other entries (`.origin-<id>.pending`).
+export const stagingPrefix = name => `.${name.replace(/\.[^.]*$/u, '')}-`;
 async function writeAtomic(path, text, mode = 0o600) {
-  const pending = join(dirname(path), `.pending-${randomUUID()}`);
+  const pending = join(dirname(path), `${stagingPrefix(basename(path))}${randomUUID()}.pending`);
   const handle = await open(pending, 'wx', mode);
   try { await handle.writeFile(text); faultPoint(`write:${basename(path)}`); await handle.sync(); } finally { await handle.close(); }
   await rename(pending, path);
@@ -151,6 +154,7 @@ export async function ensureRoot(root = runStoreRoot(), { uid = defaultUid, now 
     await mkdir(join(staging, RECEIPTS), { mode: 0o700 });
     const stat = await lstat(staging);
     await writeAtomic(join(staging, 'owner.json'), JSON.stringify({ kind: RUN_STORES_KIND, uid: uid(), dev: stat.dev, ino: stat.ino }));
+    faultPoint('root:before-publish');
     try { await rename(staging, target); }
     catch (error) { if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error; }
   } finally { await rm(staging, { recursive: true, force: true }).catch(() => {}); }
@@ -177,6 +181,7 @@ export async function withRootLock(root, callback, { probe = processIdentity, on
       const staging = join(root, `${LOCK}.${randomUUID()}`);
       await mkdir(staging, { mode: 0o700 });
       await writeFile(join(staging, 'owner.json'), JSON.stringify(self), { mode: 0o600, flag: 'wx' });
+      faultPoint('lock:before-publish');
       try { await rename(staging, lockPath); break; }
       catch (error) {
         await rm(staging, { recursive: true, force: true });
@@ -232,16 +237,19 @@ export function normalizeRemote(url, base = process.cwd()) {
   assert(typeof url === 'string' && url.trim(), 'Empty remote URL', 'KEY');
   const value = url.trim();
   const tidy = path => path.replace(/\/+$/u, '').replace(/\.git$/iu, '').replace(/^\/+/u, '').replace(/\/+$/u, '');
+  // A path key is "file" followed by the absolute path itself (AC2): only a
+  // trailing "/" is dropped, never a ".git" suffix.
+  const pathKey = path => `file${resolve(path).replace(/\/+$/u, '')}`;
   const scp = /^(?:[^@/:\s]+@)?([^/:\s]+):(?!\/\/)(.+)$/u.exec(value);
   if (!/^[a-z][a-z0-9+.-]*:\/\//iu.test(value) && scp && !/^[A-Za-z]$/u.test(scp[1])) return `${scp[1]}/${tidy(scp[2])}`.toLowerCase();
   // Path keys keep their case: paths are case-sensitive on Linux (AC2).
-  if (/^file:\/\//iu.test(value)) return `file/${tidy(decodeURIComponent(new URL(value).pathname))}`;
+  if (/^file:\/\//iu.test(value)) return pathKey(decodeURIComponent(new URL(value).pathname));
   if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(value)) {
     const parsed = new URL(value);
     assert(parsed.hostname, `Remote URL has no host: ${value}`, 'KEY');
     return `${parsed.hostname}/${tidy(decodeURIComponent(parsed.pathname))}`.toLowerCase();
   }
-  return `file/${tidy(resolve(base, value))}`;
+  return pathKey(resolve(base, value));
 }
 
 export const sha256Hex = text => createHash('sha256').update(text, 'utf8').digest('hex');
@@ -347,7 +355,7 @@ async function entries(path) { try { return await readdir(path); } catch (error)
 // Abandoned creation staging may be deleted only when it holds origin.json, an
 // origin.json staging file, or nothing (AC3).
 async function holdsData(directory) {
-  return (await entries(directory)).some(name => name !== 'origin.json' && !name.startsWith('.pending-'));
+  return (await entries(directory)).some(name => name !== 'origin.json' && !(name.startsWith(stagingPrefix('origin.json')) && name.endsWith('.pending')));
 }
 
 // Create a store (AC3), under the maintenance lock: stage, write origin.json,
