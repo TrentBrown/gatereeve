@@ -52,7 +52,8 @@ test('candidate rules: merged branch, merged or closed PR, complete GateReeve ru
   const prMerged = await w.add('pr-merged'); await commitAt(prMerged, 'work'); await git(prMerged, 'push', '-q', '-u', 'origin', 'pr-merged');
   const prClosed = await w.add('pr-closed'); await commitAt(prClosed, 'work'); await git(prClosed, 'push', '-q', '-u', 'origin', 'pr-closed');
   const done = await w.add('run-done'); await commitAt(done, 'work'); await git(done, 'push', '-q', '-u', 'origin', 'run-done');
-  const state = join(done, 'docs/issues/f/.gatereeve-current'); await mkdir(state, { recursive: true });
+  // The worktree's own feature (its branch) holds the completed run (issue #173 review).
+  const state = join(done, 'docs/issues/run-done/.gatereeve-current'); await mkdir(state, { recursive: true });
   const db = new DatabaseSync(join(state, 'workflow.sqlite.current-8'));
   db.exec('CREATE TABLE events(run_id TEXT, sequence INTEGER, operation_id TEXT, body TEXT)');
   db.prepare('INSERT INTO events VALUES (?,?,?,?)').run('r', 1, 'o', JSON.stringify({ type: 'MILESTONE', payload: { name: 'completion' } })); db.close();
@@ -248,4 +249,21 @@ test('only repository-local git config extends the regenerable set', async t => 
     const plan = await planSweep({ repositories: [w.repo], cwd: w.base, tools: prs({ 'global-ext': 'CLOSED' }) });
     assert.ok(byName(plan, 'global-ext').matters.some(item => item.kind === 'ignored' && item.path === 'local-cache/'));
   } finally { if (previous === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = previous; }
+});
+
+test('R16 (review): an earlier completed feature in the same checkout never marks a worktree on another feature complete', async t => {
+  const w = await world(t);
+  const { runStores } = await import('../src/storage.js');
+  const active = await w.add('active-feature');
+  await commitAt(active, 'work'); await git(active, 'push', '-q', '-u', 'origin', 'active-feature');
+  // Documents and a completed root store for an earlier feature.
+  await mkdir(join(active, 'docs/issues/old-feature'), { recursive: true });
+  const identity = await runStores.storeIdentity({ featureId: 'old-feature', featureHome: join(active, 'docs/issues/old-feature'), workspaceRoot: active, repositories: [{ alias: 'r', path: active, remote: 'origin' }] });
+  const store = runStores.storePath(runStores.runStoreRoot(), identity.storeKey);
+  await mkdir(store, { recursive: true });
+  const db = new DatabaseSync(join(store, 'workflow.sqlite.current-8'));
+  db.exec('CREATE TABLE events(run_id TEXT, sequence INTEGER, operation_id TEXT, body TEXT)');
+  db.prepare('INSERT INTO events VALUES (?,?,?,?)').run('r', 1, 'o', JSON.stringify({ type: 'MILESTONE', payload: { name: 'completion' } })); db.close();
+  const plan = await planSweep({ repositories: [w.repo], cwd: w.base, tools: prs({}) });
+  assert.equal(byName(plan, 'active-feature').status, 'active', 'the worktree is judged by its own feature only');
 });

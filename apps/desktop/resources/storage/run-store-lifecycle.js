@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  RunStoreError, STORES, CURRENT_DATABASE, defaultUid, ensureRoot, inspectRoot, withRootLock, storePath, incomingPath, intentPath,
+  faultPoint, RunStoreError, STORES, CURRENT_DATABASE, defaultUid, ensureRoot, inspectRoot, withRootLock, storePath, incomingPath, intentPath,
   openStore, readOrigin, makeOrigin, writeOrigin, validateOrigin, storeFingerprint, databaseFingerprint, objectsFingerprint, objectNames,
   readReceipt, harvestState, receiptPath, fingerprintId, sameFingerprint, currentDatabase, storeKeyFor,
 } from './run-stores.js';
@@ -43,12 +43,13 @@ async function sha256File(path) {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try { return createHash('sha256').update(await handle.readFile()).digest('hex'); } finally { await handle.close(); }
 }
-// Every entry below `path` (files only), refusing symbolic links (AC6).
-async function walk(path, base = path, out = []) {
+// Every file below `path`, refusing symbolic links (AC6). With `dirs`, the
+// directories (empty ones included) are collected too.
+async function walk(path, base = path, out = [], dirs = null) {
   for (const name of await names(path)) {
     const full = join(path, name), stat = await lstat(full);
     assert(!stat.isSymbolicLink(), `Refusing to follow a symbolic link in an old run store: ${full}`, 'LEGACY_SYMLINK');
-    if (stat.isDirectory()) await walk(full, base, out);
+    if (stat.isDirectory()) { dirs?.push(relative(base, full)); await walk(full, base, out, dirs); }
     else if (stat.isFile()) out.push(relative(base, full));
     else throw new RunStoreError(`Unsupported entry in an old run store: ${full}`, 'LEGACY_UNSAFE');
   }
@@ -163,7 +164,11 @@ async function publishMigration(root, intent, fs = filesystem) {
   let valid = false;
   try { valid = (await readOrigin(staging)).storeId === intent.origin.storeId; } catch { valid = false; }
   if (!valid) await writeOrigin(staging, intent.origin);
+  // An interrupted origin write leaves a top-level staging file; it is not store data.
+  for (const name of await names(staging)) if (name.startsWith('.pending-')) await rm(join(staging, name), { force: true });
+  faultPoint('migrate:before-publish');
   await fs.rename(staging, storePath(root, intent.storeKey));
+  faultPoint('migrate:after-publish');
   intent.phase = 'published'; await saveIntent(root, intent);
   await rm(intentPath(root, intent.storeKey), { force: true });
 }
@@ -183,15 +188,23 @@ async function copyMode(root, intent, { fs = filesystem, hooks = {} } = {}) {
       }
       await rm(staging, { recursive: true, force: true });
       await mkdir(staging, { mode: 0o700 });
-      const files = (await walk(source)).filter(path => !path.endsWith('-shm'));
+      const dirs = [];
+      const files = (await walk(source, source, [], dirs)).filter(path => !path.endsWith('-shm'));
+      // Every directory is created, empty ones included, then every file.
+      for (const dir of dirs) await mkdir(join(staging, dir), { recursive: true, mode: 0o700 });
       for (const file of files) {
         await mkdir(dirname(join(staging, file)), { recursive: true, mode: 0o700 });
         await fs.copyFile(join(source, file), join(staging, file), constants.COPYFILE_EXCL);
       }
+      faultPoint('migrate:copied');
       intent.phase = 'copied'; await saveIntent(root, intent); await hooks.after?.('copied');
       for (const file of files) assert(await sha256File(join(source, file)) === await sha256File(join(staging, file)), `Copied file differs from its source: ${file}`, 'MIGRATION_VERIFY');
+      const copiedDirs = []; await walk(staging, staging, [], copiedDirs);
+      for (const dir of dirs) assert(copiedDirs.includes(dir), `Copied store lacks the directory ${dir}`, 'MIGRATION_VERIFY');
+      faultPoint('migrate:verified');
       intent.phase = 'verified'; await saveIntent(root, intent); await hooks.after?.('verified');
       await deleteSource(source);
+      faultPoint('migrate:source-deleted');
       await delay(hooks.graceMs ?? COPY_LOCK_GRACE_MS);
     } finally { for (const db of databases) { try { db.exec('ROLLBACK'); } catch { /* deleted */ } db.close(); } }
   } else await deleteSource(source);
@@ -235,6 +248,7 @@ async function continueMigration(root, intent, options = {}) {
         intent.mode = 'copy'; intent.origin.migratedFrom.method = 'copy';
         await fs.rename(intent.stateFolder, intent.movingFolder);
       }
+      faultPoint('migrate:detached');
       intent.phase = 'detached'; await saveIntent(root, intent); await hooks.after?.('detached');
     }
     if (intent.mode === 'rename') {
@@ -279,6 +293,7 @@ export async function migrateLocked(root, identity, { featureHome, workspace, wo
   const intent = { intentVersion: 1, storeKey: identity.storeKey, phase: 'detaching', mode: 'rename', stateFolder: legacy.directory,
     movingFolder: join(featureHome, `${MOVING_PREFIX}${identity.storeKey}`), workspace, gitignore: gitignore ? gitignore.toString('base64') : null, origin, startedAt: movedAt };
   await saveIntent(root, intent);
+  faultPoint('migrate:intent');
   await options.hooks?.after?.('detaching');
   return continueMigration(root, intent, options);
 }
@@ -317,9 +332,10 @@ async function dropReceipt(root, storeKey, storeId) {
 // Interrupted work for one key, reported without changing anything.
 export async function pendingWork(root, storeKey) {
   const found = [];
-  if (await info(intentPath(root, storeKey))) found.push(`unfinished migration: ${intentPath(root, storeKey)}`);
+  const recover = 'gatereeve store migrate, gatereeve store sweep --apply, or the next write recovers it';
+  if (await info(intentPath(root, storeKey))) found.push(`unfinished migration: ${intentPath(root, storeKey)} (${recover})`);
   for (const name of await names(join(root, STORES))) {
-    if (name.startsWith(`.removing-${storeKey}-`) || name.startsWith(`.deleting-${storeKey}-`)) found.push(`interrupted removal: ${join(root, STORES, name)}`);
+    if (name.startsWith(`.removing-${storeKey}-`) || name.startsWith(`.deleting-${storeKey}-`)) found.push(`interrupted removal: ${join(root, STORES, name)} (${recover})`);
   }
   return found;
 }
@@ -362,17 +378,32 @@ export async function describeStore(root, storeKey, { now = Date.now, database =
     let snapshot = null;
     if (!database) {
       snapshot = await mkdtemp(join(tmpdir(), 'gatereeve-store-preview-'));
-      for (const suffix of ['', '-wal']) await copyFile(join(directory, dbName + suffix), join(snapshot, dbName + suffix)).catch(error => { if (!absent(error)) throw error; });
+      // A commit between the two copies would pair a database and -wal from
+      // different instants: retry until both are unchanged across the copy.
+      const stamp = async () => JSON.stringify(await Promise.all(['', '-wal'].map(suffix => lstat(join(directory, dbName + suffix)).then(info => [info.size, info.mtimeMs, info.ino], () => null))));
+      for (let attempt = 0; ; attempt++) {
+        const before = await stamp();
+        for (const suffix of ['', '-wal']) {
+          await rm(join(snapshot, dbName + suffix), { force: true });
+          await copyFile(join(directory, dbName + suffix), join(snapshot, dbName + suffix)).catch(error => { if (!absent(error)) throw error; });
+        }
+        if (before === await stamp() || attempt >= 4) break;
+        await delay(50);
+      }
     }
     const db = database ?? new DatabaseSync(join(snapshot, dbName), { readOnly: true });
     try {
       live = { fingerprintVersion: 1, databases: { [dbName]: databaseFingerprint(db) }, objects: objectsFingerprint(await objectNames(directory)) };
       jobs = db.prepare('SELECT COUNT(*) AS n FROM jobs WHERE claimed=1 AND body IS NULL').get().n;
-      for (const event of db.prepare('SELECT body FROM events').all()) {
+      // Only the active run decides completion: a store can retain an earlier,
+      // superseded run that completed while the active one is still open.
+      let activeRun = null;
+      try { activeRun = JSON.parse(db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? 'null')?.runId ?? null; } catch { activeRun = null; }
+      for (const event of db.prepare('SELECT run_id, body FROM events').all()) {
         events += 1;
         const body = JSON.parse(event.body);
         logical = Math.max(logical, Date.parse(body.recordedAt) || 0);
-        if (body.type === 'MILESTONE' && body.payload?.name === 'completion') complete = true;
+        if (activeRun && event.run_id === activeRun && body.type === 'MILESTONE' && body.payload?.name === 'completion') complete = true;
       }
       const history = db.prepare('SELECT MAX(recorded_at) AS at FROM history').get().at;
       logical = Math.max(logical, Date.parse(history ?? '') || 0);
@@ -434,6 +465,7 @@ export async function removeStore(root, storeKey, confirmedId, options = {}) {
     if (before.fingerprintId !== confirmedId) return { storeKey, outcome: 'kept', reasons: ['changed since confirmation'] };
     const holding = join(root, STORES, `.removing-${storeKey}-${before.storeId}`);
     await rename(storePath(root, storeKey), holding);
+    faultPoint('remove:renamed');
     await hooks.after?.('renamed');
     let db = null, restore = true;
     try {
@@ -447,6 +479,7 @@ export async function removeStore(root, storeKey, confirmedId, options = {}) {
       const deleting = join(root, STORES, `.deleting-${storeKey}-${before.storeId}`);
       await rename(holding, deleting);
       restore = false;
+      faultPoint('remove:committed');
       await hooks.after?.('committed');
       await dropReceipt(root, storeKey, before.storeId);
       await rm(deleting, { recursive: true, force: true });

@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { join, resolve, sep, basename, relative, dirname } from 'node:path';
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
-import { runStores } from './storage.js';
+import { runStores, resolveWorkflowContext } from './storage.js';
 
 const run = promisify(execFile);
 export const STALE_DAYS = 30;
@@ -83,33 +83,31 @@ async function databaseCompleted(dir) {
     try {
       const db = new DatabaseSync(join(dir, name), { readOnly: true });
       try {
-        for (const row of db.prepare("SELECT body FROM events WHERE body LIKE '%MILESTONE%'").all()) {
+        // Only the active run decides completion.
+        let active = null;
+        try { active = JSON.parse(db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? 'null')?.runId ?? null; } catch { active = null; }
+        for (const row of db.prepare("SELECT run_id, body FROM events WHERE body LIKE '%MILESTONE%'").all()) {
           const event = JSON.parse(row.body);
-          if (event.type === 'MILESTONE' && event.payload?.name === 'completion') return true;
+          if ((!active || row.run_id === active) && event.type === 'MILESTONE' && event.payload?.name === 'completion') return true;
         }
       } finally { db.close(); }
     } catch { /* unreadable: not evidence of completion */ }
   }
   return false;
 }
-// The features a worktree works on: its docs/issues folders and its branch.
-async function featuresOf(path, branch) {
-  const features = new Set(branch ? [branch] : []);
-  try { for (const entry of await readdir(join(path, 'docs', 'issues'), { withFileTypes: true })) if (entry.isDirectory()) features.add(entry.name); } catch { /* none */ }
-  return [...features];
-}
-// A GateReeve run is complete when its run store records the completion
-// milestone: the store under the run-store root (issue #173), or an old
-// in-worktree store that hasn't moved yet.
-async function completedRun(path, branch = null, root = runStores.runStoreRoot()) {
-  for (const feature of await featuresOf(path, branch)) {
-    if (await databaseCompleted(join(path, 'docs', 'issues', feature, '.gatereeve-current'))) return true;
-    try {
-      const identity = await runStores.storeIdentity({ featureId: feature, featureHome: join(path, 'docs', 'issues', feature), workspaceRoot: path, repositories: [{ alias: 'repository', path, remote: 'origin' }] });
-      if (await databaseCompleted(runStores.storePath(root, identity.storeKey))) return true;
-    } catch { /* no identity: not evidence of completion */ }
-  }
-  return false;
+// A GateReeve run is complete when the active run of this worktree's own
+// feature records the completion milestone: in its store under the run-store
+// root (issue #173), or in an old in-worktree store that hasn't moved yet.
+// The feature and remote come from the worktree's resolved workspace, as the
+// protocol resolves them; other features' folders are never consulted.
+async function completedRun(path, root = runStores.runStoreRoot()) {
+  let context;
+  try { context = await resolveWorkflowContext({ cwd: path }); } catch { return false; }
+  if (await databaseCompleted(join(context.featureHome, '.gatereeve-current'))) return true;
+  try {
+    const identity = await runStores.storeIdentity(context);
+    return await databaseCompleted(runStores.storePath(root, identity.storeKey));
+  } catch { return false; }
 }
 
 async function newestChange(tools, path) {
@@ -130,7 +128,8 @@ async function conflictsWithRoot(worktree, stateDir, root) {
   const featureHome = dirname(stateDir);
   const feature = relative(join(worktree, 'docs', 'issues'), featureHome).split(sep).join('/');
   try {
-    const identity = await runStores.storeIdentity({ featureId: feature, featureHome, workspaceRoot: worktree, repositories: [{ alias: 'repository', path: worktree, remote: 'origin' }] });
+    const resolved = await resolveWorkflowContext({ cwd: worktree });
+    const identity = await runStores.storeIdentity({ featureId: feature, featureHome, workspaceRoot: resolved.workspaceRoot, repositories: resolved.repositories });
     return Boolean(await stat(runStores.storePath(root, identity.storeKey)).catch(() => null));
   } catch { return false; }
 }
@@ -192,7 +191,7 @@ export async function mattersList(tools, worktree, { root = runStores.runStoreRo
   for (const state of [...states].sort()) {
     const moving = basename(state).startsWith('.gatereeve-moving-');
     if (!moving && !await unmovedStore(state)) continue;
-    const conflict = !moving && await conflictsWithRoot(worktree.path, state, root);
+    const conflict = await conflictsWithRoot(worktree.path, moving ? join(dirname(state), '.gatereeve-current') : state, root);
     items.push({ kind: 'workflow-state-not-moved', path: relative(worktree.path, state) + '/', ...(conflict ? { conflict: true } : {}) });
   }
   if (worktree.head) {
@@ -239,7 +238,7 @@ export async function planSweep({ repositories, root = join(homedir(), 'Code'), 
         if (base && worktree.head && await tools.git(repo, ['merge-base', '--is-ancestor', worktree.head, base]).then(() => true, () => false)) reasons.push(`merged into ${base}`);
         if (branchPrs.some(pr => pr.state === 'MERGED')) reasons.push('pull request merged');
         else if (branchPrs.some(pr => pr.state === 'CLOSED')) reasons.push('pull request closed');
-        if (await completedRun(worktree.path, worktree.branch)) reasons.push('GateReeve run complete');
+        if (await completedRun(worktree.path)) reasons.push('GateReeve run complete');
         const last = await newestChange(tools, worktree.path);
         const stale = !reasons.length && last > 0 && last < now - STALE_DAYS * 86400000 && !matters.some(item => ['modified', 'untracked'].includes(item.kind));
         if (!reasons.length && !stale) { Object.assign(entry, { status: 'active', reason: 'not merged, no merged or closed PR, run not complete' }); continue; }

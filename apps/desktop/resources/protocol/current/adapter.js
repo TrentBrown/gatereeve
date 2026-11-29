@@ -10,6 +10,7 @@ import { CurrentStore, readSafe } from './store.js';
 import { CONTRACT, PHASES, GATES, ENFORCEMENT, DEFAULT_DIALS, identity, digest, requireThat, unattendedValue } from './contracts.js';
 import { resolveEntryPoints, operationCommand, recoveryText } from './entry-point.js';
 import { reconstructReview, activityRecordRef, reviewProgress } from './review-activity.js';
+import { storeMode } from './run-store.js';
 
 // brief.md is a light run's commitment; it is listed only when present.
 const DOCUMENTS = ['brief.md', 'interview.md', 'design.md', 'spec.md', 'plan.md', 'issues.md', 'tracker.md', 'scratchpad.md', 'decisions.md'];
@@ -203,7 +204,7 @@ async function executeObservedRequest(request, runtime = {}) {
     }
     // Writes resolve the store for writing: interrupted work is recovered and
     // an old in-worktree store is moved first; a run start may create it.
-    const core = await CurrentCore.at(context, runtime, { mode: ['run.start', 'run.resume-current'].includes(operation) ? 'create' : 'write' });
+    const core = await CurrentCore.at(context, runtime, { mode: storeMode(operation) });
     if (prepared) core[WORKSPACE_PREPARED] = prepared;
     let input = request.input ?? {};
     if (['run.start', 'run.resume-current'].includes(operation)) {

@@ -317,18 +317,24 @@ test('R5: 2 linked worktrees share 1 store and run; 2 concurrent processes appen
   const adapter = new URL('../../plugin-src/shared/resources/protocol/current/adapter.js', import.meta.url).href;
   const worker = (cwd, tag) => new Promise((resolve, reject) => {
     const script = `import { executeCurrentRequest } from ${JSON.stringify(adapter)};
-let ok = 0, failed = 0;
+let ok = 0, failed = 0; const kinds = new Set();
 while (ok < 20) {
   const result = await executeCurrentRequest({ operation: 'decision.ask', operationId: ${JSON.stringify(tag)} + '-' + ok + '-' + failed, input: { kind: 'approve-design', question: 'q' }, cwd: ${JSON.stringify(cwd)} }, { entryPoints: { adapter: null, cli: null } });
-  if (result.ok) ok += 1; else if (/Concurrent update|database is locked/u.test(result.error.message)) failed += 1; else { console.error(result.error.message); process.exit(3); }
+  if (result.ok) ok += 1;
+  else if (/Concurrent update/u.test(result.error.message)) { failed += 1; kinds.add('concurrent update'); }
+  else if (/database is locked/u.test(result.error.message)) { failed += 1; kinds.add('database is locked'); }
+  else { console.error(result.error.message); process.exit(3); }
 }
-process.stdout.write(JSON.stringify({ ok, failed }));`;
+process.stdout.write(JSON.stringify({ ok, failed, kinds: [...kinds] }));`;
     const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'], env: process.env });
     let out = ''; child.stdout.on('data', chunk => { out += chunk; });
     child.on('exit', code => code === 0 ? resolve(JSON.parse(out)) : reject(new Error(`worker ${tag} exited ${code}`)));
   });
   const results = await Promise.all([worker(w.repo, 'one'), worker(second, 'two')]);
   assert.deepEqual(results.map(row => row.ok), [20, 20]);
+  // Each failed attempt is a refused concurrent write (the sequence check, or
+  // SQLite's busy timeout under load); it records nothing, as the total shows.
+  for (const row of results) assert.ok(row.kinds.every(kind => ['concurrent update', 'database is locked'].includes(kind)), row.kinds.join(', '));
   const store = await CurrentStore.at(w.home, w.repo, w.store);
   const events = await store.events('shared');
   assert.equal(events.length, startCount + 40, 'exactly 40 new events');
@@ -482,4 +488,41 @@ test('R15: --apply removes only stores the human confirms at the prompt, and the
   const accepted = await sweepStores({ root: h.root, apply: true, ask: async row => row.storeKey === h.origin.storeKey });
   assert.deepEqual(accepted.removed.map(row => row.storeKey), [h.origin.storeKey]);
   assert.equal(STALE_DAYS, 30);
+});
+
+// ---------------------------------------------------------------- review round 1
+
+test('R6 (review): read-only operations (inspect, milestone check, coverage, follow-ups) never move an old store', async t => {
+  const w = await world(t);
+  for (const operation of ['database.inspect', 'milestone.check', 'coverage.status', 'database.history']) {
+    await request(w, operation, operation === 'milestone.check' ? { name: 'implementation' } : {});
+    assert.ok(await exists(join(w.legacy, DATABASE_NAME)), `${operation} leaves the old store in place`);
+    assert.ok(!await exists(w.store), `${operation} creates no store`);
+  }
+});
+
+test('R14 (review): only the active run decides completion; a superseded completed run does not', async t => {
+  const h = await harvested(t, { complete: true });
+  // A second run supersedes the completed one and is still open.
+  const store = h.runStore;
+  await store.append('new-run', 0, 'STARTED', { featureId: 'feat', implementers: ['new'], optionalGates: [] }, op('new-start'));
+  const head = await store.activationHead();
+  await store.supersedeActive('new-run', head);
+  const live = await storeFingerprint(h.store);
+  await writeFile(receiptPath(h.root, h.origin.storeKey), JSON.stringify({ ...h.receipt, fingerprint: live }));
+  const row = await describeStore(h.root, h.origin.storeKey);
+  assert.equal(row.phase, 'in progress');
+  assert.equal(row.removable, false, 'an open active run needs 30 idle days');
+});
+
+test('R9 (review): store migrate --all uses each worktree\'s configured remote, never an assumed origin', async t => {
+  const w = await world(t, { form: 'objects' });
+  await git(w.repo, 'remote', 'add', 'upstream', '/srv/fixture/upstream-only.git');
+  await writeFile(join(w.repo, '.agentic-workflow.json'), JSON.stringify({ schemaVersion: 1, featureId: 'feat', repositories: { repository: { path: '.', remote: 'upstream', integrationBranch: 'main' } } }));
+  const rows = (await migrateStores({ all: w.repo })).stores;
+  assert.equal(rows.find(row => row.featureId === 'feat').outcome, 'moved (rename)');
+  const expected = await storeIdentity({ ...w.context, repositories: [{ alias: 'repository', path: w.repo, remote: 'upstream' }] });
+  assert.equal(rows.find(row => row.featureId === 'feat').storeKey, expected.storeKey, 'the key comes from the configured upstream remote');
+  const status = await request(w, 'status');
+  assert.equal(status.data.runStore.location, 'root', 'the protocol then finds the moved store');
 });

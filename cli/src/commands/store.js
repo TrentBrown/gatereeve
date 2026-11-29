@@ -1,16 +1,8 @@
 // `gatereeve store`: run stores outside every checkout (issue #173).
 import { Command } from 'commander';
-import { access } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
 import { resolve } from 'node:path';
-import { runStores, runStoreLifecycle as lifecycle } from '../storage.js';
-
-async function loadContext() {
-  for (const url of [new URL('../../../plugin-src/shared/resources/protocol/context.js', import.meta.url), new URL('../../resources/protocol/context.js', import.meta.url)]) {
-    try { await access(url); return (await import(url.href)).resolveWorkflowContext; } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  }
-  throw new Error('GateReeve protocol context resolver is missing; reinstall or stage CLI resources');
-}
+import { runStores, runStoreLifecycle as lifecycle, resolveWorkflowContext } from '../storage.js';
 
 export const PERMANENT = 'Removal is permanent. The harvested telemetry is redacted and is not a backup the store could be restored from.';
 
@@ -55,12 +47,16 @@ export async function migrateStores({ cwd = process.cwd(), all = null, openJobs 
   if (all) {
     const rows = [];
     for (const item of await lifecycle.oldStoresIn(resolve(all))) {
-      const context = { featureId: item.featureId, featureHome: item.featureHome, workspaceRoot: item.worktree, repositories: [{ alias: 'repository', path: item.worktree, remote: 'origin' }] };
+      // Each worktree's own configuration names its remote; the key must be
+      // the one the protocol computes there (never an assumed "origin").
+      let resolved;
+      try { resolved = await resolveWorkflowContext({ cwd: item.worktree }); }
+      catch (error) { rows.push({ worktree: item.worktree, featureId: item.featureId, outcome: `refused: the workspace configuration could not be resolved (${error.message})` }); continue; }
+      const context = { featureId: item.featureId, featureHome: item.featureHome, workspaceRoot: resolved.workspaceRoot, repositories: resolved.repositories };
       rows.push({ worktree: item.worktree, ...await lifecycle.migrateFeature(context, { root, allowUnownedJobs: openJobs }) });
     }
     return { root, stores: rows };
   }
-  const resolveWorkflowContext = await loadContext();
   const context = await resolveWorkflowContext({ cwd });
   return { root, stores: [await lifecycle.migrateFeature(context, { root, allowUnownedJobs: openJobs })] };
 }

@@ -5,6 +5,11 @@
 //
 //   node ci/public-text-scan.mjs text <file>... [--term <word>]...
 //   node ci/public-text-scan.mjs commits <base>..<head>
+//   node ci/public-text-scan.mjs pr <number> [--issue <number>]... [--base <branch>]
+//
+// Extra terms (for example linked machines' names) also come from
+// GATEREEVE_PUBLIC_TEXT_TERMS (comma-separated), so a recorded check's
+// arguments never carry them.
 import { execFile } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
@@ -18,29 +23,33 @@ export const ALLOWED_PATHS = Object.freeze(['/usr/bin/env', '/usr/local/bin', '/
 export const DOCUMENTED_HOME_PATHS = Object.freeze(['~/.local/share/gatereeve/run-stores']);
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
-// Absolute local paths (AC20 group 1).
+// Absolute local paths (AC20 group 1). URLs are removed first, so the path of
+// a web URL is never a hit, and every other absolute path with 2 or more
+// segments is, whatever characters it holds.
+const URL_PATTERN = /\b(?!file:)[a-z][a-z0-9+.-]*:\/\/[^\s<>`'")\]]+/giu;
+const TRAILING = /[.,;:!?)\]}>'"`]+$/u;
 export function pathHits(text) {
   const hits = [];
-  // A token starting with `/` and holding at least 2 segments. A `/` after a
-  // word character, `:` or another `/` is inside a URL or relative path.
-  for (const match of text.matchAll(/(?<![\w.~:/@-])\/(?:[\w.@%+-]+\/)+[\w.@%+-]*/gu)) {
-    const value = match[0];
+  const masked = text.replace(URL_PATTERN, match => ' '.repeat(match.length));
+  for (const match of masked.matchAll(/(?<![\w.~:/@\\-])\/[^\s/]+(?:\/[^\s]*)?/gu)) {
+    const value = match[0].replace(TRAILING, '');
     if (value.split('/').filter(Boolean).length < 2) continue;
     if (ALLOWED_PATHS.some(path => value === path || value.startsWith(`${path}/`))) continue;
     hits.push({ group: 'local path', match: value, index: match.index });
   }
-  for (const match of text.matchAll(/\bfile:\/\/?[^\s)`'"<>]*/giu)) hits.push({ group: 'local path', match: match[0], index: match.index });
-  for (const match of text.matchAll(/(?<![\w])~\/[^\s)`'"<>]+/gu)) {
-    if (!DOCUMENTED_HOME_PATHS.some(path => match[0] === path || match[0].startsWith(`${path}/`) || match[0] === `${path}/`)) hits.push({ group: 'local path', match: match[0], index: match.index });
+  for (const match of masked.matchAll(/\bfile:\/{0,3}[^\s)`'"<>]*/giu)) hits.push({ group: 'local path', match: match[0], index: match.index });
+  for (const match of masked.matchAll(/(?<![\w])~\/[^\s)`'"<>]+/gu)) {
+    const value = match[0].replace(TRAILING, '');
+    if (!DOCUMENTED_HOME_PATHS.some(path => value === path || value.startsWith(`${path}/`))) hits.push({ group: 'local path', match: value, index: match.index });
   }
-  for (const match of text.matchAll(/\b[A-Za-z]:\\[^\s)`'"<>]+/gu)) hits.push({ group: 'local path', match: match[0], index: match.index });
+  for (const match of masked.matchAll(/\b[A-Za-z]:[\\/][^\s)`'"<>]+/gu)) hits.push({ group: 'local path', match: match[0], index: match.index });
   return hits;
 }
 
 export function termHits(text, terms) {
   const hits = [];
   for (const { group, term } of terms) {
-    if (!term || term.length < 3) continue;
+    if (!term || term.length < 2) continue;
     const pattern = new RegExp(`(?<![\\w-])${escape(term)}(?![\\w-])`, 'giu');
     for (const match of text.matchAll(pattern)) hits.push({ group, match: match[0], index: match.index });
   }
@@ -53,13 +62,19 @@ export function scanText(text, terms = []) {
 
 // The local term list: host names (this host, SSH config hosts, named extras)
 // and the names of other projects in the user's projects folder.
+// A folder's repository identity, from its origin remote.
+async function remoteOf(cwd) {
+  try { return (await run('git', ['remote', 'get-url', 'origin'], { cwd })).stdout.trim().replace(/\.git$/iu, '').replace(/\/+$/u, '').toLowerCase().split(/[/:]/u).slice(-2).join('/'); }
+  catch { return null; }
+}
 // This repository's own name, from its remote (a worktree folder's name is not it).
 async function ownName(cwd = process.cwd()) {
-  try { return basename((await run('git', ['remote', 'get-url', 'origin'], { cwd })).stdout.trim()).replace(/\.git$/iu, ''); }
-  catch { return basename(cwd); }
+  const remote = await remoteOf(cwd);
+  return remote ? remote.split('/').at(-1) : basename(cwd);
 }
-export async function localTerms({ extra = [], own = null, home = homedir() } = {}) {
-  own ??= await ownName();
+export async function localTerms({ extra = [], own = null, home = homedir(), cwd = process.cwd() } = {}) {
+  own ??= await ownName(cwd);
+  const ownRemote = await remoteOf(cwd);
   const terms = [];
   const host = hostname();
   terms.push({ group: 'host name', term: host }, { group: 'host name', term: host.split('.')[0] });
@@ -73,7 +88,10 @@ export async function localTerms({ extra = [], own = null, home = homedir() } = 
   for (const folder of ['projects', 'Code', 'code', 'src']) {
     try {
       for (const entry of await readdir(join(home, folder), { withFileTypes: true })) {
-        if (entry.isDirectory() && !entry.name.startsWith('.') && !entry.name.toLowerCase().startsWith(own.toLowerCase())) terms.push({ group: 'other project', term: entry.name });
+        if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+        // Only this repository (or another clone of it) is not another project.
+        const sameRepository = entry.name.toLowerCase() === own.toLowerCase() || (ownRemote && await remoteOf(join(home, folder, entry.name)) === ownRemote);
+        if (!sameRepository) terms.push({ group: 'other project', term: entry.name });
       }
     } catch { /* no such folder */ }
   }
@@ -91,7 +109,8 @@ export async function runDataCommits(range, { cwd = process.cwd() } = {}) {
   for (const commit of commits) {
     const changes = (await run('git', ['diff-tree', '--no-commit-id', '-r', '--name-status', '--root', commit], { cwd })).stdout.split('\n').filter(Boolean);
     for (const line of changes) {
-      const [status, path] = line.split('\t');
+      // A rename or copy record is "R100\told\tnew": its destination is checked.
+      const fields = line.split('\t'), status = fields[0], path = fields.at(-1);
       if (!/^[AMRC]/u.test(status)) continue;
       const moving = /(^|\/)\.gatereeve-moving-[^/]+\//u.test(path);
       const current = /(^|\/)\.gatereeve-current\//u.test(path);
@@ -102,8 +121,40 @@ export async function runDataCommits(range, { cwd = process.cwd() } = {}) {
   return { commits: commits.length, hits };
 }
 
+const envTerms = () => (process.env.GATEREEVE_PUBLIC_TEXT_TERMS ?? '').split(',').map(item => item.trim()).filter(Boolean);
+const gh = async args => JSON.parse((await run('gh', args, { maxBuffer: 16 * 1024 * 1024 })).stdout);
+
+// The recorded PR check (AC20): the PR is open, not a draft and based on the
+// release branch; neither its diff nor 1 of its commits adds run-store data;
+// and its title, body, commit messages and the named issues' bodies scan clean.
+export async function checkPullRequest(number, { issues = [], base = 'main', terms = null } = {}) {
+  const pr = await gh(['pr', 'view', String(number), '--json', 'state,isDraft,baseRefName,title,body,commits,headRefOid']);
+  const problems = [];
+  if (pr.state !== 'OPEN') problems.push(`the PR is ${pr.state}`);
+  if (pr.isDraft) problems.push('the PR is a draft');
+  if (pr.baseRefName !== base) problems.push(`the PR is based on ${pr.baseRefName}, not ${base}`);
+  const data = await runDataCommits(`origin/${base}..${pr.headRefOid}`);
+  if (data.hits.length) problems.push(`${data.hits.length} run-store file change(s) in the PR's commits`);
+  terms ??= await localTerms({ extra: envTerms() });
+  const texts = [['PR title', pr.title], ['PR body', pr.body], ...pr.commits.map((commit, index) => [`commit ${index + 1}`, `${commit.messageHeadline}\n${commit.messageBody}`])];
+  for (const issue of issues) texts.push([`issue #${issue}`, (await gh(['issue', 'view', String(issue), '--json', 'body'])).body]);
+  const hits = texts.flatMap(([where, text]) => scanText(text ?? '', terms).map(hit => ({ where, group: hit.group })));
+  if (hits.length) problems.push(`${hits.length} public-text hit(s)`);
+  return { number, state: pr.state, isDraft: pr.isDraft, base: pr.baseRefName, commits: data.commits, runDataHits: data.hits.length, scanned: texts.length, terms: terms.length, hits, problems };
+}
+
 async function main(argv) {
   const [mode, ...rest] = argv;
+  if (mode === 'pr') {
+    const issues = [], options = {};
+    for (let index = 1; index < rest.length; index++) {
+      if (rest[index] === '--issue') issues.push(rest[++index]);
+      else if (rest[index] === '--base') options.base = rest[++index];
+    }
+    const result = await checkPullRequest(rest[0], { issues, ...options });
+    console.log(JSON.stringify(result, null, 2));
+    return result.problems.length ? 1 : 0;
+  }
   if (mode === 'commits') {
     const result = await runDataCommits(rest[0]);
     console.log(JSON.stringify(result, null, 2));
@@ -114,7 +165,7 @@ async function main(argv) {
   for (let index = 0; index < rest.length; index++) {
     if (rest[index] === '--term') extra.push(rest[++index]); else files.push(rest[index]);
   }
-  const terms = await localTerms({ extra });
+  const terms = await localTerms({ extra: [...extra, ...envTerms()] });
   let total = 0;
   for (const file of files) {
     const hits = scanText(await readFile(file, 'utf8'), terms);

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Spec AC2 / R2 evidence: run the full CLI test suite and show that it leaves
-// the shared metrics store and the host scratch root unchanged. Exits non-zero
+// the shared metrics store, the host scratch root and the per-user run-store
+// root (issue #173) unchanged. Exits non-zero
 // when the suite fails or when either changed in a way only tests could cause.
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
@@ -9,16 +10,20 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { rootPath } from '../../plugin-src/shared/resources/performance/store.js';
+import { runStoreRoot } from '../../plugin-src/shared/resources/storage/run-stores.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // Under a GateReeve runner the inherited GATEREEVE_SCRATCH_ROOT is the host root
 // (TMPDIR then points inside the runner's own run).
 const hostScratch = process.env.GATEREEVE_HOST_SCRATCH_ROOT || process.env.GATEREEVE_SCRATCH_ROOT || join(tmpdir(), 'gatereeve');
 const store = join(rootPath(), 'metrics.sqlite');
+// The per-user default, whatever the environment says: tests must never touch it.
+const runStores = runStoreRoot({});
 
 function snapshot() {
   const count = dir => existsSync(dir) ? readdirSync(dir).length : 0;
-  const result = { runs: count(join(hostScratch, 'runs')), reports: count(join(hostScratch, 'reports')), workflows: new Map(), observations: 0, records: 0, recordProjects: new Set() };
+  const result = { runs: count(join(hostScratch, 'runs')), reports: count(join(hostScratch, 'reports')), workflows: new Map(), observations: 0, records: 0, recordProjects: new Set(),
+    runStoreRootExists: existsSync(runStores), runStores: existsSync(join(runStores, 'stores')) ? readdirSync(join(runStores, 'stores')).sort() : [] };
   if (existsSync(store)) {
     const db = new DatabaseSync(store, { readOnly: true });
     try {
@@ -50,7 +55,8 @@ const code = await new Promise((resolveRun, reject) => {
 const after = snapshot();
 const added = [...after.workflows].filter(([id]) => !before.workflows.has(id));
 const addedProjects = [...after.recordProjects].filter(id => !before.recordProjects.has(id));
-const summary = { store, hostScratch, suiteExit: code,
+const addedStores = after.runStores.filter(name => !before.runStores.includes(name));
+const summary = { store, hostScratch, runStores, suiteExit: code, addedRunStores: addedStores.length, createdRunStoreRoot: !before.runStoreRootExists && after.runStoreRootExists,
   before: { runs: before.runs, reports: before.reports, workflows: before.workflows.size, observations: before.observations, records: before.records },
   after: { runs: after.runs, reports: after.reports, workflows: after.workflows.size, observations: after.observations, records: after.records },
   addedWorkflows: added.map(([id, home]) => ({ id, home })), addedRecordProjects: addedProjects };
@@ -58,6 +64,8 @@ console.log(`Isolation evidence: ${JSON.stringify(summary)}`);
 const problems = [];
 if (code !== 0) problems.push(`the CLI test suite exited ${code}`);
 if (added.length) problems.push(`${added.length} workflow(s) were added to the shared metrics store`);
+if (addedStores.length) problems.push(`${addedStores.length} run store(s) were added to the per-user run-store root`);
+if (!before.runStoreRootExists && after.runStoreRootExists) problems.push('the per-user run-store root was created');
 if (addedProjects.length) problems.push(`execution records for ${addedProjects.length} new project(s) were added to the shared metrics store`);
 if (after.runs !== before.runs) problems.push(`host scratch runs changed ${before.runs} -> ${after.runs}`);
 if (after.reports !== before.reports) problems.push(`host scratch reports changed ${before.reports} -> ${after.reports}`);

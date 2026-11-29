@@ -162,7 +162,9 @@ export function createDesktopCoordinator({
     watcher?.close();
     watcher = await watcherFactory(featureHome, async () => {
       if (token === generation) await refresh('filesystem');
-    }, { storeDirectory: snapshot?.runStore?.directory ?? null });
+    // Before a run exists the store directory is unknown: watch the root's
+    // stores/ folder, so a run started elsewhere still refreshes (issue #173).
+    }, { storeDirectory: snapshot?.runStore?.directory ?? (snapshot?.runStore?.root ? `${snapshot.runStore.root}/stores` : null) });
     if (token !== generation) {
       watcher.close();
       watcher = null;

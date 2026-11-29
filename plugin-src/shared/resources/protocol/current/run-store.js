@@ -9,6 +9,11 @@ import { legacyState, migrateLocked, recoverKeyLocked, pendingWork, otherWorktre
 // The resolved store directory of a context, for code that receives only the
 // context (the runner comparison key). A symbol keeps it out of serialized contexts.
 export const RUN_STORE_DIRECTORY = Symbol('gatereeve.runStoreDirectory');
+// Operations that never change the store (the same list core.js treats as
+// non-mutating, plus the adapter's own reads). They resolve it read-only: an
+// old in-worktree store is read in place and never moved by them (AC6).
+export const READ_ONLY_OPERATIONS = Object.freeze(['status', 'snapshot', 'next', 'read', 'review.progress', 'database.inspect', 'database.history', 'milestone.check', 'coverage.status', 'followup.list']);
+export const storeMode = operation => READ_ONLY_OPERATIONS.includes(operation) ? 'read' : ['run.start', 'run.resume-current'].includes(operation) ? 'create' : 'write';
 
 function lockOptions(runtime) { return runtime.runStoreLock ?? {}; }
 

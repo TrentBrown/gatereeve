@@ -18,3 +18,16 @@ export const { cleanupScratch, inspectScratch, runScratchCommand, withScratch, p
 export const { cleanupInstallers, inspectInstallers, addInstaller, setInstallerHold, withInstallerLease } = installers;
 // Persistent run stores outside every checkout (issue #173).
 export { runStores, lifecycle as runStoreLifecycle };
+
+// The protocol's workspace resolver, so CLI commands use each worktree's
+// configured remote and feature exactly as the protocol does.
+let contextModule;
+export async function resolveWorkflowContext(options) {
+  if (!contextModule) {
+    for (const url of [new URL('../../plugin-src/shared/resources/protocol/context.js', import.meta.url), new URL('../resources/protocol/context.js', import.meta.url)]) {
+      try { await access(url); contextModule = await import(url.href); break; } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    if (!contextModule) throw new Error('GateReeve protocol context resolver is missing; reinstall or stage CLI resources');
+  }
+  return contextModule.resolveWorkflowContext(options);
+}

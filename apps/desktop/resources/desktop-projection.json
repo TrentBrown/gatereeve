@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:3172077100b7dc533c84645eb950298e2035f85c4c36548f0c3837b79261a142",
+  "protocolHash": "sha256:fe399159cf2b0096569b123c627c7897af71f76839bf19a74b0e5d5e9d8d8983",
   "contract": "gatereeve/current/8",
   "contractSha256": "80fd9d80d357dd5f422c7fa3168f08a80fe1e80aa5bb5739413bb561bf63c342",
   "files": [
@@ -27,8 +27,8 @@
     },
     {
       "path": "current/adapter.js",
-      "size": 19235,
-      "sha256": "cf941865ab1902c457e3d6795aa618fbaca8518a7425abca70fd31ac894cb348"
+      "size": 19223,
+      "sha256": "b398ff9e3e7d7a520281f3b4cb889a3c5d7e9625325d725c5f0795af00d114be"
     },
     {
       "path": "current/authorization.js",
@@ -197,8 +197,8 @@
     },
     {
       "path": "current/run-store.js",
-      "size": 4703,
-      "sha256": "584a596c8fb19e1eed5ffbab11cce2c26b43a8c8de89ec3aa40b4d59825d0573"
+      "size": 5302,
+      "sha256": "56eb42be01c97e952b5b77f2b3364a8a3c08ff24d2ab09a814c23a392b6a5796"
     },
     {
       "path": "current/runner-profile.js",

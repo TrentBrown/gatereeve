@@ -47,3 +47,21 @@ test('R20: a commit adding run-store data or a moving folder is reported, even i
   assert.equal(result.commits, 3);
   assert.deepEqual(result.hits.map(hit => hit.path).sort(), ['docs/issues/f/.gatereeve-current/workflow.sqlite.current-8', 'docs/issues/f/.gatereeve-moving-k/objects']);
 });
+
+test('R20 (review): forward-slash drive paths, unusual characters, two-letter terms and paths after URLs are hits', () => {
+  for (const value of ['C:/Users/someone/repo', '/srv/data#1/x', '/opt/caf\u00e9/project', 'see https://example.test/a/b then /home2/u/x'])
+    assert.ok(pathHits(value).length >= 1, `${value} has a hit`);
+  assert.equal(scanText('deployed on ab', [{ group: 'host name', term: 'ab' }]).length, 1, 'a two-letter term is a hit');
+});
+
+test('R20 (review): a commit renaming a file into a run folder is reported by its destination', async t => {
+  const repo = await mkdtemp(join(tmpdir(), 'public-scan-rename-'));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const git = (...args) => run('git', ['-c', 'user.email=a@b', '-c', 'user.name=a', '-c', 'commit.gpgsign=false', ...args], { cwd: repo });
+  await git('init', '-q', '-b', 'main');
+  await writeFile(join(repo, 'data.sqlite'), 'db'); await git('add', '-A'); await git('commit', '-q', '-m', 'base');
+  const base = (await git('rev-parse', 'HEAD')).stdout.trim();
+  await mkdir(join(repo, 'docs/issues/f/.gatereeve-current'), { recursive: true });
+  await git('mv', 'data.sqlite', 'docs/issues/f/.gatereeve-current/workflow.sqlite.current-8'); await git('commit', '-q', '-m', 'move');
+  assert.deepEqual((await runDataCommits(`${base}..HEAD`, { cwd: repo })).hits.map(hit => hit.path), ['docs/issues/f/.gatereeve-current/workflow.sqlite.current-8']);
+});

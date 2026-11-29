@@ -45,3 +45,8 @@ Append pull-request review boundary entries here.
 
   After round 10, Trent chose "Fix, then you authorize": the 4 round-10 fixes
   were applied, and he authorizes implementation himself.
+- 2026-11-29, FEATURE candidate against base `4d530c7`, paired boundary round 1:
+  Codex FAIL (13 findings: 7 high, 6 medium) and Claude FAIL (5 medium, 7
+  low). All 25 were fixed and claimed with sweep records. Fault tests now kill
+  real processes at every creation, migration and removal point, with a real
+  cross-device pair where the host has one.

@@ -91,6 +91,13 @@ test('R1: the identity check refuses 7 unsafe roots and accepts a device renumbe
   // 7. a root inside a git working tree (the override pointed into a checkout)
   const checkout = join(base, 'checkout'); await mkdir(checkout); await git(checkout, ['init', '-q']);
   await assert.rejects(ensureRoot(join(checkout, 'nested/run-stores')), /inside a git working tree/u);
+  // 8. an area on another device than the root (through an injected lstat)
+  const spans = await fresh('spans');
+  const realLstat = (await import('node:fs/promises')).lstat;
+  const lstatImpl = async path => { const info = await realLstat(path); return path.endsWith('receipts') ? Object.assign(Object.create(Object.getPrototypeOf(info)), info, { dev: info.dev + 1 }) : info; };
+  await assert.rejects(inspectRoot(spans, { lstatImpl }), /spans devices/u);
+  // 9. a root inside a checkout is refused even before it exists
+  await assert.rejects(inspectRoot(join(checkout, 'not-yet/run-stores')), /inside a git working tree/u);
   // A device change recorded before this boot is accepted (macOS renumbering, #159).
   const renumbered = await fresh('renumbered'); const rec = JSON.parse(await readFile(join(renumbered, 'owner.json'), 'utf8'));
   await writeFile(join(renumbered, 'owner.json'), JSON.stringify({ ...rec, dev: rec.dev + 1 }), { mode: 0o600 });
@@ -104,8 +111,9 @@ test('R2: 8 URL forms of one repository give one key; path, local and multi form
     'ssh://git@github.com:22/TrentBrown/Example.git', 'git://github.com/TrentBrown/Example', 'ssh://github.com/TrentBrown/Example/', 'github.com:TrentBrown/Example.git',
     'git+ssh://git@github.com/trentbrown/example.git'];
   assert.deepEqual([...new Set(forms.map(url => normalizeRemote(url)))], ['github.com/trentbrown/example']);
-  assert.equal(normalizeRemote('file:///srv/git/Tools.git'), 'file/srv/git/tools');
+  assert.equal(normalizeRemote('file:///srv/git/Tools.git'), 'file/srv/git/Tools', 'a path key keeps its case');
   assert.equal(normalizeRemote('/srv/git/tools.git'), 'file/srv/git/tools');
+  assert.notEqual(normalizeRemote('/srv/git/App'), normalizeRemote('/srv/git/app'), 'paths differing only in case stay distinct');
   assert.equal(normalizeRemote('../tools', '/srv/work/app'), 'file/srv/work/tools');
   assert.equal(storeKeyFor('github.com/example/project', 'tb-vector-feature'), sha256Hex('github.com/example/project/tb-vector-feature'));
   assert.equal(storeKeyFor('github.com/example/project', 'tb-vector-feature'), '3b5a1bf0870a4b9a9c2dca3c6b3b1b8604996254868856e3abcb48d282852c4d');
@@ -153,6 +161,8 @@ test('R3: an abandoned creation staging folder without data is replaced; one hol
   const staging = join(root, 'stores', `.incoming-${identity.storeKey}`);
   await mkdir(join(staging, 'objects'), { recursive: true });
   await assert.rejects(createStore(root, identity), /holds data/u);
+  await rm(staging, { recursive: true }); await mkdir(join(staging, 'progress'), { recursive: true });
+  await assert.rejects(createStore(root, identity), /holds data/u, 'anything besides origin.json and its staging file is kept');
 });
 
 test('R4: a missing, unparsable, wrong-version or mismatched origin fails, naming the store', async t => {
@@ -238,6 +248,20 @@ test('R12: receipt currency needs the schema, storeId, storeKey, 1 database entr
   assert.equal(await state(), 'changed since harvest');
   await writeFile(receiptPath(root, origin.storeKey), '{broken');
   assert.equal(await state(), 'receipt unreadable');
+  // Fields outside the schema are ignored at every level, and the schema is
+  // checked field by field (review round 1).
+  const nested = structuredClone(live); nested.databases['workflow.sqlite.current-8'].extra = 1; nested.databases['workflow.sqlite.current-8'].tables.views.note = 'x'; nested.objects.note = 'x';
+  await write({ ...vectors.sampleReceipt, fingerprint: nested });
+  assert.equal(await state(), 'harvested', 'extra nested fields are ignored');
+  const { harvesterVersion, ...noVersion } = vectors.sampleReceipt;
+  await write({ ...noVersion, fingerprint: live });
+  assert.equal(await state(), 'receipt unreadable', 'harvesterVersion is required');
+  const missingTable = structuredClone(live); delete missingTable.databases['workflow.sqlite.current-8'].tables.jobs;
+  await write({ ...vectors.sampleReceipt, fingerprint: missingTable });
+  assert.equal(await state(), 'receipt unreadable', 'every table digest is required');
+  const badRuns = structuredClone(live); badRuns.databases['workflow.sqlite.current-8'].runs['run-a'] = 'two';
+  await write({ ...vectors.sampleReceipt, fingerprint: badRuns });
+  assert.equal(await state(), 'receipt unreadable', 'run sequences are integers');
 });
 
 // A child process that takes the lock and then waits to be killed.
@@ -254,20 +278,23 @@ test('R13: the lock is published whole, waits for a live holder and takes over a
   const owner = JSON.parse(await readFile(join(root, LOCK, 'owner.json'), 'utf8'));
   assert.equal(owner.processId, child.pid, 'the published lock names its holder');
   let entered = false;
-  const waiting = withRootLock(root, async () => { entered = true; });
+  const takeovers = [], report = { onTakeover: info => takeovers.push(info) };
+  const waiting = withRootLock(root, async () => { entered = true; }, report);
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.equal(entered, false, 'a live holder is waited for');
-  const takeovers = [];
   const started = Date.now();
   child.kill('SIGKILL');
-  await Promise.all([waiting, withRootLock(root, async () => {}, { onTakeover: info => takeovers.push(info) })]);
+  await Promise.all([waiting, withRootLock(root, async () => {}, report)]);
   assert.ok(entered); assert.ok(Date.now() - started < 10_000);
+  assert.equal(takeovers.length, 1, 'exactly 1 takeover of the gone holder is reported');
+  assert.equal(takeovers[0].holder.processId, child.pid);
   await assert.rejects(lstat(join(root, LOCK)), { code: 'ENOENT' }, 'the lock is released');
 });
 
 test('R13: a lock with no owner record fails after 5 seconds, naming its path', async t => {
   const base = await scratch(t); const root = join(base, 'run-stores'); await ensureRoot(root);
-  await mkdir(join(root, LOCK)); await writeFile(join(root, LOCK, 'junk'), 'x');
+  // An empty, ownerless lock folder: a rename could replace it, so it must be refused instead.
+  await mkdir(join(root, LOCK));
   const started = Date.now();
   await assert.rejects(withRootLock(root, async () => {}), error => error.message.includes(join(root, LOCK)));
   const elapsed = Date.now() - started;

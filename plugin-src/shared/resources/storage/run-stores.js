@@ -43,6 +43,12 @@ export class RunStoreError extends Error {
 }
 const assert = (condition, message, code) => { if (!condition) throw new RunStoreError(message, code); };
 export const defaultUid = () => process.getuid?.();
+// Test-only fault injection: a process whose GATEREEVE_RUN_STORE_FAULT names
+// this point kills itself here, so tests can interrupt a real process at every
+// step of creation, migration and removal. Unset in normal use.
+export function faultPoint(name) {
+  if (process.env.GATEREEVE_RUN_STORE_FAULT === name) process.kill(process.pid, 'SIGKILL');
+}
 
 // ---------------------------------------------------------------- root
 
@@ -81,9 +87,9 @@ export async function assertOutsideCheckouts(root) {
   }
 }
 
-async function privateDirectory(path, uid, label) {
+async function privateDirectory(path, uid, label, lstatImpl = lstat) {
   let info;
-  try { info = await lstat(path); }
+  try { info = await lstatImpl(path); }
   catch (error) { if (absent(error)) throw new RunStoreError(`${label} is missing: ${path}`, 'ROOT_INCOMPLETE'); throw error; }
   assert(info.isDirectory() && !info.isSymbolicLink(), `${label} is not a real directory: ${path}`, 'ROOT_UNSAFE');
   assert(info.uid === uid, `${label} is not owned by this user: ${path}`, 'ROOT_UNSAFE');
@@ -94,18 +100,19 @@ async function privateDirectory(path, uid, label) {
 async function writeAtomic(path, text, mode = 0o600) {
   const pending = join(dirname(path), `.pending-${randomUUID()}`);
   const handle = await open(pending, 'wx', mode);
-  try { await handle.writeFile(text); await handle.sync(); } finally { await handle.close(); }
+  try { await handle.writeFile(text); faultPoint(`write:${basename(path)}`); await handle.sync(); } finally { await handle.close(); }
   await rename(pending, path);
 }
 
 // Verify the root's identity (RUN-STORES.md). Returns null when it is absent.
-export async function inspectRoot(root = runStoreRoot(), { uid = defaultUid } = {}) {
+export async function inspectRoot(root = runStoreRoot(), { uid = defaultUid, lstatImpl = lstat } = {}) {
   const id = uid();
   assert(id !== undefined, 'Run stores require a POSIX host', 'ROOT_UNSUPPORTED');
   root = resolve(root);
-  try { await lstat(root); } catch (error) { if (absent(error)) return null; throw error; }
+  // A root inside a checkout is refused even before it exists (AC1).
   await assertOutsideCheckouts(root);
-  const stat = await privateDirectory(root, id, 'Run-store root');
+  try { await lstat(root); } catch (error) { if (absent(error)) return null; throw error; }
+  const stat = await privateDirectory(root, id, 'Run-store root', lstatImpl);
   let owner, written;
   try { ({ record: owner, written } = await readRootRecord(join(root, 'owner.json'))); }
   catch (error) { throw new RunStoreError(`Run-store root ${root} has no readable owner record (${error.message})`, 'ROOT_UNSAFE'); }
@@ -114,7 +121,7 @@ export async function inspectRoot(root = runStoreRoot(), { uid = defaultUid } = 
     && ['dev', 'ino', 'uid'].every(key => Number.isSafeInteger(owner[key])), `Run-store root ${root} has an invalid owner record`, 'ROOT_UNSAFE');
   assert(matchesRootRecord(owner, written, stat), `Run-store root ${root} ownership changed (owner record does not match the directory)`, 'ROOT_UNSAFE');
   for (const name of [STORES, RECEIPTS]) {
-    const area = await privateDirectory(join(root, name), id, `Run-store ${name} area`);
+    const area = await privateDirectory(join(root, name), id, `Run-store ${name} area`, lstatImpl);
     assert(area.dev === stat.dev, `Run-store root ${root} spans devices`, 'ROOT_UNSAFE');
   }
   return { root, dev: stat.dev, ino: stat.ino, owner, refreshDevice: owner.dev !== stat.dev };
@@ -157,18 +164,24 @@ export async function ensureRoot(root = runStoreRoot(), { uid = defaultUid, now 
 // The lock is published whole: its owner record is written into a staging
 // folder that is renamed to `.maintenance-lock`. A holder verifiably gone (its
 // recorded start time no longer matches) is taken over.
-export async function withRootLock(root, callback, { probe = processIdentity, onTakeover = () => {}, pollMs = 50 } = {}) {
+// A takeover is reported on standard error and to the caller's onTakeover.
+const reportTakeover = ({ lock, holder }) => process.stderr.write(`GateReeve: took over the run-store maintenance lock ${lock}, left by process ${holder.processId}, which is verifiably gone; interrupted work is recovered next.\n`);
+export async function withRootLock(root, callback, { probe = processIdentity, onTakeover = reportTakeover, pollMs = 50 } = {}) {
   const lockPath = join(root, LOCK);
   const self = { kind: RUN_STORES_KIND, processId: process.pid, processStartedAt: await probe(process.pid) };
   let unknownSince = null;
   for (;;) {
-    const staging = join(root, `${LOCK}.${randomUUID()}`);
-    await mkdir(staging, { mode: 0o700 });
-    await writeFile(join(staging, 'owner.json'), JSON.stringify(self), { mode: 0o600, flag: 'wx' });
-    try { await rename(staging, lockPath); break; }
-    catch (error) {
-      await rm(staging, { recursive: true, force: true });
-      if (!['EEXIST', 'ENOTEMPTY', 'EISDIR'].includes(error.code)) throw error;
+    // A rename can replace an empty directory, so an existing lock (even an
+    // empty, ownerless one) is inspected rather than renamed over.
+    if (!await lstat(lockPath).catch(() => null)) {
+      const staging = join(root, `${LOCK}.${randomUUID()}`);
+      await mkdir(staging, { mode: 0o700 });
+      await writeFile(join(staging, 'owner.json'), JSON.stringify(self), { mode: 0o600, flag: 'wx' });
+      try { await rename(staging, lockPath); break; }
+      catch (error) {
+        await rm(staging, { recursive: true, force: true });
+        if (!['EEXIST', 'ENOTEMPTY', 'EISDIR'].includes(error.code)) throw error;
+      }
     }
     let holder = null;
     try { holder = JSON.parse(await readFile(join(lockPath, 'owner.json'), 'utf8')); } catch { holder = null; }
@@ -180,7 +193,11 @@ export async function withRootLock(root, callback, { probe = processIdentity, on
       let started = null;
       try { started = await probe(holder.processId); } catch { started = undefined; }
       if (started !== undefined && started !== holder.processStartedAt) {
-        // Verifiably gone: move the stale lock aside (only one taker wins).
+        // Verifiably gone: move the stale lock aside, but only if it is still
+        // the same lock (same owner record) that was probed.
+        let current = null;
+        try { current = JSON.parse(await readFile(join(lockPath, 'owner.json'), 'utf8')); } catch { current = null; }
+        if (current?.processId !== holder.processId || current?.processStartedAt !== holder.processStartedAt) continue;
         const stale = join(root, `${LOCK}.stale-${randomUUID()}`);
         try { await rename(lockPath, stale); onTakeover({ lock: lockPath, holder }); await rm(stale, { recursive: true, force: true }); continue; }
         catch (error) { if (!absent(error)) throw error; continue; }
@@ -217,13 +234,14 @@ export function normalizeRemote(url, base = process.cwd()) {
   const tidy = path => path.replace(/\/+$/u, '').replace(/\.git$/iu, '').replace(/^\/+/u, '').replace(/\/+$/u, '');
   const scp = /^(?:[^@/:\s]+@)?([^/:\s]+):(?!\/\/)(.+)$/u.exec(value);
   if (!/^[a-z][a-z0-9+.-]*:\/\//iu.test(value) && scp && !/^[A-Za-z]$/u.test(scp[1])) return `${scp[1]}/${tidy(scp[2])}`.toLowerCase();
-  if (/^file:\/\//iu.test(value)) return `file/${tidy(decodeURIComponent(new URL(value).pathname))}`.toLowerCase();
+  // Path keys keep their case: paths are case-sensitive on Linux (AC2).
+  if (/^file:\/\//iu.test(value)) return `file/${tidy(decodeURIComponent(new URL(value).pathname))}`;
   if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(value)) {
     const parsed = new URL(value);
     assert(parsed.hostname, `Remote URL has no host: ${value}`, 'KEY');
     return `${parsed.hostname}/${tidy(decodeURIComponent(parsed.pathname))}`.toLowerCase();
   }
-  return `file/${tidy(resolve(base, value))}`.toLowerCase();
+  return `file/${tidy(resolve(base, value))}`;
 }
 
 export const sha256Hex = text => createHash('sha256').update(text, 'utf8').digest('hex');
@@ -326,9 +344,10 @@ export async function openStore(root, identity) {
 }
 
 async function entries(path) { try { return await readdir(path); } catch (error) { if (absent(error)) return []; throw error; } }
+// Abandoned creation staging may be deleted only when it holds origin.json, an
+// origin.json staging file, or nothing (AC3).
 async function holdsData(directory) {
-  const names = await entries(directory);
-  return names.some(name => name === 'objects' || /^workflow\.sqlite/u.test(name));
+  return (await entries(directory)).some(name => name !== 'origin.json' && !name.startsWith('.pending-'));
 }
 
 // Create a store (AC3), under the maintenance lock: stage, write origin.json,
@@ -350,8 +369,10 @@ export async function createStoreLocked(root, identity, { now } = {}) {
       await rm(staging, { recursive: true, force: true });
     }
     await mkdir(staging, { mode: 0o700 });
+    faultPoint('create:before-origin');
     const origin = makeOrigin(identity, { now });
     await writeOrigin(staging, origin);
+    faultPoint('create:before-publish');
     await rename(staging, storePath(root, identity.storeKey));
     return { directory: storePath(root, identity.storeKey), origin, created: true };
   }
@@ -433,12 +454,29 @@ export const sameFingerprint = (a, b) => Boolean(a && b) && canonicalJson(a) ===
 
 export const receiptPath = (root, storeKey) => join(root, RECEIPTS, `${storeKey}.json`);
 
+const digestPair = value => value && typeof value === 'object' && Number.isSafeInteger(value.rows) && value.rows >= 0 && HEX64.test(value.sha256 ?? '');
+// The receipt schema of RUN-STORES.md, checked field by field (AC12).
 function validReceipt(value) {
   if (!value || typeof value !== 'object' || value.receiptVersion !== RECEIPT_VERSION || !ISO(value.harvestedAt)) return false;
+  if (typeof value.harvesterVersion !== 'string' || !value.harvesterVersion) return false;
   if (!UUID.test(value.storeId) || !HEX64.test(value.storeKey) || typeof value.repositoryKey !== 'string' || typeof value.featureId !== 'string') return false;
   const fp = value.fingerprint;
-  if (!fp || fp.fingerprintVersion !== FINGERPRINT_VERSION || !fp.databases || typeof fp.databases !== 'object' || Object.keys(fp.databases).length !== 1) return false;
-  return Boolean(fp.objects && Number.isSafeInteger(fp.objects.count) && HEX64.test(fp.objects.sha256 ?? ''));
+  if (!fp || fp.fingerprintVersion !== FINGERPRINT_VERSION || !fp.databases || typeof fp.databases !== 'object') return false;
+  const names = Object.keys(fp.databases);
+  if (names.length !== 1 || !CURRENT_DATABASE.test(names[0])) return false;
+  const database = fp.databases[names[0]];
+  if (!database || typeof database.runs !== 'object' || !database.runs || Array.isArray(database.runs)) return false;
+  if (!Object.values(database.runs).every(sequence => Number.isSafeInteger(sequence) && sequence > 0)) return false;
+  if (!database.tables || !FINGERPRINT_TABLES.every(table => digestPair(database.tables[table]))) return false;
+  return Boolean(fp.objects && Number.isSafeInteger(fp.objects.count) && fp.objects.count >= 0 && HEX64.test(fp.objects.sha256 ?? ''));
+}
+// Only the schema's fields take part in a comparison; anything else is ignored.
+export function schemaFingerprint(fp) {
+  const databases = {};
+  for (const [name, database] of Object.entries(fp.databases)) {
+    databases[name] = { runs: { ...database.runs }, tables: Object.fromEntries(FINGERPRINT_TABLES.map(table => [table, { rows: database.tables[table].rows, sha256: database.tables[table].sha256 }])) };
+  }
+  return { fingerprintVersion: fp.fingerprintVersion, databases, objects: { count: fp.objects.count, sha256: fp.objects.sha256 } };
 }
 
 export async function readReceipt(root, storeKey) {
@@ -460,8 +498,8 @@ export function harvestState({ origin, receipt, live }) {
   if (!live) return { state: 'never harvested', reason: 'no current-layout database' };
   if (!receipt || receipt.state === 'missing') return { state: 'never harvested' };
   if (receipt.state !== 'present' || receipt.receipt.storeId !== origin.storeId || receipt.receipt.storeKey !== origin.storeKey) return { state: 'receipt unreadable' };
-  const covered = receipt.receipt.fingerprint;
-  if (canonicalJson(covered.databases) !== canonicalJson(live.databases)) return { state: 'changed since harvest' };
+  const covered = schemaFingerprint(receipt.receipt.fingerprint);
+  if (canonicalJson(covered.databases) !== canonicalJson(schemaFingerprint(live).databases)) return { state: 'changed since harvest' };
   if (live.objects.count < covered.objects.count || (live.objects.count === covered.objects.count && live.objects.sha256 !== covered.objects.sha256)) return { state: 'changed since harvest' };
   if (live.objects.count > covered.objects.count) return { state: `objects not harvested: ${live.objects.count - covered.objects.count}`, notHarvested: live.objects.count - covered.objects.count };
   return { state: 'harvested', current: true };
