@@ -107,3 +107,28 @@ their alternatives and **Reversibility:**.
   checks). Runs, the metrics store and the run-store root were unchanged, and
   the suite passed. The isolation check now runs first in Verification, right
   after the host is quiet, to shorten its exposure.
+
+## [8] Isolation evidence attributes host scratch runs to their owner
+
+- **Answered by:** agent
+- **Observation:** Verification for boundary round 3 failed a third time on host
+  scratch reports alone (569 to 576), with the host otherwise idle. All 7
+  reports were written within 40 seconds by another session's
+  "code-health worktrees" runs, whose code isn't in this branch. Those runs
+  recur every 10 to 20 minutes, and the CLI suite takes about 16, so waiting for
+  a quiet window can't be relied on. An earlier attempt was also cut off by the
+  background time limit and its job abandoned (`job.abandon`), since its process
+  was gone.
+- **Decision:** The raw host scratch counts are replaced by attribution, in
+  `cli/scripts/scratch-attribution.js`.
+  - While the suite runs, every 100 ms the check reads the process table and
+    each new host run's `owner.json`.
+  - A run or report owned by the suite or one of its descendants still fails
+    the check. PID reuse is guarded by the process start time.
+  - A run or report whose owner can't be observed also fails, and so does a
+    removed report.
+  - Only runs owned by processes outside the suite are listed rather than
+    failing.
+  - The check is stricter than before for the suite's own runs: a leak hidden
+    by a coinciding removal now fails.
+- **Reversibility:** High.
