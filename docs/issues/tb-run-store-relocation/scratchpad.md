@@ -120,7 +120,7 @@ their alternatives and **Reversibility:**.
   background time limit and its job abandoned (`job.abandon`), since its process
   was gone.
 - **Decision:** The raw host scratch counts are replaced by attribution, in
-  `cli/scripts/scratch-attribution.js`.
+  `cli/scripts/host-attribution.js`.
   - While the suite runs, every 100 ms the check reads the process table and
     each new host run's `owner.json`.
   - A run or report owned by the suite or one of its descendants still fails
@@ -131,4 +131,16 @@ their alternatives and **Reversibility:**.
     failing.
   - The check is stricter than before for the suite's own runs: a leak hidden
     by a coinciding removal now fails.
+- **Then the metrics store (10:00):** the next Verification attributed all 8
+  new host scratch runs to 2 other processes. It then failed because a `status`
+  poll from a worktree of another repository added execution records for a new
+  project to the shared metrics store. This is the same kind of record as in
+  round 2.
+  - A project ID is the metrics store's HMAC of the workspace root. The check
+    now records each process's working directory, and its ancestors, as it
+    runs.
+  - A new project matching a directory only processes outside the suite were
+    seen in is listed rather than failing.
+  - A new project matching any directory a suite process was seen in fails.
+    So does a project matching no seen directory.
 - **Reversibility:** High.

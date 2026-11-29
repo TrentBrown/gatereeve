@@ -1,13 +1,14 @@
 import './helpers/private-scratch.js';
 // Issue #173 Verification: the isolation evidence attributes host scratch runs
-// and reports to their owning process, so another session's runs on a shared
-// host are listed rather than failing, while the suite's own runs still fail.
+// and reports, and new metrics projects, to the process that made them, so
+// another session's on a shared host are listed rather than failing, while the
+// suite's own still fail.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createTracker, names, processTable } from '../scripts/scratch-attribution.js';
+import { createTracker, metricsIdentity, names, processTable, procCwd } from '../scripts/host-attribution.js';
 
 async function hostRoot(t) {
   const root = await mkdtemp(join(tmpdir(), 'attribution-'));
@@ -29,7 +30,7 @@ test('the suite\'s runs fail, other processes\' runs are listed, and unobserved 
   await writeFile(join(host.root, 'reports', 'old-report.json'), '{}');
   await host.run('.removing-tomb', 200);
   const before = host.state();
-  const tracker = createTracker({ root: host.root, rootPid: 100, table: () => processes });
+  const tracker = createTracker({ root: host.root, rootPid: 100, table: () => processes, cwdOf: () => null });
   tracker.tick();
   await host.run('leak-1', 102, 'leaked');
   await host.run('other-1', 200, 'code-health worktrees');
@@ -54,7 +55,7 @@ test('a reused PID outside the suite is foreign, and an owner seen only later is
   const host = await hostRoot(t);
   let processes = new Map([[100, { ppid: 1, start: 's100' }], [101, { ppid: 100, start: 's101' }]]);
   const before = host.state();
-  const tracker = createTracker({ root: host.root, rootPid: 100, table: () => processes });
+  const tracker = createTracker({ root: host.root, rootPid: 100, table: () => processes, cwdOf: () => null });
   tracker.tick();
   // 101 exits and its PID is reused by a process outside the suite.
   processes = new Map([[100, { ppid: 1, start: 's100' }], [101, { ppid: 1, start: 'later' }]]);
@@ -78,4 +79,23 @@ test('the process table reads procfs stat fields after the last parenthesis, and
   assert.deepEqual([...processTable({ procRoot: proc })], [[42, { ppid: 7, start: '98765' }]]);
   const ps = () => '  42     7 Sun Nov 29 08:19:24 2026\n   9     1 Sun Nov 29 08:00:00 2026\n';
   assert.deepEqual(processTable({ procRoot: join(proc, 'missing'), ps }).get(42), { ppid: 7, start: 'Sun Nov 29 08:19:24 2026' });
+});
+
+test('a new metrics project is attributed by the working directories seen, the suite\'s first', async () => {
+  const identity = metricsIdentity(Buffer.from('key'));
+  let processes = new Map([[100, { ppid: 1, start: 's100' }], [101, { ppid: 100, start: 's101' }], [200, { ppid: 1, start: 's200' }]]);
+  const cwds = { 100: '/work/tree/cli', 101: '/tmp/private/fixture', 200: '/other/checkout' };
+  const tracker = createTracker({ root: '/missing', rootPid: 100, table: () => processes, cwdOf: pid => cwds[pid] ?? null });
+  tracker.tick();
+  // A process seen once keeps its directories after it exits.
+  processes = new Map([[100, { ppid: 1, start: 's100' }]]);
+  tracker.tick();
+  const result = tracker.classifyProjects([identity('/other/checkout'), identity('/tmp/private/fixture'), identity('/work/tree'), identity('/never/seen')], identity);
+  assert.deepEqual(result.foreign, [{ id: identity('/other/checkout'), path: '/other/checkout' }]);
+  assert.deepEqual(result.suite.map(item => item.path), ['/tmp/private/fixture', '/work/tree']);
+  assert.deepEqual(result.unattributed, [{ id: identity('/never/seen') }]);
+  // An ancestor shared by the suite and another process counts as the suite's.
+  assert.deepEqual(tracker.classifyProjects([identity('/')], identity).suite.map(item => item.path), ['/']);
+  // procfs cwd links are read; a missing process gives null.
+  assert.equal(procCwd(999999999), null);
 });

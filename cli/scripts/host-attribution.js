@@ -1,10 +1,12 @@
-// Attributes the host scratch runs and reports created while the isolation
-// evidence runs the CLI suite. Each new run is matched to the process that owns
-// it, so a shared host's other sessions don't count as a leak from the suite,
-// while a run the suite owns, or one the tracker can't attribute, still does.
+// Attributes what appears in host-wide places while the isolation evidence runs
+// the CLI suite: host scratch runs and reports, and execution records for new
+// projects in the shared metrics store. Each is matched to the process that
+// made it, so a shared host's other sessions don't count as a leak from the
+// suite, while anything the suite made, or that can't be attributed, still does.
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHmac } from 'node:crypto';
+import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 // Cleanup tombstones (scratch.js TOMBSTONE) are not runs.
 const TOMBSTONE = '.removing-';
@@ -38,10 +40,19 @@ export function names(directory, { runs = false } = {}) {
   try { return new Set(readdirSync(directory).filter(name => !(runs && name.startsWith(TOMBSTONE)))); } catch { return new Set(); }
 }
 
+// The working directory of a process, or null (exited, or no procfs).
+export const procCwd = (pid, procRoot = '/proc') => { try { return readlinkSync(join(procRoot, String(pid), 'cwd')); } catch { return null; } };
+
+// A metrics project ID is the store's HMAC of the workspace root (store.js identity()).
+export const metricsIdentity = key => value => createHmac('sha256', key).update(String(value)).digest('hex');
+
 // Call tick() at start, on an interval while the suite runs, and once after it.
-export function createTracker({ root, rootPid, table = processTable }) {
+export function createTracker({ root, rootPid, table = processTable, cwdOf = procCwd }) {
   const suite = new Map(); // pid -> start of the suite process and its descendants
   const owners = new Map(); // run id -> { purpose, processId, fromSuite }
+  // Directories (each process's working directory and its ancestors) seen
+  // during the run -> whether a suite process used it.
+  const directories = new Map(), seen = new Set();
   function tick() {
     const processes = table();
     const self = processes.get(rootPid);
@@ -50,6 +61,18 @@ export function createTracker({ root, rootPid, table = processTable }) {
     for (let grew = true; grew;) {
       grew = false;
       for (const [pid, info] of processes) if (!member(pid) && member(info.ppid)) { suite.set(pid, info.start); grew = true; }
+    }
+    for (const [pid, info] of processes) {
+      const key = `${pid}:${info.start}`;
+      if (seen.has(key)) continue;
+      const cwd = cwdOf(pid);
+      if (cwd === null) continue;
+      seen.add(key);
+      const fromSuite = member(pid);
+      for (let path = cwd; ; path = dirname(path)) {
+        directories.set(path, directories.get(path) || fromSuite);
+        if (dirname(path) === path) break;
+      }
     }
     for (const id of names(join(root, 'runs'), { runs: true })) {
       if (owners.has(id)) continue;
@@ -73,5 +96,17 @@ export function createTracker({ root, rootPid, table = processTable }) {
     result.removedReports = [...before.reports].filter(name => !after.reports.has(name));
     return result;
   }
-  return { tick, classify };
+  // New metrics projects: a project whose root no process outside the suite
+  // was seen in, or that only the suite was seen in, is not another session's.
+  function classifyProjects(projectIds, identity) {
+    const byId = new Map([...directories].map(([path, fromSuite]) => [identity(path), { path, fromSuite }]));
+    const result = { suite: [], foreign: [], unattributed: [] };
+    for (const id of projectIds) {
+      const match = byId.get(id);
+      if (!match) result.unattributed.push({ id });
+      else result[match.fromSuite ? 'suite' : 'foreign'].push({ id, path: match.path });
+    }
+    return result;
+  }
+  return { tick, classify, classifyProjects };
 }

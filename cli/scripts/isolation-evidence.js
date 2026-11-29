@@ -3,17 +3,18 @@
 // the shared metrics store, the host scratch root and the per-user run-store
 // root (issue #173) unchanged. Exits non-zero
 // when the suite fails or when either changed in a way only tests could cause.
-// Host scratch runs and reports are attributed to their owning process
-// (scratch-attribution.js): other sessions on a shared host write there too.
+// Host scratch runs and reports, and execution records of new projects, are
+// attributed to the process that made them (host-attribution.js): other
+// sessions on a shared host write there too.
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { rootPath } from '../../plugin-src/shared/resources/performance/store.js';
 import { runStoreRoot } from '../../plugin-src/shared/resources/storage/run-stores.js';
-import { createTracker, names } from './scratch-attribution.js';
+import { createTracker, metricsIdentity, names } from './host-attribution.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // Under a GateReeve runner the inherited GATEREEVE_SCRATCH_ROOT is the host root
@@ -64,18 +65,22 @@ const after = snapshot();
 const scratch = tracker.classify({ runs: before.runNames, reports: before.reportNames }, { runs: after.runNames, reports: after.reportNames });
 const added = [...after.workflows].filter(([id]) => !before.workflows.has(id));
 const addedProjects = [...after.recordProjects].filter(id => !before.recordProjects.has(id));
+const keyPath = join(rootPath(), 'key');
+const projects = tracker.classifyProjects(addedProjects, existsSync(keyPath) ? metricsIdentity(readFileSync(keyPath)) : () => null);
 const addedStores = after.runStores.filter(name => !before.runStores.includes(name));
 const summary = { store, hostScratch, runStores, suiteExit: code, addedRunStores: addedStores.length, createdRunStoreRoot: !before.runStoreRootExists && after.runStoreRootExists,
   before: { runs: before.runs, reports: before.reports, workflows: before.workflows.size, observations: before.observations, records: before.records },
   after: { runs: after.runs, reports: after.reports, workflows: after.workflows.size, observations: after.observations, records: after.records },
-  addedWorkflows: added.map(([id, home]) => ({ id, home })), addedRecordProjects: addedProjects, hostScratchAttribution: scratch };
+  addedWorkflows: added.map(([id, home]) => ({ id, home })), addedRecordProjects: addedProjects, hostScratchAttribution: scratch, recordProjectAttribution: projects };
 console.log(`Isolation evidence: ${JSON.stringify(summary)}`);
 const problems = [];
 if (code !== 0) problems.push(`the CLI test suite exited ${code}`);
 if (added.length) problems.push(`${added.length} workflow(s) were added to the shared metrics store`);
 if (addedStores.length) problems.push(`${addedStores.length} run store(s) were added to the per-user run-store root`);
 if (!before.runStoreRootExists && after.runStoreRootExists) problems.push('the per-user run-store root was created');
-if (addedProjects.length) problems.push(`execution records for ${addedProjects.length} new project(s) were added to the shared metrics store`);
+// New projects of other processes on the host are listed, not failures.
+if (projects.suite.length) problems.push(`the suite added execution records for ${projects.suite.length} new project(s) to the shared metrics store`);
+if (projects.unattributed.length) problems.push(`execution records for ${projects.unattributed.length} new project(s) in the shared metrics store could not be attributed to a process outside the suite`);
 // Runs and reports of other processes on the host are listed, not failures.
 if (scratch.suite.length) problems.push(`the suite wrote ${scratch.suite.length} host scratch run(s) or report(s)`);
 if (scratch.unattributed.length) problems.push(`${scratch.unattributed.length} host scratch run(s) or report(s) could not be attributed to an owning process`);
@@ -84,4 +89,4 @@ if (scratch.removedReports.length) problems.push(`${scratch.removedReports.lengt
 // may be captured by the invoking workflow itself while the suite runs; test
 // rows would need a new workflow or project.
 if (problems.length) { console.error(`Isolation evidence failed: ${problems.join('; ')}`); process.exitCode = 1; }
-else console.log(`Isolation evidence passed: the full CLI suite left the shared metrics store, the run-store root and the host scratch root unchanged (${scratch.foreign.length} run(s) or report(s) of other processes listed).`);
+else console.log(`Isolation evidence passed: the full CLI suite left the shared metrics store, the run-store root and the host scratch root unchanged (${scratch.foreign.length} host scratch run(s) or report(s) and ${projects.foreign.length} new metrics project(s) of other processes listed).`);
