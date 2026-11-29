@@ -101,3 +101,9 @@ their alternatives and **Reversibility:**.
 - **Decision:** The check is not weakened. Verification is rerun when no other
   session has tests or reviewers running. The FAIL stays retained.
 - **Reversibility:** n/a.
+- **Again in round 3 (06:26 to 06:41):** the isolation check failed only on host
+  scratch reports (484 to 487). Exactly 3 reports were written at 06:31 by
+  another session's scratch run ("code-health worktrees" and 2 validation
+  checks). Runs, the metrics store and the run-store root were unchanged, and
+  the suite passed. The isolation check now runs first in Verification, right
+  after the host is quiet, to shorten its exposure.
