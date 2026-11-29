@@ -86,3 +86,18 @@ their alternatives and **Reversibility:**.
   is set to `4d530c75`, so the feature review covers only this feature's
   changes.
 - **Reversibility:** High.
+
+## [7] Isolation evidence failed once on a shared host
+
+- **Answered by:** agent
+- **Observation:** Verification for boundary round 2 recorded a FAIL for
+  `cli/scripts/isolation-evidence.js`. Its CLI suite passed (887 of 889, 2
+  skipped), and no store was added to the per-user run-store root.
+  - The failure was in the host-wide checks. The shared metrics store gained 1
+    `status` poll record from an unknown project. The host scratch root gained
+    2 runs and 2 reports.
+  - At the same time another GateReeve session on this host was running its
+    own suite and a Codex review, which write to exactly those shared places.
+- **Decision:** The check is not weakened. Verification is rerun when no other
+  session has tests or reviewers running. The FAIL stays retained.
+- **Reversibility:** n/a.
