@@ -9,7 +9,7 @@ Operational task breakdown derived from the plan. GitHub issues #173 and #174.
 
 ## I-1 - Run-store storage module
 
-- **Status:** todo
+- **Status:** in-review
 - **Estimate:** 4h
 - **Plan steps:** P1, P2
 - **Rubric criteria:** R1, R2, R3, R11, R12, R13, R21
@@ -20,7 +20,7 @@ Root, keys, origin, lock, fingerprint and receipt currency.
 
 ## I-2 - Protocol on the external store
 
-- **Status:** todo
+- **Status:** in-review
 - **Estimate:** 4h
 - **Plan steps:** P3, P4
 - **Rubric criteria:** R3, R4, R5, R10, R18, R19
@@ -31,7 +31,7 @@ Root, keys, origin, lock, fingerprint and receipt currency.
 
 ## I-3 - Migration
 
-- **Status:** todo
+- **Status:** in-review
 - **Estimate:** 4h
 - **Plan steps:** P5
 - **Rubric criteria:** R6, R7, R8
@@ -42,7 +42,7 @@ Moves on write and by command, cross-device copy, recovery, other worktrees and 
 
 ## I-4 - Store CLI and worktree sweep
 
-- **Status:** todo
+- **Status:** in-review
 - **Estimate:** 4h
 - **Plan steps:** P6, P7
 - **Rubric criteria:** R9, R14, R15, R16
@@ -53,7 +53,7 @@ Moves on write and by command, cross-device copy, recovery, other worktrees and 
 
 ## I-5 - Desktop, docs and records
 
-- **Status:** todo
+- **Status:** in-review
 - **Estimate:** 2h
 - **Plan steps:** P8, P9
 - **Rubric criteria:** R17, R20, R22

@@ -1,4 +1,5 @@
 import './helpers/private-scratch.js';
+import { RUN_STORE_DIRECTORY } from '../../plugin-src/shared/resources/protocol/current/run-store.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtemp, mkdir, writeFile, rm, realpath, symlink } from 'node:fs/promises';
@@ -12,7 +13,8 @@ import { runCheckProcess } from '../../plugin-src/shared/resources/protocol/curr
 test('execution context never traverses dependency or declared runtime trees', async t => {
   const home = await realpath(await mkdtemp(join(tmpdir(),'execution-context-')));
   t.after(()=>rm(home,{recursive:true,force:true}));
-  const context={featureHome:home,repositories:[{alias:'app',path:home}]}, candidate={repositories:[{alias:'app',head:'a'.repeat(40)}]};
+  // The runner comparison key lives in the run store (issue #173).
+  const context={featureHome:home,[RUN_STORE_DIRECTORY]:home,repositories:[{alias:'app',path:home}]}, candidate={repositories:[{alias:'app',head:'a'.repeat(40)}]};
   await mkdir(join(home,'huge-tool-output'));
   await symlink(home,join(home,'huge-tool-output','cycle'));
   const config={externalRuntimeInputs:{app:[join(home,'huge-tool-output')]},environment:{inherit:['DECLARED_SETTING']}};

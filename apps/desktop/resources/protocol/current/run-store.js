@@ -15,7 +15,10 @@ function lockOptions(runtime) { return runtime.runStoreLock ?? {}; }
 // mode: 'read' never changes anything; 'write' recovers interrupted work and
 // moves an old store; 'create' may also create a new store (run start).
 export async function resolveRunStore(context, { mode = 'read', runtime = {} } = {}) {
-  const root = runStoreRoot(runtime.environment ?? process.env);
+  // The root comes from the process environment (or an explicit runtime
+  // root), never from `runtime.environment`: that names entry points only, and
+  // a minimal one must not send a caller to the per-user root.
+  const root = runtime.runStoreRoot ?? runStoreRoot(process.env);
   const identity = await storeIdentity(context, { gitExecutable: runtime.gitExecutable ?? 'git' });
   const legacy = await legacyState(context.featureHome, context.workspaceRoot);
   const base = { root, storeKey: identity.storeKey, repositoryKey: identity.repositoryKey, legacyDirectory: legacy.directory };

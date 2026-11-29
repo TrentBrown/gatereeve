@@ -39,3 +39,45 @@ the human's goal and 10 constraints recorded in the run's grant.
   Removal is two-phase (`.removing-` then `.deleting-`) and serialized against
   writes.
 - **Source:** interview D14 to D16, D21, D22, D25, D27, D30, D31.
+
+## DEC-5. Spec review ended by the human at round 10
+
+- **Answered by:** human
+- **Decision:** After 10 independent spec review rounds, each finding narrower
+  edge cases, Trent chose "Fix, then you authorize". The round-10 fixes were
+  applied, and he authorized implementation himself.
+- **Residual risk:** round 10's fixes were not re-reviewed at the planning
+  stage. The boundary reviews cover them.
+- **Source:** scratchpad [3], tracker review log.
+
+## DEC-6. Spec refinements beyond the frozen design
+
+- **Answered by:** agent
+- **Decision:** The spec tightens the design without changing its shape.
+  - Removal is bound to the confirmed fingerprint, and `--remove` takes
+    `<storeKey>:<fingerprint ID>`.
+  - Harvest states follow 5 ordered rules.
+  - The root and the maintenance lock are each published by one rename.
+  - Recovery reads the observed folders before trusting the recorded phase.
+  - A worktree holding an unmoved store is never removed by the worktree
+    sweep.
+  - The run-store unit tests also run on hosted macOS.
+- **Source:** scratchpad [2].
+
+## DEC-7. Known limit: adding a first remote mid-run
+
+- **Answered by:** agent
+- **Decision:** The key follows the configured remote. A run started without a
+  remote is keyed by its checkout path, and adding a remote later starts a new
+  store. No automatic re-key is added here (it would change the store contract
+  Trent fixed). The PR lists it, and a follow-up issue proposes an explicit
+  re-key command.
+- **Source:** scratchpad [4].
+
+## DEC-8. Metrics inspection reads the run store
+
+- **Answered by:** agent
+- **Decision:** The reporting projection records the store directory, and
+  `database.inspect` reads it, falling back to the old run folder for earlier
+  projections. Workflow identities are unchanged.
+- **Source:** scratchpad [5].
