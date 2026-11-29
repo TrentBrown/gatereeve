@@ -75,3 +75,14 @@ their alternatives and **Reversibility:**.
   projection recorded before #173 falls back to the old in-worktree folder.
   Workflow identities (`<feature home>:<runId>`) are unchanged.
 - **Reversibility:** High.
+
+## [6] Feature base moved to the rebased main
+
+- **Answered by:** agent
+- **Decision:** Run start recorded `featureBaseSha` as the main of that moment
+  (`257be006`). Before implementation began, the planning commits were rebased
+  onto the current main (`4d530c75`: #176 follow-up records and #182, the
+  dependency-scan gate). The local workspace configuration's `featureBaseSha`
+  is set to `4d530c75`, so the feature review covers only this feature's
+  changes.
+- **Reversibility:** High.
