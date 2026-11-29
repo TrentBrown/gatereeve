@@ -212,3 +212,18 @@ test('captured validation output stays out of scratch failure diagnostics', asyn
   const [report] = await readdir(join(root, 'reports'));
   assert.doesNotMatch(await readFile(join(root, 'reports', report), 'utf8'), /private-project-value/);
 });
+
+test('captured commands receive stdin input and tolerate a child that never reads it', async t => {
+  const parent = await fixture(t);
+  const echo = 'let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>process.stdout.write(s.toUpperCase()))';
+  const read = await runScratchCommand(process.execPath, ['-e', echo], { root:join(parent, 'stdin'), capture:true, input:'{"hello":"wörld"}' });
+  assert.equal(read.code, 0);
+  assert.equal(read.stdout, '{"HELLO":"WÖRLD"}');
+  // A large input to a child that exits without reading must not surface EPIPE.
+  const ignored = await runScratchCommand(process.execPath, ['-e', 'process.exit(0)'], { root:join(parent, 'ignored'), capture:true, input:'x'.repeat(4 * 1024 * 1024) });
+  assert.equal(ignored.code, 0);
+  let failure;
+  try { await runScratchCommand(process.execPath, ['-e', 'process.exit(3)'], { root:join(parent, 'failed'), capture:true, input:'x'.repeat(4 * 1024 * 1024) }); }
+  catch (error) { failure = error; }
+  assert.equal(failure.scratchResult.code, 3);
+});

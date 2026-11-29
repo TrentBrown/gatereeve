@@ -129,7 +129,7 @@ async function accepted(f, reviewer = {}) {
   await f.request('review.select', selection(), 'select'); pairExistingEvaluator(f);
   refs.push(...await passingReviewRefs(f, 'review'));
   refs.push(...(await f.request('gate.execute', { gates: ['context'] }, 'context')).event.payload.results);
-  await f.request('gate.execute', { gates: ['packet'], consumed: refs }, 'packet');
+  await f.request('gate.execute', { gates: ['dependency-scan'] }, 'packet-dependency-scan'); await f.request('gate.execute', { gates: ['packet'], consumed: refs }, 'packet');
   const check = await f.request('milestone.check', { name: 'acceptance' });
   assert.equal(check.allowed, true, check.missing.join('; '));
   await f.request('milestone.pass', { name: 'acceptance' }, 'acceptance');

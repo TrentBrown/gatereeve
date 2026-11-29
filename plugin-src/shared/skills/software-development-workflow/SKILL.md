@@ -103,6 +103,16 @@ trusted workspace/PR resolution, pattern rules and document authoring. Do not us
 retired boundary/journal helpers to create current passage. Individual commits
 remain model-led work inside the authorized phase.
 
+Dependencies: after changing a manifest or lockfile (`package.json` and its
+lockfile), scan the working tree with vulnicide
+(`vulnicide deps build --target <dir>`, then
+`vulnicide deps explain --target <dir>`) and fix high or critical findings with
+the remediate-vuln skill before moving on. Acceptance requires
+`gate.execute ["dependency-scan"]` on the prepared candidate in both rigors. It
+needs vulnicide 1.3.0 or later and an authenticated Snyk CLI installed. A
+repository may decline it, or exclude dev dependencies, with a reason in
+`.gatereeve/dependency-scan.json` on its base branch.
+
 Use templates from `<plugin-root>/resources/templates/`
 when creating branch docs.
 

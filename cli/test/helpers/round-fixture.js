@@ -24,6 +24,9 @@ export async function revise(f, files, label, checks) {
   await git(f.repo, ['add', '-A']); await git(f.repo, ['commit', '-q', '-m', `local ${label}`]);
   const head = (await git(f.repo, ['rev-parse', 'HEAD'])).trim();
   await candidate(f, 'SLICE', head, `candidate-${label}`);
+  // Required of new runs; no manifest changes, so no vulnicide call. It runs
+  // before the verification so that stays the latest result.
+  await f.request('gate.execute', { gates: ['dependency-scan'] }, `dependency-scan-${label}`);
   await localVerification(f, `verify-${label}`, checks);
   return head;
 }

@@ -6,6 +6,7 @@ import { boundaryReviews } from './boundary-review.js';
 import { currentAdjudication } from './autonomous.js';
 import { finalHandoff, requireFinalHandoff } from './final-handoff.js';
 import { agentDecisions } from './goal.js';
+import { currentDependencyScan, dependencyScanLines, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
 import { followUpRecords, followUpSummary, followUpLines, redactedRecords } from './follow-ups.js';
 
 // The independent review summary is published into a delimited section of the
@@ -135,6 +136,15 @@ export function withDecisions(section, decisions) {
   for (const entry of decisions) lines.push(`- \`${inline(entry.file)}\` ${inline(entry.heading)}`);
   return section.replace(SUMMARY_END, () => `${lines.join('\n')}\n${SUMMARY_END}`);
 }
+// The dependency-scan result for the published head (spec AC7): outcome,
+// applicability or declaration, scan time and reuse, tests consumed, introduced
+// findings with branch suppressions, pre-existing findings and unsupported
+// manifests. Shown whenever the run requires the gate or a result exists.
+export function withDependencyScan(section, report, required = true) {
+  if (!report && !required) return section;
+  const lines = ['', '**Dependency scan**', ...dependencyScanLines(report, inline)];
+  return section.replace(SUMMARY_END, () => `${lines.join('\n')}\n${SUMMARY_END}`);
+}
 // Every follow-up of the run, accepted lows included (issue #148, spec AC8):
 // GitHub is the visible surface; the gates read the local record.
 export function withFollowUps(section, followUps) {
@@ -166,10 +176,12 @@ async function reviewTarget(core, input) {
   const review = await currentReview(core, state, candidate);
   requireThat(review, 'No current independent review result for this candidate head; run the review gate on the current candidate before publishing or requesting merge authorization');
   const decisions = state.dials.autonomy.value === 'goal' ? await agentDecisions(core.context.featureHome) : null;
+  const dependencyScan = await currentDependencyScan(core, state, candidate);
   const found = await followUpRecords(core);
   const followUps = followUpSummary({ ...found, records: await redactedRecords(core, state, found.records, input.repository) });
-  return { state, candidate, pin, repository, ownerRepo, review, number: input.number,
-    section: withFollowUps(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), followUps) };
+  return { state, candidate, pin, repository, ownerRepo, review, number: input.number, dependencyScan,
+    section: withFollowUps(withDependencyScan(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), dependencyScan,
+      (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE)), followUps) };
 }
 async function readPullRequest(core, path, ownerRepo, number) {
   const run = core.runtime.gh ?? gh;

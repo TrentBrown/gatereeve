@@ -214,7 +214,8 @@ export function currentCommands() {
     .option('--history <file>', 'JSON list of prior review references')
     .option('--prior <file>', 'Retained earlier result for a delta assessment')
     .option('--coverage-claims <file>', 'Replacement coverage for assessment within this review')
-    .option('--repair <file>', 'Original unvalidated result for independent format correction');
+    .option('--repair <file>', 'Original unvalidated result for independent format correction')
+    .option('--force-rescan', 'dependency-scan only: scan again instead of reusing a scan under 24 hours old');
   gate.action(async (gates, options) => run(options, 'gate.execute', { gates,
     configuration: options.configuration ? await readJsonFile(options.configuration) : options.provider ? { provider: options.provider, model: options.model, reasoningEffort: options.reasoning } : {},
     ...(options.consume ? { consumed: await readJsonFile(options.consume) } : {}),
@@ -222,7 +223,8 @@ export function currentCommands() {
     history: options.history ? await readJsonFile(options.history) : [],
     ...(options.coverageClaims ? { coverageClaims: await readJsonFile(options.coverageClaims) } : {}),
     ...(options.repair ? { repair: await readJsonFile(options.repair) } : {}),
-    ...(options.prior ? { prior: await readJsonFile(options.prior) } : {}) }));
+    ...(options.prior ? { prior: await readJsonFile(options.prior) } : {}),
+    ...(options.forceRescan ? { forceRescan: true } : {}) }));
   const decide = command('decide', 'Record one concrete observed human instruction')
     .argument('<kind>', 'approve-design, authorize-implementation, accept, waive, amend, policy-amend, authorize-merge, authorize-standing, revoke-standing, stay-light')
     .requiredOption('--subject <hash>', 'Exact document, commitment or candidate identity')

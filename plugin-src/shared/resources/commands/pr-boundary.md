@@ -9,6 +9,14 @@ Verification and assesses code, every criterion, CI/local alternative scope,
 project rules, material decisions and all relevant findings in each of two fresh provider contexts.
 Use review.select and review.execute for the required pair; request additional review only when risk or uncertainty warrants it.
 Context, packet and retention are checked automatically at their milestone.
+Run `gate.execute ["dependency-scan"]` on each prepared candidate before
+acceptance; it fails only on high or critical npm vulnerabilities the branch
+introduced. After changing a manifest or lockfile, scan the working tree with
+vulnicide (`vulnicide deps build --target <dir>`,
+`vulnicide deps explain --target <dir>`) and fix with the remediate-vuln skill
+before moving on. The gate needs vulnicide 1.3.0 or later and an authenticated
+Snyk CLI. A repository's base-branch `.gatereeve/dependency-scan.json` may decline
+it or exclude dev dependencies, with a reason.
 Reuse qualifying proof or request targeted independent delta review covering
 changed code and interactions. Preserve original failures and supported findings.
 Run review rounds on local commits: each round consumes local Verification with

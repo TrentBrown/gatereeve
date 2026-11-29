@@ -17,6 +17,7 @@ const human = { kind: 'human-confirmed', instruction: 'Light for this one; the b
 const BRIEF = '# Brief\n\n## Goal\nExport the constant answer.\n\n## Scope\napp/app.js only.\n\n## Findings log\n- none yet\n';
 const SPEC = '# Spec\n\n## Failure model\n\nOne local writer; others are refused with an error.\n\n## Acceptance Criteria\n\n- **AC1.** Export the constant answer with value 42.\n\n## Rubric\n\n| # | Criterion | Pass | Fail | Evidence |\n|---|---|---|---|---|\n| R1 | AC1 | 42 | other | test |\n\n## Changes\n';
 const reviewConfig = { provider: 'codex', model: 'fixture' };
+// New runs record every introduced gate at start, so it is required of them.
 const required = at => GATES.filter(item => item.at === at && !item.supplemental && !item.optional).map(item => item.id).sort();
 
 async function writeFullDocuments(home) {
@@ -100,7 +101,7 @@ async function gatesToAcceptance(f) {
   evaluator(f); pairExistingEvaluator(f); await f.request('review.select', selection(), 'select');
   refs.push(...(await f.request('review.execute', {}, 'review-pair')).event.payload.outcomes.flatMap(row => row.results));
   refs.push(...(await f.request('gate.execute', { gates: ['context'] }, 'gate-context')).event.payload.results);
-  await f.request('gate.execute', { gates: ['packet'], consumed: refs }, 'gate-packet');
+  await f.request('gate.execute', { gates: ['dependency-scan'] }, 'gate-packet-dependency-scan'); await f.request('gate.execute', { gates: ['packet'], consumed: refs }, 'gate-packet');
   return refs;
 }
 
@@ -174,7 +175,7 @@ test('light acceptance requires exactly the full required gate set', async t => 
   const requiredOutcomes = async f => (await f.request('milestone.check', { name: 'acceptance' })).outcomes.filter(item => item.required).map(item => item.id).sort();
   assert.deepEqual(await requiredOutcomes(light), required('acceptance'));
   assert.deepEqual(await requiredOutcomes(light), await requiredOutcomes(full));
-  assert.deepEqual(required('acceptance'), ['context', 'packet', 'review', 'verification']);
+  assert.deepEqual(required('acceptance'), ['context', 'dependency-scan', 'packet', 'review', 'verification']);
   const completion = async f => (await f.request('milestone.check', { name: 'completion' })).outcomes.filter(item => item.required).map(item => item.id).sort();
   assert.deepEqual(await completion(light), await completion(full));
   assert.ok((await completion(light)).includes('retention'));

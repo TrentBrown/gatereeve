@@ -1,0 +1,70 @@
+{
+  "commit": "acf07e7e7623a9c8da65db76a314187b2766d634",
+  "observedAt": "2026-11-28T19:46:13.993Z",
+  "command": "vulnicide deps gate --json",
+  "exitCode": 0,
+  "request": {
+    "schemaVersion": 1,
+    "includeDev": true,
+    "policyPath": null,
+    "annotatePolicyPath": null,
+    "remoteRepoUrl": "https://github.com/TrentBrown/gatereeve.git",
+    "targets": [
+      {
+        "key": "cli/package.json#head",
+        "dir": "<probe>/head",
+        "lockfile": "package-lock.json"
+      }
+    ]
+  },
+  "response": {
+    "schemaVersion": 1,
+    "tool": {
+      "name": "vulnicide",
+      "version": "1.3.0"
+    },
+    "scanner": {
+      "name": "snyk",
+      "version": "1.1305.2"
+    },
+    "targets": [
+      {
+        "key": "cli/package.json#head",
+        "status": "ok",
+        "unavailable": null,
+        "testsConsumed": 1,
+        "isPrivate": true,
+        "findings": [
+          {
+            "vulnId": "SNYK-JS-CSSOM-19964070",
+            "package": "cssom",
+            "version": "0.5.0",
+            "severity": "high",
+            "dev": false,
+            "direct": false,
+            "title": "Improper Validation of Specified Quantity in Input",
+            "cvss": 8.7,
+            "fixedIn": [],
+            "paths": [
+              [
+                "@quality-code/gatereeve@0.1.0",
+                "linkedom@0.18.12",
+                "cssom@0.5.0"
+              ]
+            ],
+            "upgradeAdvice": [
+              {
+                "dependency": "linkedom@0.18.12",
+                "upgradeTo": "linkedom@0.18.14",
+                "upgrades": [
+                  "cssom@0.5.0"
+                ]
+              }
+            ],
+            "branchIgnore": null
+          }
+        ]
+      }
+    ]
+  }
+}

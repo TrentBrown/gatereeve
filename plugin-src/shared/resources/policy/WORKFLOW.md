@@ -48,8 +48,20 @@ CI. Change approach when repeating a failure and respect human stop rules.
 Keep issues, tracker and decision notes useful without generating ceremony on
 each commit. Ordinary commits do not require milestone passage.
 
+After changing a dependency manifest or lockfile (`package.json`,
+`package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`), scan
+the working tree with vulnicide before moving on. In the manifest directory, run
+`vulnicide deps build --target <dir>` and `vulnicide deps explain --target <dir>`.
+Fix any high or critical finding with the remediate-vuln skill, so the
+acceptance `dependency-scan` gate holds no surprises.
+
 Required acceptance uses source/context, actual Verification, two fresh
-independent cross-provider acceptance assessments (`review`) and packet integrity. Each assessment
+independent cross-provider acceptance assessments (`review`), the dependency
+scan (`dependency-scan`: high or critical npm vulnerabilities the branch
+introduced; it needs vulnicide 1.3.0 or later and an authenticated Snyk CLI on
+the host) and packet integrity. A repository may decline the scan or exclude
+dev dependencies, with a reason, in `.gatereeve/dependency-scan.json` on its base
+branch. A branch can't change that for itself. Each assessment
 covers code, approved requirements, evidence/CI scope, project rules, material
 decisions, findings/fixes and the human explanation. Separate code/spec/Judge
 sessions are supplemental choices. Whiteboard remains opt-in. Use actual runner

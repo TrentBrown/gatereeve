@@ -35,7 +35,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `spec.validate` | Run trusted spec lint after the model's semantic review of AC, rubric and boundary feasibility |
 | `candidate.prepare` | `repositories: [{alias,base,head,target?}]` full commit IDs, `scope: SLICE|FEATURE`, `criteria: ["R1", ...]`; FEATURE requires every rubric row. A full-rigor run fails naming `decisions.md` when the feature's decisions log is missing. A light run has no rubric: `criteria` is exactly `["brief"]` for either scope, and its change is classified by the tripwires (result `tripwires`) |
 | `candidate.ready` | Declare the pinned candidate ready; launches nothing |
-| `gate.execute` | `gates: [id]` or `["code","spec"]`, explicit `configuration`, typed `consumed`, bounded `history`, labeled `claims`, optional `prior` for a delta |
+| `gate.execute` | `gates: [id]` or `["code","spec"]`, explicit `configuration`, typed `consumed`, bounded `history`, labeled `claims`, optional `prior` for a delta. `["dependency-scan"]` takes no configuration (send none or `{}`) and an optional top-level `forceRescan: true` (CLI `gatereeve evaluate dependency-scan --force-rescan`); see Dependency scan |
 | `job.abandon` | `jobId`, `reason`: records `JOB_ABANDONED` for a pending verification or acceptance-assessment job whose owning process is verifiably gone (its recorded process identity no longer matches). An abandoned job no longer invalidates proof recorded before it. Refused for a live process, a job with a retained outcome (reconcile it), a job without an owner record, and delivery (completion) jobs |
 | `milestone.check` | `name: implementation|acceptance|merge|completion`; reports missing proof/authority without writing |
 | `milestone.pass` | Record an allowed milestone; merge must use its protected action |
@@ -110,8 +110,8 @@ design, spec, plan and issues, then record `approve-design`, `spec.validate` and
 new `authorize-implementation` and prepare a rubric candidate before acceptance.
 Light candidates and their evidence do not qualify for the full candidate.
 
-Light acceptance requires the same gates as full (context, review, verification
-and packet; retention and the other completion obligations at completion).
+Light acceptance requires the same gates as full (context, review, verification,
+dependency-scan and packet; retention and the other completion obligations at completion).
 The step-by-step light procedure is `resources/commands/light-run.md`; skills route
 light runs to it instead of the full planning procedures.
 
@@ -197,7 +197,10 @@ standing, delegated or autonomous acceptance, adjudication and merge (they still
 need every required gate to PASS), and the PR explainer shows each waived
 residual.
 Optional `findings` narrows an exception to named current blocking findings; it
-cannot satisfy another finding. The core binds command/configuration, evaluator
+cannot satisfy another finding. A findings-scoped waiver applies only to a FAIL:
+an UNAVAILABLE result (for example a dependency scan that could not run) needs a
+whole-gate waiver even when it lists findings. Waivers are per gate, so waiving
+`dependency-scan` never waives `verification`. The core binds command/configuration, evaluator
 rules, blocking findings and live runtime assumptions, including consumed proof
 transitively, external expiry, current pattern policy, support documents and integration state. Changed risk needs a new scoped decision. An interrupted decision
 retains its original risk scope; repeating it never expands that authority.
@@ -303,8 +306,10 @@ is observed. Only a human can delegate again.
 
 ## Execution and evidence
 
-Required acceptance obligations: context, verification, review and packet, in
-both rigors. Two fresh independent cross-provider `review` perspectives each cover code defects/interactions, every approved
+Required acceptance obligations: context, verification, review, dependency-scan
+and packet, in both rigors. `dependency-scan` is required of runs started after
+it was introduced (their `STARTED` records `introducedGates`); a run started
+before has no such blocker. Two fresh independent cross-provider `review` perspectives each cover code defects/interactions, every approved
 criterion, validation sufficiency, scope/decision reconciliation, project rules,
 findings/fixes and a useful human explanation. Each perspective's five explicit responsibility
 conclusions are `code`, `requirements`, `evidence`, `scope`, `findings`.
@@ -338,6 +343,99 @@ Strongly consider independent models for consequential persistence/authority
 changes, uncertain findings, repeated misses or divergent conclusions. Record a
 short strategy/reason through `workflow.observe`, preferably at an existing work
 boundary. Ordinary implementer self-review is not another mandatory gate.
+
+### Dependency scan
+
+`dependency-scan` is a required, waivable runner gate at acceptance (full and
+light). It blocks only **high or critical vulnerabilities the branch
+introduced** in npm dependencies. Run it on the prepared candidate, alone in its
+call: `gate.execute ["dependency-scan"]`. Run it after verification and before
+`packet`, and again after any change to the candidate.
+
+- **Scanner.** GateReeve calls `vulnicide deps gate --json` (vulnicide 1.3.0 or
+  later) and never runs `snyk` itself. vulnicide and an authenticated Snyk CLI
+  (`snyk auth`, or `SNYK_TOKEN` in the environment, which is inherited only when
+  set) must be installed on the host. The check identity is fixed:
+  `{repository, command: "vulnicide", args: ["deps","gate","--json"]}`.
+  Manifests, SHAs and paths travel only in the stdin request, never in the args.
+  The gate takes no configuration and refuses supplied checks. Its receipts are
+  never verification coverage.
+- **Declaration.** `.gatereeve/dependency-scan.json` is read from the candidate's
+  pinned **base**, so a branch can't opt itself out. Its shape is
+  `{"scanner": "snyk" | "none", "devDependencies": true | false, "reason": "..."}`.
+  If the file is absent, the defaults are `snyk` and `true`. Any non-default
+  value needs a `reason`. `scanner: "none"` gives PASS with
+  `applicability: "declined-by-repository"` and the reason. A malformed file is
+  UNAVAILABLE. The file added or changed only on the branch has no effect.
+- **What is scanned.** A directory counts as touched when its `package.json` or
+  its sibling lockfile (`npm-shrinkwrap.json`, `package-lock.json`, `yarn.lock`,
+  `pnpm-lock.yaml`) changed. Two changes don't count: a `package.json` with no
+  dependency fields and no lockfile on either side, and a `package.json` whose
+  dependency fields are identical, with the lockfile unchanged. Deleted
+  manifests are not scanned. With nothing touched the gate is PASS with
+  `applicability: "no-dependency-change"`, and vulnicide is not run. A touched
+  `package.json` that declares dependencies but has no lockfile at head is
+  UNAVAILABLE, and so is any touched recognized non-npm manifest (`pom.xml`,
+  `build.gradle*`, `requirements*.txt`, `pyproject.toml`, `go.mod`,
+  `Cargo.toml`, `Gemfile*` and similar). The npm manifests are still scanned.
+- **Base and head.** For each touched manifest, one vulnicide call scans the
+  pinned base and the exact head. A manifest new on the branch has a head
+  target only. Inputs are written from git objects into run-owned scratch
+  directories holding only `package.json` and the lockfile, so the checkout is
+  never touched. Both sides are scanned under the **base** `.snyk`
+  (`policyPath`). The head `.snyk` is passed only to annotate branch
+  suppressions (`annotatePolicyPath`) and is never placed in a target
+  directory.
+- **Verdict.** A high or critical head finding whose `(vulnId, package)` is
+  absent from the base scan of the same manifest is introduced and makes the
+  gate FAIL. Each introduced finding is a blocking finding with a stable id,
+  `dependency-scan:<repo>/<manifest>:<vulnId>:<package>`, so a human
+  findings-scoped waiver can name it. A head `.snyk` ignore doesn't clear a
+  finding: it is shown as "suppressed on this branch" with its reason.
+  Pre-existing base high and critical findings are listed as still present or
+  fixed, and they never block.
+- **UNAVAILABLE.** The gate is UNAVAILABLE, with its reason shown and never a
+  PASS, when:
+  - vulnicide is missing or older than 1.3.0;
+  - vulnicide exits 2 (malformed request) or with another nonzero code;
+  - the runner times out (each target is allowed 600 s);
+  - the output isn't a valid schemaVersion 1 response, or has an unknown
+    schemaVersion;
+  - a target is reported unavailable (`not-installed`, `not-authenticated`,
+    `quota-exceeded`, `network`, `unsupported`, `scanner-error`);
+  - a declaration, lockfile or manifest problem from the list above applies;
+  - an unexpected input-preparation or result-reading error occurs.
+
+  Introduced findings from the same run are still listed. A dirty or moved
+  checkout fails the gate as it does for other runner gates.
+- **Reuse.** A fresh, complete scan is reused for under **24 hours** when all
+  of these are byte-identical: each manifest's `package.json` and lockfile at
+  base and head, the base and head `.snyk`, the declaration, `includeDev`, the
+  remote URL, and the vulnicide and Snyk versions. The versions come from a
+  zero-target probe request, which consumes no Snyk test. A reused result names
+  the scan it reused and that scan's time, and records `testsConsumed: 0`.
+  `forceRescan: true` always scans again. An UNAVAILABLE scan is never reused.
+  The 24 hours applies only to reuse: a PASS stays current at acceptance for its
+  exact candidate content.
+- **Quota record.** Every result records `testsConsumed` and each target's
+  `isPrivate`. Metrics count tests consumed, targets and private targets per
+  result.
+- **What people see.** The result, the `review.publish` PR summary, the PR
+  explainer, the acceptance `MILESTONE` outcome row and a waiver's `observed`
+  all carry the same compact record:
+  - the outcome, with applicability or the declaration;
+  - the scan time and reuse, and the tests consumed;
+  - introduced findings, with branch suppressions marked;
+  - pre-existing findings (present or fixed);
+  - unsupported manifests and unavailable reasons.
+
+  A FAIL names the next step: in the affected manifest directory, run
+  `vulnicide deps build --target <dir>` and
+  `vulnicide deps explain --target <dir>`, then use the remediate-vuln skill on
+  the matching packet, then rerun `gate.execute ["dependency-scan"]`.
+- **Known limitation.** When `SNYK_TOKEN` is set it is part of the runner
+  environment identity (as an HMAC, never the value). Rotating or unsetting it
+  makes an earlier result stale, so the gate has to be rerun.
 
 ### Round policy
 
