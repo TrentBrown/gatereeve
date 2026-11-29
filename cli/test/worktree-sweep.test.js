@@ -2,7 +2,7 @@ import './helpers/private-scratch.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, rm, writeFile, utimes, stat, realpath, chmod } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile, utimes, stat, realpath, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -221,14 +221,14 @@ test('R16: completion is read from the run-store root and from an unmoved old st
   await mkdir(join(conflicted, 'docs/issues/conflicted/.gatereeve-current'), { recursive: true });
   await writeFile(join(conflicted, 'docs/issues/conflicted/.gatereeve-current/workflow.sqlite.current-8'), 'db');
   const other = await runStores.storeIdentity({ featureId: 'conflicted', featureHome: join(conflicted, 'docs/issues/conflicted'), workspaceRoot: conflicted, repositories: [{ alias: 'r', path: conflicted, remote: 'origin' }] });
-  await mkdir(runStores.storePath(runStores.runStoreRoot(), other.storeKey), { recursive: true });
+  await runStores.createStore(runStores.runStoreRoot(), other);
   // The same in a detached, unconfigured worktree (review round 4): its key comes from its "origin" remote.
   const detached = await w.add('detached-conflict');
   await git(detached, 'checkout', '-q', '--detach');
   await mkdir(join(detached, 'docs/issues/loose/.gatereeve-current'), { recursive: true });
   await writeFile(join(detached, 'docs/issues/loose/.gatereeve-current/workflow.sqlite.current-8'), 'db');
   const loose = await runStores.storeIdentity({ featureId: 'loose', featureHome: join(detached, 'docs/issues/loose'), workspaceRoot: detached, repositories: [{ alias: 'r', path: detached, remote: 'origin' }] });
-  await mkdir(runStores.storePath(runStores.runStoreRoot(), loose.storeKey), { recursive: true });
+  await runStores.createStore(runStores.runStoreRoot(), loose);
   const plan = await planSweep({ repositories: [w.repo], cwd: w.base, tools: prs({}) });
   assert.equal(byName(plan, 'detached-conflict').matters?.find(item => item.kind === 'workflow-state-not-moved')?.conflict, true, 'a detached worktree\'s conflict is labelled');
   for (const name of ['done-moved', 'done-old']) assert.ok(byName(plan, name).reasons?.includes('GateReeve run complete'), `${name} completion is read`);
@@ -305,4 +305,28 @@ test('R1/R16 (review round 2): an unsafe run-store root stops the sweep with its
   await chmod(runStores.runStoreRoot(), 0o755);
   t.after(() => chmod(runStores.runStoreRoot(), 0o700));
   await assert.rejects(planSweep({ repositories: [w.repo], cwd: w.base, tools: prs({}) }), /group or other permissions/u);
+});
+
+test('R6/R4 (review round 5): completion refuses a linked old store and an invalid root origin, skipping the worktree with the reason', async t => {
+  const w = await world(t);
+  const { runStores } = await import('../src/storage.js');
+  // An old store that is a symbolic link to a database elsewhere.
+  const linked = await w.add('linked-old');
+  const elsewhere = join(w.base, 'elsewhere'); await mkdir(elsewhere);
+  const db = new DatabaseSync(join(elsewhere, 'workflow.sqlite.current-8'));
+  db.exec('CREATE TABLE events(run_id TEXT, sequence INTEGER, operation_id TEXT, body TEXT)');
+  db.prepare('INSERT INTO events VALUES (?,?,?,?)').run('r', 1, 'o', JSON.stringify({ type: 'MILESTONE', payload: { name: 'completion' } }));
+  db.close();
+  await mkdir(join(linked, 'docs/issues/linked-old'), { recursive: true });
+  await symlink(elsewhere, join(linked, 'docs/issues/linked-old/.gatereeve-current'));
+  // A root store of a worktree's feature whose origin has a field of the wrong type.
+  const invalid = await w.add('invalid-origin');
+  const identity = await runStores.storeIdentity({ featureId: 'invalid-origin', featureHome: join(invalid, 'docs/issues/invalid-origin'), workspaceRoot: invalid, repositories: [{ alias: 'r', path: invalid, remote: 'origin' }] });
+  const { directory } = await runStores.createStore(runStores.runStoreRoot(), identity);
+  const origin = JSON.parse(await readFile(join(directory, 'origin.json'), 'utf8'));
+  await writeFile(join(directory, 'origin.json'), JSON.stringify({ ...origin, checkout: 42 }), { mode: 0o600 });
+  const plan = await planSweep({ repositories: [w.repo], cwd: w.base, tools: prs({}) });
+  const first = byName(plan, 'linked-old'), second = byName(plan, 'invalid-origin');
+  assert.equal(first.status, 'skipped'); assert.match(first.reason, /not a real directory/u);
+  assert.equal(second.status, 'skipped'); assert.ok(second.reason.includes(directory) && /invalid/u.test(second.reason), second.reason);
 });

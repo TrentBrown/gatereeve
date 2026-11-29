@@ -81,3 +81,14 @@ Append pull-request review boundary entries here.
   Claude's low F1 (the detached-worktree fallback missing from the worktree
   sweep's conflict label) is fixed through a shared helper. Claude's low F2
   (nested project folders) and the 2 carried-over Codex lows remain unfixed.
+- 2026-11-29, paired boundary round 5, after Verification passed on
+  `ad1e6fd4`: Codex FAIL (3 high) and Claude could not assess, without hosted
+  CI and PR evidence (0 new findings). Fixed:
+  - origin validation checks field types, and any validation failure is an
+    origin refusal naming the store;
+  - the worktree sweep's completion reader uses the protocol's link-refusing
+    old-store reader and refuses a linked database;
+  - it lets store refusals through, so the worktree is skipped with a reason
+    naming the store or link.
+
+  Round 6 is the human's decision under the round policy.

@@ -303,17 +303,26 @@ export async function storeIdentity(context, { gitExecutable = 'git', git = gitR
 
 // ---------------------------------------------------------------- origin
 
+// Any validation failure, including a field of the wrong type, is an origin
+// refusal naming the store (failure model), never an untyped error.
 export function validateOrigin(origin, where = 'origin.json') {
+  try { return validateOriginFields(origin, where); }
+  catch (error) {
+    if (error instanceof RunStoreError) throw error;
+    throw new RunStoreError(`${where} is invalid (${error.message})`, 'ORIGIN');
+  }
+}
+function validateOriginFields(origin, where) {
   const fields = ['originVersion', 'storeId', 'storeKey', 'repositoryKey', 'featureId', 'checkout', 'workspace', 'createdAt', 'migratedFrom'];
   assert(origin && typeof origin === 'object' && !Array.isArray(origin) && Object.keys(origin).sort().join(',') === [...fields].sort().join(','), `${where} must hold exactly ${fields.join(', ')}`, 'ORIGIN');
   assert(origin.originVersion === ORIGIN_VERSION, `${where} has an unsupported originVersion`, 'ORIGIN');
   assert(UUID.test(origin.storeId) && HEX64.test(origin.storeKey), `${where} has an invalid storeId or storeKey`, 'ORIGIN');
   assert(typeof origin.repositoryKey === 'string' && origin.repositoryKey && typeof origin.featureId === 'string' && origin.featureId, `${where} has an invalid repositoryKey or featureId`, 'ORIGIN');
   assert(storeKeyFor(origin.repositoryKey, origin.featureId) === origin.storeKey, `${where} storeKey does not match its repositoryKey and featureId`, 'ORIGIN');
-  assert(isAbsolute(origin.checkout) && isAbsolute(origin.workspace) && ISO(origin.createdAt), `${where} has an invalid checkout, workspace or createdAt`, 'ORIGIN');
+  assert(typeof origin.checkout === 'string' && typeof origin.workspace === 'string' && isAbsolute(origin.checkout) && isAbsolute(origin.workspace) && ISO(origin.createdAt), `${where} has an invalid checkout, workspace or createdAt`, 'ORIGIN');
   const moved = origin.migratedFrom;
   assert(moved === null || (moved && Object.keys(moved).sort().join(',') === 'method,movedAt,stateFolder'
-    && isAbsolute(moved.stateFolder) && ['rename', 'copy'].includes(moved.method) && ISO(moved.movedAt)), `${where} has an invalid migratedFrom`, 'ORIGIN');
+    && typeof moved.stateFolder === 'string' && isAbsolute(moved.stateFolder) && ['rename', 'copy'].includes(moved.method) && ISO(moved.movedAt)), `${where} has an invalid migratedFrom`, 'ORIGIN');
   return origin;
 }
 

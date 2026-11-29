@@ -390,6 +390,11 @@ test('R1/R4 (review round 4): status fails on a dangling root link and on an inv
   const missing = await request(w, 'status');
   assert.equal(missing.ok, false);
   assert.ok(missing.error.message.includes(w.store) && /no origin\.json/u.test(missing.error.message), missing.error.message);
+  // A parseable origin with a field of the wrong type (review round 5).
+  await writeFile(origin, JSON.stringify({ ...JSON.parse(saved), checkout: 42 }), { mode: 0o600 });
+  const typed = await request(w, 'status');
+  assert.equal(typed.ok, false);
+  assert.ok(typed.error.message.includes(w.store) && /invalid checkout/u.test(typed.error.message), typed.error.message);
   await writeFile(origin, saved, { mode: 0o600 });
   // A root override that is a dangling symbolic link.
   const dangling = join(w.base, 'dangling-root'); await symlink(join(w.base, 'gone'), dangling);

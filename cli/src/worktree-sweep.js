@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { join, resolve, sep, basename, relative, dirname } from 'node:path';
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
-import { runStores, resolveWorkflowContext, worktreeRepositories } from './storage.js';
+import { runStores, runStoreLifecycle, resolveWorkflowContext, worktreeRepositories } from './storage.js';
 
 const run = promisify(execFile);
 export const STALE_DAYS = 30;
@@ -81,6 +81,8 @@ async function pullRequests(tools, repo) {
 // carried over by a migration never does).
 async function databaseCompleted(dir) {
   let name; try { name = await runStores.currentDatabase(dir); } catch { return false; }
+  // A database that is a symbolic link is refused, never followed (AC6).
+  if (name && (await lstat(join(dir, name))).isSymbolicLink()) throw new Error(`Refusing a run-store database that is a symbolic link: ${join(dir, name)}`);
   for (const _ of name ? [name] : []) {
     try {
       const db = new DatabaseSync(join(dir, name), { readOnly: true });
@@ -102,16 +104,18 @@ async function databaseCompleted(dir) {
 // root (issue #173), or in an old in-worktree store that hasn't moved yet.
 // The feature and remote come from the worktree's resolved workspace, as the
 // protocol resolves them; other features' folders are never consulted.
+// A refusal (a symbolic link at an old-store path, an invalid origin) is
+// thrown, so the worktree is skipped naming it rather than read as incomplete.
 async function completedRun(path, root = runStores.runStoreRoot()) {
   let context;
   try { context = await resolveWorkflowContext({ cwd: path }); } catch { return false; }
-  if (await databaseCompleted(join(context.featureHome, '.gatereeve-current'))) return true;
-  try {
-    // The store is opened through its identity checks (AC1, AC4), never read by path alone.
-    if (!await runStores.inspectRoot(root)) return false;
-    const store = await runStores.openStore(root, await runStores.storeIdentity(context));
-    return store ? await databaseCompleted(store.directory) : false;
-  } catch { return false; }
+  // The old store is read through the protocol's link-refusing reader (AC6).
+  const legacy = await runStoreLifecycle.legacyState(context.featureHome, context.workspaceRoot);
+  if (legacy.present && await databaseCompleted(legacy.directory)) return true;
+  // The store is opened through its identity checks (AC1, AC4), never read by path alone.
+  if (!await runStores.inspectRoot(root)) return false;
+  const store = await runStores.openStore(root, await runStores.storeIdentity(context));
+  return store ? await databaseCompleted(store.directory) : false;
 }
 
 async function newestChange(tools, path) {
