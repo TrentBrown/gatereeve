@@ -260,10 +260,18 @@ const denied = error => ['EACCES', 'EPERM'].includes(error.code);
 // user's lsof cannot see these either. Any other denial makes the
 // inventory inconclusive, so the scratch is retained (S4R2-SCRATCH-1).
 const capable = status => /^CapEff:\s*0*[1-9a-f]/imu.test(status);
-const unobservable = (error, own) => {
-  if (gone(error) || (denied(error) && !own)) return true;
-  assert(!denied(error), `Open-file inventory is incomplete: ${error.path ?? 'a process'} cannot be inspected`);
-  throw error;
+// `own` re-reads the process's ownership. A denial is re-checked against it:
+// a process that just exec'd a setuid program (mount) or exited between the
+// first check and the read is no longer the user's to inspect.
+const unobservable = async (error, own) => {
+  if (gone(error)) return true;
+  if (!denied(error)) throw error;
+  if (!await own()) return true;
+  assert(false, `Open-file inventory is incomplete: ${error.path ?? 'a process'} cannot be inspected`);
+};
+const inspectable = (base, user) => async () => {
+  try { return (await stat(join(base, 'fd'))).uid === user && !capable(await readFile(join(base, 'status'), 'latin1')); }
+  catch (error) { if (gone(error)) return false; throw error; }
 };
 
 // Enumerate process handles straight from /proc, the source lsof reads, without
@@ -276,12 +284,10 @@ const unobservable = (error, own) => {
 // One process's handles: its cwd, root and exe links, its descriptors and its
 // mappings, judged against whether the invoking user may inspect it.
 async function observeProcess(base, pid, user, handle, mapped) {
-  let own;
-  try { own = (await stat(join(base, 'fd'))).uid === user && !capable(await readFile(join(base, 'status'), 'latin1')); }
-  catch (error) { if (gone(error)) return; throw error; }
+  const own = inspectable(base, user);
   let descriptors = [];
   try { descriptors = await readdir(join(base, 'fd')); }
-  catch (error) { if (unobservable(error, own)) descriptors = []; }
+  catch (error) { if (await unobservable(error, own)) descriptors = []; }
   await Promise.all([...['cwd', 'root', 'exe'].map(name => handle(pid, join(base, name), own)),
     ...descriptors.map(fd => handle(pid, join(base, 'fd', fd), own)), mapped(pid, own)]);
 }
@@ -294,7 +300,7 @@ export async function linuxOpenFiles(path, device, openInodes, { proc = '/proc',
   const handle = async (pid, link, own) => {
     let name;
     try { name = await readlink(link, { encoding: 'buffer' }); }
-    catch (error) { if (unobservable(error, own)) return; }
+    catch (error) { if (await unobservable(error, own)) return; }
     if (named(name)) open = true;
     // A target the user cannot stat lies outside the user's own scratch.
     try { const target = await stat(link, { bigint: true }); note(target.dev, target.ino); }
@@ -304,7 +310,7 @@ export async function linuxOpenFiles(path, device, openInodes, { proc = '/proc',
   const mapped = async (pid, own) => {
     let maps;
     try { maps = await readFile(join(proc, pid, 'maps')); }
-    catch (error) { if (unobservable(error, own)) return; }
+    catch (error) { if (await unobservable(error, own)) return; }
     for (const line of maps.toString('latin1').split('\n')) {
       // address perms offset major:minor inode pathname
       const fields = /^\S+ \S+ \S+ ([0-9a-f]+):([0-9a-f]+) (\d+) +(.*)$/u.exec(line);
