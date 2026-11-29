@@ -51,3 +51,27 @@ their alternatives and **Reversibility:**.
   every criterion.
 - **Residual risk:** round 10's fixes were not re-reviewed by a planning
   reviewer.
+
+## [4] Adding a first remote mid-run starts a new store
+
+- **Answered by:** agent (found by the CLI standing-authority test)
+- **Decision:** The repository key comes from the configured remote. A run
+  started in a repository with no remote is keyed `local/<checkout hash>`, so
+  adding a remote later makes the next operation resolve a different, empty
+  store. The old one stays listed by `store sweep`.
+  - This is a case of the design's recorded open risk ("a rename or transfer
+    changes the key").
+  - No automatic re-keying is added in this PR. The PR lists it as a known
+    limit, and a follow-up issue proposes an explicit re-key command.
+- **Alternatives:** look up the `local/` key as a fallback and move it
+  (rejected for now: it changes the store contract that Trent fixed, D3).
+- **Reversibility:** High.
+
+## [5] Metrics inspection reads the run store
+
+- **Answered by:** agent
+- **Decision:** The reporting projection records the run store directory
+  (`store`) beside the feature home, and `database.inspect` reads it. A
+  projection recorded before #173 falls back to the old in-worktree folder.
+  Workflow identities (`<feature home>:<runId>`) are unchanged.
+- **Reversibility:** High.

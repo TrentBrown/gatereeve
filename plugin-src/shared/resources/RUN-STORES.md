@@ -7,8 +7,7 @@ every checkout, so removing a worktree never removes run data.
 
 This file is the on-disk contract shared with the telemetry harvester. Both
 sides build against it, and a change to it needs a coordinated change on both.
-The shared test vectors are in `run-store-contract-vectors.json`, beside this
-file.
+The shared test vectors are in `run-store-contract-vectors.json`, beside this file.
 
 ## Root
 
