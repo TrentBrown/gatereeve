@@ -1,7 +1,8 @@
 # Intermittent SIGABRT in the Node test suite (libuv `uv__epoll_ctl_flush`)
 
-**Status:** root-caused in libuv. GateReeve mitigation applied on branch
-`tb-code-health-step-05-libuv-abort`. Upstream report drafted below, not filed.
+**Status:** root-caused in libuv. GateReeve's mitigation shipped with the
+code-health feature (design C2, spec C1/R13; slice S4). Upstream report drafted
+below, not filed.
 
 ## Symptom
 
@@ -74,7 +75,8 @@ and line. The entry libuv aborted on was a late completion:
 entries ahead of `cqhead`, which is completions from earlier flushes still
 arriving.
 
-**Mechanism in isolation.** The C program `iou_epoll.c` (scratchpad) issues the
+**Mechanism in isolation.** A C program (kept with the investigation's local
+evidence, not in the repository) issues the
 same batched EPOLL_CTL ADDs through raw io_uring, and an `LD_PRELOAD` spy wraps
 libuv's `io_uring_enter`. Under epoll-mutex contention, `io_uring_enter(n, n,
 GETEVENTS)` returned `n` with fewer than `n` completions posted ("EARLY", 29 in
@@ -110,7 +112,10 @@ Semantics are unchanged:
 - a handle at or below the run path, or the path itself `(deleted)`, makes the run active;
 - every inode on the run's device is collected for the tree walk, which still catches hard links and mapped files;
 - the controller's own `cwd` must be observed, or the probe is incomplete and scratch is retained;
-- processes that vanish or that the user cannot inspect are skipped, as with lsof.
+- processes that vanish are skipped, and so are processes more privileged than the
+  user (another user's, non-dumpable, or holding effective capabilities), which
+  the user's lsof cannot inspect either;
+- any other denied observation makes the probe incomplete, so scratch is retained.
 
 Paths lsof would escape are now handled on Linux by byte comparison, so the
 recursive `lsof +D` fallback is used only off Linux. macOS still uses lsof;
