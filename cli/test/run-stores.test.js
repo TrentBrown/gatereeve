@@ -98,6 +98,11 @@ test('R1: the identity check refuses 7 unsafe roots and accepts a device renumbe
   await assert.rejects(inspectRoot(spans, { lstatImpl }), /spans devices/u);
   // 9. a root inside a checkout is refused even before it exists
   await assert.rejects(inspectRoot(join(checkout, 'not-yet/run-stores')), /inside a git working tree/u);
+  // 10. a dangling symbolic link at the root or on its path (review round 4)
+  await symlink(join(base, 'gone'), join(base, 'dangling'));
+  for (const path of [join(base, 'dangling'), join(base, 'dangling/run-stores')]) {
+    await assert.rejects(inspectRoot(path), error => error.code === 'ROOT_UNSAFE' && error.message.includes(path) && /dangling/u.test(error.message));
+  }
   // A device change recorded before this boot is accepted (macOS renumbering, #159).
   const renumbered = await fresh('renumbered'); const rec = JSON.parse(await readFile(join(renumbered, 'owner.json'), 'utf8'));
   await writeFile(join(renumbered, 'owner.json'), JSON.stringify({ ...rec, dev: rec.dev + 1 }), { mode: 0o600 });

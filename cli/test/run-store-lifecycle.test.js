@@ -381,6 +381,27 @@ test('R1 (review round 3): status fails on an unsafe root, naming the root and t
   assert.match(status.error.message, /group or other permissions/u);
 });
 
+test('R1/R4 (review round 4): status fails on a dangling root link and on an invalid origin, naming the root or store', async t => {
+  const w = await world(t);
+  await migrateFeature(w.context);
+  const origin = join(w.store, 'origin.json'), saved = await readFile(origin);
+  await rm(origin);
+  t.after(() => writeFile(origin, saved, { mode: 0o600 }));
+  const missing = await request(w, 'status');
+  assert.equal(missing.ok, false);
+  assert.ok(missing.error.message.includes(w.store) && /no origin\.json/u.test(missing.error.message), missing.error.message);
+  await writeFile(origin, saved, { mode: 0o600 });
+  // A root override that is a dangling symbolic link.
+  const dangling = join(w.base, 'dangling-root'); await symlink(join(w.base, 'gone'), dangling);
+  const previous = process.env.GATEREEVE_RUN_STORE_ROOT;
+  process.env.GATEREEVE_RUN_STORE_ROOT = dangling;
+  try {
+    const status = await request(w, 'status');
+    assert.equal(status.ok, false);
+    assert.ok(status.error.message.includes(dangling) && /dangling/u.test(status.error.message), status.error.message);
+  } finally { process.env.GATEREEVE_RUN_STORE_ROOT = previous; }
+});
+
 test('R4 (review round 3): the sweep refuses a store whose origin names another folder, and never removes it', async t => {
   const h = await harvested(t, { complete: true });
   const key = createHash('sha256').update(`copy-${Math.random()}`).digest('hex'), copy = storePath(h.root, key);

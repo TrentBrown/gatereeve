@@ -68,3 +68,16 @@ Append pull-request review boundary entries here.
 
   The 2 Codex lows carried over from round 2 remain unfixed (F5, the takeover
   race; F6, the desktop refresh before the root exists).
+- 2026-11-29, paired boundary round 4, after Verification passed on
+  `9436a039`: Codex FAIL (3 high) and Claude could not assess, without hosted
+  CI and PR evidence (2 low). Fixed and claimed:
+  - every root-inspection failure is a root refusal naming the root, including
+    a dangling symbolic link;
+  - status fails on any run-store refusal, such as an invalid origin, naming
+    the store;
+  - a publication scan is refused without the local linked-environment term
+    list, and reports its term count per group.
+
+  Claude's low F1 (the detached-worktree fallback missing from the worktree
+  sweep's conflict label) is fixed through a shared helper. Claude's low F2
+  (nested project folders) and the 2 carried-over Codex lows remain unfixed.

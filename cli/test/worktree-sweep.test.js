@@ -222,7 +222,15 @@ test('R16: completion is read from the run-store root and from an unmoved old st
   await writeFile(join(conflicted, 'docs/issues/conflicted/.gatereeve-current/workflow.sqlite.current-8'), 'db');
   const other = await runStores.storeIdentity({ featureId: 'conflicted', featureHome: join(conflicted, 'docs/issues/conflicted'), workspaceRoot: conflicted, repositories: [{ alias: 'r', path: conflicted, remote: 'origin' }] });
   await mkdir(runStores.storePath(runStores.runStoreRoot(), other.storeKey), { recursive: true });
+  // The same in a detached, unconfigured worktree (review round 4): its key comes from its "origin" remote.
+  const detached = await w.add('detached-conflict');
+  await git(detached, 'checkout', '-q', '--detach');
+  await mkdir(join(detached, 'docs/issues/loose/.gatereeve-current'), { recursive: true });
+  await writeFile(join(detached, 'docs/issues/loose/.gatereeve-current/workflow.sqlite.current-8'), 'db');
+  const loose = await runStores.storeIdentity({ featureId: 'loose', featureHome: join(detached, 'docs/issues/loose'), workspaceRoot: detached, repositories: [{ alias: 'r', path: detached, remote: 'origin' }] });
+  await mkdir(runStores.storePath(runStores.runStoreRoot(), loose.storeKey), { recursive: true });
   const plan = await planSweep({ repositories: [w.repo], cwd: w.base, tools: prs({}) });
+  assert.equal(byName(plan, 'detached-conflict').matters?.find(item => item.kind === 'workflow-state-not-moved')?.conflict, true, 'a detached worktree\'s conflict is labelled');
   for (const name of ['done-moved', 'done-old']) assert.ok(byName(plan, name).reasons?.includes('GateReeve run complete'), `${name} completion is read`);
   const conflict = byName(plan, 'conflicted').matters?.find(item => item.kind === 'workflow-state-not-moved') ?? null;
   assert.equal(conflict?.conflict, true);

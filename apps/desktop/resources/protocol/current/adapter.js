@@ -116,9 +116,10 @@ export async function currentSnapshot(context, options = {}, runtime = {}) {
     if (await core.store.active()) data = await core.inspect();
     else reason = `Resume with the current protocol (run.resume-current; ${recoveryText(entry, ['run.resume-current'], { cwd, requests: { 'run.resume-current': { input: { implementers: ['<implementing-context>'] } } } })}). Existing documents and old journals remain intact; old events are not replayed.`;
   } catch (error) {
-    // An unsafe or unusable run-store root fails the operation, naming the
-    // root and the reason (failure model); other errors become the reason.
-    if (error instanceof RunStoreError && error.code?.startsWith('ROOT_')) throw error;
+    // A run-store refusal (an unsafe root, an invalid or mismatched origin, a
+    // symbolic link at an old-store path) fails the operation, naming the root
+    // or store and the reason (failure model); other errors become the reason.
+    if (error instanceof RunStoreError) throw error;
     reason = error.message;
   }
   const artifacts = await documents(context);

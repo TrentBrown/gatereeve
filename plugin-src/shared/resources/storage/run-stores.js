@@ -108,7 +108,16 @@ async function writeAtomic(path, text, mode = 0o600) {
 }
 
 // Verify the root's identity (RUN-STORES.md). Returns null when it is absent.
-export async function inspectRoot(root = runStoreRoot(), { uid = defaultUid, lstatImpl = lstat } = {}) {
+// Every failure is a root refusal naming the root (failure model), including
+// a filesystem error such as a dangling symbolic link on its path.
+export async function inspectRoot(root = runStoreRoot(), options = {}) {
+  try { return await inspectRootUnchecked(root, options); }
+  catch (error) {
+    if (error instanceof RunStoreError) throw error;
+    throw new RunStoreError(`Run-store root ${resolve(root)} can't be inspected (${error.code ?? error.message}); a symbolic link on its path may be dangling`, 'ROOT_UNSAFE');
+  }
+}
+async function inspectRootUnchecked(root, { uid = defaultUid, lstatImpl = lstat } = {}) {
   const id = uid();
   assert(id !== undefined, 'Run stores require a POSIX host', 'ROOT_UNSUPPORTED');
   root = resolve(root);

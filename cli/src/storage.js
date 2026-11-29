@@ -31,3 +31,15 @@ export async function resolveWorkflowContext(options) {
   }
   return contextModule.resolveWorkflowContext(options);
 }
+
+// The repositories of a worktree whose feature is already known from its
+// folder (an old store found by discovery). An unconfigured worktree with a
+// detached HEAD gets the protocol's unconfigured context: the worktree, with
+// remote "origin". Any other resolution failure is thrown.
+export async function worktreeRepositories(worktree) {
+  try { const resolved = await resolveWorkflowContext({ cwd: worktree }); return { workspaceRoot: resolved.workspaceRoot, repositories: resolved.repositories }; }
+  catch (error) {
+    if (!/detached HEAD/u.test(error.message)) throw error;
+    return { workspaceRoot: worktree, repositories: [{ alias: 'repository', path: worktree, remote: 'origin' }] };
+  }
+}

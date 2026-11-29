@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { join, resolve, sep, basename, relative, dirname } from 'node:path';
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
-import { runStores, resolveWorkflowContext } from './storage.js';
+import { runStores, resolveWorkflowContext, worktreeRepositories } from './storage.js';
 
 const run = promisify(execFile);
 export const STALE_DAYS = 30;
@@ -132,7 +132,7 @@ async function conflictsWithRoot(worktree, stateDir, root) {
   const featureHome = dirname(stateDir);
   const feature = relative(join(worktree, 'docs', 'issues'), featureHome).split(sep).join('/');
   try {
-    const resolved = await resolveWorkflowContext({ cwd: worktree });
+    const resolved = await worktreeRepositories(worktree);
     const identity = await runStores.storeIdentity({ featureId: feature, featureHome, workspaceRoot: resolved.workspaceRoot, repositories: resolved.repositories });
     if (!await runStores.inspectRoot(root)) return false;
     return Boolean(await stat(runStores.storePath(root, identity.storeKey)).catch(() => null));

@@ -7,7 +7,9 @@
 //   node ci/public-text-scan.mjs commits <base>..<head>
 //   node ci/public-text-scan.mjs pr <number> [--issue <number>]... [--base <branch>]
 //
-// Extra terms (for example linked machines' names) also come from
+// Linked environments' labels are listed, one per line, in the local file
+// ~/.config/gatereeve/public-text-terms. A text or pr scan is refused without
+// it (an empty file states there are none). Extra terms also come from
 // GATEREEVE_PUBLIC_TEXT_TERMS (comma-separated), so a recorded check's
 // arguments never carry them.
 import { execFile } from 'node:child_process';
@@ -78,6 +80,19 @@ async function ownName(cwd = process.cwd()) {
   const remote = await remoteOf(cwd);
   return remote ? remote.split('/').at(-1) : basename(cwd);
 }
+export const linkedTermsPath = (home = homedir()) => join(home, '.config', 'gatereeve', 'public-text-terms');
+// The term list for a publication scan. It needs all 3 term groups (AC20):
+// linked environments' labels exist only in the local terms file, so a scan
+// without that file is refused rather than silently missing the group. An
+// empty file states that there are none.
+export async function publicationTerms({ home = homedir(), extra = [], cwd = process.cwd() } = {}) {
+  try { await readFile(linkedTermsPath(home), 'utf8'); }
+  catch { throw new Error(`No linked-environment term list at ${linkedTermsPath(home)}: write the labels of linked environments there, one per line (an empty file states there are none), then scan again`); }
+  const terms = await localTerms({ home, extra, cwd });
+  const groups = {};
+  for (const item of terms) groups[item.group] = (groups[item.group] ?? 0) + 1;
+  return { terms, groups };
+}
 export async function localTerms({ extra = [], own = null, home = homedir(), cwd = process.cwd() } = {}) {
   own ??= await ownName(cwd);
   const ownRemote = await remoteOf(cwd);
@@ -107,7 +122,7 @@ export async function localTerms({ extra = [], own = null, home = homedir(), cwd
   // Linked machines' names and other local terms: a local file, never published,
   // one term per line (the host's linked-environment labels are kept there).
   try {
-    for (const line of (await readFile(join(home, '.config', 'gatereeve', 'public-text-terms'), 'utf8')).split('\n')) {
+    for (const line of (await readFile(linkedTermsPath(home), 'utf8')).split('\n')) {
       const term = line.replace(/#.*$/u, '').trim();
       if (term) terms.push({ group: 'named term', term });
     }
@@ -151,12 +166,13 @@ export async function checkPullRequest(number, { issues = [], base = 'main', ter
   if (pr.baseRefName !== base) problems.push(`the PR is based on ${pr.baseRefName}, not ${base}`);
   const data = await runDataCommits(`origin/${base}..${pr.headRefOid}`);
   if (data.hits.length) problems.push(`${data.hits.length} run-store file change(s) in the PR's commits`);
-  terms ??= await localTerms({ extra: envTerms() });
+  let groups = null;
+  if (!terms) ({ terms, groups } = await publicationTerms({ extra: envTerms() }));
   const texts = [['PR title', pr.title], ['PR body', pr.body], ...pr.commits.map((commit, index) => [`commit ${index + 1}`, `${commit.messageHeadline}\n${commit.messageBody}`])];
   for (const issue of issues) texts.push([`issue #${issue}`, (await gh(['issue', 'view', String(issue), '--json', 'body'])).body]);
   const hits = texts.flatMap(([where, text]) => scanText(text ?? '', terms).map(hit => ({ where, group: hit.group })));
   if (hits.length) problems.push(`${hits.length} public-text hit(s)`);
-  return { number, state: pr.state, isDraft: pr.isDraft, base: pr.baseRefName, commits: data.commits, runDataHits: data.hits.length, scanned: texts.length, terms: terms.length, hits, problems };
+  return { number, state: pr.state, isDraft: pr.isDraft, base: pr.baseRefName, commits: data.commits, runDataHits: data.hits.length, scanned: texts.length, terms: terms.length, groups, hits, problems };
 }
 
 async function main(argv) {
@@ -181,7 +197,7 @@ async function main(argv) {
   for (let index = 0; index < rest.length; index++) {
     if (rest[index] === '--term') extra.push(rest[++index]); else files.push(rest[index]);
   }
-  const terms = await localTerms({ extra: [...extra, ...envTerms()] });
+  const { terms, groups } = await publicationTerms({ extra: [...extra, ...envTerms()] });
   let total = 0;
   for (const file of files) {
     const hits = scanText(await readFile(file, 'utf8'), terms);
@@ -189,7 +205,8 @@ async function main(argv) {
     // Hits name only their group and position, never the matched local term.
     console.log(JSON.stringify({ file: basename(file), hits: hits.map(hit => ({ group: hit.group, index: hit.index })) }));
   }
-  console.log(JSON.stringify({ scanned: files.length, terms: terms.length, hits: total }));
+  // Counts per term group (never the terms) show every group was checked.
+  console.log(JSON.stringify({ scanned: files.length, terms: terms.length, groups, hits: total }));
   return total ? 1 : 0;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = await main(process.argv.slice(2));

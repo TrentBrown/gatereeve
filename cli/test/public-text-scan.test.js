@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { scanText, pathHits, runDataCommits, localTerms } from '../../ci/public-text-scan.mjs';
+import { scanText, pathHits, runDataCommits, localTerms, publicationTerms } from '../../ci/public-text-scan.mjs';
 
 const run = promisify(execFile);
 
@@ -94,4 +94,18 @@ test('R20 (review round 3): projects are compared by full canonical remote, so t
   const terms = await localTerms({ home, cwd: join(home, 'projects', 'own') });
   const others = terms.filter(item => item.group === 'other project').map(item => item.term);
   assert.deepEqual(others, ['mirror'], 'another host is another project; an SSH clone of the same remote is not');
+});
+
+test('R20 (review round 4): a publication scan needs the linked-environment term list, and reports each group checked', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'public-scan-home-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await assert.rejects(publicationTerms({ home, cwd: home }), /No linked-environment term list/u, 'no file: the scan is refused');
+  await mkdir(join(home, '.config/gatereeve'), { recursive: true });
+  await writeFile(join(home, '.config/gatereeve/public-text-terms'), '');
+  const empty = await publicationTerms({ home, cwd: home });
+  assert.ok(empty.groups['host name'] >= 1 && empty.groups['local path'] === 1, 'an empty file states there are none');
+  await writeFile(join(home, '.config/gatereeve/public-text-terms'), 'build-vps\n');
+  const listed = await publicationTerms({ home, cwd: home });
+  assert.equal(listed.groups['named term'], 1);
+  assert.equal(scanText('deployed on build-vps', listed.terms).length, 1);
 });
