@@ -81,9 +81,8 @@ function relativeFile(file, roots) {
   return path.startsWith('/') ? path : posix.normalize(path).replace(/^\.\//, '').replace(/\/$/, '');
 }
 
-export async function sense({ executable, worktree, configPath, env, timeoutMs, side, probes = [] }) {
-  const result = await run(executable, ['--all', '--config', configPath], { cwd: worktree, env, timeoutMs });
-  const roots = [worktree, await realpath(worktree).catch(() => worktree)];
+// The run's exit, then its output: JSON that is a findings array.
+function parseSensorOutput(result, side, timeoutMs) {
   const tail = (result.stderr || '').trim().split('\n').slice(-3).join(' | ');
   if (result.timedOut) throw new Unavailable('sensor-failed', `habit-sensors timed out on the ${side} after ${timeoutMs} ms`);
   if (result.code !== 0) throw new Unavailable('sensor-failed', `habit-sensors exited ${result.code ?? result.signal} on the ${side}${tail ? `: ${tail}` : ''}`);
@@ -94,32 +93,48 @@ export async function sense({ executable, worktree, configPath, env, timeoutMs, 
     throw new Unavailable('sensor-failed', `habit-sensors emitted output on the ${side} that is not JSON`);
   }
   if (!validFindings(findings)) throw new Unavailable('sensor-failed', `habit-sensors emitted JSON on the ${side} that is not a findings array`);
-  for (const finding of findings) for (const issue of finding.issues) {
-    // An issue's file identity is details.file, else key, always; only a
-    // broken-run issue (whose key is often a message) is exempt, since it
-    // makes the run UNAVAILABLE with its own detail (codex/F20, CH-R11-01).
+  return findings;
+}
+
+// Validated again after normalization: './', the worktree itself, a path
+// still absolute or one climbing out with '..' names no file in scope, and
+// such an issue would be dropped, not counted (codex/F17, F20).
+const namesNoFile = file => !nonEmpty(file) || file === '.' || file.split('/')[0] === '..' || file.startsWith('/') || /^[A-Za-z]:[\\/]/.test(file);
+
+// An issue's file identity is details.file, else key, always; only a
+// broken-run issue (whose key is often a message) is exempt, since it makes
+// the run UNAVAILABLE with its own detail (codex/F20, CH-R11-01).
+function normalizeIssues(findings, roots, side) {
+  for (const finding of findings) {
     const broken = BROKEN_RUN_SMELLS.includes(finding.smell);
-    if (issue.details?.file) issue.details.file = relativeFile(issue.details.file, roots);
-    else if (!broken) issue.key = relativeFile(issue.key, roots);
-    if (broken) continue;
-    // Validated again after normalization: './', the worktree itself, a path
-    // still absolute or one climbing out with '..' names no file in scope,
-    // and such an issue would be dropped, not counted (codex/F17, F20).
-    const file = issue.details?.file ?? issue.key;
-    if (!nonEmpty(file) || file === '.' || file.split('/')[0] === '..' || file.startsWith('/') || /^[A-Za-z]:[\\/]/.test(file)) throw new Unavailable('sensor-failed', `habit-sensors emitted JSON on the ${side} with an issue that names no file`);
+    for (const issue of finding.issues) {
+      if (issue.details?.file) issue.details.file = relativeFile(issue.details.file, roots);
+      else if (!broken) issue.key = relativeFile(issue.key, roots);
+      if (!broken && namesNoFile(issue.details?.file ?? issue.key)) throw new Unavailable('sensor-failed', `habit-sensors emitted JSON on the ${side} with an issue that names no file`);
+    }
   }
-  // Any parse error or incomplete run is UNAVAILABLE, a probe file's included
-  // (design §3, AC2; round 10 codex/F21): a tool that cannot read the probe
-  // has not shown that it runs.
+}
+
+// Any parse error or incomplete run is UNAVAILABLE, a probe file's included
+// (design §3, AC2; round 10 codex/F21): a tool that cannot read the probe
+// has not shown that it runs.
+function rejectBrokenRun(findings, probes, side) {
   const probed = new Set(probes);
   const broken = findings.filter(finding => BROKEN_RUN_SMELLS.includes(finding.smell) && finding.issues.length);
-  if (broken.length) {
-    const detail = broken.flatMap(finding => finding.issues.map(issue => {
-      const file = issue.details?.file ?? issue.key;
-      return `${finding.smell}: ${issue.details?.file ?? ''} ${issue.details?.message ?? issue.details?.content ?? issue.key}${probed.has(file) ? ' (an untouched file probed to show the tools run)' : ''}`.trim();
-    }));
-    throw new Unavailable('incomplete-run', `The ${side} run did not complete cleanly:\n  ${detail.slice(0, 10).join('\n  ')}`, { issues: detail });
-  }
+  if (!broken.length) return;
+  const detail = broken.flatMap(finding => finding.issues.map(issue => {
+    const file = issue.details?.file ?? issue.key;
+    return `${finding.smell}: ${issue.details?.file ?? ''} ${issue.details?.message ?? issue.details?.content ?? issue.key}${probed.has(file) ? ' (an untouched file probed to show the tools run)' : ''}`.trim();
+  }));
+  throw new Unavailable('incomplete-run', `The ${side} run did not complete cleanly:\n  ${detail.slice(0, 10).join('\n  ')}`, { issues: detail });
+}
+
+export async function sense({ executable, worktree, configPath, env, timeoutMs, side, probes = [] }) {
+  const result = await run(executable, ['--all', '--config', configPath], { cwd: worktree, env, timeoutMs });
+  const roots = [worktree, await realpath(worktree).catch(() => worktree)];
+  const findings = parseSensorOutput(result, side, timeoutMs);
+  normalizeIssues(findings, roots, side);
+  rejectBrokenRun(findings, probes, side);
   return findings;
 }
 

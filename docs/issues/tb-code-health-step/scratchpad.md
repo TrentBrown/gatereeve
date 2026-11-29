@@ -95,3 +95,42 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Answered by:** human (Trent, 2026-11-28: "I'd like to try to fix this as part of this feature work so it's behind us")
 - **Decision:** the intermittent `current-core` SIGABRT (S7) is fixed within this feature as its own slice, `tb-code-health-step-05-libuv-abort`. The work runs in a separate T3 thread and comes back through the normal slice review. No host-level workarounds (no `kernel.io_uring_disabled`): they would be needed on every Linux machine. Upstream libuv treats the abort as intentional when an application closes a descriptor libuv still owns (libuv #5129), so the fix is expected in GateReeve code or tests, or an upstream Node report if the cause is in Node core.
 - **Reversibility:** n/a.
+
+## S12 — The libuv abort's trigger: fdinfo reads; scratch cleanup stops running lsof on Linux
+
+- **Answered by:** agent (slice 5 investigation, 2026-11-28)
+- **Decision:** the SIGABRT in S7 is a libuv bug. Batched io_uring `EPOLL_CTL` ops are punted to io-wq when the loop's epoll mutex is held, `io_uring_enter` returns before they complete, and libuv later aborts on a late failed completion (`docs/libuv-abort.md`). Reading `/proc/PID/fdinfo/<epoll fd>` holds that mutex, and lsof reads every descriptor's fdinfo. Scratch cleanup ran `lsof -nP -F0fDin` system-wide on every scratch finish. On Linux, `linuxOpenFiles` now reads `/proc` links, stat targets and `maps` itself (the same inventory, never fdinfo). macOS keeps lsof. A pure-Node reproduction aborts in seconds. `UV_USE_IO_URING=0` has no effect on it, so the S7 workaround does not address the cause.
+- **Alternatives:** retry crashed shards (hides the abort); `kernel.io_uring_disabled=2` (host-level, excluded by Trent); keeping lsof without fdinfo (lsof has no such option).
+- **Consequence:** GateReeve no longer aborts unrelated Node processes of the same user during cleanup. The libuv bug remains reachable by other fdinfo readers; an upstream report is drafted, not filed.
+- **Reversibility:** high.
+
+## S13 — The libuv fix ships inside slice 4, under a spec amendment
+
+- **Answered by:** agent (mandated autonomy, 2026-11-28)
+- **Decision:** the slice 5 commits (S12) are delivered as part of S4 (`tb-code-health-step-04-doctor-dogfood`, rebased onto them) instead of as their own slice, and the spec gains AC10/R13 for them through an in-mandate amendment (C1). The first attempt to amend failed because `planning.review` is refused while the run is `INTEGRATED` (between slices). It is accepted again once a candidate puts the run back in `IMPLEMENTING`. An `amend` under mandated autonomy is recorded with `autonomous-evaluator` authority and does not hand the run back (only delegated autonomy does), contrary to this entry's first version. S11's "own slice" choice is superseded. S7's `UV_USE_IO_URING=0` workaround is dropped from S4's checks.
+- **Alternatives:** ship the fix under R12 alone (round 1 S4-SCOPE-1: scope without an amendment); a separate S5 slice (needs a second candidate in parallel with S4).
+- **Reversibility:** high.
+
+## S14 — Trent approved GateReeve's code-health configuration
+
+- **Answered by:** human (Trent, 2026-11-28, "Approve it", answering whether he approves the dogfood configuration at subject `sha256:1cf3eeea15f2d022b04512694acdfcd07f5949bd25b9507061382ec37c6647fe`)
+- **Decision:** the governed files added by the dogfood (`.habit-hooks/config.toml`, the vendored `gatereeve` plugin's config, guides and `ruff-s110` sensor, `eslint.config.mjs`, `ruff.toml`, `tsconfig.json`) are approved at that exact subject. This run started before `code-health/1`, and the installed adapter predates the `approve-code-health-config` kind, so the approval is recorded here and passed to the dogfood check as `--approved`. Any later edit to those files needs a new approval.
+- **Reversibility:** high; a later edit invalidates it.
+
+## S15 — How GateReeve dogfoods its own code health
+
+- **Answered by:** agent (mandated autonomy, 2026-11-28)
+- **Decision:**
+  - The analysers are a root `package.json` with devDependencies only (`private`, `type: module`) rather than additions to `cli/package.json`. The analysers must resolve from the repository root, where the root `eslint.config.mjs` and `tsconfig.json` live, and the CLI package ships to users, so its dependencies stay runtime-only.
+  - When the head adds a root `package.json` that the merge base lacks, the base worktree gets the head's copy (`rootManifest`). Tools such as knip refuse to run without one, so the first setup would otherwise make the base run fail and the comparison UNAVAILABLE. An existing base entry, a dangling symlink included, is never touched (S4-MANIFEST-1).
+  - `workflow-doctor --repository` delegates its code-health checks to `code-health doctor --json` instead of re-implementing them in Python, so the doctor and the wrapper resolve tools and plugins the same way (S4-DOCTOR-1/2).
+  - The dogfood check runs with `--base origin/main`, the feature's integration diff that AC8 names, as well as against the integration branch.
+- **Alternatives:** `cli/package.json` devDependencies (plan P10's fallback; puts analysers in the shipped package); a Python doctor with its own lookup (diverges from the wrapper, as round 1 found).
+- **Reversibility:** medium; the root package is governed by nothing but convention, and the doctor delegation is internal.
+
+
+## S16 — Trent approved the amendment and the revised dogfood configuration
+
+- **Answered by:** human (Trent, 2026-11-28: "Approve the amendment" for design C2 and spec C1; "Approve the config" for subject `sha256:988b6539feae814d272f458736a8274285b418c5f36e39ee6c8bc733aae445b2`)
+- **Decision:** the scratch-cleanup abort fix is in this feature by design C2 and spec C1 (AC10/R13), recorded as a human `amend`; the planning reviewer had found the fix outside the approved code-health mandate. The dogfood configuration with the preset's dot-path, minified and package-folder exclusions (S4-DOGFOOD-2) is approved at the new subject, which replaces S14's. The subject is the same against `main` and against the integration branch.
+- **Reversibility:** high.

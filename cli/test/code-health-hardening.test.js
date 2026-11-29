@@ -15,8 +15,13 @@ import { BASE_CONFIG, commit, fakeTools, fixtureRepository, gitIn, read, write }
 const tools = fakeTools();
 const cache = join(tools.directory, 'cache');
 
+// npm puts every ancestor's node_modules/.bin on PATH, so a checkout with its
+// own analysers installed (GateReeve's dogfood) would leak real tools into
+// these fixtures. Keep only PATH entries outside node_modules/.bin.
+const hostPath = (process.env.PATH ?? '').split(delimiter).filter(entry => !/[\\/]node_modules[\\/]\.bin[\\/]?$/u.test(entry)).join(delimiter);
+
 function check(root, options = {}) {
-  const env = { ...process.env, GATEREEVE_CODE_HEALTH_CACHE: cache, ...options.env };
+  const env = { ...process.env, PATH: hostPath, GATEREEVE_CODE_HEALTH_CACHE: cache, ...options.env };
   return runCodeHealth({ cwd: root, base: 'main', habitSensors: tools.sensors, habitMapper: tools.mapper, useCache: false, ...options, env });
 }
 
@@ -63,7 +68,7 @@ test('effective ESLint thresholds come from the resolved tool and tool versions 
   const root = fixtureRepository({ files: { 'src/a.js': 'SMELL:oversized-function:eslint:x\n' } });
   write(root, { 'src/a.js': 'SMELL:oversized-function:eslint:x\n// touched\n' });
   commit(root, 'touch');
-  const env = { PATH: `${tools.eslintDirectory}${delimiter}${process.env.PATH}`, GATEREEVE_CODE_HEALTH_CACHE: join(tools.directory, `cache-tools-${Date.now()}`) };
+  const env = { PATH: `${tools.eslintDirectory}${delimiter}${hostPath}`, GATEREEVE_CODE_HEALTH_CACHE: join(tools.directory, `cache-tools-${Date.now()}`) };
   const first = await check(root, { useCache: true, env });
   assert.deepEqual(first.thresholds.eslint, { functionLines: 40, parameters: 5, complexity: 15, depth: 4, fileLines: 500 });
   assert.equal(first.tools.eslint, 'v9.0.0');
@@ -89,6 +94,33 @@ test('a governed symlink is replaced in the base worktree, never written through
   const result = await check(root, { approved: [subject] });
   assert.equal(result.verdict, 'PASS', JSON.stringify(result.reasons));
   assert.equal(read(root, 'node_modules/shared/eslint.config.js'), 'ORIGINAL\n');
+});
+
+test('a dangling root package.json symlink at the base is never written through (S4-MANIFEST-1)', async () => {
+  const root = fixtureRepository({ files: { 'src/a.js': 'x\n', '.gitignore': 'node_modules\n' } });
+  write(root, { 'node_modules/shared/marker': 'here\n' });
+  gitIn(root, 'checkout', '-q', 'main');
+  symlinkSync('node_modules/shared/package.json', join(root, 'package.json'));
+  commit(root, 'base tracks a dangling manifest link');
+  gitIn(root, 'checkout', '-q', 'feature');
+  gitIn(root, 'merge', '-q', '--ff-only', 'main');
+  rmSync(join(root, 'package.json'));
+  write(root, { 'package.json': '{"name":"head"}\n', 'src/a.js': 'y\n' });
+  commit(root, 'head replaces the link with a manifest');
+  await check(root);
+  assert.equal(existsSync(join(root, 'node_modules/shared/package.json')), false, 'the link target outside the worktree stays absent');
+});
+
+test('editing a root package.json the base borrows never reuses the cached base (CH-S4R2-02)', async () => {
+  const root = fixtureRepository({ files: { 'src/a.js': 'x\n' } });
+  write(root, { 'package.json': '{"name":"first"}\n', 'src/a.js': 'y\n' });
+  commit(root, 'first setup adds a root manifest');
+  const env = { GATEREEVE_CODE_HEALTH_CACHE: join(tools.directory, `cache-manifest-${Date.now()}`) };
+  await check(root, { useCache: true, env });
+  assert.equal((await check(root, { useCache: true, env })).cache.hit, true);
+  write(root, { 'package.json': '{"name":"second","type":"module"}\n' });
+  commit(root, 'edit the manifest');
+  assert.equal((await check(root, { useCache: true, env })).cache.hit, false, 'the borrowed manifest is part of the key');
 });
 
 test('package-local node_modules are linked into the worktrees', async () => {
@@ -368,7 +400,7 @@ test('a custom plugin\'s declared analysers are reported with their versions (ro
   write(root, { 'src/a.js': 'y\n' });
   commit(root, 'touch');
   const detectors = JSON.stringify([{ plugin: 'custom', name: 'eslint', kind: 'command', install: 'npm i eslint', missing: false }, { plugin: 'custom', name: 'some-lib', kind: 'node-module', install: 'npm i some-lib', missing: false }]);
-  const result = await check(root, { env: { PATH: `${tools.eslintDirectory}${delimiter}${process.env.PATH}`, FAKE_DETECTORS: detectors, FAKE_ESLINT_VERSION: '9.1.0' } });
+  const result = await check(root, { env: { PATH: `${tools.eslintDirectory}${delimiter}${hostPath}`, FAKE_DETECTORS: detectors, FAKE_ESLINT_VERSION: '9.1.0' } });
   assert.equal(result.verdict, 'PASS', JSON.stringify(result.reasons));
   assert.deepEqual(result.tools.declared, { 'custom/eslint': 'v9.1.0', 'custom/some-lib': null });
 });

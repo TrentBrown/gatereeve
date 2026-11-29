@@ -96,6 +96,23 @@ export class Worktrees {
     return path;
   }
 
+  // Tools resolve their project from the root package.json (knip refuses to
+  // run without one). When the head adds it, as a first code-health setup
+  // does, the base run gets the head's copy too.
+  // Anything already at the path, a dangling symlink included, is the base's
+  // own entry and is left alone; 'wx' never follows a link (S4-MANIFEST-1).
+  async rootManifest(path, headCommit) {
+    const target = join(path, 'package.json');
+    if (await lstat(target).then(() => true, () => false)) return;
+    let content;
+    try {
+      content = await git(this.root, ['show', `${headCommit}:package.json`]);
+    } catch {
+      return;
+    }
+    if (await inside(path, target)) await writeFile(target, content, { flag: 'wx' });
+  }
+
   // Make the base worktree's governed files exactly the head's. Each target is
   // unlinked first, so an existing symlink is replaced, never written through;
   // a governed symlink at the head is recreated as a symlink.

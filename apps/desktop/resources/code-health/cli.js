@@ -7,30 +7,39 @@ import { fileURLToPath } from 'node:url';
 import { renderText } from './render.js';
 import { exitCode, runCodeHealth } from './run.js';
 import { initCodeHealth, renderInit } from './init.js';
+import { doctorCodeHealth } from './doctor.js';
 
 const USAGE = `Usage: code-health [run] --base <ref> [--json] [--approved <sha256>]... [--cwd <dir>]
                    [--habit-sensors <path>] [--habit-mapper <path>] [--timeout-ms <ms>] [--no-cache]
-       code-health init --preset moderate [--cwd <dir>] [--json]`;
+       code-health init --preset moderate [--cwd <dir>] [--json]
+       code-health doctor [--cwd <dir>] [--json]`;
+
+// Flags that take a value, and how each is stored.
+const VALUE_FLAGS = {
+  '--base': (options, value) => { options.base = value; },
+  '--approved': (options, value) => { options.approved.push(value); },
+  '--cwd': (options, value) => { options.cwd = value; },
+  '--habit-sensors': (options, value) => { options.habitSensors = value; },
+  '--habit-mapper': (options, value) => { options.habitMapper = value; },
+  '--timeout-ms': (options, value) => { options.timeoutMs = Number(value); },
+};
+const SWITCHES = {
+  '--json': options => { options.json = true; },
+  '--no-cache': options => { options.useCache = false; },
+  '--help': options => { options.help = true; },
+  '-h': options => { options.help = true; },
+};
 
 export function parseArguments(argv) {
   const options = { approved: [], json: false, useCache: true };
   const args = argv[0] === 'run' ? argv.slice(1) : [...argv];
-  const value = flag => {
-    const next = args.shift();
-    if (next === undefined || next.startsWith('--')) throw new Error(`${flag} needs a value`);
-    return next;
-  };
   while (args.length) {
     const arg = args.shift();
-    if (arg === '--base') options.base = value(arg);
-    else if (arg === '--approved') options.approved.push(value(arg));
-    else if (arg === '--json') options.json = true;
-    else if (arg === '--cwd') options.cwd = value(arg);
-    else if (arg === '--habit-sensors') options.habitSensors = value(arg);
-    else if (arg === '--habit-mapper') options.habitMapper = value(arg);
-    else if (arg === '--timeout-ms') options.timeoutMs = Number(value(arg));
-    else if (arg === '--no-cache') options.useCache = false;
-    else if (arg === '--help' || arg === '-h') options.help = true;
+    if (Object.hasOwn(VALUE_FLAGS, arg)) {
+      const next = args.shift();
+      if (next === undefined || next.startsWith('--')) throw new Error(`${arg} needs a value`);
+      VALUE_FLAGS[arg](options, next);
+    } else if (Object.hasOwn(SWITCHES, arg)) SWITCHES[arg](options);
     else throw new Error(`Unknown argument: ${arg}`);
   }
   if (!options.help && !options.base) throw new Error('--base <ref> is required');
@@ -68,6 +77,12 @@ async function init(argv, { stdout, stderr }) {
 
 export async function main(argv, { stdout = process.stdout, stderr = process.stderr, env = process.env } = {}) {
   if (argv[0] === 'init') return init(argv.slice(1), { stdout, stderr });
+  if (argv[0] === 'doctor') {
+    const cwd = argv.includes('--cwd') ? argv[argv.indexOf('--cwd') + 1] : process.cwd();
+    const checks = await doctorCodeHealth({ cwd, env });
+    stdout.write(argv.includes('--json') ? `${JSON.stringify(checks, null, 2)}\n` : checks.map(item => `[${item.status.toUpperCase()}] ${item.message}${item.remedy ? ` — ${item.remedy}` : ''}`).join('\n') + '\n');
+    return checks.some(item => item.status === 'fail') ? 1 : 0;
+  }
   let options;
   try {
     options = parseArguments(argv);
@@ -79,7 +94,7 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
     stdout.write(`${USAGE}\n`);
     return 0;
   }
-  const { json, help, ...input } = options;
+  const { json, help: _help, ...input } = options;
   let result;
   try {
     result = await runCodeHealth({ ...input, env });

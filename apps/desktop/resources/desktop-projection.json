@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:2484c86f8306c138e112720a53d40c60cf67596299c44bc811e8d09bb8944704",
+  "protocolHash": "sha256:3cb3e5790ed0bb6708df80f1112fb1df9550645f0e95e2f02e962c12628287a3",
   "contract": "gatereeve/current/8",
   "contractSha256": "500a8d07960865e2550b04a832d319a0a13bb1222664fa5fe70e4865d97fb564",
   "files": [
@@ -42,8 +42,8 @@
     },
     {
       "path": "current/boundary-review.js",
-      "size": 29194,
-      "sha256": "1119406a27336134cff0a09a1e99aefa787cd151fb310e50a93309732b412728"
+      "size": 29377,
+      "sha256": "1a19d9b6dc1af40b755002b1ed811e56f37007c588d91a6264b47cd222a2cb11"
     },
     {
       "path": "current/ci-qualification.js",
@@ -52,8 +52,8 @@
     },
     {
       "path": "current/code-health.js",
-      "size": 8923,
-      "sha256": "5188a168c52098b78e5981b92f10668ed0dbc032375e385dbad78eef46070261"
+      "size": 9347,
+      "sha256": "0048d844579e50ab9f48bd8dce1d49bebc537bdbcb52333085044150a23dd0f6"
     },
     {
       "path": "current/command-guard.js",
@@ -107,8 +107,8 @@
     },
     {
       "path": "current/execution.js",
-      "size": 128930,
-      "sha256": "a30e64560e6e7d9cd168ba45a933abf6710216237e2628c333141dbfcd8512e6"
+      "size": 129117,
+      "sha256": "9fb401d8a5a84e055e31c68e0ef3f548d3835f954652b058cdf11c3ae2881787"
     },
     {
       "path": "current/final-handoff.js",

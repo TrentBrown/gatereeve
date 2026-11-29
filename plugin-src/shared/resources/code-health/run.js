@@ -1,7 +1,7 @@
 // One code-health run: scope, governed-change check, base and head sensor
 // runs, the regression comparison, coaching and the result record.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
+import { cacheDirectory, cached, store } from './cache.js';
 import { compare, regressionFindings } from './compare.js';
 import { governedChange, identity } from './governed.js';
 import { git, resolveTool, selector, Unavailable } from './process.js';
@@ -64,25 +64,6 @@ async function probeFiles(root, head, globs, headPaths) {
     .filter(Boolean);
 }
 
-async function cacheDirectory(root, env) {
-  if (env.GATEREEVE_CODE_HEALTH_CACHE) return env.GATEREEVE_CODE_HEALTH_CACHE;
-  const common = (await git(root, ['rev-parse', '--git-common-dir'])).trim();
-  return join(isAbsolute(common) ? common : resolve(root, common), 'gatereeve-code-health');
-}
-
-async function cached(path) {
-  try {
-    return JSON.parse(await readFile(path, 'utf8'));
-  } catch {
-    return null;
-  }
-}
-
-async function store(path, value) {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(value));
-}
-
 export async function runCodeHealth({
   cwd = process.cwd(), base, approved = [], env = process.env, habitSensors, habitMapper,
   timeoutMs = 600000, useCache = true,
@@ -105,80 +86,108 @@ async function evaluate(result, { cwd, base, approved, env, habitSensors, habitM
     Object.assign(result, await resolveRevisions(root, base));
     const { config } = await readConfig(root, result.head);
     await checkPlugin(root, result.head, config);
-
-    const governed = await governedChange(root, result.mergeBase, result.head);
-    result.governed = { subject: governed.subject, matched: null, changes: governed.changes, hashes: governed.hashes };
-    if (governed.subject) {
-      if (!approved.includes(governed.subject)) throw new Unavailable('unapproved-config', approvalMessage(governed));
-      result.governed.matched = governed.subject;
-    }
-
-    const sensors = await resolveTool('habit-sensors', { root, override: habitSensors ?? env.GATEREEVE_HABIT_SENSORS, env });
-    if (!sensors) throw new Unavailable('missing-tool', 'habit-sensors is not installed (install `habit-hooks` and its plugins, for example `pip install habit-hooks habit-hooks-python habit-hooks-typescript`).');
-    const mapper = await resolveTool('habit-mapper', { root, override: habitMapper ?? env.GATEREEVE_HABIT_MAPPER ?? join(dirname(sensors), 'habit-mapper'), env });
-    if (!mapper) throw new Unavailable('missing-tool', 'habit-mapper (part of habit-hooks) is not installed next to habit-sensors; coaching cannot be rendered.');
-    result.tools = await toolVersions({ root, head: result.head, config, sensors, sensorsVersion: await toolVersion(sensors, env), env });
-    const missing = await missingTooling({ root, head: result.head, config, env, sensors });
-    if (missing.length) throw new Unavailable('missing-tool', `Code-health tooling is missing:\n  ${missing.join('\n  ')}`);
+    const governed = await checkGoverned(result, root, approved);
+    const { sensors, mapper } = await sensorTools(result, { root, config, env, habitSensors, habitMapper });
 
     const files = await changedFiles(root, result.mergeBase, result.head, config.files);
     result.scope.files = files;
     const headPaths = files.map(file => file.head);
-    const basePaths = files.filter(file => file.base).map(file => file.base);
     const probes = await probeFiles(root, result.head, config.files, headPaths);
     result.scope.probes = probes;
-
-    let headTree = null;
-    let headConfig = null;
-    let headFindings = [];
-    if (headPaths.length || probes.length) {
-      headTree = await trees.add(result.head, 'head');
-      await trees.neutralize(headTree, headPaths);
-      headConfig = await writeRunConfig(headTree, config, [...headPaths, ...probes]);
-      const scoped = new Set(headPaths);
-      headFindings = (await sense({ executable: sensors, worktree: headTree, configPath: headConfig, env, timeoutMs, side: 'head', probes }))
-        .map(finding => ({ ...finding, issues: finding.issues.filter(issue => scoped.has(issue.details?.file ?? issue.key)) }))
-        .filter(finding => finding.issues.length);
-    }
-
-    let baseFindings = [];
-    if (basePaths.length) {
-      const key = identity({ policy: POLICY, mergeBase: result.mergeBase, files: files.filter(file => file.base), governed: governed.hashes, tools: result.tools, config });
-      const path = join(await cacheDirectory(root, env), `${key.slice(7)}.json`);
-      const reusable = useCache && await identifiable({ root, head: result.head, config });
-      const hit = reusable ? await cached(path) : null;
-      if (hit) {
-        baseFindings = hit;
-        result.cache = { hit: true, key };
-      } else {
-        const baseTree = await trees.add(result.mergeBase, 'base');
-        await trees.overlay(baseTree, result.head, governed.baseHashes, governed.hashes);
-        await trees.neutralize(baseTree, basePaths);
-        const baseConfig = await writeRunConfig(baseTree, config, basePaths);
-        baseFindings = await sense({ executable: sensors, worktree: baseTree, configPath: baseConfig, env, timeoutMs, side: 'merge base' });
-        result.cache = reusable ? { hit: false, key } : { hit: false, key, reason: useCache ? 'a configured plugin runs analysers GateReeve cannot identify' : 'disabled' };
-        if (reusable) await store(path, baseFindings).catch(() => {});
-      }
-    }
-
-    const outcome = compare({ baseFindings, headFindings, config, files });
-    Object.assign(result, { verdict: outcome.verdict, counts: outcome.counts, groups: outcome.groups, findings: outcome.findings });
-    if (outcome.groups.length) {
-      const coaching = await coach({ executable: mapper, worktree: headTree, configPath: headConfig, env, findings: regressionFindings(headFindings, outcome.groups) });
-      result.coaching = coaching.text;
-      if (coaching.error) result.reasons.push({ cause: 'coaching-failed', message: coaching.error });
-    }
-    result.thresholds = await thresholds({ root, head: result.head, worktree: headTree, files: headPaths, env });
+    const context = { result, trees, root, config, files, governed, sensors, env, timeoutMs, useCache };
+    const head = await senseHead(context, headPaths, probes);
+    const baseFindings = await senseBase(context);
+    await conclude(context, { head, baseFindings, mapper, headPaths });
   } catch (error) {
-    result.verdict = 'UNAVAILABLE';
-    const unavailable = error instanceof Unavailable;
-    const cause = unavailable ? error.cause : 'internal-error';
-    const message = unavailable ? error.message : `The code-health check could not run: ${error.message}`;
-    result.reasons.push({ cause, message, ...(REMEDIES[cause] ? { remedy: REMEDIES[cause] } : {}) });
+    recordFailure(result, error);
   } finally {
     await trees.cleanup().catch(() => {});
   }
   return result;
+}
+
+// A governed change needs the matching human approval before anything runs.
+async function checkGoverned(result, root, approved) {
+  const governed = await governedChange(root, result.mergeBase, result.head);
+  result.governed = { subject: governed.subject, matched: null, changes: governed.changes, hashes: governed.hashes };
+  if (governed.subject) {
+    if (!approved.includes(governed.subject)) throw new Unavailable('unapproved-config', approvalMessage(governed));
+    result.governed.matched = governed.subject;
+  }
+  return governed;
+}
+
+async function sensorTools(result, { root, config, env, habitSensors, habitMapper }) {
+  const sensors = await resolveTool('habit-sensors', { root, override: habitSensors ?? env.GATEREEVE_HABIT_SENSORS, env });
+  if (!sensors) throw new Unavailable('missing-tool', 'habit-sensors is not installed (install `habit-hooks` and its plugins, for example `pip install habit-hooks habit-hooks-python habit-hooks-typescript`).');
+  const mapper = await resolveTool('habit-mapper', { root, override: habitMapper ?? env.GATEREEVE_HABIT_MAPPER ?? join(dirname(sensors), 'habit-mapper'), env });
+  if (!mapper) throw new Unavailable('missing-tool', 'habit-mapper (part of habit-hooks) is not installed next to habit-sensors; coaching cannot be rendered.');
+  result.tools = await toolVersions({ root, head: result.head, config, sensors, sensorsVersion: await toolVersion(sensors, env), env });
+  const missing = await missingTooling({ root, head: result.head, config, env, sensors });
+  if (missing.length) throw new Unavailable('missing-tool', `Code-health tooling is missing:\n  ${missing.join('\n  ')}`);
+  return { sensors, mapper };
+}
+
+async function senseHead({ result, trees, config, sensors, env, timeoutMs }, headPaths, probes) {
+  if (!headPaths.length && !probes.length) return { tree: null, config: null, findings: [] };
+  const tree = await trees.add(result.head, 'head');
+  await trees.neutralize(tree, headPaths);
+  const configPath = await writeRunConfig(tree, config, [...headPaths, ...probes]);
+  const scoped = new Set(headPaths);
+  const findings = (await sense({ executable: sensors, worktree: tree, configPath, env, timeoutMs, side: 'head', probes }))
+    .map(finding => ({ ...finding, issues: finding.issues.filter(issue => scoped.has(issue.details?.file ?? issue.key)) }))
+    .filter(finding => finding.issues.length);
+  return { tree, config: configPath, findings };
+}
+
+// The head's root package.json blob when the base has none, since the base run
+// then borrows it (rootManifest): an edit to it must not reuse a cached base
+// (CH-S4R2-02).
+async function borrowedManifest(root, mergeBase, head) {
+  const blob = async commit => (await git(root, ['rev-parse', '--verify', '-q', `${commit}:package.json`]).catch(() => '')).trim() || null;
+  return await blob(mergeBase) ? null : blob(head);
+}
+
+async function senseBase({ result, trees, root, config, files, governed, sensors, env, timeoutMs, useCache }) {
+  const basePaths = files.filter(file => file.base).map(file => file.base);
+  if (!basePaths.length) return [];
+  const manifest = await borrowedManifest(root, result.mergeBase, result.head);
+  const key = identity({ policy: POLICY, mergeBase: result.mergeBase, files: files.filter(file => file.base), governed: governed.hashes, tools: result.tools, config, manifest });
+  const path = join(await cacheDirectory(root, env), `${key.slice(7)}.json`);
+  const reusable = useCache && await identifiable({ root, head: result.head, config });
+  const hit = reusable ? await cached(path) : null;
+  if (hit) {
+    result.cache = { hit: true, key };
+    return hit;
+  }
+  const baseTree = await trees.add(result.mergeBase, 'base');
+  await trees.overlay(baseTree, result.head, governed.baseHashes, governed.hashes);
+  await trees.rootManifest(baseTree, result.head);
+  await trees.neutralize(baseTree, basePaths);
+  const baseConfig = await writeRunConfig(baseTree, config, basePaths);
+  const findings = await sense({ executable: sensors, worktree: baseTree, configPath: baseConfig, env, timeoutMs, side: 'merge base' });
+  result.cache = reusable ? { hit: false, key } : { hit: false, key, reason: useCache ? 'a configured plugin runs analysers GateReeve cannot identify' : 'disabled' };
+  if (reusable) await store(path, findings).catch(() => {});
+  return findings;
+}
+
+async function conclude({ result, root, config, files, env }, { head, baseFindings, mapper, headPaths }) {
+  const outcome = compare({ baseFindings, headFindings: head.findings, config, files });
+  Object.assign(result, { verdict: outcome.verdict, counts: outcome.counts, groups: outcome.groups, findings: outcome.findings });
+  if (outcome.groups.length) {
+    const coaching = await coach({ executable: mapper, worktree: head.tree, configPath: head.config, env, findings: regressionFindings(head.findings, outcome.groups) });
+    result.coaching = coaching.text;
+    if (coaching.error) result.reasons.push({ cause: 'coaching-failed', message: coaching.error });
+  }
+  result.thresholds = await thresholds({ root, head: result.head, worktree: head.tree, files: headPaths, env });
+}
+
+function recordFailure(result, error) {
+  result.verdict = 'UNAVAILABLE';
+  const unavailable = error instanceof Unavailable;
+  const cause = unavailable ? error.cause : 'internal-error';
+  const message = unavailable ? error.message : `The code-health check could not run: ${error.message}`;
+  result.reasons.push({ cause, message, ...(REMEDIES[cause] ? { remedy: REMEDIES[cause] } : {}) });
 }
 
 export const exitCode = verdict => ({ PASS: 0, FAIL: 1 })[verdict] ?? 2;

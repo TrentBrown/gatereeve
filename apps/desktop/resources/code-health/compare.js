@@ -3,23 +3,23 @@
 // message text are ignored; renamed files are compared under their head path.
 import { disabledSmell, severityOf } from './sensors.js';
 
+// One issue of a sensor finding, under its (possibly renamed) head path.
+const issueRow = (finding, severity, issue, rename) => ({
+  smell: finding.smell,
+  severity,
+  file: rename(issue.details?.file ?? issue.key),
+  source: issue.details?.source ?? '',
+  line: issue.details?.line ?? null,
+  message: issue.details?.message ?? issue.details?.content ?? '',
+  language: finding.language ?? null,
+});
+
 function flatten(findings, config, rename = path => path) {
   const issues = [];
   for (const finding of findings) {
     if (disabledSmell(finding.smell, config)) continue;
     const severity = severityOf(finding.smell, config);
-    for (const issue of finding.issues) {
-      const file = rename(issue.details?.file ?? issue.key);
-      issues.push({
-        smell: finding.smell,
-        severity,
-        file,
-        source: issue.details?.source ?? '',
-        line: issue.details?.line ?? null,
-        message: issue.details?.message ?? issue.details?.content ?? '',
-        language: finding.language ?? null,
-      });
-    }
+    for (const issue of finding.issues) issues.push(issueRow(finding, severity, issue, rename));
   }
   return issues;
 }
