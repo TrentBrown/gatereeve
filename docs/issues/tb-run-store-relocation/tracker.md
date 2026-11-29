@@ -29,9 +29,19 @@
 | R18 | Test isolation | TODO | - | - |
 | R19 | Compatibility | TODO | - | - |
 | R20 | Records and public text | TODO | - | - |
+| R21 | Interoperability vectors | TODO | - | - |
+| R22 | After merge: live harvester interoperability | TODO | - | after merge |
 
 ## Review Log
 
 Append pull-request review boundary entries here.
 
 - 2026-11-28, design: independent planning reviews (Codex) rounds 1 to 5. Rounds 1 to 4 failed (3, 4, 3 and 3 findings, all fixed in the design). Round 5 assessed the mandate PASS with 3 medium findings, carried into the spec as AC6, AC7 and AC13. Design approved under mandated authority.
+- 2026-11-29, spec: independent planning reviews (Codex) rounds 1 to 10 all
+  failed, each with narrower findings, all fixed:
+  - rounds 1 to 5: 6, 6, 6, 4 and 4 findings;
+  - round 6: Trent chose continue past the hand-back;
+  - rounds 6 to 10: 4, 4, 7, 3 and 4 findings.
+
+  After round 10, Trent chose "Fix, then you authorize": the 4 round-10 fixes
+  were applied, and he authorizes implementation himself.

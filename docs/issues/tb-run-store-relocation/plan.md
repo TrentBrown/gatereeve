@@ -36,10 +36,14 @@ Plugin CI (16 checks) on the exact head is the final Verification.
   - the repository key and store key;
   - `origin.json` read and write;
   - staging and publication;
-  - the maintenance lock with takeover of a holder that's verifiably gone.
+  - the maintenance lock, published whole, with takeover of a holder that's
+    verifiably gone.
+
+  The run-store unit tests also run in the hosted macOS job of Plugin CI.
   **Advances:** R1, R2, R3, R13.
 - **P2.** The fingerprint and receipt currency, in the same module, with fixed
-  test vectors. **Advances:** R11, R12.
+  test vectors and the shared contract vector file
+  (`run-store-contract-vectors.json`). **Advances:** R11, R12, R21.
 - **P3.** Protocol wiring:
   - `CurrentCore.at` resolves the store;
   - `CurrentStore` gains `area`, and `.gatereeve-current/` paths map into it;
@@ -63,8 +67,9 @@ Plugin CI (16 checks) on the exact head is the final Verification.
 - **P8.** The desktop watches the store directory. Regenerate the projection.
   **Advances:** R17.
 - **P9.** Docs: `RUN-STORES.md`, `PROTOCOL.md`, the user guide and CLI help.
-  Update the bodies of #173 and #174. Add the PR-state and public-text check.
-  **Advances:** R20.
+  Update the bodies of #173 and #174. Add the public-text scanner, run before
+  each publication, and the PR-state check. After both PRs merge, check live
+  that the harvester produces a current receipt. **Advances:** R20, R22.
 
 ## Verification
 

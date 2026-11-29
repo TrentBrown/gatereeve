@@ -12,7 +12,7 @@ Operational task breakdown derived from the plan. GitHub issues #173 and #174.
 - **Status:** todo
 - **Estimate:** 4h
 - **Plan steps:** P1, P2
-- **Rubric criteria:** R1, R2, R3, R11, R12, R13
+- **Rubric criteria:** R1, R2, R3, R11, R12, R13, R21
 - **Depends on:** none
 - **PR:** -
 
@@ -56,7 +56,7 @@ Moves on write and by command, cross-device copy, recovery, other worktrees and 
 - **Status:** todo
 - **Estimate:** 2h
 - **Plan steps:** P8, P9
-- **Rubric criteria:** R17, R20
+- **Rubric criteria:** R17, R20, R22
 - **Depends on:** I-4
 - **PR:** -
 
