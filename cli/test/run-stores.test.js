@@ -151,7 +151,7 @@ test('R3: an abandoned creation staging folder without data is replaced; one hol
   const base = await scratch(t);
   const root = join(base, 'run-stores'); await ensureRoot(root);
   const identity = { repositoryKey: 'local/x', featureId: 'f', storeKey: storeKeyFor('local/x', 'f'), checkout: base, workspace: base };
-  for (const leftover of [[], ['.pending-123'], ['origin.json']]) {
+  for (const leftover of [[], ['.origin-123.pending'], ['origin.json']]) {
     const staging = join(root, 'stores', `.incoming-${identity.storeKey}`);
     await mkdir(staging, { recursive: true });
     for (const name of leftover) await writeFile(join(staging, name), name === 'origin.json' ? '{"partial":' : 'x');
