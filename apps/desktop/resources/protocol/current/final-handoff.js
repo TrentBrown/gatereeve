@@ -2,6 +2,7 @@ import { identity, requireThat } from './contracts.js';
 import { runCheckProcess } from './execution.js';
 import { configuredGit } from './authorization.js';
 import { assertClean } from './evidence.js';
+import { dependencyScanLines, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
 
 const html = text => String(text ?? '').replace(/[&<>"]/gu, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;',
@@ -127,14 +128,20 @@ export async function finalHandoff(core, target) {
     ? `${mutation.counts.generated} generated, ${mutation.counts.killed} killed, ${mutation.counts.survived} surviving, ${mutation.counts.uncovered} uncovered`
     : mutation?.reason;
   if (mutation) mutation.summary = mutationSummary ?? mutation.status;
+  // The same dependency-scan facts as the PR summary, from the acceptance outcome row.
+  const scanRow = check.outcomes.find(row => row.id === DEPENDENCY_SCAN_GATE);
+  const scanLines = scanRow ? dependencyScanLines(scanRow.dependencyScan && scanRow.result ? { ref: scanRow.result, scan: scanRow.dependencyScan } : null)
+    .map(line => `<li${line.startsWith('  ') ? ' class="nested"' : ''}>${html(line.replace(/^\s*- /u, '')).replace(/\*\*(.+?)\*\*/gu, '<strong>$1</strong>').replace(/`([^`]*)`/gu, '<code>$1</code>')}</li>`) : [];
+  const scanException = scanRow?.exception ? `<p>Waived by human decision: ${html(scanRow.exception.reason)}${scanRow.exception.findings ? ` (findings ${html(scanRow.exception.findings.join(', '))})` : ' (whole gate)'}</p>` : '';
   const document = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PR explainer · ${html(ownerRepo)}</title>
-<style>body{font:1rem/1.6 system-ui,sans-serif;max-width:52rem;margin:3rem auto;padding:0 1.25rem;color:#172439;background:#f6f8fc}h1{line-height:1.1}section{padding:1rem 1.35rem;background:white;border:1px solid #dce3ec;border-radius:.65rem;margin:1rem 0}code{overflow-wrap:anywhere}summary{cursor:pointer}a{color:#1456a2}</style>
+<style>body{font:1rem/1.6 system-ui,sans-serif;max-width:52rem;margin:3rem auto;padding:0 1.25rem;color:#172439;background:#f6f8fc}h1{line-height:1.1}section{padding:1rem 1.35rem;background:white;border:1px solid #dce3ec;border-radius:.65rem;margin:1rem 0}code{overflow-wrap:anywhere}summary{cursor:pointer}a{color:#1456a2}li.nested{margin-left:1.5rem}</style>
 <h1>PR explainer</h1><p>${html(ownerRepo)} · ${html(candidate.scope)} review · <a href="${html(comparison)}">Pinned comparison</a></p>
 <p>Head <code>${html(pin.head)}</code><br>Base <code>${html(pin.base)}</code><br>Target <code>${html(pin.target)}</code></p>
 <section><h2>Review summary</h2>${(review.pair?.members ?? []).map(({ result }) => `<p>${html(result.summary)}</p>`).join('')}</section>
 <section><h2>Acceptance criteria</h2><ul>${acceptance.map(item => `<li>${html(item.id)} · ${html(item.outcome)} · ${html(item.evidence)}</li>`).join('')}</ul></section>
 <section><h2>Verification</h2><ul>${check.outcomes.filter(row => ['context', 'verification'].includes(row.id)).map(row => `<li>${html(row.outcome)} · ${html(row.reason)}${row.waivedCoverage?.length ? ` · waived by human decision: ${html(row.waivedCoverage.join('; '))}` : ''}</li>`).join('')}${commands.map(row => `<li>${html(row.outcome)} · ${html(row.purpose)}</li>`).join('')}</ul></section>
 <section><h2>Findings and limits</h2>${findings.length ? `<ul>${findings.join('')}</ul>` : '<p>No findings reported.</p>'}${limitations.length ? `<ul>${limitations.map(item => `<li>${html(item)}</li>`).join('')}</ul>` : ''}${perspectives.join('')}</section>
+${scanRow ? `<section data-gate="dependency-scan"><h2>Dependency scan</h2><ul>${scanLines.join('')}</ul>${scanException}</section>` : ''}
 ${exceptions.length ? `<section><h2>Acceptance decisions</h2><ul>${exceptions.join('')}</ul></section>` : ''}
 <section><h2>Changed files</h2><ul>${files}</ul></section>
 ${mutation ? `<section data-evidence="${html(mutation.reference?.hash)}"><h2>Mutation testing advisory</h2><p>${html(mutation.status)} · ${html(mutation.summary)}</p>${mutation.selectedPackages?.length ? `<p>Packages ${html(mutation.selectedPackages.join(', '))} · ${Math.round(mutation.durationMs / 1000)}s</p>` : ''}${mutation.reference ? '<p><a href="mutineer.json">Detailed report</a></p>' : ''}<p>Pruning is available as a separate maintainer decision.</p></section>` : ''}</html>`;

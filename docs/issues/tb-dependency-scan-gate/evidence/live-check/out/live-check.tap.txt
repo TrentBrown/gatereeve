@@ -1,0 +1,13 @@
+GateReeve metrics: capture incomplete; underlying work continues.
+bad FAIL FAIL: 2 introduced high/critical, 0 pre-existing; scanned at 2026-11-28T19:46:34.899Z; tests consumed: 2; Next step for app (from its repository root): run `vulnicide deps build --target .` and `vulnicide deps explain --target .`, then use the remediate-vuln skill on the matching packet, then rerun `gate.execute ["dependency-scan"]`.
+✔ live bad: real vulnicide gives FAIL (13785.504416ms)
+good PASS PASS: 0 introduced high/critical, 0 pre-existing; scanned at 2026-11-28T19:46:48.250Z; tests consumed: 2
+✔ live good: real vulnicide gives PASS (12638.325833ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 26500.505166

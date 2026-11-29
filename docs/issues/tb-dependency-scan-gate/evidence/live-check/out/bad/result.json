@@ -1,0 +1,210 @@
+{
+  "artifacts": [
+    {
+      "bytes": 2687,
+      "format": "json",
+      "hash": "sha256:fbe3f22099f7da0555314f4cc4f222e8feab8753e8ff7f03216fa3181244be79"
+    },
+    {
+      "bytes": 115,
+      "format": "json",
+      "hash": "sha256:9a2b270ed8d9b5e8c3994d64ac14d0fe8a6cb3492c6c9d8eee6b1415ba4e49e5"
+    },
+    {
+      "bytes": 126,
+      "hash": "sha256:f44ae90c32164c0c2f81ea69adc6de2f5b3f200de6645de67ce7e38670d1f0e5"
+    },
+    {
+      "bytes": 0,
+      "hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 616,
+      "format": "json",
+      "hash": "sha256:46977183c1a818f9f7cb9ba569daeb0dfa726878ff903b5234b7687f1e09fe70"
+    },
+    {
+      "bytes": 2479,
+      "hash": "sha256:4d65e843f3eb17bdca0cd921ffc1fc87b6e235fad7f5a3d53eefa471db56c863"
+    },
+    {
+      "bytes": 0,
+      "hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "contract": "gatereeve/current/8",
+  "dependencyScan": {
+    "applicability": null,
+    "declarations": [
+      {
+        "branchDeclarationChanged": false,
+        "commit": "2c1e796f111a6336e4e8a1cdcf13c5d21d2168fb",
+        "devDependencies": true,
+        "oid": null,
+        "path": ".gatereeve/dependency-scan.json",
+        "reason": null,
+        "repository": "app",
+        "scanner": "snyk"
+      }
+    ],
+    "forceRescan": false,
+    "introduced": [
+      {
+        "cvss": 7.2,
+        "dev": false,
+        "direct": true,
+        "fixedIn": [
+          "4.17.21"
+        ],
+        "id": "dependency-scan:app/package.json:SNYK-JS-LODASH-1040724:lodash",
+        "manifest": "app/package.json",
+        "package": "lodash",
+        "repository": "app",
+        "severity": "high",
+        "suppressedOnBranch": null,
+        "title": "Code Injection",
+        "versions": [
+          "4.17.20"
+        ],
+        "vulnId": "SNYK-JS-LODASH-1040724"
+      },
+      {
+        "cvss": 8.6,
+        "dev": false,
+        "direct": true,
+        "fixedIn": [
+          "4.18.1"
+        ],
+        "id": "dependency-scan:app/package.json:SNYK-JS-LODASH-15869625:lodash",
+        "manifest": "app/package.json",
+        "package": "lodash",
+        "repository": "app",
+        "severity": "high",
+        "suppressedOnBranch": null,
+        "title": "Arbitrary Code Injection",
+        "versions": [
+          "4.17.20"
+        ],
+        "vulnId": "SNYK-JS-LODASH-15869625"
+      }
+    ],
+    "manifests": [
+      {
+        "baseLockfile": "package-lock.json",
+        "baseUnscannable": null,
+        "headLockfile": "package-lock.json",
+        "includeDev": true,
+        "manifest": "app/package.json",
+        "newOnBranch": false,
+        "repository": "app"
+      }
+    ],
+    "outcome": "FAIL",
+    "policy": "dependency-scan/1",
+    "preExisting": [],
+    "reuseKey": "sha256:801a382ff0c5bebf749ee5e4239fb1aefefea8266a7be6ca15b55ddb81aed79e",
+    "reusedFrom": null,
+    "scannedAt": "2026-11-28T19:46:34.899Z",
+    "scanner": {
+      "name": "snyk",
+      "version": "1.1305.2"
+    },
+    "skipped": [],
+    "targets": [
+      {
+        "isPrivate": true,
+        "key": "app/package.json#base",
+        "manifest": "app/package.json",
+        "repository": "app",
+        "side": "base",
+        "status": "ok",
+        "testsConsumed": 1,
+        "unavailable": null
+      },
+      {
+        "isPrivate": true,
+        "key": "app/package.json#head",
+        "manifest": "app/package.json",
+        "repository": "app",
+        "side": "head",
+        "status": "ok",
+        "testsConsumed": 1,
+        "unavailable": null
+      }
+    ],
+    "testsConsumed": 2,
+    "tool": {
+      "name": "vulnicide",
+      "version": "1.3.0"
+    },
+    "unavailable": [],
+    "unsupported": []
+  },
+  "dispositions": [],
+  "featureId": "feature",
+  "findings": [
+    {
+      "blocking": true,
+      "criterion": "gate:dependency-scan",
+      "evidence": "high SNYK-JS-LODASH-1040724 in lodash@4.17.20 is new on this branch",
+      "id": "dependency-scan:app/package.json:SNYK-JS-LODASH-1040724:lodash",
+      "path": "app/package.json",
+      "severity": "high",
+      "suppressedOnBranch": null,
+      "vulnerability": {
+        "fixedIn": [
+          "4.17.21"
+        ],
+        "package": "lodash",
+        "severity": "high",
+        "versions": [
+          "4.17.20"
+        ],
+        "vulnId": "SNYK-JS-LODASH-1040724"
+      }
+    },
+    {
+      "blocking": true,
+      "criterion": "gate:dependency-scan",
+      "evidence": "high SNYK-JS-LODASH-15869625 in lodash@4.17.20 is new on this branch",
+      "id": "dependency-scan:app/package.json:SNYK-JS-LODASH-15869625:lodash",
+      "path": "app/package.json",
+      "severity": "high",
+      "suppressedOnBranch": null,
+      "vulnerability": {
+        "fixedIn": [
+          "4.18.1"
+        ],
+        "package": "lodash",
+        "severity": "high",
+        "versions": [
+          "4.17.20"
+        ],
+        "vulnId": "SNYK-JS-LODASH-15869625"
+      }
+    }
+  ],
+  "gate": "dependency-scan",
+  "input": {
+    "bytes": 1868,
+    "format": "json",
+    "hash": "sha256:c075b75563ccd3db75b7031bfa06b1faa8b30c0a3461861cb152d040b336a4df"
+  },
+  "kind": "result",
+  "mode": "full",
+  "outcome": "FAIL",
+  "prior": null,
+  "priorCandidate": null,
+  "receipt": {
+    "bytes": 407,
+    "format": "json",
+    "hash": "sha256:6523f0f8254024db7dad6b9f0c707240758a43ce503181cbe8496e4444df1be1"
+  },
+  "runId": "run-one",
+  "runner": {
+    "bytes": 2687,
+    "format": "json",
+    "hash": "sha256:fbe3f22099f7da0555314f4cc4f222e8feab8753e8ff7f03216fa3181244be79"
+  },
+  "summary": "FAIL: 2 introduced high/critical, 0 pre-existing; scanned at 2026-11-28T19:46:34.899Z; tests consumed: 2; Next step for app (from its repository root): run `vulnicide deps build --target .` and `vulnicide deps explain --target .`, then use the remediate-vuln skill on the matching packet, then rerun `gate.execute [\"dependency-scan\"]`."
+}

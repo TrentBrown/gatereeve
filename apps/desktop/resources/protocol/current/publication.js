@@ -7,6 +7,8 @@ import { currentAdjudication } from './autonomous.js';
 import { finalHandoff, requireFinalHandoff } from './final-handoff.js';
 import { agentDecisions } from './goal.js';
 import { codeHealthStatus } from './code-health.js';
+import { currentDependencyScan, dependencyScanLines, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
+import { followUpRecords, followUpSummary, followUpLines, redactedRecords } from './follow-ups.js';
 
 // The independent review summary is published into a delimited section of the
 // PR description (spec AC6/R9). The section is rendered deterministically from
@@ -142,6 +144,20 @@ export function withCodeHealth(section, status) {
   const line = `\n- **Code health:** opted out for this run by a human decision (${status.optOut?.at ?? 'unknown'})${by}; the code-health check was not required.`;
   return section.replace(SUMMARY_END, () => `${line}\n${SUMMARY_END}`);
 }
+// The dependency-scan result for the published head (spec AC7): outcome,
+// applicability or declaration, scan time and reuse, tests consumed, introduced
+// findings with branch suppressions, pre-existing findings and unsupported
+// manifests. Shown whenever the run requires the gate or a result exists.
+export function withDependencyScan(section, report, required = true) {
+  if (!report && !required) return section;
+  const lines = ['', '**Dependency scan**', ...dependencyScanLines(report, inline)];
+  return section.replace(SUMMARY_END, () => `${lines.join('\n')}\n${SUMMARY_END}`);
+}
+// Every follow-up of the run, accepted lows included (issue #148, spec AC8):
+// GitHub is the visible surface; the gates read the local record.
+export function withFollowUps(section, followUps) {
+  return section.replace(SUMMARY_END, () => `${followUpLines(followUps, inline).join('\n')}\n${SUMMARY_END}`);
+}
 export function publishedSection(body) {
   const text = normalize(body);
   if (!occurrences(text, SUMMARY_START) && !occurrences(text, SUMMARY_END)) return null;
@@ -168,8 +184,12 @@ async function reviewTarget(core, input) {
   const review = await currentReview(core, state, candidate);
   requireThat(review, 'No current independent review result for this candidate head; run the review gate on the current candidate before publishing or requesting merge authorization');
   const decisions = state.dials.autonomy.value === 'goal' ? await agentDecisions(core.context.featureHome) : null;
-  return { state, candidate, pin, repository, ownerRepo, review, number: input.number,
-    section: withCodeHealth(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), codeHealthStatus(state)) };
+  const dependencyScan = await currentDependencyScan(core, state, candidate);
+  const found = await followUpRecords(core);
+  const followUps = followUpSummary({ ...found, records: await redactedRecords(core, state, found.records, input.repository) });
+  return { state, candidate, pin, repository, ownerRepo, review, number: input.number, dependencyScan,
+    section: withFollowUps(withDependencyScan(withCodeHealth(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), codeHealthStatus(state)),
+      dependencyScan, (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE)), followUps) };
 }
 async function readPullRequest(core, path, ownerRepo, number) {
   const run = core.runtime.gh ?? gh;

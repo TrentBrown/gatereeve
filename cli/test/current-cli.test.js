@@ -31,6 +31,32 @@ test('runner CLI executes focused checks without requiring a dependency-tree dec
   }
 });
 
+test('evaluate --force-rescan sends a top-level forceRescan, never inside the dependency-scan configuration', async t => {
+  const f = await currentFixture(t);
+  await establishCurrentRun(f.core);
+  const { DEPENDENCY_SCAN_CONFIGURATION } = await import('../../plugin-src/shared/resources/protocol/current/dependency-scan.js');
+  const invoke = (...args) => exec(process.execPath, [cli, 'evaluate', 'dependency-scan', '--cwd', f.repo, '--json', ...args]);
+  const read = async output => {
+    const result = JSON.parse(output.stdout);
+    assert.equal(result.ok, true, output.stdout);
+    const recorded = await f.core.store.json(result.data.event.payload.results[0]);
+    return { recorded, input: await f.core.store.json(recorded.input) };
+  };
+  const forced = await read(await invoke('--force-rescan'));
+  assert.equal(forced.input.dependencyScan.forceRescan, true);
+  assert.deepEqual(forced.input.configuration, DEPENDENCY_SCAN_CONFIGURATION);
+  assert.equal(Object.hasOwn(forced.input.configuration, 'forceRescan'), false);
+  assert.equal(forced.recorded.dependencyScan.forceRescan, true);
+  assert.equal(forced.recorded.outcome, 'PASS'); // The fixture candidate changes no manifest.
+  const plain = await read(await invoke());
+  assert.equal(plain.input.dependencyScan.forceRescan, false);
+  assert.deepEqual(plain.input.configuration, forced.input.configuration, 'the flag never changes the configuration identity');
+  // A configuration file is refused for this gate, so forceRescan can't ride inside one.
+  const configuration = join(f.root, 'scan.json');
+  await writeFile(configuration, JSON.stringify({ forceRescan: true }));
+  await assert.rejects(invoke('--configuration', configuration), error => /fixed built-in configuration/u.test(error.stdout + error.stderr));
+});
+
 test('CLI records and revokes standing authority through the native core and fails closed without proof', async t => {
   // Standing grants may name only a distinct integration branch, never release.
   const f = await currentFixture(t, { releaseBranch: 'production' }); await establishCurrentRun(f.core);

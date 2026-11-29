@@ -475,7 +475,7 @@ for (const rigor of ['full', 'light']) test(`freshly configured repository compl
   await f.request('review.select', selection(), 'select');
   refs.push(...(await f.request('review.execute', {}, 'review')).event.payload.outcomes.flatMap(row => row.results));
   refs.push(...(await f.request('gate.execute', { gates: ['context'] }, 'context')).event.payload.results);
-  await f.request('gate.execute', { gates: ['packet'], consumed: refs }, 'packet');
+  await f.request('gate.execute', { gates: ['dependency-scan'] }, 'packet-dependency-scan'); await f.request('gate.execute', { gates: ['packet'], consumed: refs }, 'packet');
   const subject = (await f.request('status')).current.candidate.hash;
   f.host.pr = { number: 12, state: 'OPEN', isDraft: true, headRefName: 'feature-x', baseRefName: 'main', headRefOid: head, baseRefOid: f.base, body: 'Change.', mergeStateStatus: 'CLEAN', reviewDecision: '' };
   const action = await f.request('merge.prepare', { repository: 'repository', number: 12 }, 'prepare');

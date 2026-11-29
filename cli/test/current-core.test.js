@@ -316,7 +316,7 @@ async function reviewAll(f, { accept = true } = {}) {
       refs.push(...result.event.payload.results);
     }
   }
-  await f.request('gate.execute', { gates: ['packet'], consumed: refs }, 'packet');
+  await f.request('gate.execute', { gates: ['dependency-scan'] }, 'packet-dependency-scan'); await f.request('gate.execute', { gates: ['packet'], consumed: refs }, 'packet');
   assert.equal((await f.request('milestone.check', { name: 'acceptance' })).allowed, true);
   await f.request('milestone.pass', { name: 'acceptance' }, 'acceptance');
   const subject = (await f.request('status')).candidate.hash;
@@ -614,7 +614,7 @@ test('one instruction can waive failed quality proof and accept without rewritin
   const failed = await runVerification(f, true, 'later-failed-verification');
   const subject = (await f.core.state()).state.candidate.hash;
   // Changed verification also invalidates its consuming assessments.
-  await f.request('gate.execute', { gates: ['packet'] }, 'honest-failure-packet');
+  await f.request('gate.execute', { gates: ['dependency-scan'] }, 'honest-failure-packet-dependency-scan'); await f.request('gate.execute', { gates: ['packet'] }, 'honest-failure-packet');
   const input = { kind: 'waive', actions: ['accept'], gates: ['verification', 'review'], subject,
     authority: { ...human, instruction: 'Accept this candidate despite the failed verification and unavailable dependent reviews.' }, reason: 'Explicit scoped exception', consequences: 'The named checks have not passed' };
   const decision = await f.request('human.decide', input, 'waive-and-accept');
@@ -736,14 +736,14 @@ test('incidental host environment preserves proof while declared additions inval
 
 test('a narrower passing check cannot hide earlier failed verification and packets refresh their inventory', async t => {
   const f = await fixture(t); await authorize(f); await candidate(f);
-  const packet = await f.request('gate.execute', { gates: ['packet'] }, 'empty-packet');
+  await f.request('gate.execute', { gates: ['dependency-scan'] }, 'empty-packet-dependency-scan'); const packet = await f.request('gate.execute', { gates: ['packet'] }, 'empty-packet');
   await runVerification(f, true, 'broad-failure');
   const narrow = await runVerification(f, false, 'narrow-success');
   const state = (await f.core.state()).state, selected = await f.core.store.json(state.candidate);
   assert.equal((await f.core.currentResult(narrow.event.payload.results[0], selected, state)).outcome, 'PASS');
   await assert.rejects(f.core.verificationCoverage(selected, state, new Map()), /uncovered prior behavior/);
   await assert.rejects(f.core.currentResult(packet.event.payload.results[0], selected, state), /inventory changed/);
-  const refresh = await f.request('gate.execute', { gates: ['packet'] }, 'packet-refresh');
+  await f.request('gate.execute', { gates: ['dependency-scan'] }, 'packet-refresh-dependency-scan'); const refresh = await f.request('gate.execute', { gates: ['packet'] }, 'packet-refresh');
   assert.notEqual(refresh.reused, true);
   assert.equal((await f.core.store.json(refresh.event.payload.results[0])).inventory.find(item => item.gate === 'verification').outcome, 'PASS');
   assert.match((await f.core.check('acceptance')).missing.join(' '), /uncovered prior behavior/, 'a passing latest command is distinct from complete coverage');
@@ -754,7 +754,7 @@ test('review PASS needs dispositions for supplied open findings and claimed fixe
   fakeEvaluator(f, { blocking: true });
   const failed = await f.request('gate.execute', { gates: ['code'], configuration: { provider: 'codex', model: 'fixture' } }, 'find-defect');
   fakeEvaluator(f);
-  const input = { gates: ['code'], claims: [{ findingId: 'finding-1', claim: 'Fixed it' }], configuration: { provider: 'codex', model: 'fixture' } };
+  const input = { gates: ['code'], claims: [fixed('finding-1', 'Fixed it')], configuration: { provider: 'codex', model: 'fixture' } };
   const missing = await f.request('gate.execute', input, 'no-disposition');
   assert.equal((await f.core.store.json(missing.event.payload.results[0])).outcome, 'UNAVAILABLE');
   fakeEvaluator(f, { dispositions: [{ id: 'finding-1', status: 'resolved', evidence: 'Verified the corrected path and related callers.' }] });
@@ -1418,7 +1418,7 @@ test('milestone passage rejects candidate replacement during an otherwise passin
   assert.equal(state.phase, 'IMPLEMENTING'); assert.equal(state.ready, false);
 });
 
-for (const claims of [[], [{ findingId: 'finding-1', claim: 'Corrected the retained defect' }]]) test(`qualified closure reuses equivalent review with claims ${claims.length}`, async t => {
+for (const claims of [[], [fixed('finding-1', 'Corrected the retained defect')]]) test(`qualified closure reuses equivalent review with claims ${claims.length}`, async t => {
   const f = await fixture(t); await authorize(f); await candidate(f);
   const input = { gates: ['code'], configuration: { provider: 'codex', model: 'fixture' } };
   fakeEvaluator(f, { blocking: true }); await f.request('gate.execute', input, 'reuse-open-finding');
@@ -1639,7 +1639,7 @@ for (const drift of ['environment', 'expiry']) test(`stale newer finding cannot 
     await runVerification(f, false, 'refreshed-verification'); fakeEvaluator(f);
     for (const gate of ['spec', 'judge']) await f.request('gate.execute', { gates: [gate], configuration: { provider: 'codex', model: 'fixture' } }, `refresh-${gate}`);
     await assert.rejects(f.request('gate.execute', { gates: ['explanation'], consumed: [original], configuration: { provider: 'codex', model: 'fixture' } }, 'consume-old-pass'), /Newer blocking review/);
-    await f.request('gate.execute', { gates: ['packet'] }, 'rebuild-packet');
+    await f.request('gate.execute', { gates: ['dependency-scan'] }, 'rebuild-packet-dependency-scan'); await f.request('gate.execute', { gates: ['packet'] }, 'rebuild-packet');
     const checked = await f.core.check('acceptance');
     assert.equal(checked.outcomes.find(x => x.id === 'code').satisfied, false);
     assert.equal(checked.allowed, false);
@@ -1786,7 +1786,7 @@ test('late READY invalidates checked milestone and restores exact failed outcome
  const save=f.core.store.saveJob.bind(f.core.store);let saved;
  f.core.store.saveJob=async(id,value)=>{if(value.operation.id==='pending-failure'){saved={id,value};throw new Error('crash after READY')}return save(id,value)};
  const running=f.request('gate.execute',raceReviewInput(2),'pending-failure').catch(e=>e.message);await arrived;
- fakeEvaluator(f);await f.request('gate.execute',raceReviewInput(3),'fresh-review');await f.request('gate.execute',{gates:['packet']},'refresh-packet');
+ fakeEvaluator(f);await f.request('gate.execute',raceReviewInput(3),'fresh-review');await f.request('gate.execute', { gates: ['dependency-scan'] }, 'refresh-packet-dependency-scan'); await f.request('gate.execute',{gates:['packet']},'refresh-packet');
  const check=f.core.check.bind(f.core);let injected=false;
  f.core.check=async(...args)=>{const checked=await check(...args);if(args[0]==='acceptance'&&!injected){assert.equal(checked.allowed,true);injected=true;release();assert.match(await running,/crash after READY/)}return checked};
  await assert.rejects(f.request('milestone.pass',{name:'acceptance'},'race-passage'),/state changed|Concurrent update/i);
@@ -2260,6 +2260,7 @@ for (const path of ['checkpoint.md', '.CHECKPOINTS/checkpoint-2026-10-23.md', '.
 // Real subprocess regressions for external runner input and exception scope.
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
+import { fixed } from './helpers/sweep-fixture.js';
 const execute=promisify(execFile);
 const actualExit=async(command,args,cwd)=>{try{await execute(command,args,{cwd});return 0;}catch(e){return e.code;}};
 async function externalRunnerFixture(t,kind,fail=false){

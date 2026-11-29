@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:3cb3e5790ed0bb6708df80f1112fb1df9550645f0e95e2f02e962c12628287a3",
+  "protocolHash": "sha256:9748d899b28d03ada9dbaaf2a7b5180d3ed719a4d07603b07bb927a1de2f4da0",
   "contract": "gatereeve/current/8",
-  "contractSha256": "500a8d07960865e2550b04a832d319a0a13bb1222664fa5fe70e4865d97fb564",
+  "contractSha256": "c33cadb3015ee7f28b4d6e990f5282ec5f7c05f17278f43e1c24d17241ade164",
   "files": [
     {
       "path": "agent-workflow.js",
@@ -17,8 +17,8 @@
     },
     {
       "path": "context.js",
-      "size": 16961,
-      "sha256": "9a3cc065037f5a6654aca73870615fa6b03d0713401706c6aad7d70fa4e6a62c"
+      "size": 17557,
+      "sha256": "9f92523b1dc3f0b4eb38676463eb6e1de49aa5a2e0e74f85019ea99c6b48a331"
     },
     {
       "path": "current/actions.js",
@@ -27,8 +27,8 @@
     },
     {
       "path": "current/adapter.js",
-      "size": 18295,
-      "sha256": "3773f1d696195faa370d43a877e3ea5b67c0d0a1194d4685e9f4190e1b5e3398"
+      "size": 19495,
+      "sha256": "20e32878e8d72684f921af640d8fc056c407a0c54b0b387871f7f739bd63773f"
     },
     {
       "path": "current/authorization.js",
@@ -42,8 +42,8 @@
     },
     {
       "path": "current/boundary-review.js",
-      "size": 29377,
-      "sha256": "1a19d9b6dc1af40b755002b1ed811e56f37007c588d91a6264b47cd222a2cb11"
+      "size": 29865,
+      "sha256": "0511f876a5c86069bd3641aef52a2cdab613bf32a839c86bcb0e4c85c453a655"
     },
     {
       "path": "current/ci-qualification.js",
@@ -62,13 +62,13 @@
     },
     {
       "path": "current/contracts.js",
-      "size": 26520,
-      "sha256": "500a8d07960865e2550b04a832d319a0a13bb1222664fa5fe70e4865d97fb564"
+      "size": 26823,
+      "sha256": "c33cadb3015ee7f28b4d6e990f5282ec5f7c05f17278f43e1c24d17241ade164"
     },
     {
       "path": "current/core.js",
-      "size": 118299,
-      "sha256": "8f465f14590dcc60544540580c03ac3338e5ce5ffc4a576d4af9a026651b6f8f"
+      "size": 121919,
+      "sha256": "50ca690abda8cc55fa1688d9170844205cd9a45a8a642ddca155d7a4bc446b45"
     },
     {
       "path": "current/coverage.js",
@@ -77,13 +77,18 @@
     },
     {
       "path": "current/delegation.js",
-      "size": 51071,
-      "sha256": "c72959c1ea7a40794b60a22262435651029375a22253d4c791caceb3e1cdf0f6"
+      "size": 53780,
+      "sha256": "e00f19aa70c24401bacbc83908bd8928cf135e53ee06dfab97e86dfeb6021920"
     },
     {
       "path": "current/delivery.js",
       "size": 7831,
       "sha256": "ff5ebc96c18510562eff4da259e1d09aedb6d5758da29a06e707d4e0aaf95f46"
+    },
+    {
+      "path": "current/dependency-scan.js",
+      "size": 57022,
+      "sha256": "d1c95f3fdd3ba2dc6f2d9f626ac059c5287ec7e3615e877a5fd4365f22056f8e"
     },
     {
       "path": "current/diagnostics.js",
@@ -107,13 +112,18 @@
     },
     {
       "path": "current/execution.js",
-      "size": 129117,
-      "sha256": "9fb401d8a5a84e055e31c68e0ef3f548d3835f954652b058cdf11c3ae2881787"
+      "size": 132882,
+      "sha256": "a80ad1397d2fba0765fa25673788bc7eb5c4c6808bd054ab530d9f56c9334d5f"
     },
     {
       "path": "current/final-handoff.js",
-      "size": 11928,
-      "sha256": "303d8bf2d33af54b9ecd471be56f40bf766fafebece1ed7f3a8862f4e8d2126e"
+      "size": 12942,
+      "sha256": "a052d8dbe94063cdb01332af2cddea6ee0cb5b892afa9f702df71e99dea754df"
+    },
+    {
+      "path": "current/follow-ups.js",
+      "size": 35010,
+      "sha256": "c6de31a61608318366f7f2102d4fdcc8848aa3982688ede12bc96325af043c3e"
     },
     {
       "path": "current/generated-inputs.js",
@@ -127,8 +137,8 @@
     },
     {
       "path": "current/goal.js",
-      "size": 9490,
-      "sha256": "e267186fdc04c8a21bc036d68045dfc423528f9a8b63634f3ad9845961dfcb83"
+      "size": 10373,
+      "sha256": "a879d1c03934bf1c9e3268f395a1aef50bf7a4b89ea414ee5f6602964501b4c1"
     },
     {
       "path": "current/observation.js",
@@ -157,13 +167,18 @@
     },
     {
       "path": "current/publication.js",
-      "size": 19511,
-      "sha256": "d107b98bcf5b9c86cc36c4156f0837fd03da2b0f4ccc89842fb8156831605ff9"
+      "size": 21016,
+      "sha256": "006fc1910d0ca05b827c4345eaeb5457fd849eae9e63cf482339cbce7e7f820c"
+    },
+    {
+      "path": "current/review-activity.js",
+      "size": 22412,
+      "sha256": "22936f8b81a5da98d444ca2b3eda835ff676883c1576b1159a8e262e26b67d5e"
     },
     {
       "path": "current/review-findings.js",
-      "size": 6773,
-      "sha256": "9777cf4c2131067e05a69e8c16354012438d588e3feb1b3c7c96de2a7668c3f0"
+      "size": 8036,
+      "sha256": "2211ad8fa2f21dcb318472a0214a5476b251ebb4815577022dbc40866799cb69"
     },
     {
       "path": "current/review-history.js",
@@ -182,8 +197,8 @@
     },
     {
       "path": "current/round-policy.js",
-      "size": 7981,
-      "sha256": "669fa6bfe5f9094df6862c4565d5b0e2bedb3a2fb8264a58a5c99b8e6182be92"
+      "size": 8325,
+      "sha256": "ca022f5cad478f0b0d8cb1a4ba41f84ef706059d81d1ec2122a1a72583aba186"
     },
     {
       "path": "current/runner-profile.js",
@@ -209,6 +224,11 @@
       "path": "current/store.js",
       "size": 17183,
       "sha256": "13ab4bba8d63fe6b0befae5b0b07aa68b1da54abdfda1d05fa3ac4a84e352df4"
+    },
+    {
+      "path": "current/sweep-records.js",
+      "size": 7518,
+      "sha256": "136e6f01393b49559945a583b29eafa2014fdefc846697d5637b28dec8d9e421"
     },
     {
       "path": "current/tripwires.js",
@@ -257,8 +277,8 @@
     },
     {
       "path": "local-agent-adapters.js",
-      "size": 29876,
-      "sha256": "073efa0019941b9635c075b58018346ae0c306b5e3576315fd3f9600a5dfc11f"
+      "size": 33926,
+      "sha256": "baeeff91e606f828fd901dd80cdc2e8ab495bd23bb63d39b989049700470d1fa"
     },
     {
       "path": "module-runtime.js",

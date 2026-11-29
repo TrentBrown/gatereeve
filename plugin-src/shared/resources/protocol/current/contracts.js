@@ -79,6 +79,9 @@ export const GATES = Object.freeze([
   { id: 'verification', label: 'Build, test and runtime verification', role: 'runner', at: 'acceptance', waivable: true },
   // Default-on for runs started under code-health/1; a human opt-out removes it.
   { id: 'code-health', label: 'Code-health regression check', role: 'runner', at: 'acceptance', waivable: true, optional: true },
+  // `introduced`: required only for runs whose STARTED records it in
+  // introducedGates, so a run started before the gate existed gains no blocker.
+  { id: 'dependency-scan', label: 'Dependency vulnerability scan', role: 'runner', at: 'acceptance', waivable: true, introduced: 'dependency-scan/1' },
   { id: 'spec', supplemental: true, label: 'Specification acceptance', rule: 'Score every selected approved rubric criterion against actual Verification and source evidence. PASS only when all required behavior and boundary-feasible evidence are satisfied.', role: 'independent', at: 'acceptance', waivable: true },
   { id: 'pattern', supplemental: true, label: 'Pattern review', rule: 'Use the supplied resolved active rules and deterministic triggers. Evaluate every triggered rule, decide agentic triggers with rationale, and report rule IDs/source hashes. Unresolved manual reviews and blocker failures prevent PASS. An existing empty rule scope is a visible warning, never claimed as meaningful pattern coverage.', role: 'assessment', at: 'acceptance', waivable: true },
   { id: 'judge', supplemental: true, label: 'Independent compliance judgment', rule: 'Independently assess every selected rubric row, scope creep, contradictions and gaps. Inspect bound Verification receipts; do not assume test success proves reachable behavior. Optional additional perspective; the required consolidated review already includes compliance judgment.', role: 'independent', at: 'acceptance', waivable: true },

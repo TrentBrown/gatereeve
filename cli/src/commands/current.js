@@ -26,6 +26,12 @@ async function run(options, operation, input = {}, detail = {}) {
       if (mutation.path) console.log(`[Mutineer report](<${mutation.path}>)`);
     }
   }
+  else if (operation === 'followup.list') {
+    for (const record of result.data.records) console.log(`${record.id} ${record.finding.severity} ${record.status}${record.decision ? ` (${record.decision.authorityKind})` : ''}: ${record.finding.class ?? record.origin.kind}`);
+    if (result.data.unavailable?.length) console.log(`Unavailable: ${result.data.unavailable.length} unreadable review record(s); the list is incomplete.`);
+    else if (!result.data.records.length) console.log('No follow-ups.');
+    if (result.data.next) console.log(`Next: ${result.data.next}`);
+  }
   else if (result.data?.contract && result.data?.featureId && result.data?.milestones) {
     console.log(`${result.data.featureId}: ${result.data.current?.phase ?? result.data.phase ?? 'current run needed'}`);
     // Both run dials, or the built-in defaults a new run receives when none exists.
@@ -67,6 +73,31 @@ async function run(options, operation, input = {}, detail = {}) {
   return result.data;
 }
 const collect = (value, values) => [...values, value];
+export const WATCH_INTERVAL_MS = 2000;
+// One line per review attempt of a review.progress result.
+export function progressLines(data) {
+  const elapsed = ms => ms === null ? '?' : `${Math.floor(ms / 60000)}m${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}s`;
+  if (!data.attempts.length) return ['No review attempts recorded.'];
+  return data.attempts.map(row => [`${row.provider} ${row.model ?? ''}`.trim(), `job ${row.job.slice(0, 12)}`, elapsed(row.elapsedMs),
+    `${row.filesRead} ${row.filesReadBasis === 'commands' ? 'commands' : 'files read'}`,
+    row.tokens ? `${row.tokens.input} in / ${row.tokens.output} out tokens` : 'tokens unknown',
+    row.activity ? `last: ${row.activity}` : 'no activity yet', row.state].join(' | '));
+}
+export async function watchReviews(options, { request = executeProtocolRequest, sleep = ms => new Promise(done => setTimeout(done, ms)), write = line => console.log(line), clear = () => { if (process.stdout.isTTY) process.stdout.write('\x1b[2J\x1b[H'); } } = {}) {
+  for (;;) {
+    const started = Date.now();
+    const result = await request({ ...context(options), operation: 'review.progress', input: options.job ? { job: options.job } : {} });
+    if (!result.ok) {
+      if (options.json) write(JSON.stringify(result, null, 2)); else console.error(`${result.error.code}: ${result.error.message}`);
+      const error = new Error(result.error.message); error.reported = true; throw error;
+    }
+    if (options.follow && !options.json) clear();
+    if (options.json) write(options.follow ? JSON.stringify(result.data) : JSON.stringify(result.data, null, 2));
+    else for (const line of progressLines(result.data)) write(line);
+    if (!options.follow || result.data.final) return result.data;
+    await sleep(Math.max(0, WATCH_INTERVAL_MS - (Date.now() - started)));
+  }
+}
 // Workspace instruction options (spec AC6): replacing another feature's
 // configuration, or confirming the run belongs to it, needs the human instruction.
 function workspaceOptions(item) {
@@ -101,7 +132,7 @@ export function currentCommands() {
   const note = command('workflow-note', 'Record strategy, friction, fixes or escaped defects without granting authority').argument('<file>');
   note.action(async (file,options) => run(options,'workflow.observe',await readJsonFile(file)));
   const read = command('read', 'Inspect a named artifact, current result, event history or model')
-    .argument('<kind>', 'artifact, result, events or model').argument('[id]', 'Advertised artifact ID or result hash')
+    .argument('<kind>', 'artifact, result, events, model or activity').argument('[id]', 'Advertised artifact ID, result hash, or for activity a review record hash')
     .action((kind, id, options) => run(options, 'read', {}, { kind, id: id ?? null }));
   const runCommand = new Command('run').description('Start or resume current work without replaying old protocol state');
   for (const action of ['start', 'resume-current']) {
@@ -135,6 +166,13 @@ export function currentCommands() {
     .requiredOption('--job <id>', 'Pending job ID from status')
     .requiredOption('--reason <text>', 'Why the job will never finish')
     .action(options => run(options, 'job.abandon', { jobId: options.job, reason: options.reason }));
+  // Live reviewer progress for the human (issue #147): one snapshot, or a
+  // redraw every two seconds until every listed reviewer is in a final state.
+  const review = new Command('review').description('Watch running reviewers; progress goes to the human only');
+  review.addCommand(command('watch', 'Show each review attempt: elapsed time, files read, current activity, tokens and state')
+    .option('--job <id>', 'One review job or planning operation ID')
+    .option('--follow', `Redraw every ${WATCH_INTERVAL_MS / 1000} seconds until every listed reviewer has finished`)
+    .action(options => watchReviews(options)));
   const workspace = new Command('workspace').description('Workspace configuration for delivery (.agentic-workflow.json)');
   workspace.addCommand(workspaceOptions(command('configure', 'For an existing run without one, write the minimal workspace configuration: the GitHub default branch as integration and release, excluded locally'))
     .action(options => run(options, 'workspace.configure', workspaceInput(options) ?? {})));
@@ -172,11 +210,12 @@ export function currentCommands() {
       throw new Error('--checks has been retired. Use --configuration with checks and an acceptance validation scope when applicable.');
     }))
     .option('--consume <file>', 'JSON list of retained evidence references')
-    .option('--claims <file>', 'JSON list of findingId and implementer claim pairs')
+    .option('--claims <file>', 'JSON list of claims: findingId, claim, disposition (fixed or disputed) and, for fixed, a sweep record')
     .option('--history <file>', 'JSON list of prior review references')
     .option('--prior <file>', 'Retained earlier result for a delta assessment')
     .option('--coverage-claims <file>', 'Replacement coverage for assessment within this review')
-    .option('--repair <file>', 'Original unvalidated result for independent format correction');
+    .option('--repair <file>', 'Original unvalidated result for independent format correction')
+    .option('--force-rescan', 'dependency-scan only: scan again instead of reusing a scan under 24 hours old');
   gate.action(async (gates, options) => run(options, 'gate.execute', { gates,
     configuration: options.configuration ? await readJsonFile(options.configuration) : options.provider ? { provider: options.provider, model: options.model, reasoningEffort: options.reasoning } : {},
     ...(options.consume ? { consumed: await readJsonFile(options.consume) } : {}),
@@ -184,7 +223,8 @@ export function currentCommands() {
     history: options.history ? await readJsonFile(options.history) : [],
     ...(options.coverageClaims ? { coverageClaims: await readJsonFile(options.coverageClaims) } : {}),
     ...(options.repair ? { repair: await readJsonFile(options.repair) } : {}),
-    ...(options.prior ? { prior: await readJsonFile(options.prior) } : {}) }));
+    ...(options.prior ? { prior: await readJsonFile(options.prior) } : {}),
+    ...(options.forceRescan ? { forceRescan: true } : {}) }));
   const decide = command('decide', 'Record one concrete observed human instruction')
     .argument('<kind>', 'approve-design, authorize-implementation, accept, waive, amend, policy-amend, authorize-merge, authorize-standing, revoke-standing, stay-light, review-rounds, approve-code-health-config, opt-out-code-health')
     .requiredOption('--subject <hash>', 'Exact document, commitment or candidate identity')
@@ -258,5 +298,14 @@ export function currentCommands() {
     .option('--merge <file>', 'Selected repository, PR number and merge method')
     .action(async options => run(options, 'delivery.resume', {
       ...(options.grant ? { grant: options.grant } : {}), ...(options.merge ? { merge: await readJsonFile(options.merge) } : {}) }));
-  return [status, coverage, database, ask, note, read, runCommand, workspace, spec, candidate, ready, gate, selectReviewers, reviewBoundary, adjudicateReview, abandonJob, decide, delegatedDecision, autonomousDecision, planningReview, apply, applyDelegation, milestone, merge, publish, observe, delivery];
+  // Follow-up records (issue #148): list, decide (bulk or by ID), regenerate follow-ups.md.
+  const followUps = new Command('follow-ups').description('List, decide or render the run\'s follow-up records (list is the default)');
+  followUps.addCommand(command('list', 'List the run\'s follow-up records and their decisions')
+    .action(options => run(options, 'followup.list')), { isDefault: true });
+  followUps.addCommand(command('decide', 'Decide follow-ups (accept-risk, new-work, reject, or the policy defaults); new work is filed as GitHub issues')
+    .argument('<file>', 'Exact followup.decide input: followUps or select, decision or defaults: true, reason, authority, optional pr and prRepository')
+    .action(async (file, options) => run(options, 'followup.decide', await readJsonFile(file))));
+  followUps.addCommand(command('render', 'Regenerate follow-ups.md in the feature folder from the workflow records')
+    .action(options => run(options, 'followup.render')));
+  return [status, coverage, database, ask, note, read, review, runCommand, workspace, spec, candidate, ready, gate, selectReviewers, reviewBoundary, adjudicateReview, abandonJob, decide, delegatedDecision, autonomousDecision, planningReview, apply, applyDelegation, milestone, merge, publish, observe, delivery, followUps];
 }

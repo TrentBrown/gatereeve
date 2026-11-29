@@ -134,3 +134,15 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Answered by:** human (Trent, 2026-11-28: "Approve the amendment" for design C2 and spec C1; "Approve the config" for subject `sha256:988b6539feae814d272f458736a8274285b418c5f36e39ee6c8bc733aae445b2`)
 - **Decision:** the scratch-cleanup abort fix is in this feature by design C2 and spec C1 (AC10/R13), recorded as a human `amend`; the planning reviewer had found the fix outside the approved code-health mandate. The dogfood configuration with the preset's dot-path, minified and package-folder exclusions (S4-DOGFOOD-2) is approved at the new subject, which replaces S14's. The subject is the same against `main` and against the integration branch.
 - **Reversibility:** high.
+
+## S17 — Main sync and the run-store ignore rule
+
+- **Answered by:** agent (mandated autonomy, 2026-11-29), and Trent for the store ("I do not want to add the telemetry objects to the codebase")
+- **Decision:**
+  - `main` moved on while the feature was in progress (dependency-scan gate, follow-ups, review progress). It is merged into the feature through slice `tb-code-health-step-05-main-sync`. The conflicts are resolved by keeping both sides: the gate list carries both `code-health` (optional, opt-out) and `dependency-scan` (introduced), run state carries both `codeHealth` and `introducedGates`, `status` reports both, and the PR summary shows both sections.
+  - The sync slice reviews the conflict resolution only. Main's own changes (the dependency-scan gate, follow-ups, review progress) were reviewed and merged on `main` (#176, #177, #182), and files such as `follow-ups.js`, `dependency-scan.js` and the dependency-scan live-check suite are byte-identical to `main`. Findings in them are `main`'s, to be raised there, not fixed in this feature. The sync candidate selects R5 and R7 (run state, status and the PR summary); R12 is assessed whole at the feature review.
+  - The code-health opt-out line precedes the dependency-scan section in the PR summary, so it never reads as part of it (CH-S5R1-01).
+  - The SIGABRT that hit one sync Verification came from another checkout's tests (`tb-run-store-relocation`), which still run system-wide `lsof`; this feature's code no longer does. Other branches stop triggering it once they include this fix.
+  - The run store under `.gatereeve-current/` is never committed. Slice 4 untracked the planning-era objects and adopted main's existing rule (issue #147): only each run folder's `.gitignore` is tracked (CH-S4R4-01).
+- **Alternatives:** rebase the feature onto main (rewrites merged slice history); leave the store tracked (Trent declined).
+- **Reversibility:** high.
