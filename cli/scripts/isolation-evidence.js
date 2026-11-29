@@ -6,7 +6,7 @@
 // Host scratch runs and reports, and execution records of new projects, are
 // attributed to the process that made them (host-attribution.js): other
 // sessions on a shared host write there too.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -46,6 +46,9 @@ function snapshot() {
   return result;
 }
 
+// Stage the CLI's protocol copy first, as `npm test` does (pretest), so the
+// suite never runs against a copy staged from an earlier source.
+execFileSync(process.execPath, [join(here, 'stage-protocol.js')], { cwd: join(here, '..'), stdio: 'inherit' });
 const before = snapshot();
 const env = { ...process.env };
 // The suite must isolate itself; never pass the host roots through as private ones.

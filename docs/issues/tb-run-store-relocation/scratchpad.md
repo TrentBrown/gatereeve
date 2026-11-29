@@ -144,3 +144,8 @@ their alternatives and **Reversibility:**.
   - A new project matching any directory a suite process was seen in fails.
     So does a project matching no seen directory.
 - **Reversibility:** High.
+- **Then staging (11:48):** Verification on `e00c417f` failed on 1 test: the
+  CLI's untracked protocol copy was stale. With the isolation check first, no
+  `npm test` (whose `pretest` stages the copy) had run since the round-3
+  change. `isolation-evidence.js` now stages the copy first, as `npm test`
+  does.
