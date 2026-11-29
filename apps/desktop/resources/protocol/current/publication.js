@@ -188,8 +188,8 @@ async function reviewTarget(core, input) {
   const found = await followUpRecords(core);
   const followUps = followUpSummary({ ...found, records: await redactedRecords(core, state, found.records, input.repository) });
   return { state, candidate, pin, repository, ownerRepo, review, number: input.number, dependencyScan,
-    section: withFollowUps(withCodeHealth(withDependencyScan(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), dependencyScan,
-      (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE)), codeHealthStatus(state)), followUps) };
+    section: withFollowUps(withDependencyScan(withCodeHealth(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), codeHealthStatus(state)),
+      dependencyScan, (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE)), followUps) };
 }
 async function readPullRequest(core, path, ownerRepo, number) {
   const run = core.runtime.gh ?? gh;
