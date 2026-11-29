@@ -35,6 +35,10 @@ export const FINGERPRINT_TABLES = Object.freeze(['events', 'history', 'jobs', 'v
 export const CURRENT_DATABASE = /^workflow\.sqlite\.current-(\d{1,9})$/u;
 const HEX64 = /^[0-9a-f]{64}$/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+// Identifiers are typed before they are matched: RegExp.test coerces its
+// argument, so an array or number could otherwise pass (review round 6).
+const isHex64 = value => typeof value === 'string' && HEX64.test(value);
+const isUuid = value => typeof value === 'string' && UUID.test(value);
 const ISO = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const absent = error => error?.code === 'ENOENT';
 
@@ -316,7 +320,7 @@ function validateOriginFields(origin, where) {
   const fields = ['originVersion', 'storeId', 'storeKey', 'repositoryKey', 'featureId', 'checkout', 'workspace', 'createdAt', 'migratedFrom'];
   assert(origin && typeof origin === 'object' && !Array.isArray(origin) && Object.keys(origin).sort().join(',') === [...fields].sort().join(','), `${where} must hold exactly ${fields.join(', ')}`, 'ORIGIN');
   assert(origin.originVersion === ORIGIN_VERSION, `${where} has an unsupported originVersion`, 'ORIGIN');
-  assert(UUID.test(origin.storeId) && HEX64.test(origin.storeKey), `${where} has an invalid storeId or storeKey`, 'ORIGIN');
+  assert(isUuid(origin.storeId) && isHex64(origin.storeKey), `${where} has an invalid storeId or storeKey`, 'ORIGIN');
   assert(typeof origin.repositoryKey === 'string' && origin.repositoryKey && typeof origin.featureId === 'string' && origin.featureId, `${where} has an invalid repositoryKey or featureId`, 'ORIGIN');
   assert(storeKeyFor(origin.repositoryKey, origin.featureId) === origin.storeKey, `${where} storeKey does not match its repositoryKey and featureId`, 'ORIGIN');
   assert(typeof origin.checkout === 'string' && typeof origin.workspace === 'string' && isAbsolute(origin.checkout) && isAbsolute(origin.workspace) && ISO(origin.createdAt), `${where} has an invalid checkout, workspace or createdAt`, 'ORIGIN');
@@ -326,7 +330,16 @@ function validateOriginFields(origin, where) {
   return origin;
 }
 
+// Every failure to read the origin (absent, a link, unreadable, not JSON,
+// invalid) is an origin refusal naming the store (failure model).
 export async function readOrigin(storeDir) {
+  try { return await readOriginUnchecked(storeDir); }
+  catch (error) {
+    if (error instanceof RunStoreError) throw error;
+    throw new RunStoreError(`Run store ${storeDir} origin.json can't be read (${error.message})`, 'ORIGIN');
+  }
+}
+async function readOriginUnchecked(storeDir) {
   const path = join(storeDir, 'origin.json');
   let handle;
   try { handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW); }
@@ -480,12 +493,12 @@ export const sameFingerprint = (a, b) => Boolean(a && b) && canonicalJson(a) ===
 
 export const receiptPath = (root, storeKey) => join(root, RECEIPTS, `${storeKey}.json`);
 
-const digestPair = value => value && typeof value === 'object' && Number.isSafeInteger(value.rows) && value.rows >= 0 && HEX64.test(value.sha256 ?? '');
+const digestPair = value => value && typeof value === 'object' && Number.isSafeInteger(value.rows) && value.rows >= 0 && isHex64(value.sha256);
 // The receipt schema of RUN-STORES.md, checked field by field (AC12).
 function validReceipt(value) {
   if (!value || typeof value !== 'object' || value.receiptVersion !== RECEIPT_VERSION || !ISO(value.harvestedAt)) return false;
   if (typeof value.harvesterVersion !== 'string' || !value.harvesterVersion) return false;
-  if (!UUID.test(value.storeId) || !HEX64.test(value.storeKey) || typeof value.repositoryKey !== 'string' || typeof value.featureId !== 'string') return false;
+  if (!isUuid(value.storeId) || !isHex64(value.storeKey) || typeof value.repositoryKey !== 'string' || typeof value.featureId !== 'string') return false;
   const fp = value.fingerprint;
   if (!fp || fp.fingerprintVersion !== FINGERPRINT_VERSION || !fp.databases || typeof fp.databases !== 'object') return false;
   const names = Object.keys(fp.databases);
@@ -494,7 +507,7 @@ function validReceipt(value) {
   if (!database || typeof database.runs !== 'object' || !database.runs || Array.isArray(database.runs)) return false;
   if (!Object.values(database.runs).every(sequence => Number.isSafeInteger(sequence) && sequence > 0)) return false;
   if (!database.tables || !FINGERPRINT_TABLES.every(table => digestPair(database.tables[table]))) return false;
-  return Boolean(fp.objects && Number.isSafeInteger(fp.objects.count) && fp.objects.count >= 0 && HEX64.test(fp.objects.sha256 ?? ''));
+  return Boolean(fp.objects && Number.isSafeInteger(fp.objects.count) && fp.objects.count >= 0 && isHex64(fp.objects.sha256));
 }
 // Only the schema's fields take part in a comparison; anything else is ignored.
 export function schemaFingerprint(fp) {

@@ -126,10 +126,11 @@ async function newestChange(tools, path) {
 
 
 // Issue #173: an old in-worktree store holds 1 or more entries besides its
-// `.gitignore`; it is protected until it moves to the run-store root.
-export async function unmovedStore(stateDir) {
-  try { return (await readdir(stateDir)).some(name => name !== '.gitignore'); }
-  catch { return true; }
+// `.gitignore`; it is protected until it moves to the run-store root. It is
+// read through the protocol's link-refusing reader (AC6): a symbolic link on
+// its path or inside it is a refusal, so the worktree is skipped naming it.
+export async function unmovedStore(worktree, stateDir) {
+  return (await runStoreLifecycle.legacyState(dirname(stateDir), worktree)).hasData;
 }
 // Whether the run-store root already holds a store for this old store's key.
 async function conflictsWithRoot(worktree, stateDir, root) {
@@ -199,7 +200,7 @@ export async function mattersList(tools, worktree, { root = runStores.runStoreRo
   }
   for (const state of [...states].sort()) {
     const moving = basename(state).startsWith('.gatereeve-moving-');
-    if (!moving && !await unmovedStore(state)) continue;
+    if (!moving && !await unmovedStore(worktree.path, state)) continue;
     const conflict = await conflictsWithRoot(worktree.path, moving ? join(dirname(state), '.gatereeve-current') : state, root);
     items.push({ kind: 'workflow-state-not-moved', path: relative(worktree.path, state) + '/', ...(conflict ? { conflict: true } : {}) });
   }

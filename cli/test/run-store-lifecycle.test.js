@@ -381,7 +381,7 @@ test('R1 (review round 3): status fails on an unsafe root, naming the root and t
   assert.match(status.error.message, /group or other permissions/u);
 });
 
-test('R1/R4 (review round 4): status fails on a dangling root link and on an invalid origin, naming the root or store', async t => {
+test('R1/R4 (review rounds 4-6): status fails on a dangling root link and on an invalid or unreadable origin, naming the root or store', async t => {
   const w = await world(t);
   await migrateFeature(w.context);
   const origin = join(w.store, 'origin.json'), saved = await readFile(origin);
@@ -395,7 +395,21 @@ test('R1/R4 (review round 4): status fails on a dangling root link and on an inv
   const typed = await request(w, 'status');
   assert.equal(typed.ok, false);
   assert.ok(typed.error.message.includes(w.store) && /invalid checkout/u.test(typed.error.message), typed.error.message);
+  // A storeId that only coerces to a UUID, an array holding one (review round 6).
+  const parsed = JSON.parse(saved);
+  await writeFile(origin, JSON.stringify({ ...parsed, storeId: [parsed.storeId] }), { mode: 0o600 });
+  const coerced = await request(w, 'status');
+  assert.equal(coerced.ok, false);
+  assert.ok(coerced.error.message.includes(w.store) && /invalid storeId/u.test(coerced.error.message), coerced.error.message);
+  // An origin that can't be read (review round 6). Root reads it anyway.
   await writeFile(origin, saved, { mode: 0o600 });
+  if (process.getuid?.() !== 0) {
+    await chmod(origin, 0o000);
+    const unreadable = await request(w, 'status');
+    await chmod(origin, 0o600);
+    assert.equal(unreadable.ok, false);
+    assert.ok(unreadable.error.message.includes(w.store) && /can't be read/u.test(unreadable.error.message), unreadable.error.message);
+  }
   // A root override that is a dangling symbolic link.
   const dangling = join(w.base, 'dangling-root'); await symlink(join(w.base, 'gone'), dangling);
   const previous = process.env.GATEREEVE_RUN_STORE_ROOT;

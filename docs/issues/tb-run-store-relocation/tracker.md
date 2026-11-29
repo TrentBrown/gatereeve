@@ -92,3 +92,15 @@ Append pull-request review boundary entries here.
     naming the store or link.
 
   Round 6 is the human's decision under the round policy.
+- 2026-11-29, paired boundary round 6 (Trent said to proceed), after
+  Verification passed on `d4ccc898`: Codex FAIL (3 high) and Claude could not
+  assess, without hosted CI and PR evidence (0 new findings). Fixed, each
+  across its class:
+  - origin and receipt identifiers are type-checked before they are matched
+    (`RegExp.test` coerces its argument);
+  - every failure to read an origin is an origin refusal, and a read-only store
+    resolution that fails for any reason is a store refusal naming the
+    feature's store, so status never succeeds without it;
+  - the worktree sweep's matters list reads an old store through the
+    link-refusing reader, so a linked old store that git status lists is a
+    named skip.

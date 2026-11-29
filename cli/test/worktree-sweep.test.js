@@ -330,3 +330,20 @@ test('R6/R4 (review round 5): completion refuses a linked old store and an inval
   assert.equal(first.status, 'skipped'); assert.match(first.reason, /not a real directory/u);
   assert.equal(second.status, 'skipped'); assert.ok(second.reason.includes(directory) && /invalid/u.test(second.reason), second.reason);
 });
+
+test('R6 (review round 6): the matters list refuses an old-store link that git status lists, skipping the worktree', async t => {
+  const w = await world(t);
+  // Another feature's folder is tracked, so git status names its old-store link itself.
+  const linked = await w.add('listed-link');
+  await mkdir(join(linked, 'docs/issues/other'), { recursive: true });
+  await writeFile(join(linked, 'docs/issues/other/notes.md'), 'notes\n');
+  await git(linked, 'add', 'docs/issues/other/notes.md');
+  await git(linked, 'commit', '-q', '-m', 'notes');
+  const elsewhere = join(w.base, 'listed-elsewhere'); await mkdir(elsewhere);
+  await writeFile(join(elsewhere, 'workflow.sqlite.current-8'), 'db');
+  await symlink(elsewhere, join(linked, 'docs/issues/other/.gatereeve-current'));
+  const plan = await planSweep({ repositories: [w.repo], cwd: w.base, tools: prs({}) });
+  const entry = byName(plan, 'listed-link');
+  assert.equal(entry.status, 'skipped');
+  assert.ok(/not a real directory/u.test(entry.reason) && entry.reason.includes('docs/issues/other/.gatereeve-current'), entry.reason);
+});

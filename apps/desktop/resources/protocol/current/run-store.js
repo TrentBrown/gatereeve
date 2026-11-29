@@ -19,7 +19,17 @@ function lockOptions(runtime) { return runtime.runStoreLock ?? {}; }
 
 // mode: 'read' never changes anything; 'write' recovers interrupted work and
 // moves an old store; 'create' may also create a new store (run start).
-export async function resolveRunStore(context, { mode = 'read', runtime = {} } = {}) {
+// A read that can't locate or open the store (an unreadable root, store or
+// origin) is a store refusal naming the feature's store, so a read-only
+// operation fails rather than reporting success without it (failure model).
+export async function resolveRunStore(context, options = {}) {
+  try { return await resolveRunStoreUnchecked(context, options); }
+  catch (error) {
+    if (error instanceof RunStoreError || (options.mode ?? 'read') !== 'read') throw error;
+    throw new RunStoreError(`The run store of feature ${context.featureId} can't be read (${error.message})`, 'STORE_UNSAFE');
+  }
+}
+async function resolveRunStoreUnchecked(context, { mode = 'read', runtime = {} } = {}) {
   // The root comes from the process environment (or an explicit runtime
   // root), never from `runtime.environment`: that names entry points only, and
   // a minimal one must not send a caller to the per-user root.
