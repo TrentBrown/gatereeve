@@ -9,27 +9,27 @@
 
 | # | Criterion (short) | Status | Review | Notes |
 |---|-------------------|--------|----|-------|
-| R1 | Root | TODO | - | - |
-| R2 | Keys | TODO | - | - |
-| R3 | Creation | TODO | - | - |
-| R4 | Use | TODO | - | - |
-| R5 | Shared run | TODO | - | - |
-| R6 | Migration | TODO | - | - |
-| R7 | Copy and recovery | TODO | - | - |
-| R8 | Other worktrees and conflicts | TODO | - | - |
-| R9 | Migrate command | TODO | - | - |
-| R10 | Write re-check | TODO | - | - |
-| R11 | Fingerprint | TODO | - | - |
-| R12 | Receipt currency | TODO | - | - |
-| R13 | Lock | TODO | - | - |
-| R14 | Sweep preview | TODO | - | - |
-| R15 | Removal | TODO | - | - |
-| R16 | Worktree sweep | TODO | - | - |
-| R17 | Desktop | TODO | - | - |
-| R18 | Test isolation | TODO | - | - |
-| R19 | Compatibility | TODO | - | - |
-| R20 | Records and public text | TODO | - | - |
-| R21 | Interoperability vectors | TODO | - | - |
+| R1 | Root | IMPLEMENTED | - | run-stores.test.js: default/override/XDG, whole-root publication, 7 refusals, pre-boot device |
+| R2 | Keys | IMPLEMENTED | - | run-stores.test.js: 8 URL forms, file/local/multi, vector key, flat folder for "/" IDs |
+| R3 | Creation | IMPLEMENTED | - | run-stores.test.js: 9-field origin, linked-worktree checkout/workspace, abandoned staging; review-activity.test.js R9 (nothing in worktree) |
+| R4 | Use | IMPLEMENTED | - | run-stores.test.js: 4 bad origins; run-store-lifecycle.test.js R6: database.path in store; review-activity.js diff = progress folder only |
+| R5 | Shared run | IMPLEMENTED | - | run-store-lifecycle.test.js R5: 2 worktrees, 2 processes, 40 new events, intact chain |
+| R6 | Migration | IMPLEMENTED | - | run-store-lifecycle.test.js R6: database/objects/scratch forms, tracked files unchanged, 3 open-job outcomes, 4 symlink kinds |
+| R7 | Copy and recovery | IMPLEMENTED | - | run-store-lifecycle.test.js R7: copy under EXCLUSIVE, waiting writer fails, 3+5 phases, detach and origin-write interruptions |
+| R8 | Other worktrees and conflicts | IMPLEMENTED | - | run-store-lifecycle.test.js R8: other worktree, conflict, multi-repo non-git root |
+| R9 | Migrate command | IMPLEMENTED | - | run-store-lifecycle.test.js R9: default, --all (nested feature ID), outcomes; --open-jobs in R6 |
+| R10 | Write re-check | IMPLEMENTED | - | run-store-lifecycle.test.js R10: renamed while waiting, 0 rows committed |
+| R11 | Fingerprint | IMPLEMENTED | - | run-stores.test.js R11/R21: vectors (independent Python reference), checkpoint, lower database, views change |
+| R12 | Receipt currency | IMPLEMENTED | - | run-stores.test.js R12: schema, storeId, 1 database, objects, .tmp ignored |
+| R13 | Lock | IMPLEMENTED | - | run-stores.test.js R13: whole publication, live wait, takeover <10 s, 5 s refusal, killed acquisition; macOS CI step |
+| R14 | Sweep preview | IMPLEMENTED | - | run-store-lifecycle.test.js R14: 5 states, reasons, 6 age tests, preview writes 0 files |
+| R15 | Removal | IMPLEMENTED | - | run-store-lifecycle.test.js R15: confirmed-fingerprint binding, progress/handoff, 6 recovery cases, pruning, --remove ID, --apply prompt |
+| R16 | Worktree sweep | IMPLEMENTED | - | worktree-sweep.test.js R16: 3 forms + moving folder, kept in both modes, completion from root and old store, conflict label |
+| R17 | Desktop | IMPLEMENTED | - | apps/desktop/test/watcher.test.js: 1 refresh per kind; projection regenerated |
+| R18 | Test isolation | IMPLEMENTED | - | run-stores.test.js R18; private-scratch helper, isolated runner, Python test, portable acceptance |
+| R19 | Compatibility | IMPLEMENTED | - | existing suites with location-only test changes; contract and database name unchanged |
+| R20 | Records and public text | IMPLEMENTED | - | public-text-scan.test.js; scans before publication; PR-state check at the PR |
+| R21 | Interoperability vectors | IMPLEMENTED | - | run-store-contract-vectors.json + run-stores.test.js R11/R21 |
 | R22 | After merge: live harvester interoperability | TODO | - | after merge |
 
 ## Review Log
