@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename as fsRename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename as fsRename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -275,6 +275,18 @@ test('R9: store migrate moves the current feature, --all moves every idle old st
   assert.equal(outcomes['nested/feature'], 'moved (rename)', 'a feature ID with "/" is found and moved');
 });
 
+test('R9 (review round 3): store migrate --all moves an idle old store in a detached, unconfigured worktree', async t => {
+  const w = await world(t);
+  const detached = join(w.base, 'detached'); await git(w.repo, 'worktree', 'add', '-q', '--detach', detached);
+  await mkdir(join(detached, 'docs/issues/loose/.gatereeve-current/objects'), { recursive: true });
+  await writeFile(join(detached, 'docs/issues/loose/.gatereeve-current/objects', sha('z')), 'z');
+  const row = (await migrateStores({ all: w.repo })).stores.find(item => item.featureId === 'loose');
+  assert.equal(row.outcome, 'moved (rename)');
+  const identity = await storeIdentity({ featureId: 'loose', featureHome: join(detached, 'docs/issues/loose'), workspaceRoot: detached, repositories: [{ alias: 'repository', path: detached, remote: 'origin' }] });
+  assert.equal(identity.repositoryKey, (await storeIdentity(w.context)).repositoryKey, 'keyed by the repository remote, as on a branch');
+  assert.ok(await exists(join(storePath(w.root, identity.storeKey), 'objects', sha('z'))));
+});
+
 // ---------------------------------------------------------------- AC10
 
 test('R10: a write whose store is renamed while it waits for the lock fails with 0 rows committed', async t => {
@@ -357,6 +369,33 @@ async function harvested(t, { complete = false, objectsSkipped = 0 } = {}) {
   return { ...w, store: w.store, runStore: store, origin, receipt };
 }
 const later = days => () => Date.now() + days * DAY;
+
+test('R1 (review round 3): status fails on an unsafe root, naming the root and the reason', async t => {
+  const w = await world(t);
+  await migrateFeature(w.context);
+  await chmod(w.root, 0o755);
+  t.after(() => chmod(w.root, 0o700));
+  const status = await request(w, 'status');
+  assert.equal(status.ok, false, 'the operation fails rather than returning a snapshot');
+  assert.ok(status.error.message.includes(w.root), status.error.message);
+  assert.match(status.error.message, /group or other permissions/u);
+});
+
+test('R4 (review round 3): the sweep refuses a store whose origin names another folder, and never removes it', async t => {
+  const h = await harvested(t, { complete: true });
+  const key = createHash('sha256').update(`copy-${Math.random()}`).digest('hex'), copy = storePath(h.root, key);
+  await cp(h.store, copy, { recursive: true });
+  t.after(() => rm(copy, { recursive: true, force: true }));
+  const row = (await previewStores(h.root)).stores.find(item => item.storeKey === key);
+  assert.equal(row.state, 'invalid'); assert.equal(row.removable, false);
+  assert.match(row.reasons[0], /names store key/u);
+  assert.equal((await removeStore(h.root, key, row.fingerprintId)).outcome, 'kept');
+  assert.ok(await exists(copy));
+  // A receipt under the copy's key is an orphan: the copied origin names another key.
+  await writeFile(receiptPath(h.root, key), JSON.stringify(h.receipt));
+  t.after(() => rm(receiptPath(h.root, key), { force: true }));
+  assert.ok((await previewStores(h.root)).orphanReceipts.some(item => item.storeKey === key));
+});
 
 test('R14: harvest states follow the 5 ordered rules, and non-removable reasons are listed', async t => {
   const fresh = await world(t); await migrateFeature(fresh.context);

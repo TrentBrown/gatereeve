@@ -51,7 +51,13 @@ export async function migrateStores({ cwd = process.cwd(), all = null, openJobs 
       // the one the protocol computes there (never an assumed "origin").
       let resolved;
       try { resolved = await resolveWorkflowContext({ cwd: item.worktree }); }
-      catch (error) { rows.push({ worktree: item.worktree, featureId: item.featureId, outcome: `refused: the workspace configuration could not be resolved (${error.message})` }); continue; }
+      catch (error) {
+        // An unconfigured worktree uses the protocol's unconfigured context
+        // (its repository with remote "origin"); only a detached HEAD stops
+        // that context, and the feature is already known from its folder.
+        if (!/detached HEAD/u.test(error.message)) { rows.push({ worktree: item.worktree, featureId: item.featureId, outcome: `refused: the workspace configuration could not be resolved (${error.message})` }); continue; }
+        resolved = { workspaceRoot: item.worktree, repositories: [{ alias: 'repository', path: item.worktree, remote: 'origin' }] };
+      }
       const context = { featureId: item.featureId, featureHome: item.featureHome, workspaceRoot: resolved.workspaceRoot, repositories: resolved.repositories };
       rows.push({ worktree: item.worktree, ...await lifecycle.migrateFeature(context, { root, allowUnownedJobs: openJobs }) });
     }

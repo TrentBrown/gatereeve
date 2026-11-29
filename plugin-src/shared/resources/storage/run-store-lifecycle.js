@@ -363,6 +363,8 @@ export async function describeStore(root, storeKey, { now = Date.now, database =
   const row = { storeKey, directory, reasons: [] };
   let origin;
   try { origin = await readOrigin(directory); } catch (error) { return { ...row, state: 'invalid', reasons: [error.message], removable: false }; }
+  // The origin must name the folder it is in (AC4): a copied or renamed store is refused.
+  if (origin.storeKey !== storeKey) return { ...row, state: 'invalid', reasons: [`Run store ${directory} origin.json names store key ${origin.storeKey}, not this folder's`], removable: false };
   Object.assign(row, { featureId: origin.featureId, repositoryKey: origin.repositoryKey, checkout: origin.checkout, storeId: origin.storeId });
   const entries = await names(directory);
   const dbNames = new Set();
@@ -454,7 +456,8 @@ export async function orphanReceipts(root) {
     const receipt = await readReceipt(root, key);
     const holders = new Set();
     for (const folder of [key, `.incoming-${key}`]) {
-      try { holders.add((await readOrigin(join(root, STORES, folder))).storeId); } catch { /* none */ }
+      // Only an origin naming this key holds its receipt (a copied store doesn't).
+      try { const origin = await readOrigin(join(root, STORES, folder)); if (origin.storeKey === key) holders.add(origin.storeId); } catch { /* none */ }
     }
     for (const folder of folders) if (folder.startsWith(`.removing-${key}-`) || folder.startsWith(`.deleting-${key}-`)) holders.add(folder.slice(folder.indexOf(key) + key.length + 1));
     const storeId = receipt.state === 'present' ? receipt.receipt.storeId : null;

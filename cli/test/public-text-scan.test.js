@@ -83,3 +83,15 @@ test('R20 (review round 2): the local terms file, other projects by remote, and 
   assert.ok(!terms.some(item => item.term === 'tool-clone'), 'a clone of this repository is not');
   assert.equal(pathHits('PATH=/usr/sbin:/opt/secret/bin').length, 2, 'a path after ":" is a hit');
 });
+
+test('R20 (review round 3): projects are compared by full canonical remote, so the same owner/repository on another host is another project', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'public-scan-home-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const git = (cwd, ...args) => run('git', args, { cwd });
+  for (const [name, remote] of [['own', 'https://github.com/me/tool.git'], ['ssh-clone', 'git@github.com:me/tool.git'], ['mirror', 'https://git.example.org/me/tool.git']]) {
+    await mkdir(join(home, 'projects', name), { recursive: true }); await git(join(home, 'projects', name), 'init', '-q'); await git(join(home, 'projects', name), 'remote', 'add', 'origin', remote);
+  }
+  const terms = await localTerms({ home, cwd: join(home, 'projects', 'own') });
+  const others = terms.filter(item => item.group === 'other project').map(item => item.term);
+  assert.deepEqual(others, ['mirror'], 'another host is another project; an SSH clone of the same remote is not');
+});

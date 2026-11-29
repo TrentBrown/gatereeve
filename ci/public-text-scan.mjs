@@ -16,6 +16,7 @@ import { homedir, hostname } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { normalizeRemote } from '../plugin-src/shared/resources/storage/run-stores.js';
 
 const run = promisify(execFile);
 // Generic, documented paths that name no local machine.
@@ -65,9 +66,11 @@ export function scanText(text, terms = []) {
 
 // The local term list: host names (this host, SSH config hosts, named extras)
 // and the names of other projects in the user's projects folder.
-// A folder's repository identity, from its origin remote.
+// A folder's repository identity: its origin remote's canonical key (the
+// run-store repository key: host and full path), so equal owner/repository
+// names on different hosts stay different projects.
 async function remoteOf(cwd) {
-  try { return (await run('git', ['remote', 'get-url', 'origin'], { cwd })).stdout.trim().replace(/\.git$/iu, '').replace(/\/+$/u, '').toLowerCase().split(/[/:]/u).slice(-2).join('/'); }
+  try { return normalizeRemote((await run('git', ['remote', 'get-url', 'origin'], { cwd })).stdout.trim(), cwd); }
   catch { return null; }
 }
 // This repository's own name, from its remote (a worktree folder's name is not it).

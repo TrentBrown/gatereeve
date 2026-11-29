@@ -11,6 +11,7 @@ import { CONTRACT, PHASES, GATES, ENFORCEMENT, DEFAULT_DIALS, identity, digest, 
 import { resolveEntryPoints, operationCommand, recoveryText } from './entry-point.js';
 import { reconstructReview, activityRecordRef, reviewProgress } from './review-activity.js';
 import { storeMode } from './run-store.js';
+import { RunStoreError } from '../../storage/run-stores.js';
 
 // brief.md is a light run's commitment; it is listed only when present.
 const DOCUMENTS = ['brief.md', 'interview.md', 'design.md', 'spec.md', 'plan.md', 'issues.md', 'tracker.md', 'scratchpad.md', 'decisions.md'];
@@ -114,7 +115,12 @@ export async function currentSnapshot(context, options = {}, runtime = {}) {
     core = await CurrentCore.at(context, runtime, { mode: 'read' });
     if (await core.store.active()) data = await core.inspect();
     else reason = `Resume with the current protocol (run.resume-current; ${recoveryText(entry, ['run.resume-current'], { cwd, requests: { 'run.resume-current': { input: { implementers: ['<implementing-context>'] } } } })}). Existing documents and old journals remain intact; old events are not replayed.`;
-  } catch (error) { reason = error.message; }
+  } catch (error) {
+    // An unsafe or unusable run-store root fails the operation, naming the
+    // root and the reason (failure model); other errors become the reason.
+    if (error instanceof RunStoreError && error.code?.startsWith('ROOT_')) throw error;
+    reason = error.message;
+  }
   const artifacts = await documents(context);
   const events = data ? (await core.state()).events : [];
   return {

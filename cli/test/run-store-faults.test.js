@@ -124,7 +124,8 @@ async function migrationKilled(t, { fault, crossDevice }) {
   assert.deepEqual(await readdir(w.legacy), ['.gitignore']);
   assert.ok(!(await readdir(w.home)).some(name => name.startsWith('.gatereeve-moving-')));
   assert.ok(!await exists(intentPath(w.root, w.identity.storeKey)));
-  assert.ok(!(await readdir(w.store)).some(name => name.startsWith('.pending-')), 'no staging file is published');
+  // Staging is named <prefix><uuid>.pending (writeAtomic), e.g. .origin-<uuid>.pending.
+  assert.ok(!(await readdir(w.store)).some(name => name.endsWith('.pending') || name.startsWith('.pending-')), 'no staging file is published');
   assert.deepEqual(await tracked(w.repo), before);
 }
 for (const fault of ['migrate:intent', 'migrate:detached', 'write:.gitignore', 'write:origin.json', 'migrate:before-publish', 'migrate:after-publish'])

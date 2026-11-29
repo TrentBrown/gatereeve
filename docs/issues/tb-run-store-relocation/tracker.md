@@ -54,3 +54,17 @@ Append pull-request review boundary entries here.
   and Claude FAIL (1 medium, 2 low). All but 2 lows were fixed and claimed.
   The lows not fixed: Codex F10 (no desktop refresh before the run-store root
   first exists) and Codex F12 (a narrow takeover race between 2 waiters).
+- 2026-11-29, paired boundary round 3, after Verification passed on
+  `71b11ec7`: Codex FAIL (3 high, 1 medium, 2 low) and Claude could not
+  assess, because hosted CI and PR evidence don't exist yet (1 low). Fixed
+  and claimed:
+  - status fails on an unsafe run-store root, naming the root;
+  - the sweep refuses a store whose origin names another folder, and orphan
+    receipts follow the same rule;
+  - the public-text scanner compares projects by full canonical remote;
+  - `store migrate --all` moves an idle old store in a detached, unconfigured
+    worktree;
+  - the stale staging-name assertion in the fault tests is corrected.
+
+  The 2 Codex lows carried over from round 2 remain unfixed (F5, the takeover
+  race; F6, the desktop refresh before the root exists).
