@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
   "product": "gatereeve-desktop",
-  "generatedAt": "2026-11-28T00:04:53.263Z",
+  "generatedAt": "2026-11-30T17:50:56.677Z",
   "channels": {
     "stable": null,
     "rc": {
-      "version": "0.1.0-rc.35",
-      "publishedAt": "2026-11-28T00:04:53.263Z",
-      "sourceCommit": "4ce29dffa38abe0ed237c47a27ae820f62f221dd",
+      "version": "0.1.0-rc.36",
+      "publishedAt": "2026-11-30T17:50:56.677Z",
+      "sourceCommit": "6b5343355d7b7883917fd8c97f75ed431a2bf651",
       "artifact": {
-        "name": "GateReeve-0.1.0-rc.35-macos-universal.dmg",
-        "bytes": 258849479,
-        "sha256": "d532a406279768b724cd8bced8d6df2125b1662d1f0a8f787d3ea16e93241d50"
+        "name": "GateReeve-0.1.0-rc.36-macos-universal.dmg",
+        "bytes": 258939153,
+        "sha256": "141fb9f81d06e67a2c124d3ead5c846546b02ae7b6f4a334286b4c0ca3ddd314"
       },
       "appleTrust": {
         "developerIdApplication": true,
