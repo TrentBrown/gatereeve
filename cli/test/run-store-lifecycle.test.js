@@ -287,6 +287,34 @@ test('R9 (review round 3): store migrate --all moves an idle old store in a deta
   assert.ok(await exists(join(storePath(w.root, identity.storeKey), 'objects', sha('z'))));
 });
 
+test('R6/R9 (final review): store migrate --all reports linked old stores and linked docs folders as refused, never following them', async t => {
+  const w = await world(t);
+  const elsewhere = join(w.base, 'elsewhere-tree');
+  await mkdir(join(elsewhere, 'issues/hidden/.gatereeve-current/objects'), { recursive: true });
+  await writeFile(join(elsewhere, 'issues/hidden/.gatereeve-current/objects', sha('h')), 'h');
+  // 1. A worktree whose docs folder is a link: discovery must not read it.
+  const linkedDocs = join(w.base, 'linked-docs'); await git(w.repo, 'worktree', 'add', '-q', '-b', 'linked-docs', linkedDocs);
+  await rm(join(linkedDocs, 'docs'), { recursive: true, force: true });
+  await symlink(elsewhere, join(linkedDocs, 'docs'));
+  // 2. A worktree whose old store is a link, beside a real old store that moves.
+  const leaf = join(w.base, 'leaf-link'); await git(w.repo, 'worktree', 'add', '-q', '-b', 'leaf-link', leaf);
+  await mkdir(join(leaf, 'docs/issues/linked'), { recursive: true });
+  await symlink(join(elsewhere, 'issues/hidden/.gatereeve-current'), join(leaf, 'docs/issues/linked/.gatereeve-current'));
+  await mkdir(join(leaf, 'docs/issues/real/.gatereeve-current/objects'), { recursive: true });
+  await writeFile(join(leaf, 'docs/issues/real/.gatereeve-current/objects', sha('r')), 'r');
+  // 3. A feature-home folder that is a directory link.
+  await symlink(join(elsewhere, 'issues'), join(leaf, 'docs/issues/component'));
+  const rows = (await migrateStores({ all: w.repo })).stores;
+  const at = path => rows.find(row => row.path === path);
+  assert.match(at(join(linkedDocs, 'docs'))?.outcome ?? '', /^refused: .*symbolic link on the path to old run stores; it is not followed$/u);
+  assert.match(at(join(leaf, 'docs/issues/linked/.gatereeve-current'))?.outcome ?? '', /^refused: .*old run store that is a symbolic link/u);
+  assert.equal(at(join(leaf, 'docs/issues/linked/.gatereeve-current')).featureId, 'linked');
+  assert.match(at(join(leaf, 'docs/issues/component'))?.outcome ?? '', /^refused: /u);
+  assert.equal(rows.find(row => row.featureId === 'real')?.outcome, 'moved (rename)');
+  assert.ok(!rows.some(row => row.featureId === 'hidden' || row.featureId === 'component/hidden'), 'nothing behind a link is discovered');
+  assert.ok(await exists(join(elsewhere, 'issues/hidden/.gatereeve-current/objects', sha('h'))), 'the linked store is untouched');
+});
+
 // ---------------------------------------------------------------- AC10
 
 test('R10: a write whose store is renamed while it waits for the lock fails with 0 rows committed', async t => {

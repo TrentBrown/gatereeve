@@ -104,3 +104,15 @@ Append pull-request review boundary entries here.
   - the worktree sweep's matters list reads an old store through the
     link-refusing reader, so a linked old store that git status lists is a
     named skip.
+- 2026-11-29, final paired review on the PR head `a7c7605f` (after Trent's
+  instruction to open the PR and proceed, recorded as a review-rounds
+  continue), consuming hosted CI plus recorded PR-state, per-commit,
+  close-reference and issue-body checks. Codex FAIL with 1 high: `store migrate
+  --all` discovery read a linked `docs` or `docs/issues` folder before any
+  refusal. Both reviewers also raised the medium leaf case: a linked old store
+  was silently skipped. Fixed together: discovery checks `docs` and
+  `docs/issues` itself, and reports a linked old store or a directory link on
+  the way to one as a refused row naming it, never followed. This also fixes
+  #189. R20 stays unassessable for publications before this point: their
+  scans ran but weren't recorded as checks; from this push on, the pre-push
+  checks are recorded.

@@ -47,6 +47,8 @@ export async function migrateStores({ cwd = process.cwd(), all = null, openJobs 
   if (all) {
     const rows = [];
     for (const item of await lifecycle.oldStoresIn(resolve(all))) {
+      // A symbolic link found by discovery is reported, never followed (AC6).
+      if (item.refused) { rows.push({ worktree: item.worktree, featureId: item.featureId, path: item.path, outcome: `refused: ${item.refused}` }); continue; }
       // Each worktree's own configuration names its remote; the key must be
       // the one the protocol computes there (never an assumed "origin").
       let resolved;
@@ -71,7 +73,7 @@ export function storeCommands() {
       const result = await migrateStores({ all: options.all ?? null, openJobs: options.openJobs === true });
       if (options.json) { console.log(JSON.stringify(result, null, 2)); return; }
       if (!result.stores.length) console.log('No old run stores found.');
-      for (const row of result.stores) console.log(`${row.outcome}: ${row.featureId}${row.worktree ? ` in ${row.worktree}` : ''}${row.directory ? ` -> ${row.directory}` : ''}`);
+      for (const row of result.stores) console.log(`${row.outcome}: ${row.featureId ?? row.path}${row.worktree ? ` in ${row.worktree}` : ''}${row.directory ? ` -> ${row.directory}` : ''}`);
     });
   root.command('sweep').description('Preview run stores and remove harvested ones with confirmation')
     .option('--apply', 'Remove removable stores after a per-store confirmation at a terminal')

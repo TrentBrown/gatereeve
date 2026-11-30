@@ -3,7 +3,7 @@
 // receipt pruning. Every mutation here runs under the root's maintenance lock.
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, utimes } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -544,20 +544,38 @@ export async function migrateFeature(context, { root, allowUnownedJobs = false, 
 
 // Every old store in a checkout and its linked worktrees (AC9 `--all`): each
 // `docs/issues/<featureId>/.gatereeve-current/` holding data, or a moving folder.
+// A symbolic link is never followed (AC6): one at an old-store path, or a
+// directory link on the way to one (including `docs` and `docs/issues`), is
+// returned as a refused entry naming it. Only the link's own target type is
+// read (stat), never the directory behind it.
 export async function oldStoresIn(checkout, { gitExecutable = 'git' } = {}) {
   const listing = (await run(gitExecutable, ['worktree', 'list', '--porcelain'], { cwd: checkout })).stdout;
   const found = [];
+  const refuse = (worktree, path, featureId, reason) => found.push({ worktree, featureId, path, refused: `${path} ${reason}; it is not followed` });
   for (const line of listing.split('\n')) {
     if (!line.startsWith('worktree ')) continue;
     const worktree = resolve(line.slice(9));
     const issues = join(worktree, 'docs', 'issues');
-    const pending = [issues];
+    let start = true;
+    for (const path of [join(worktree, 'docs'), issues]) {
+      const stat = await info(path);
+      if (stat?.isSymbolicLink()) { refuse(worktree, path, null, 'is a symbolic link on the path to old run stores'); start = false; break; }
+      if (!stat?.isDirectory()) { start = false; break; }
+    }
+    const pending = start ? [issues] : [];
     while (pending.length) {
       const current = pending.pop();
       let entries; try { entries = await readdir(current, { withFileTypes: true }); } catch { continue; }
       for (const entry of entries) {
-        if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
-        if (entry.name === LEGACY_FOLDER || entry.name.startsWith(MOVING_PREFIX)) {
+        const store = entry.name === LEGACY_FOLDER || entry.name.startsWith(MOVING_PREFIX);
+        if (entry.isSymbolicLink()) {
+          const path = join(current, entry.name);
+          if (store) refuse(worktree, path, relative(issues, current).split(/[\\/]/u).join('/') || null, 'is an old run store that is a symbolic link');
+          else if ((await stat(path).catch(() => null))?.isDirectory()) refuse(worktree, path, null, 'is a symbolic link on the path to old run stores');
+          continue;
+        }
+        if (!entry.isDirectory()) continue;
+        if (store) {
           const featureHome = current, featureId = relative(issues, featureHome).split(/[\\/]/u).join('/');
           if (featureId && !found.some(item => item.worktree === worktree && item.featureId === featureId)) found.push({ worktree, featureId, featureHome });
         } else pending.push(join(current, entry.name));
