@@ -3,11 +3,12 @@
 // the human confirms. Standalone: it reads git, GitHub PR state and workflow
 // databases, and never changes a workflow run, a remote or a branch elsewhere.
 import { execFile } from 'node:child_process';
-import { lstat, readdir, readFile, rm, chmod, stat } from 'node:fs/promises';
+import { lstat, readdir, rm, chmod, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, resolve, sep, basename, relative } from 'node:path';
+import { join, resolve, sep, basename, relative, dirname } from 'node:path';
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
+import { runStores, runStoreLifecycle, resolveWorkflowContext, worktreeRepositories } from './storage.js';
 
 const run = promisify(execFile);
 export const STALE_DAYS = 30;
@@ -76,27 +77,45 @@ async function pullRequests(tools, repo) {
   } catch { return null; }
 }
 
-// A GateReeve run is complete when any workflow database in the worktree
-// records the completion milestone.
-async function completedRun(path) {
-  const issues = join(path, 'docs', 'issues');
-  let features; try { features = await readdir(issues); } catch { return false; }
-  for (const feature of features) {
-    const dir = join(issues, feature, '.gatereeve-current');
-    let names; try { names = await readdir(dir); } catch { continue; }
-    for (const name of names.filter(item => /^workflow\.sqlite\.current-\d+$/u.test(item))) {
+// The highest-numbered current-layout database decides (an older layout
+// carried over by a migration never does).
+async function databaseCompleted(dir) {
+  let name; try { name = await runStores.currentDatabase(dir); } catch { return false; }
+  // A database that is a symbolic link is refused, never followed (AC6).
+  if (name && (await lstat(join(dir, name))).isSymbolicLink()) throw new Error(`Refusing a run-store database that is a symbolic link: ${join(dir, name)}`);
+  for (const _ of name ? [name] : []) {
+    try {
+      const db = new DatabaseSync(join(dir, name), { readOnly: true });
       try {
-        const db = new DatabaseSync(join(dir, name), { readOnly: true });
-        try {
-          for (const row of db.prepare("SELECT body FROM events WHERE body LIKE '%MILESTONE%'").all()) {
-            const event = JSON.parse(row.body);
-            if (event.type === 'MILESTONE' && event.payload?.name === 'completion') return true;
-          }
-        } finally { db.close(); }
-      } catch { /* unreadable: not evidence of completion */ }
-    }
+        // Only the active run decides completion.
+        let active = null;
+        try { active = JSON.parse(db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? 'null')?.runId ?? null; } catch { active = null; }
+        for (const row of db.prepare("SELECT run_id, body FROM events WHERE body LIKE '%MILESTONE%'").all()) {
+          const event = JSON.parse(row.body);
+          if ((!active || row.run_id === active) && event.type === 'MILESTONE' && event.payload?.name === 'completion') return true;
+        }
+      } finally { db.close(); }
+    } catch { /* unreadable: not evidence of completion */ }
   }
   return false;
+}
+// A GateReeve run is complete when the active run of this worktree's own
+// feature records the completion milestone: in its store under the run-store
+// root (issue #173), or in an old in-worktree store that hasn't moved yet.
+// The feature and remote come from the worktree's resolved workspace, as the
+// protocol resolves them; other features' folders are never consulted.
+// A refusal (a symbolic link at an old-store path, an invalid origin) is
+// thrown, so the worktree is skipped naming it rather than read as incomplete.
+async function completedRun(path, root = runStores.runStoreRoot()) {
+  let context;
+  try { context = await resolveWorkflowContext({ cwd: path }); } catch { return false; }
+  // The old store is read through the protocol's link-refusing reader (AC6).
+  const legacy = await runStoreLifecycle.legacyState(context.featureHome, context.workspaceRoot);
+  if (legacy.present && await databaseCompleted(legacy.directory)) return true;
+  // The store is opened through its identity checks (AC1, AC4), never read by path alone.
+  if (!await runStores.inspectRoot(root)) return false;
+  const store = await runStores.openStore(root, await runStores.storeIdentity(context));
+  return store ? await databaseCompleted(store.directory) : false;
 }
 
 async function newestChange(tools, path) {
@@ -105,31 +124,23 @@ async function newestChange(tools, path) {
   return newest;
 }
 
-async function newestFile(dir, skip) {
-  let newest = 0;
-  const pending = [dir];
-  while (pending.length) {
-    const current = pending.pop();
-    // An unreadable entry is not evidence that the marker covers it: let the
-    // error propagate so the state is listed (harvested() returns false).
-    const entries = await readdir(current, { withFileTypes: true });
-    for (const entry of entries) {
-      const path = join(current, entry.name);
-      if (path === skip) continue;
-      if (entry.isDirectory()) pending.push(path);
-      else newest = Math.max(newest, (await lstat(path)).mtimeMs);
-    }
-  }
-  return newest;
-}
 
-// D31: workflow state is listed unless a harvest marker is newer than every
-// other file in it.
-export async function harvested(stateDir) {
+// Issue #173: an old in-worktree store holds 1 or more entries besides its
+// `.gitignore`; it is protected until it moves to the run-store root. It is
+// read through the protocol's link-refusing reader (AC6): a symbolic link on
+// its path or inside it is a refusal, so the worktree is skipped naming it.
+export async function unmovedStore(worktree, stateDir) {
+  return (await runStoreLifecycle.legacyState(dirname(stateDir), worktree)).hasData;
+}
+// Whether the run-store root already holds a store for this old store's key.
+async function conflictsWithRoot(worktree, stateDir, root) {
+  const featureHome = dirname(stateDir);
+  const feature = relative(join(worktree, 'docs', 'issues'), featureHome).split(sep).join('/');
   try {
-    const marker = join(stateDir, 'harvested.json');
-    const at = Date.parse(JSON.parse(await readFile(marker, 'utf8')).harvestedAt);
-    return Number.isFinite(at) && at >= await newestFile(stateDir, marker);
+    const resolved = await worktreeRepositories(worktree);
+    const identity = await runStores.storeIdentity({ featureId: feature, featureHome, workspaceRoot: resolved.workspaceRoot, repositories: resolved.repositories });
+    if (!await runStores.inspectRoot(root)) return false;
+    return Boolean(await stat(runStores.storePath(root, identity.storeKey)).catch(() => null));
   } catch { return false; }
 }
 
@@ -138,7 +149,7 @@ async function containsState(dir) {
   while (pending.length) {
     const current = pending.pop();
     let entries; try { entries = await readdir(current, { withFileTypes: true }); } catch { continue; }
-    for (const entry of entries) if (entry.isDirectory()) { if (entry.name === '.gatereeve-current') return true; pending.push(join(current, entry.name)); }
+    for (const entry of entries) if (entry.isDirectory()) { if (entry.name === '.gatereeve-current' || entry.name.startsWith('.gatereeve-moving-')) return true; pending.push(join(current, entry.name)); }
   }
   return false;
 }
@@ -164,7 +175,7 @@ export function parseStatus(output) {
 }
 
 // The D17 list: everything in the worktree that might matter, by name.
-export async function mattersList(tools, worktree) {
+export async function mattersList(tools, worktree, { root = runStores.runStoreRoot() } = {}) {
   const items = [];
   const regenerable = await regenerableSet(tools, worktree.path);
   const status = parseStatus(await tools.git(worktree.path, ['status', '--porcelain=v1', '-z', '--ignored=matching', '--untracked-files=normal']));
@@ -179,7 +190,7 @@ export async function mattersList(tools, worktree) {
   const states = new Set();
   for (const { code, path } of records) {
     const parts = path.replace(/\/$/u, '').split('/');
-    const stateAt = parts.indexOf('.gatereeve-current');
+    const stateAt = parts.findIndex(part => part === '.gatereeve-current' || part.startsWith('.gatereeve-moving-'));
     if (stateAt >= 0) { states.add(join(worktree.path, ...parts.slice(0, stateAt + 1))); continue; }
     // Only an ignored directory (git prints it with a trailing slash) with a
     // regenerable name is omitted; an ignored file named dist is still listed.
@@ -187,7 +198,12 @@ export async function mattersList(tools, worktree) {
     else if (code === '??') { if (!items.some(item => item.kind === 'untracked' && path.startsWith(item.path) && item.path.endsWith('/'))) items.push({ kind: 'untracked', path }); }
     else items.push({ kind: 'modified', path });
   }
-  for (const state of [...states].sort()) if (!await harvested(state)) items.push({ kind: 'unharvested-workflow-state', path: relative(worktree.path, state) + '/' });
+  for (const state of [...states].sort()) {
+    const moving = basename(state).startsWith('.gatereeve-moving-');
+    if (!moving && !await unmovedStore(worktree.path, state)) continue;
+    const conflict = await conflictsWithRoot(worktree.path, moving ? join(dirname(state), '.gatereeve-current') : state, root);
+    items.push({ kind: 'workflow-state-not-moved', path: relative(worktree.path, state) + '/', ...(conflict ? { conflict: true } : {}) });
+  }
   if (worktree.head) {
     const unpushed = (await tools.git(worktree.path, ['rev-list', '--count', worktree.head, '--not', '--remotes'])).trim();
     if (Number(unpushed) > 0) items.push({ kind: 'commits-not-on-remote', count: Number(unpushed) });
@@ -201,6 +217,8 @@ export async function mattersList(tools, worktree) {
 }
 
 export async function planSweep({ repositories, root = join(homedir(), 'Code'), cwd = process.cwd(), now = Date.now(), tools = systemTools } = {}) {
+  // An unsafe run-store root (issue #173) stops the sweep with its identity error.
+  await runStores.inspectRoot(runStores.runStoreRoot());
   const repos = repositories?.length ? repositories.map(item => resolve(item)) : await discoverRepositories(root);
   const here = resolve(cwd);
   const results = [];
@@ -272,6 +290,9 @@ export async function sweep({ apply = false, yes = false, confirm = null, ...opt
   if (!apply) return { ...plan, applied: false, removed: [] };
   const removed = [], declined = [], errors = [];
   for (const item of removable) {
+    // Issue #173: a worktree still holding an old run store is never removed,
+    // in either mode, until that store has moved to the run-store root.
+    if (item.matters.some(matter => matter.kind === 'workflow-state-not-moved')) { declined.push({ path: item.path, reason: 'workflow state not moved (run gatereeve store migrate)' }); continue; }
     if (yes) { if (item.matters.length) { declined.push({ path: item.path, reason: 'non-interactive mode removes only worktrees with nothing listed' }); continue; } }
     else if (!confirm || !await confirm(item)) { declined.push({ path: item.path, reason: 'not confirmed' }); continue; }
     // Re-check immediately before deleting: state may have changed since the preview.
@@ -286,7 +307,7 @@ export async function sweep({ apply = false, yes = false, confirm = null, ...opt
 
 export function describe(item) {
   const lines = [`${item.status}: ${item.path}${item.branch ? ` [${item.branch}]` : ''}${item.reason ? ` — ${item.reason}` : ''}${item.reasons ? ` — ${item.reasons.join(', ')}` : ''}`];
-  for (const matter of item.matters ?? []) lines.push(`  ${matter.kind}: ${matter.path ?? matter.branch ?? `${matter.count} commit(s)`}`);
+  for (const matter of item.matters ?? []) lines.push(`  ${matter.kind}${matter.conflict ? ' (conflict)' : ''}: ${matter.path ?? matter.branch ?? `${matter.count} commit(s)`}`);
   if (item.matters && !item.matters.length) lines.push('  nothing listed');
   return lines.join('\n');
 }

@@ -6,7 +6,8 @@ import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createClaudeCodeAgentAdapter, createCodexAgentAdapter } from '../../../plugin-src/shared/resources/protocol/local-agent-adapters.js';
 
-export const PROGRESS = '.gatereeve-current/progress';
+// Relative to the run store directory (issue #173), not the feature home.
+export const PROGRESS = 'progress';
 // The packet the adapter wrote into the prompt.
 export const promptInput = prompt => JSON.parse(/<gatereeve-input>\n([\s\S]*)\n<\/gatereeve-input>/u.exec(prompt)[1]);
 const dimensions = outcome => ['code', 'requirements', 'evidence', 'scope', 'findings'].map(name => ({ name, outcome, evidence: 'Fixture source and receipts' }));
@@ -77,10 +78,10 @@ export function streamingAdapters(f, { mode = {}, during = null, trailingNewline
   return seen;
 }
 
-export async function progressFiles(home) {
-  try { return (await readdir(join(home, PROGRESS))).filter(name => name.endsWith('.jsonl')).sort(); } catch { return []; }
+export async function progressFiles(area) {
+  try { return (await readdir(join(area, PROGRESS))).filter(name => name.endsWith('.jsonl')).sort(); } catch { return []; }
 }
-export async function readProgress(home, name) { return readFile(join(home, PROGRESS, name), 'utf8'); }
+export async function readProgress(area, name) { return readFile(join(area, PROGRESS, name), 'utf8'); }
 // Every file under a directory, as path and text.
 export async function treeText(root) {
   const out = [];

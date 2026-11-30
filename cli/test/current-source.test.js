@@ -75,7 +75,7 @@ test('large trees stream source, skip excluded bodies, and retain manifests with
   const selected = await capture(f);
   assert.deepEqual(selected.repositories[0].files.map(file => file.path), ['app.js', 'large.bin']);
   assert.equal(selected.repositories[0].files[1].hash, undefined);
-  const objects = join(f.home, '.gatereeve-current/objects');
+  const objects = join(f.core.store.area, 'objects');
   let retainedBytes = 0; for (const name of await readdir(objects)) retainedBytes += (await stat(join(objects, name))).size;
   assert.ok(retainedBytes < 1024 * 1024, `metadata store grew to ${retainedBytes}`);
   let peakChunk = 0; let bytes = 0;

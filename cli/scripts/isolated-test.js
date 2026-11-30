@@ -19,6 +19,7 @@ export async function isolatedTestEnvironment(environment = process.env, base) {
   return { base, env: { ...environment,
     GATEREEVE_SCRATCH_ROOT: join(base, 'gatereeve'),
     GATEREEVE_METRICS_DIR: join(base, 'metrics'),
+    GATEREEVE_RUN_STORE_ROOT: join(base, 'run-stores'),
     GATEREEVE_TEST_ISOLATED: '1' } };
 }
 

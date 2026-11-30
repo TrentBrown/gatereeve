@@ -208,7 +208,7 @@ test('lost initial-round context blocks acceptance and fresh independent proof c
   let pair = await boundaryReviews(f.core, state, await f.core.store.json(state.candidate));
   const inventory = await f.core.inventory(state, await f.core.store.json(state.candidate));
   assert.equal(inventory.find(row => row.gate === 'review').initialProof.length, 3);
-  await rm(join(f.home, '.gatereeve-current/objects', pair.initialProof.baseline.hash.slice(7)));
+  await rm(join(f.core.store.area, 'objects', pair.initialProof.baseline.hash.slice(7)));
   assert.equal((await f.request('milestone.check', { name: 'acceptance' })).allowed, false);
   await f.request('review.execute', {}, 'replace-lost-initial');
   state = (await f.core.state()).state;
@@ -227,7 +227,7 @@ for (const beforeInitial of [false, true]) test(`lost review output retains qual
     ...(beforeInitial ? {} : { reviewerSelection: selected.event }), reviewRevision: 'original-failure' } }, 'original-failure');
   const failed = await f.core.store.json(original.event.payload.results[0]), findingId = failed.findings[0].id;
   const lost = failed.artifacts[1];
-  await rm(join(f.home, '.gatereeve-current/objects', lost.hash.slice(7)));
+  await rm(join(f.core.store.area, 'objects', lost.hash.slice(7)));
   if (beforeInitial) {
     const head = await branchWith(f, 'recovered', 'export const answer = 41; // Current source\n');
     await candidate(f, 'SLICE', head, 'current-source');

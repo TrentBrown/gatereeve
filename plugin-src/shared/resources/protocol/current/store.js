@@ -45,7 +45,7 @@ export async function readSafe(root, path) {
     // staging name. That removal changes ctime/nlink without changing bytes;
     // another parallel reviewer can already be reading the published object.
     // Accept only this narrow transition, and only for a hash-verified object.
-    const objectHash = /^\.gatereeve-current\/objects\/([a-f0-9]{64})$/u.exec(path)?.[1];
+    const objectHash = /^(?:\.gatereeve-current\/)?objects\/([a-f0-9]{64})$/u.exec(path)?.[1];
     const publicationUnlink = objectHash && info.nlink > after.nlink && after.nlink === 1
       && info.mode === after.mode && info.uid === after.uid && info.gid === after.gid
       && digest(bytes) === `sha256:${objectHash}`;
@@ -93,9 +93,28 @@ async function publish(root, path, bytes) {
   } finally { await unlink(temp); }
 }
 
+// `home` is the feature home (documents; also today's identity in source
+// retention, view ownership and metrics). `area` is the run store directory
+// (issue #173): run-area paths spelled `.gatereeve-current/<rest>` resolve to
+// `<area>/<rest>` wherever the store lives.
 export class CurrentStore {
-  constructor(home) { this.home = home; }
-  static async at(home, workspaceRoot) {
+  constructor(home, area = join(home, AREA), resolved = null) { this.home = home; this.area = area; this.resolved = resolved; }
+  static async forContext(context, { mode = 'read', runtime = {} } = {}) {
+    const { resolveRunStore } = await import('./run-store.js');
+    const home = await CurrentStore.at(context.featureHome, context.workspaceRoot);
+    const resolved = await resolveRunStore(context, { mode, runtime });
+    return new CurrentStore(home.home, resolved.directory, resolved);
+  }
+  // [root, local path] for a logical path: run-area paths go to the store.
+  locate(path) {
+    localPath(path);
+    if (path === AREA || path.startsWith(`${AREA}/`)) {
+      requireThat(this.area, 'No run store exists for this feature; start a run first (run.start)');
+      return [this.area, path.slice(AREA.length + 1)];
+    }
+    return [this.home, path];
+  }
+  static async at(home, workspaceRoot, area = undefined) {
     const absolute = resolve(home);
     if (workspaceRoot) {
       const root = resolve(workspaceRoot);
@@ -110,31 +129,32 @@ export class CurrentStore {
     }
     const info = await lstat(absolute);
     requireThat(info.isDirectory() && !info.isSymbolicLink(), 'Feature home must be a real directory');
-    return new CurrentStore(await realpath(absolute));
+    const real = await realpath(absolute);
+    return new CurrentStore(real, area === undefined ? join(real, AREA) : area);
   }
   async saveView(id, value) {
     identifier(id, 'view');
-    return database(this.home, true, db => {
+    return database(this.area, true, db => {
       requireThat(!db.prepare('SELECT id FROM views WHERE id=?').get(id), 'Review session already exists');
       db.prepare('INSERT INTO views(id,body) VALUES (?,?)').run(id, canonical(value));
     });
   }
-  async finishView(id) { identifier(id, 'view'); await database(this.home, true, db => db.prepare('UPDATE views SET closed=1 WHERE id=?').run(id)); }
+  async finishView(id) { identifier(id, 'view'); await database(this.area, true, db => db.prepare('UPDATE views SET closed=1 WHERE id=?').run(id)); }
   async openViews() {
-    return await database(this.home, false, db => db.prepare('SELECT id,body FROM views WHERE closed=0').all().map(row => ({ id: row.id, ...JSON.parse(row.body) }))) ?? [];
+    return await database(this.area, false, db => db.prepare('SELECT id,body FROM views WHERE closed=0').all().map(row => ({ id: row.id, ...JSON.parse(row.body) }))) ?? [];
   }
   async put(bytes) {
     const data = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
     requireThat(data.length <= MAX_BYTES, 'Evidence exceeds the supported size limit');
     const hash = digest(data);
-    const path = `${AREA}/objects/${hash.slice(7)}`;
-    const created = await publish(this.home, path, data);
-    if (!created) requireThat(digest(await readSafe(this.home, path)) === hash, 'Existing retained evidence is corrupt');
+    const [root, path] = this.locate(`${AREA}/objects/${hash.slice(7)}`);
+    const created = await publish(root, path, data);
+    if (!created) requireThat(digest(await readSafe(root, path)) === hash, 'Existing retained evidence is corrupt');
     return { hash, bytes: data.length };
   }
   async get(ref) {
     requireThat(ref && HASH.test(ref.hash) && Number.isSafeInteger(ref.bytes) && ref.bytes >= 0, 'Invalid evidence reference');
-    const bytes = await readSafe(this.home, `${AREA}/objects/${ref.hash.slice(7)}`);
+    const bytes = await readSafe(...this.locate(`${AREA}/objects/${ref.hash.slice(7)}`));
     requireThat(bytes.length === ref.bytes && digest(bytes) === ref.hash, 'Retained evidence integrity failure');
     return bytes;
   }
@@ -158,20 +178,21 @@ export class CurrentStore {
   }
   async json(ref) { return JSON.parse((await this.get(ref)).toString('utf8')); }
   // The live bytes of a feature-home document, without retaining them.
-  async localBytes(path) { return readSafe(this.home, localPath(path)); }
+  async localBytes(path) { return readSafe(...this.locate(localPath(path))); }
   async fingerprint(path) {
-    const bytes = await readSafe(this.home, localPath(path));
+    const bytes = await readSafe(...this.locate(localPath(path)));
     return { path, hash: digest(bytes), bytes: bytes.length };
   }
   async publishReport(path, reference) {
     const bytes = await this.get(reference);
-    const created = await publish(this.home, path, bytes);
-    requireThat(created || digest(await readSafe(this.home, path)) === reference.hash, 'Existing handoff report is corrupt');
-    return join(this.home, path);
+    const [root, local] = this.locate(path);
+    const created = await publish(root, local, bytes);
+    requireThat(created || digest(await readSafe(root, local)) === reference.hash, 'Existing handoff report is corrupt');
+    return join(root, local);
   }
-  async capture(path) { return { path: localPath(path), ...await this.put(await readSafe(this.home, path)) }; }
+  async capture(path) { return { path: localPath(path), ...await this.put(await readSafe(...this.locate(path))) }; }
   async currentBytes(ref) {
-    const bytes = await readSafe(this.home, ref.path);
+    const bytes = await readSafe(...this.locate(ref.path));
     requireThat(digest(bytes) === ref.hash && bytes.length === ref.bytes, `Canonical input changed: ${ref.path}`);
     await this.get(ref);
     return bytes;
@@ -183,7 +204,8 @@ export class CurrentStore {
     // a home upgraded current/5 -> current/6 keeps its contract-5 active.json.
     const earlier = await this.earlierDatabaseActivation();
     if (earlier) return earlier;
-    const read = async path => { try { return await readSafe(this.home, path); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };
+    if (!this.area) return null;
+    const read = async path => { try { return await readSafe(...this.locate(path)); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };
     let pair = [`${AREA}/active.json`, `${AREA}/active-witness.json`];
     const seen = new Set();
     let head = null;
@@ -199,15 +221,15 @@ export class CurrentStore {
     }
   }
   async earlierDatabaseActivation() {
-    const earlier = await earlierActivation(this.home);
+    const earlier = await earlierActivation(this.area);
     return earlier ? { bytes: earlier.bytes, hash: digest(earlier.bytes) } : null;
   }
   async activationHead() {
-    const value = await database(this.home, false, db => db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? null);
+    const value = await database(this.area, false, db => db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? null);
     return value ? { bytes: Buffer.from(value), hash: digest(Buffer.from(value)) } : this.legacyActivation();
   }
   async active() {
-    const value = await database(this.home, false, db => db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? null);
+    const value = await database(this.area, false, db => db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? null);
     if (!value) {
       requireThat(!await this.legacyActivation(), 'Unsupported current record; resume-current establishes a fresh run while preserving history');
       return null;
@@ -225,7 +247,7 @@ export class CurrentStore {
   }
   async activate(runId, previous = null, expectedActive = null) {
     identifier(runId, 'run');
-    return database(this.home, true, db => {
+    return database(this.area, true, db => {
       const first = db.prepare('SELECT body FROM events WHERE run_id=? AND sequence=1').get(runId);
       requireThat(first && JSON.parse(first.body).type === 'STARTED', 'Cannot activate an incomplete run');
       const existing = db.prepare("SELECT value FROM metadata WHERE key='active'").get();
@@ -237,13 +259,13 @@ export class CurrentStore {
   }
   async claimJob(jobId) {
     identifier(jobId, 'job');
-    return database(this.home, true, db => db.prepare('INSERT OR IGNORE INTO jobs(id,claimed) VALUES (?,1)').run(jobId).changes === 1);
+    return database(this.area, true, db => db.prepare('INSERT OR IGNORE INTO jobs(id,claimed) VALUES (?,1)').run(jobId).changes === 1);
   }
   async saveJob(jobId, value) {
     identifier(jobId, 'job');
     // Read retained artifacts before beginning the transaction.
     const results = await Promise.all((value.results ?? []).map(async ref => ({ ref, result: await this.json(ref) })));
-    return database(this.home, true, db => {
+    return database(this.area, true, db => {
       const old = db.prepare('SELECT body FROM jobs WHERE id=?').get(jobId)?.body;
       requireThat(!old || old === canonical(value), 'Conflicting retained job result');
       if (old) return;
@@ -258,25 +280,25 @@ export class CurrentStore {
   }
   async job(jobId) {
     identifier(jobId, 'job');
-    return database(this.home, false, db => JSON.parse(db.prepare('SELECT body FROM jobs WHERE id=?').get(jobId)?.body ?? 'null'));
+    return database(this.area, false, db => JSON.parse(db.prepare('SELECT body FROM jobs WHERE id=?').get(jobId)?.body ?? 'null'));
   }
   async handoff(key) {
     identifier(key, 'handoff');
-    const current = await database(this.home, false, db =>
+    const current = await database(this.area, false, db =>
       JSON.parse(db.prepare('SELECT value FROM metadata WHERE key=?').get(key)?.value ?? 'null'));
     return current ?? this.job(key);
   }
   async saveHandoff(key, value) {
     identifier(key, 'handoff');
     await this.get(value.handoff);
-    return database(this.home, true, db => {
+    return database(this.area, true, db => {
       db.prepare('INSERT INTO metadata(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
         .run(key, canonical(value));
     });
   }
   async events(runId) {
     identifier(runId, 'run');
-    return await database(this.home, false, db => {
+    return await database(this.area, false, db => {
       let previous = null;
       return db.prepare('SELECT body FROM events WHERE run_id=? ORDER BY sequence').all(runId).map((row, index) => {
         const event = JSON.parse(row.body), { hash, ...body } = event;
@@ -289,7 +311,7 @@ export class CurrentStore {
   async append(runId, expected, type, payload, operation) {
     identifier(runId, 'run'); identifier(operation.id, 'operation');
     requireThat(HASH.test(operation.hash), 'Operation must bind its request');
-    return database(this.home, true, db => {
+    return database(this.area, true, db => {
       const found = db.prepare('SELECT body FROM events WHERE run_id=? AND operation_id=?').get(runId, operation.id);
       if (found) { const event = JSON.parse(found.body); requireThat(event.operation.hash === operation.hash, 'Operation identity reused for different input'); return event; }
       const previous = db.prepare('SELECT sequence,body FROM events WHERE run_id=? ORDER BY sequence DESC LIMIT 1').get(runId);
@@ -304,8 +326,8 @@ export class CurrentStore {
   }
   async history({ runId, kind, limit = 100, offset = 0 } = {}) {
     requireThat(Number.isInteger(limit) && limit >= 0 && limit <= 1000 && Number.isInteger(offset) && offset >= 0, 'Invalid history bounds');
-    return await database(this.home, false, db => db.prepare('SELECT * FROM history WHERE (? IS NULL OR run_id=?) AND (? IS NULL OR kind=?) ORDER BY recorded_at,id LIMIT ? OFFSET ?')
+    return await database(this.area, false, db => db.prepare('SELECT * FROM history WHERE (? IS NULL OR run_id=?) AND (? IS NULL OR kind=?) ORDER BY recorded_at,id LIMIT ? OFFSET ?')
       .all(runId ?? null, runId ?? null, kind ?? null, kind ?? null, limit, offset).map(row => ({ ...row, body: JSON.parse(row.body) }))) ?? [];
   }
-  async inspect() { return inspectDatabase(this.home); }
+  async inspect() { return inspectDatabase(this.area); }
 }

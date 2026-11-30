@@ -22,3 +22,11 @@ if (!process.env.GATEREEVE_TEST_ISOLATED) {
   Object.assign(process.env, env);
   process.once('exit', () => removePrivateRoot(base));
 }
+// Every test process gets its own run-store root (issue #173), even under the
+// isolated runner, so fixtures in different files never share a store key and
+// no test ever resolves the real per-user root.
+{
+  const base = mkdtempSync(join(tmpdir(), 'gatereeve-run-stores-'));
+  process.env.GATEREEVE_RUN_STORE_ROOT = join(base, 'run-stores');
+  process.once('exit', () => removePrivateRoot(base));
+}

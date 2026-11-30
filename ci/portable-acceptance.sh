@@ -13,6 +13,8 @@ cd "$repository_root"
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH="$repository_root/plugin-src/shared/resources/scripts${PYTHONPATH:+:$PYTHONPATH}"
 export GIT_CONFIG_GLOBAL="$(mktemp)"
+# Issue #173: no acceptance check may write to the per-user run-store root.
+export GATEREEVE_RUN_STORE_ROOT="$(mktemp -d)/run-stores"
 git config --global user.name "Workflow Acceptance"
 git config --global user.email "workflow-acceptance@example.invalid"
 

@@ -59,13 +59,15 @@ test('evaluate --force-rescan sends a top-level forceRescan, never inside the de
 
 test('CLI records and revokes standing authority through the native core and fails closed without proof', async t => {
   // Standing grants may name only a distinct integration branch, never release.
-  const f = await currentFixture(t, { releaseBranch: 'production' }); await establishCurrentRun(f.core);
+  const f = await currentFixture(t, { releaseBranch: 'production' });
   const { git } = await import('../../plugin-src/shared/resources/protocol/current/evidence.js');
   const bare = join(f.root, 'host.git');
   await git(f.root, ['init', '--bare', bare]);
   await git(f.repo, ['remote', 'add', 'origin', 'https://github.com/fixture/project.git']);
   await git(f.repo, ['config', `url.${bare}.insteadOf`, 'https://github.com/fixture/project.git']);
   await git(f.repo, ['push', 'origin', 'HEAD:refs/heads/main']);
+  // The remote names the run store (issue #173), so the run starts after it is added.
+  await establishCurrentRun(await f.reopen());
   const scope = join(f.root, 'standing.json');
   await writeFile(scope, JSON.stringify({ actions: ['accept'], candidateScopes: ['SLICE', 'FEATURE'],
     repositories: [{ alias: 'app', headPrefix: 'feature', baseBranch: 'main' }], expiresAt: null }));
