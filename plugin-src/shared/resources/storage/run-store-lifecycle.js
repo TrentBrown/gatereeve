@@ -3,7 +3,7 @@
 // receipt pruning. Every mutation here runs under the root's maintenance lock.
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, utimes } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -544,10 +544,10 @@ export async function migrateFeature(context, { root, allowUnownedJobs = false, 
 
 // Every old store in a checkout and its linked worktrees (AC9 `--all`): each
 // `docs/issues/<featureId>/.gatereeve-current/` holding data, or a moving folder.
-// A symbolic link is never followed (AC6): one at an old-store path, or a
-// directory link on the way to one (including `docs` and `docs/issues`), is
-// returned as a refused entry naming it. Only the link's own target type is
-// read (stat), never the directory behind it.
+// A symbolic link is never followed or resolved (AC6): `docs`, `docs/issues`
+// and every entry below them are checked with lstat only, and each symbolic
+// link found (an old-store folder, a feature-home folder, or any other entry,
+// even a dangling one) is returned as a refused entry naming it.
 export async function oldStoresIn(checkout, { gitExecutable = 'git' } = {}) {
   const listing = (await run(gitExecutable, ['worktree', 'list', '--porcelain'], { cwd: checkout })).stdout;
   const found = [];
@@ -571,7 +571,7 @@ export async function oldStoresIn(checkout, { gitExecutable = 'git' } = {}) {
         if (entry.isSymbolicLink()) {
           const path = join(current, entry.name);
           if (store) refuse(worktree, path, relative(issues, current).split(/[\\/]/u).join('/') || null, 'is an old run store that is a symbolic link');
-          else if ((await stat(path).catch(() => null))?.isDirectory()) refuse(worktree, path, null, 'is a symbolic link on the path to old run stores');
+          else refuse(worktree, path, null, 'is a symbolic link under docs/issues, where old run stores are found');
           continue;
         }
         if (!entry.isDirectory()) continue;

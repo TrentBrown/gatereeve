@@ -287,7 +287,7 @@ test('R9 (review round 3): store migrate --all moves an idle old store in a deta
   assert.ok(await exists(join(storePath(w.root, identity.storeKey), 'objects', sha('z'))));
 });
 
-test('R6/R9 (final review): store migrate --all reports linked old stores and linked docs folders as refused, never following them', async t => {
+test('R6/R9 (final review): store migrate --all reports linked old stores, linked docs folders and dangling links as refused, never following them', async t => {
   const w = await world(t);
   const elsewhere = join(w.base, 'elsewhere-tree');
   await mkdir(join(elsewhere, 'issues/hidden/.gatereeve-current/objects'), { recursive: true });
@@ -302,14 +302,17 @@ test('R6/R9 (final review): store migrate --all reports linked old stores and li
   await symlink(join(elsewhere, 'issues/hidden/.gatereeve-current'), join(leaf, 'docs/issues/linked/.gatereeve-current'));
   await mkdir(join(leaf, 'docs/issues/real/.gatereeve-current/objects'), { recursive: true });
   await writeFile(join(leaf, 'docs/issues/real/.gatereeve-current/objects', sha('r')), 'r');
-  // 3. A feature-home folder that is a directory link.
+  // 3. A feature-home folder that is a directory link, and 4. a dangling link:
+  // both refused without resolving them (final review round 2).
   await symlink(join(elsewhere, 'issues'), join(leaf, 'docs/issues/component'));
+  await symlink(join(w.base, 'gone'), join(leaf, 'docs/issues/dangling'));
   const rows = (await migrateStores({ all: w.repo })).stores;
   const at = path => rows.find(row => row.path === path);
   assert.match(at(join(linkedDocs, 'docs'))?.outcome ?? '', /^refused: .*symbolic link on the path to old run stores; it is not followed$/u);
   assert.match(at(join(leaf, 'docs/issues/linked/.gatereeve-current'))?.outcome ?? '', /^refused: .*old run store that is a symbolic link/u);
   assert.equal(at(join(leaf, 'docs/issues/linked/.gatereeve-current')).featureId, 'linked');
-  assert.match(at(join(leaf, 'docs/issues/component'))?.outcome ?? '', /^refused: /u);
+  assert.match(at(join(leaf, 'docs/issues/component'))?.outcome ?? '', /^refused: .*symbolic link under docs\/issues/u);
+  assert.match(at(join(leaf, 'docs/issues/dangling'))?.outcome ?? '', /^refused: .*symbolic link under docs\/issues/u);
   assert.equal(rows.find(row => row.featureId === 'real')?.outcome, 'moved (rename)');
   assert.ok(!rows.some(row => row.featureId === 'hidden' || row.featureId === 'component/hidden'), 'nothing behind a link is discovered');
   assert.ok(await exists(join(elsewhere, 'issues/hidden/.gatereeve-current/objects', sha('h'))), 'the linked store is untouched');

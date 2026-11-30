@@ -116,3 +116,10 @@ Append pull-request review boundary entries here.
   #189. R20 stays unassessable for publications before this point: their
   scans ran but weren't recorded as checks; from this push on, the pre-push
   checks are recorded.
+- 2026-11-30, paired review of that fix (`f8fd35ee`, local Verification with
+  the pre-push checks recorded): Codex FAIL with 1 high: discovery resolved a
+  non-store link with `stat` to decide whether to refuse it, and dropped a
+  dangling link. Fixed: every symbolic link under `docs/issues` is a refused
+  row, checked with `lstat` only and never resolved. Claude raised nothing new;
+  its open items are the hosted CI on the new head and the unrecorded scans of
+  earlier publications.
