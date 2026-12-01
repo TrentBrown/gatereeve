@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
-import { lstat, mkdir, open } from 'node:fs/promises';
+import { lstat, open } from 'node:fs/promises';
+import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { CONTRACT, canonical, requireThat } from './contracts.js';
 
@@ -12,7 +13,7 @@ export const DATABASE_NAME = `workflow.sqlite.${CONTRACT.replace(/^gatereeve\//u
 // preserve activation provenance on explicit resumption; never written.
 export const EARLIER_DATABASE_NAMES = Object.freeze(['workflow.sqlite.current-7', 'workflow.sqlite']);
 const VERSION = 1;
-const SCHEMA = `
+export const WORKFLOW_SCHEMA = `
 CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE events(run_id TEXT NOT NULL, sequence INTEGER NOT NULL, operation_id TEXT NOT NULL, body TEXT NOT NULL,
  PRIMARY KEY(run_id,sequence), UNIQUE(run_id,operation_id)) STRICT;
@@ -25,17 +26,25 @@ PRAGMA user_version = 1;`;
 
 // Each operation owns a short connection/transaction. No connection is retained
 // across model or test execution, and inspection never creates an absent store.
-export async function database(home, write, fn) {
-  const directory = join(home, '.gatereeve-current'), path = join(directory, DATABASE_NAME);
-  if (write) await mkdir(directory, { recursive: true, mode: 0o700 });
+// `directory` is the run store (issue #173). It is never created here: a write
+// to a missing store fails, so a write that races a removal can't create an
+// empty, unattributed store.
+export async function database(directory, write, fn) {
+  if (!directory) {
+    requireThat(!write, 'No run store exists for this feature; start a run first (run.start)');
+    return null;
+  }
+  const path = join(directory, DATABASE_NAME);
+  let dir;
   try {
-    const dir = await lstat(directory);
+    dir = await lstat(directory);
     requireThat(dir.isDirectory() && !dir.isSymbolicLink(), 'Unsafe workflow database directory');
     const info = await lstat(path);
     requireThat(info.isFile() && !info.isSymbolicLink() && info.nlink === 1, 'Unsafe workflow database file');
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     if (!write) return null;
+    requireThat(dir, `The run store ${directory} is missing (it may have been removed); no write was made`);
     try { const file = await open(path, 'wx', 0o600); await file.close(); }
     catch (cause) { if (cause.code !== 'EEXIST') throw cause; }
     const info = await lstat(path);
@@ -45,6 +54,7 @@ export async function database(home, write, fn) {
     try { const info = await lstat(path + suffix); requireThat(info.isFile() && !info.isSymbolicLink() && info.nlink === 1, 'Unsafe workflow database sidecar'); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
+  const opened = await lstat(path);
   const db = new DatabaseSync(path, { readOnly: !write, enableForeignKeyConstraints: true });
   try {
     db.exec('PRAGMA busy_timeout = 2000');
@@ -52,12 +62,22 @@ export async function database(home, write, fn) {
       db.exec('PRAGMA journal_mode = WAL');
       db.exec('PRAGMA synchronous = FULL');
       db.exec('BEGIN IMMEDIATE');
+      // Holding the write lock, the canonical path must still name the file
+      // opened (AC10): a store renamed for removal is never written. Checked
+      // synchronously: yielding while holding the lock would let another
+      // same-process writer block the event loop in its busy wait.
+      let now = null;
+      try { now = lstatSync(path); } catch { now = null; }
+      if (!now || now.dev !== opened.dev || now.ino !== opened.ino) {
+        db.exec('ROLLBACK');
+        requireThat(false, `The run store ${directory} moved or was removed while this write waited; nothing was committed`);
+      }
     }
     try {
       let version = db.prepare('PRAGMA user_version').get().user_version;
       if (version === 0 && write) {
         requireThat(!db.prepare("SELECT name FROM sqlite_master WHERE type='table'").get(), 'Unrecognized workflow database');
-        db.exec(SCHEMA);
+        db.exec(WORKFLOW_SCHEMA);
         db.prepare('INSERT INTO metadata VALUES (?,?)').run('contract', CONTRACT);
         version = VERSION;
       }
@@ -84,10 +104,11 @@ export function projectEvent(db, event) {
     historyRow(db, { id: `${hash}:participant:${index}`, runId, kind: 'participant', recordedAt, source: 'protocol', body: { contextId, role: 'implementer' } });
   }
 }
-export async function inspectDatabase(home) {
-  const path = join(home, '.gatereeve-current', DATABASE_NAME);
+export async function inspectDatabase(directory) {
+  if (!directory) return { path: null, exists: false, state: 'missing', recovery: 'Start or explicitly resume a fresh workflow; missing history grants no authority.' };
+  const path = join(directory, DATABASE_NAME);
   try {
-    const value = await database(home, false, db => ({ schemaVersion: VERSION, contract: CONTRACT,
+    const value = await database(directory, false, db => ({ schemaVersion: VERSION, contract: CONTRACT,
       integrity: db.prepare('PRAGMA quick_check').get().quick_check,
       active: JSON.parse(db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? 'null'),
       events: db.prepare('SELECT COUNT(*) AS count FROM events').get().count,
@@ -101,8 +122,8 @@ export async function inspectDatabase(home) {
 // The retained activation value of the newest earlier-contract database, if
 // any. Opened read-only with the same file safety rules; no schema, contract or
 // event is interpreted, so nothing from it becomes current authority.
-export async function earlierActivation(home) {
-  const directory = join(home, '.gatereeve-current');
+export async function earlierActivation(directory) {
+  if (!directory) return null;
   for (const name of EARLIER_DATABASE_NAMES) {
     const path = join(directory, name);
     let info;

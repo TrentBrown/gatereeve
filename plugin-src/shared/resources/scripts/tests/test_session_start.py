@@ -16,6 +16,13 @@ sys.path.insert(0, str(SCRIPT.parent))
 import session_start  # noqa: E402
 from session_start import discover_status_context, render_context  # noqa: E402
 
+import os  # noqa: E402
+
+# Issue #173: these tests start real runs, so every test process uses a private
+# run-store root and never the per-user one.
+_RUN_STORES = tempfile.TemporaryDirectory(prefix="gatereeve-run-stores-")
+os.environ.setdefault("GATEREEVE_RUN_STORE_ROOT", str(Path(_RUN_STORES.name) / "run-stores"))
+
 
 LIGHT_PROCEDURE = str(session_start.LIGHT_PROCEDURE)
 FULL_WORKFLOW_SKILL = "software-development-workflow"

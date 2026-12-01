@@ -234,7 +234,8 @@ export async function recordFollowUps(core, input) {
 // repositories and the repository's followUpRedactions terms.
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 export function redactor(core, state, repository, ownName = null) {
-  const exact = [core.context.featureHome, core.context.workspaceRoot, ...core.context.repositories.map(item => item.path), state.runId]
+  // The run store and its root live outside the checkout (issue #173); redact them too.
+  const exact = [core.context.featureHome, core.context.workspaceRoot, ...core.context.repositories.map(item => item.path), core.store?.area, core.store?.resolved?.root, state.runId]
     .filter(value => typeof value === 'string' && value.length > 1).sort((a, b) => b.length - a.length);
   const folder = basename(core.context.workspaceRoot ?? '');
   const words = [hostname(), hostname().split('.')[0], ...(folder && folder.toLowerCase() !== String(ownName ?? '').toLowerCase() ? [folder] : []),

@@ -292,6 +292,26 @@ the evaluation, judge, review, Explain Diff, and related reports. Treat these as
 the evidence for one delivery slice; treat the feature folder above as the
 cumulative record for the complete feature.
 
+### Where run data lives
+
+The run itself is kept outside your checkout, in a per-user **run store**: its
+workflow database, retained review objects, progress and handoff reports. The
+store is under `~/.local/share/gatereeve/run-stores`, or under
+`GATEREEVE_RUN_STORE_ROOT` when you set it. Removing a worktree never removes
+run data, and nothing in a run store is ever committed. Worktrees of the same
+repository on one machine share a feature's run.
+
+- **Older runs.** A run started before this change kept its store in
+  `docs/issues/<featureId>/.gatereeve-current/`. GateReeve moves it on the next
+  write. To move every idle one in a checkout and its worktrees at once, run
+  `gatereeve store migrate --all <checkout>`.
+- **Cleanup.** `gatereeve store sweep` previews every store and its harvest
+  state. A store is removed only after the telemetry harvester has recorded a
+  harvest covering its last change, and only when you confirm it. Removal is
+  permanent.
+
+`RUN-STORES.md`, in the plugin's resources, has the full layout.
+
 ## Feature identity and workspace configuration
 
 For a single-repository feature, the repository root can also be the workflow
@@ -509,10 +529,12 @@ come from records GateReeve already keeps:
   Its `startedAt` and `completedAt` give the duration, and its JSON output
   (`verdict`, `groups`, `counts`) gives the outcome and the new smells.
   `gatereeve status` shows the code-health outcome at acceptance. To list every
-  receipt of a feature's run, from its checkout:
+  receipt of a feature's run, from its checkout. The run store is outside the
+  checkout (see [Where run data lives](#where-run-data-lives)); `gatereeve status`
+  names it, whether it has moved yet or not:
 
   ```bash
-  store=docs/issues/<feature>/.gatereeve-current/objects
+  store="$(gatereeve status --json | jq -r '.data.runStore.directory')/objects"
   for result in $(gatereeve read events --json | jq -r '.data.data.events[] | select(.type=="JOB_FINISHED") | .payload.results[].hash'); do
     runner=$(gatereeve read result "$result" --json | jq -r '.data.data.result | select(.gate=="verification") | .runner.hash // empty')
     [ -n "$runner" ] && jq -c '.receipts[] | select(.purpose=="code-health") | {outcome, startedAt, completedAt, output: .stdout.hash}' "$store/${runner#sha256:}"

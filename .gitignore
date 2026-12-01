@@ -16,3 +16,5 @@ dist/
 # Run folders are never committed: only their .gitignore is (issue #147).
 **/.gatereeve-current/*
 !**/.gatereeve-current/.gitignore
+# A detached old run store during a cross-device move to the run-store root (issue #173).
+**/.gatereeve-moving-*/
