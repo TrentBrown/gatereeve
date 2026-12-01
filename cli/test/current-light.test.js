@@ -48,7 +48,7 @@ async function fixture(t, { rigor = 'light' } = {}) {
   const context = { featureId: 'feature', featureHome: home, workspaceRoot: root, repositories: [{ alias: 'app', path: repo, featureBaseSha: head }] };
   const core = await CurrentCore.at(context);
   const request = (operation, input = {}, operationId) => core.execute({ operation, input, operationId });
-  await request('run.start', { runId: 'run-one', implementers: ['implementer-one'],
+  await request('run.start', { runId: 'run-one', implementers: ['implementer-one'], sliceDelivery: 'hosted',
     ...(rigor === 'light' ? { rigor: { value: 'light', authority: human, reason: 'Small slice' } } : {}) }, 'start-one');
   return { root, repo, home, head, context, core, request };
 }

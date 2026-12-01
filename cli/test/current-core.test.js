@@ -104,7 +104,7 @@ test('repeat operations return original passage; conflicting reuse and concurren
 test('interrupted startup reconciles durable run before activating it', async t => {
   const f = await fixture(t);
   await database(f.area,true,db=>db.prepare("DELETE FROM metadata WHERE key='active'").run());
-  await f.request('run.start', {runId:'run-one',implementers:['implementer-one'],optionalGates:[]}, 'start-one');
+  await f.request('run.start', {runId:'run-one',implementers:['implementer-one'],optionalGates:[],sliceDelivery:'hosted'}, 'start-one');
   assert.equal((await f.request('status')).runId,'run-one');
   assert.deepEqual((await f.core.store.events('run-one')).map(event=>event.type),['STARTED']);
 });
