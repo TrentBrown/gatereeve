@@ -11,6 +11,7 @@ import { git } from '../../plugin-src/shared/resources/protocol/current/evidence
 import { verificationProvenance } from '../../plugin-src/shared/resources/protocol/current/execution.js';
 import { waitForHostedChecks } from '../../plugin-src/shared/resources/protocol/current/actions.js';
 import { sha256Digest } from '../../plugin-src/shared/resources/protocol/agent-workflow.js';
+import { CODE_HEALTH_OPT_OUT } from './helpers/lightweight-fixture.js';
 
 const test = isolatedTests(import.meta.url);
 const human = { kind: 'human-confirmed', instruction: 'Light for this one; the brief looks right.', context: 'test user conversation' };
@@ -49,7 +50,7 @@ async function fixture(t, { rigor = 'light' } = {}) {
   const core = await CurrentCore.at(context);
   const request = (operation, input = {}, operationId) => core.execute({ operation, input, operationId });
   await request('run.start', { runId: 'run-one', implementers: ['implementer-one'],
-    ...(rigor === 'light' ? { rigor: { value: 'light', authority: human, reason: 'Small slice' } } : {}) }, 'start-one');
+    ...(rigor === 'light' ? { rigor: { value: 'light', authority: human, reason: 'Small slice' } } : {}), codeHealth: CODE_HEALTH_OPT_OUT }, 'start-one');
   return { root, repo, home, head, context, core, request };
 }
 async function authorizeBrief(f, operationId = 'authorize-brief') {

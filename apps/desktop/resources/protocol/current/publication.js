@@ -6,6 +6,7 @@ import { boundaryReviews } from './boundary-review.js';
 import { currentAdjudication } from './autonomous.js';
 import { finalHandoff, requireFinalHandoff } from './final-handoff.js';
 import { agentDecisions } from './goal.js';
+import { codeHealthStatus } from './code-health.js';
 import { currentDependencyScan, dependencyScanLines, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
 import { followUpRecords, followUpSummary, followUpLines, redactedRecords } from './follow-ups.js';
 
@@ -136,6 +137,13 @@ export function withDecisions(section, decisions) {
   for (const entry of decisions) lines.push(`- \`${inline(entry.file)}\` ${inline(entry.heading)}`);
   return section.replace(SUMMARY_END, () => `${lines.join('\n')}\n${SUMMARY_END}`);
 }
+// Spec AC4: an opted-out run says so where the human reviews the PR.
+export function withCodeHealth(section, status) {
+  if (!status?.policy || status.required) return section;
+  const by = status.optOut?.authority?.instruction ? ` — human instruction: "${inline(status.optOut.authority.instruction)}"` : '';
+  const line = `\n- **Code health:** opted out for this run by a human decision (${status.optOut?.at ?? 'unknown'})${by}; the code-health check was not required.`;
+  return section.replace(SUMMARY_END, () => `${line}\n${SUMMARY_END}`);
+}
 // The dependency-scan result for the published head (spec AC7): outcome,
 // applicability or declaration, scan time and reuse, tests consumed, introduced
 // findings with branch suppressions, pre-existing findings and unsupported
@@ -180,8 +188,8 @@ async function reviewTarget(core, input) {
   const found = await followUpRecords(core);
   const followUps = followUpSummary({ ...found, records: await redactedRecords(core, state, found.records, input.repository) });
   return { state, candidate, pin, repository, ownerRepo, review, number: input.number, dependencyScan,
-    section: withFollowUps(withDependencyScan(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), dependencyScan,
-      (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE)), followUps) };
+    section: withFollowUps(withDependencyScan(withCodeHealth(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), codeHealthStatus(state)),
+      dependencyScan, (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE)), followUps) };
 }
 async function readPullRequest(core, path, ownerRepo, number) {
   const run = core.runtime.gh ?? gh;

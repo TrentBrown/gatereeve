@@ -5,6 +5,7 @@ import { contentIdentity, checkCandidate } from './evidence.js';
 import { findingObligations, retainedReviewScope } from './review-findings.js';
 import { boundaryScope, scheduledRound, currentRevision, assertRoundOpen, scheduledBlocking, roundHandBack, roundDecision, NARROW_FROM, ROUND_POLICY } from './round-policy.js';
 import { isGoal } from './delegation.js';
+import { codeHealthRequired, codeHealthWaiver, consumedCodeHealth } from './code-health.js';
 import { checkClaims, scopeSweepRecords, sweptClassRegression } from './sweep-records.js';
 
 // The schedule for the current revision of its scope (spec AC6). Regressions
@@ -142,6 +143,15 @@ export async function selectReviewers(core, input, operation) {
   return core.append(state, 'REVIEWERS_SELECTED', { selection }, operation);
 }
 
+// Spec AC3: under code-health/1 a round qualifies only with a PASS code-health
+// receipt in its consumed Verification, or a scoped waiver. Returns the reason
+// the round does not qualify, or null.
+async function codeHealthQualification(core, state, candidate, inputs) {
+  if (!codeHealthRequired(state)) return null;
+  const health = await consumedCodeHealth(core.store, inputs.consumed, candidate.repositories.map(repo => repo.alias));
+  return health.outcome !== 'PASS' && !await codeHealthWaiver(core, state, candidate, health.outcome) ? health.summary : null;
+}
+
 // Each perspective is an ordinary independently qualified result. A pair is
 // derived from both perspectives, never from an implementer-authored PASS.
 export async function boundaryReviews(core, state, candidate, memo = new Map(), { allowIncomplete = false } = {}) {
@@ -194,6 +204,7 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
           && !obligations.unreconciledFindings.length && result.coverage?.complete === true && !result.coverage.limitations?.length
           && (!result.mandateAssessment || result.mandateAssessment.outcome === 'PASS') ? 'PASS' : result.outcome;
         if (result.outcome !== 'UNAVAILABLE' && !await consumedReceipts(core, inputs)) qualification ??= 'The consumed Verification has no runner receipt on the candidate tree';
+        if (result.outcome !== 'UNAVAILABLE') qualification ??= await codeHealthQualification(core, state, candidate, inputs);
         if (schedule.handBack) qualification ??= schedule.handBack;
         const changes = result.mode === 'delta' ? changedPaths(await core.store.json(result.priorCandidate), candidate) : null;
         const incompleteDelta = Boolean(changes && (!changes.every(path => result.coverage.paths.includes(path)) || !result.coverage.interactions.length));

@@ -32,6 +32,7 @@ import { sha256Digest, validateAgentWorkflowStageResult, AGENT_WORKFLOW_PROTOCOL
 import { validateJsonSchema } from '../json-schema.js';
 import { executeDependencyScan, DEPENDENCY_SCAN_CONFIGURATION, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
 import { ContractError, ProtocolError } from '../errors.js';
+import { CODE_HEALTH, codeHealthCheck, codeHealthSettled } from './code-health.js';
 
 const OUTCOMES = ['PASS', 'FAIL', 'UNAVAILABLE'];
 // Severity (spec AC3, D8). Findings retained from earlier contracts have none
@@ -551,6 +552,20 @@ export async function runCheckProcess(check, configuration, cwd, environment, { 
       stderr: `${result.stderr ?? ''}${finalizationDiagnostic ? `\n${finalizationDiagnostic}` : ''}` };
   }
 }
+// The check as it runs, its repository and its candidate pin. A code-health
+// check runs the wrapper the core builds (spec AC3); the agent's command and
+// arguments for it are ignored.
+function resolveCheck(core, state, candidate, declared) {
+  const repository = core.context.repositories.find(item => item.alias === declared.repository);
+  requireThat(repository && candidate.repositories.some(item => item.alias === declared.repository), 'Check repository is not in review scope');
+  const check = declared.purpose === CODE_HEALTH
+    ? codeHealthCheck(declared, candidate.repositories.find(item => item.alias === declared.repository), state)
+    : declared;
+  requireThat(repository && candidate.repositories.some(item => item.alias === check.repository), 'Check repository is not in review scope');
+  text(check.command, 'Check executable'); text(check.purpose, 'Check coverage purpose');
+  requireThat(Array.isArray(check.args) && check.args.every(value => typeof value === 'string'), 'Check arguments must be strings');
+  return { repository, check, pin: candidate.repositories.find(item => item.alias === check.repository) };
+}
 async function commands(core, state, candidate, configuration, completion, environment, executionInput) {
   // A final ci Verification may carry no local checks (spec AC9); it then has no
   // receipt on the candidate tree and cannot be a review round's evidence.
@@ -558,12 +573,8 @@ async function commands(core, state, candidate, configuration, completion, envir
   const replaced = configuration.checks.map(checkReplacements); // Validate every declaration before running any check.
   const receipts = [];
   try {
-    for (const [index, check] of configuration.checks.entries()) {
-      const repository = core.context.repositories.find(item => item.alias === check.repository);
-      requireThat(repository && candidate.repositories.some(item => item.alias === check.repository), 'Check repository is not in review scope');
-      text(check.command, 'Check executable'); text(check.purpose, 'Check coverage purpose');
-      requireThat(Array.isArray(check.args) && check.args.every(value => typeof value === 'string'), 'Check arguments must be strings');
-      const pin = candidate.repositories.find(item => item.alias === check.repository);
+    for (const [index, declared] of configuration.checks.entries()) {
+      const { repository, check, pin } = resolveCheck(core, state, candidate, declared);
       const expectedHead = completion ? state.integrations[check.repository]?.integrationSha : pin.head;
       requireThat(expectedHead && (await git(repository.path, ['rev-parse', 'HEAD'], { gitExecutable: repository.gitExecutable })).trim() === expectedHead, 'Runner checkout does not match its evaluated source');
       await assertClean(repository, core.store);
@@ -590,8 +601,11 @@ async function commands(core, state, candidate, configuration, completion, envir
     error.artifacts = [...(error.artifacts ?? []), error.runner, ...receipts.flatMap(item => [item.stdout, item.stderr])];
     throw error;
   }
-  return { receipts, outcome: receipts.some(item => item.outcome === 'UNAVAILABLE') ? 'UNAVAILABLE'
-    : receipts.every(item => item.outcome === 'PASS') ? 'PASS' : 'FAIL' };
+  // The code-health receipt is judged by its own gate, so a code-health FAIL
+  // (exit 1) or UNAVAILABLE (exit 2) leaves the tests' Verification outcome intact.
+  const counted = receipts.filter(item => item.purpose !== CODE_HEALTH);
+  return { receipts, outcome: counted.some(item => item.outcome === 'UNAVAILABLE') ? 'UNAVAILABLE'
+    : counted.every(item => item.outcome === 'PASS') ? 'PASS' : 'FAIL' };
 }
 function findingPathResolver(candidate, gateId) {
   const paths = new Set(candidate.repositories.flatMap(repo => [...repo.files, ...repo.baseFiles, ...repo.targetFiles].map(file => `${repo.alias}/${file.path}`)));
@@ -1191,6 +1205,9 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   const sweepRecords = await packetSweepRecords(core, state, roundPolicy, claims, history);
   const value = { contract: CONTRACT, gates: input.gates, candidate: state.candidate, configuration, consumed, support, mandate, ...agentDecisionInput,
     ...(roundPolicy ? { roundPolicy } : {}), reviewContractVersion: REVIEW_CONTRACT_VERSION,
+    // A code-health check's command depends on the recorded approvals, so a new
+    // approval is a new execution, never a reuse of the earlier receipt.
+    ...((configuration.checks ?? []).some(check => check?.purpose === CODE_HEALTH) ? { codeHealthApprovals: [...(state.codeHealth?.approvals ?? [])] } : {}),
     reviewRound: reviewBaseline?.round ?? null,
     environment: await executionEnvironment(core.context, candidate, configuration, role === 'runner', runnerEnvironment, { retainDiagnostics: true }),
     pattern: input.gates.includes('pattern') ? await patternInputs(core.store, core.context, candidate, core.runtime.pythonGuardOptions) : null,
@@ -1226,6 +1243,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
         || identity(previous.droppedClaims ?? []) !== identity(value.droppedClaims ?? [])
         || identity(previous.sweepRecords ?? null) !== identity(value.sweepRecords ?? null)
         || identity(previous.agentDecisions ?? null) !== identity(value.agentDecisions ?? null)
+        || identity(previous.codeHealthApprovals ?? null) !== identity(value.codeHealthApprovals ?? null)
         // A changed incorporated document is a changed review input (issue #142).
         || identity(previous.incorporated ?? null) !== identity(value.incorporated ?? null)
         || identity(previous.requestedHistory ?? []) !== identity(value.requestedHistory) || identity(previous.historyGaps ?? []) !== identity(missingHistory)) { await record({category:'reuse',startedAt:Date.now(),durationMs:0,outcome:'REJECTED',reason:'inputs-changed'}); continue; }
@@ -1243,6 +1261,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
           ciQualified.add(result.gate);
         }
         const applicable = await core.currentResult(ref, candidate, state, new Set(), applicabilityMemo);
+        if (applicable.outcome === 'PASS' && !await codeHealthSettled(core.store, result)) { await record({category:'reuse',startedAt:Date.now(),durationMs:0,outcome:'REJECTED',reason:'code-health-not-pass'}); continue; }
         if (applicable.outcome === 'PASS') reusable.set(result.gate, ref);
         else await record({category:'reuse',startedAt:Date.now(),durationMs:0,outcome:'REJECTED',reason:'latest-not-pass'});
       } catch { await record({category:'reuse',startedAt:Date.now(),durationMs:0,outcome:'REJECTED',reason:'proof-unavailable'}); }
