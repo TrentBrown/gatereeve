@@ -283,6 +283,7 @@
       "current/follow-ups.js",
       "current/git-source.js",
       "current/goal.js",
+      "current/local-slices.js",
       "current/observation.js",
       "current/pattern-inputs.js",
       "current/pre-tool-use.js",
