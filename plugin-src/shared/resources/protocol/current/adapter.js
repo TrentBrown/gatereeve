@@ -64,6 +64,7 @@ function snapshotActions(entry, cwd, resume) {
     action('apply-authorization', 'authorization.apply', 'Apply recorded standing permission after all required gates pass'),
     action('review-planning', 'planning.review', 'Request an independent planning review (design, spec or brief) for a delegated decision'),
     action('apply-delegation', 'delegation.apply', 'Under delegation, accept and authorize a fully passing SLICE PR into the integration branch'),
+    action('integrate-local-slice', 'slice.integrate', 'Record a qualified local slice checkpoint without a hosted PR'),
   ];
 }
 function tripwireSummary(data) {

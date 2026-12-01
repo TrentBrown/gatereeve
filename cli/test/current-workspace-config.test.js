@@ -77,7 +77,7 @@ function github(runtime) {
   };
   return host;
 }
-const start = (f, input = {}, operationId = 'start') => f.request('run.start', { runId: 'run-one', implementers: ['implementer-one'], ...input }, operationId);
+const start = (f, input = {}, operationId = 'start') => f.request('run.start', { runId: 'run-one', implementers: ['implementer-one'], sliceDelivery: 'hosted', ...input }, operationId);
 const lightStart = (f, input = {}, operationId) => start(f, { rigor: { value: 'light', authority: instruction('Light for this one.'), reason: 'Small change' }, ...input }, operationId);
 async function excludes(f) {
   const common = (await git(f.root, ['rev-parse', '--git-common-dir'])).trim();

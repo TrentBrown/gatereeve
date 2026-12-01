@@ -38,6 +38,15 @@ change the complete-feature evaluation range.
 
 ## Integration and release branches
 
+New runs default to recorded `sliceDelivery: local`. Local slices accumulate
+as accepted exact commit checkpoints on the feature or distinct integration
+branch, without hosted PRs. Set `sliceDelivery: hosted` at run start to retain
+the prior slice PR path; an existing run preserves its recorded mode. The
+local slice baseline is `featureBaseSha` for each repository and then its last
+accepted checkpoint; the release target remains separate. See
+`PROTOCOL.md`, Local slice checkpoints. The branch definitions below describe
+the hosted path and final feature delivery.
+
 - **Release branch** (`releaseBranch`): the branch the finished feature ships to,
   usually `main`. Defaults to the integration branch when omitted.
 - **Integration branch** (`integrationBranch`): where slices of this feature

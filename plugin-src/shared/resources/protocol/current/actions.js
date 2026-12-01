@@ -70,6 +70,7 @@ export async function prepareMerge(core, input) {
   await requireDeliveryConfiguration(core, core.context.repositories.find(item => item.alias === input?.repository));
   const runGit = configuredGit(core);
   const candidate = await checkCandidate(core.store, core.context, state.candidate);
+  requireThat(state.sliceDelivery !== 'local' || candidate.scope !== 'SLICE', 'Local SLICE delivery uses slice.integrate, not a hosted PR merge');
   const pin = candidate.repositories.find(item => item.alias === input.repository);
   const repository = core.context.repositories.find(item => item.alias === input.repository);
   requireThat(pin && repository && Number.isSafeInteger(input.number) && input.number > 0, 'Select a pinned repository and PR number');
@@ -240,6 +241,7 @@ export async function observeIntegration(core, input, operation, expectedState =
   const runGit = configuredGit(core);
   requireThat(state.candidate, 'Integration observation requires a pinned candidate');
   const candidate = await checkCandidate(core.store, core.context, state.candidate, { live: false });
+  requireThat(state.sliceDelivery !== 'local' || candidate.scope !== 'SLICE', 'Local SLICE delivery uses slice.integrate, not hosted integration observation');
   const repository = core.context.repositories.find(item => item.alias === input.repository);
   const pin = candidate.repositories.find(item => item.alias === input.repository);
   requireThat(repository && pin, 'Integration repository is outside the candidate');

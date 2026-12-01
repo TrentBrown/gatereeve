@@ -42,7 +42,7 @@ async function fixture(t, { nested = true, optionalGates = [] } = {}) {
   // a write (issue #173).
   const holder = { core: await CurrentCore.at(context) };
   const request = (operation, input = {}, operationId) => holder.core.execute({ operation, input, operationId });
-  await request('run.start', { runId: 'run-one', implementers: ['implementer-one'], optionalGates }, 'start-one');
+  await request('run.start', { runId: 'run-one', implementers: ['implementer-one'], optionalGates, sliceDelivery: 'hosted' }, 'start-one');
   return { root, repo, home, head, context, request,
     get core() { return holder.core; }, set core(value) { holder.core = value; }, get area() { return holder.core.store.area; },
     async reopen() { holder.core = await CurrentCore.at(context); return holder.core; } };

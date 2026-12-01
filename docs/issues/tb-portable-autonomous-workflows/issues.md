@@ -1,0 +1,118 @@
+# Issues - tb-portable-autonomous-workflows
+
+**Feature:** `tb-portable-autonomous-workflows`
+**Spec:** [`spec.md`](spec.md)
+**Plan:** [`plan.md`](plan.md)
+**Created:** 2026-12-01
+
+Operational task breakdown. Status is open; no implementation authorization or external work has been performed. Stage A I-1–I-4 precede Stage B I-5–I-10. The final rubric remains feature-wide.
+
+## I-1 - Persist local/hosted delivery policy
+
+- **Status:** in-review
+- **Estimate:** unknown
+- **Plan steps:** P1
+- **Rubric criteria:** R1
+- **Depends on:** none
+- **PR:** -
+
+New/current/legacy run policy, explicit hosted opt-out and final FEATURE CI compatibility; tests and status.
+
+## I-2 - Qualify and integrate exact local slice checkpoints
+
+- **Status:** in-review
+- **Estimate:** unknown
+- **Plan steps:** P2
+- **Rubric criteria:** R2, R3
+- **Depends on:** I-1
+- **PR:** -
+
+Scope-aware local verification and paired review, exact accepted baseline/receipt, stale proof and authority denial, replay-safe integration.
+
+## I-3 - Expose checkpoint identities, tags and permitted backup
+
+- **Status:** in-review
+- **Estimate:** unknown
+- **Plan steps:** P3
+- **Rubric criteria:** R3, R4
+- **Depends on:** I-2
+- **PR:** -
+
+CLI/report identifier, exact-SHA annotated tags and authorized backup, truthful failure/retry and hosted path regression; update guidance.
+
+## I-4 - Qualify Stage A independently in T3 Code
+
+- **Status:** in-progress
+- **Estimate:** unknown
+- **Plan steps:** P4
+- **Rubric criteria:** R1, R2, R3, R4, R16
+- **Depends on:** I-1, I-2, I-3
+- **PR:** -
+
+Actual controlled multi-slice evidence and hosted compatibility, packaged regression suite, acceptance report; separately authorized Stage A review/delivery before Stage B reliance.
+
+## I-5 - Resolve Warren integration feasibility and delivery seams
+
+- **Status:** open
+- **Estimate:** unknown
+- **Plan steps:** P5
+- **Rubric criteria:** R6, R7, R10, R12, R15
+- **Depends on:** I-4
+- **PR:** -
+
+Read-only investigation plus authorized controlled prerequisites: pinned source, runtime, providers and isolation, persistence, host exact-head delivery, minimal extension needs; record concrete blockers.
+
+## I-6 - Prepare GitHub issues with existing supervised workflow
+
+- **Status:** open
+- **Estimate:** unknown
+- **Plan steps:** P6
+- **Rubric criteria:** R5, R6, R15
+- **Depends on:** I-5
+- **PR:** -
+
+CLI and tracker seam, pinned issue/artifact/approval provenance, optional plan/issues, exact prepared commit, no dispatch.
+
+## I-7 - Admit explicit Warren dispatch and bootstrap governed run
+
+- **Status:** open
+- **Estimate:** unknown
+- **Plan steps:** P7
+- **Rubric criteria:** R6, R7, R8, R9, R15
+- **Depends on:** I-5, I-6
+- **PR:** -
+
+Fixed grant binding, preflight, version pin and required providers, stable context, duplicate/replay-safe logical dispatch, Goal-mode authority.
+
+## I-8 - Preserve authoritative state and lifecycle recovery
+
+- **Status:** open
+- **Estimate:** unknown
+- **Plan steps:** P8
+- **Rubric criteria:** R10, R11, R14, R15
+- **Depends on:** I-7
+- **PR:** -
+
+Workflow-scoped persistence, source retention, single writer, correlated events, cancellation latch and resume/recovery.
+
+## I-9 - Reconcile exact-host delivery and final CI continuation
+
+- **Status:** open
+- **Estimate:** unknown
+- **Plan steps:** P9
+- **Rubric criteria:** R8, R9, R11, R12, R13, R14, R15
+- **Depends on:** I-7, I-8
+- **PR:** -
+
+Host push/PR, exact-head CI, scoped issue follow-ups, same-PR continuation, immutable mandate, parked/cancelled/ready state and guarded publication.
+
+## I-10 - Demonstrate staged pilot and final qualification
+
+- **Status:** open
+- **Estimate:** unknown
+- **Plan steps:** P10
+- **Rubric criteria:** R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16
+- **Depends on:** I-4, I-5, I-6, I-7, I-8, I-9
+- **PR:** -
+
+Package and regression validation; after requisite authorization, real protected repository happy path, CI-failure continuation, retained state across reap/restart and cancellation; whole-feature acceptance packet.

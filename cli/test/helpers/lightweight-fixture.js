@@ -21,7 +21,7 @@ export async function writeFullDocuments(home) {
 }
 
 export async function fixture(t, { rigor = 'light', integration = 'feature-int', release = 'main', protection = { [release]: true },
-  autonomy = undefined, authorize = true, files = {} } = {}) {
+  autonomy = undefined, authorize = true, files = {}, sliceDelivery = 'hosted' } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gatereeve-s5-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const repo = join(root, 'app'), home = join(root, 'docs/issues/feature');
@@ -48,7 +48,7 @@ export async function fixture(t, { rigor = 'light', integration = 'feature-int',
   const request = (operation, input = {}, operationId) => core.execute({ operation, input, operationId });
   const f = { root, repo, home, base, context, core, request, rigor, integration, release, criteria: rigor === 'light' ? ['brief'] : ['R1'] };
   f.gh = github(f, protection);
-  await request('run.start', { runId: 'run-one', implementers: ['implementer-one'],
+  await request('run.start', { runId: 'run-one', implementers: ['implementer-one'], ...(sliceDelivery ? { sliceDelivery } : {}),
     ...(rigor === 'light' ? { rigor: { value: 'light', authority: { ...human, instruction: 'Light for this one.' }, reason: 'Small change' } } : {}),
     ...(autonomy ? { autonomy } : {}) }, 'start');
   if (authorize && rigor === 'light') await authorizeBrief(f);

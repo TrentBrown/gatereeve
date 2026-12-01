@@ -17,7 +17,7 @@ export async function establishCurrentRun(core, { refresh = false } = {}) {
     await writeFile(join(home, 'tracker.md'), '# Tracker\n## Rubric Status\n| R1 | AC1 | NOT YET | pending |\n## Review Log\n');
     // candidate.prepare requires the decisions log (spec AC13); keep a caller's own.
     await writeFile(join(home, 'decisions.md'), '# Decisions\nNo changes.\n', { flag: 'wx' }).catch(error => { if (error.code !== 'EEXIST') throw error; });
-    await request('run.start', { runId: 'desktop-established', implementers: ['fixture-implementer'] }, 'start');
+    await request('run.start', { runId: 'desktop-established', implementers: ['fixture-implementer'], sliceDelivery: 'hosted' }, 'start');
     const design = await core.store.capture('design.md');
     await request('human.decide', { kind: 'approve-design', subject: design.hash, authority, reason: 'Fixture', consequences: 'Validate fixture' }, 'design');
   }

@@ -24,14 +24,24 @@ receipts on the candidate tree for the focused tests of every changed area and
 every affected suite. Follow the round policy (PROTOCOL.md): from round 4 only
 high findings and medium regressions of the previous fix block, and at round 6
 stop for the human (continue, amend, waive or split; a goal run records
-`goal.park`). After the pair converges, push once, open or update the PR, and
+`goal.park`). For a `SLICE` under recorded `sliceDelivery: local` (the default
+for new runs), independently assess local verification and then record the
+exact accepted checkpoint with `slice.integrate`. Do not create an intermediate
+PR or assert hosted CI. Use `slice.read` for the retained receipt; optionally
+`slice.tag` or `slice.backup` with the applicable authority. Proceed to the next
+slice from the accepted checkpoint; the hosted-only publication and merge steps
+below do not apply. A hosted slice or final FEATURE retains
+hosted delivery: after the pair qualifies, push once, open or update the PR, and
 record the hosted CI run as a `ci` Verification for the exact head; the
 runner-role CI check qualifies the converged reviews without a re-review. If
 hosted CI fails, fix locally, run one paired delta round on the fix, then rerun
 CI. Pushing before convergence draws a warning, not a denial.
 Pattern review is optional. Request its gate explicitly when active rules need a
 dedicated assessment. Validate packet reference closure. `milestone.check/pass` acceptance enforces required proof or
-scoped exceptions. In both rigors, run `review.publish` for the PR so its
+scoped exceptions. The local SLICE checkpoint needs qualifying mandatory proof
+and candidate-specific human acceptance or applicable recorded unattended
+authority; it is not a hosted merge. For hosted delivery in both rigors, run
+`review.publish` for the PR so its
 description carries the current independent review summary for the candidate
 head before presenting it. Once acceptance evidence qualifies, the operation
 returns the pinned local HTML explainer and any configured Mutineer advisory.

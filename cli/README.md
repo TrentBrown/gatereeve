@@ -71,11 +71,16 @@ to use a different private cache; an existing unowned directory is never adopted
 ```bash
 gatereeve status --json
 gatereeve run start --implementer <context>
+gatereeve run start --implementer <context> --slice-delivery hosted
 gatereeve run resume-current --implementer <context> --planning approvals.json
 gatereeve workspace configure
 gatereeve validate-spec
 gatereeve candidate --pin app=<base-sha>..<head-sha> --criterion R1 --scope SLICE
 gatereeve ready
+gatereeve slice integrate --candidate <hash>
+gatereeve slice show --checkpoint <hash>
+gatereeve slice tag --checkpoint <hash> --source-repository <alias>
+gatereeve slice backup <authority.json>
 gatereeve evaluate verification --configuration verification.json
 gatereeve evaluate code spec --provider claude-code --model opus
 gatereeve evaluate judge --provider claude-code --model opus

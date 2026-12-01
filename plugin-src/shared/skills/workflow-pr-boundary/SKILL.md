@@ -1,6 +1,6 @@
 ---
 name: workflow-pr-boundary
-description: "Run the software workflow review boundary process. Use when a code slice is ready for a PR, a closed PR review, or a draft PR update; when reconciling issues.md and tracker.md; when running scoped verification; or when moving issues to in-review."
+description: "Run the software workflow review boundary process. Use when a local slice checkpoint or hosted PR is ready for review, a closed PR review, or a draft PR update; when reconciling issues.md and tracker.md; when running scoped verification; or when moving issues to in-review."
 ---
 
 # Pr Boundary

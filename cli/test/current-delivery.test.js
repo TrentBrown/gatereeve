@@ -17,7 +17,7 @@ async function ready(t) {
   for (const name of ['scratchpad.md', 'decisions.md', 'tracker.md']) await writeFile(join(f.home, name), '# No material scope changes\n');
   await mkdir(join(f.root, '.pattern-review')); await writeFile(join(f.root, '.pattern-review/rules.yaml'), '[]\n');
   const authority = { kind: 'human-confirmed', instruction: 'Fixture only', context: 'Isolated regression' };
-  await f.request('run.start', { runId: 'delivery-test', implementers: ['test-implementer'] });
+  await f.request('run.start', { runId: 'delivery-test', implementers: ['test-implementer'], sliceDelivery: 'hosted' });
   const design = await f.core.store.capture('design.md');
   await f.request('human.decide', { kind: 'approve-design', subject: design.hash, authority, reason: 'Fixture', consequences: 'Plan' });
   await f.request('spec.validate');

@@ -26,7 +26,7 @@ async function capture(f, run = 'source-run', head = null) {
 async function authorizeSource(f) {
   const execute = (operation, input, operationId) => f.core.execute({ operation, input, operationId });
   const authority = { kind: 'human-confirmed', instruction: 'Approve synthetic fixture', context: 'Disposable source test' };
-  await execute('run.start', { runId: 'source-fixture', implementers: ['fixture'] }, 'start');
+  await execute('run.start', { runId: 'source-fixture', implementers: ['fixture'], sliceDelivery: 'hosted' }, 'start');
   await execute('human.decide', { kind: 'approve-design', subject: (await f.core.store.capture('design.md')).hash, authority, reason: 'Fixture', consequences: 'Validate' }, 'design');
   await execute('spec.validate', {}, 'spec');
   await execute('human.decide', { kind: 'authorize-implementation', subject: (await f.core.commitments()).subject, authority, reason: 'Fixture', consequences: 'Implement' }, 'implement');
@@ -209,7 +209,7 @@ test('sealed review cleanup preserves a live cwd and reconciles an exact retry',
 
 test('completion cleanup is durable, protects active jobs, and does not undo completion', async t => {
   const f = await currentFixture(t); const selected = await capture(f);
-  await f.core.execute({ operation: 'run.start', input: { runId: 'source-run', implementers: ['fixture'] }, operationId: 'start' });
+  await f.core.execute({ operation: 'run.start', input: { runId: 'source-run', implementers: ['fixture'], sliceDelivery: 'hosted' }, operationId: 'start' });
   const append = async (type, payload, id) => f.core.append((await f.core.state()).state, type, payload, { id, hash: (await import('../../plugin-src/shared/resources/protocol/current/contracts.js')).identity(payload) });
   await append('SOURCE_PREPARING', selected.sourceRetention, 'source-prepared');
   await append('JOB_STARTED', { jobId: 'job', gates: ['code'] }, 'job-start');

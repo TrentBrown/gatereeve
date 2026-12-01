@@ -34,6 +34,7 @@ import { isDelegated, isAutonomous, isGoal, hasRunAuthority, requireProtection, 
 import { sourcePreparation, ensurePins, releasePins } from './source-retention.js';
 import { cleanupViews, viewStatus } from './source-views.js';
 import { prepareWorkspace, workspaceInstruction, WORKSPACE_PREPARED } from './workspace.js';
+import { sliceDeliveryPolicy, isLocalSlice, localSlicePins, integrateLocalSlice, readLocalSlice, tagLocalSlice, backupLocalSlice } from './local-slices.js';
 
 const LIVE_PROOFS = Symbol('qualified live proof inputs');
 const RETAINED_CLOSURE = Symbol('retained bytes verified in this observation');
@@ -96,6 +97,8 @@ export function project(events) {
     sourcePreparations: [], sourcePreparationStatus: {}, sourceCleanup: null, ready: false, paused: false, eventCount: events.length,
     externalBlockers: [], externalBlocker: null, park: null, goalReady: null, interviewPin: null, tripwires: null, tripwireHistory: [], planningReviews: [], handBack: null, delegationBlocked: null,
     reviewerSelection: null, reviewRounds: [], boundaryReviewHistory: [], adjudications: [], reviewScopes: {}, reviewScopeHistory: [],
+    // Runs predating the selector retain the hosted policy, including on resume.
+    sliceDelivery: sliceDeliveryPolicy(first.sliceDelivery === undefined ? 'hosted' : first.sliceDelivery), localSlices: [], localSliceReferences: [],
     // Workspace configuration observed or written at run start (spec AC6), or later by workspace.configure.
     workspace: first.workspace ? { ...first.workspace, at: events[0].recordedAt, event: events[0].hash } : null };
   state.dials = Object.fromEntries(Object.keys(DIALS).map(dial => [dial,
@@ -168,6 +171,11 @@ export function project(events) {
         break;
       case 'INTEGRATED': state.integrated = value; state.integrations[value.repository] = value; state.externalBlocker = null; state.phase = 'INTEGRATED';
         closeScope(state, 'slice', 'integrated', event.hash); break; // The next slice PR is a new review scope.
+      case 'LOCAL_SLICE_INTEGRATED':
+        state.localSlices.push({ ...value, event: event.hash, at: event.recordedAt });
+        state.phase = 'INTEGRATED'; state.externalBlocker = null;
+        closeScope(state, 'slice', 'integrated', event.hash); break;
+      case 'LOCAL_SLICE_REFERENCE': state.localSliceReferences.push({ ...value, event: event.hash, at: event.recordedAt }); break;
       // A hosting rule refused an authorized merge. Reported, never a gate failure.
       case 'MERGE_BLOCKED': { const blocked = { ...value, at: event.recordedAt, event: event.hash }; state.externalBlockers.push(blocked); state.externalBlocker = blocked;
         // Fail closed: a blocker under delegation ends that delegation's authority
@@ -235,7 +243,7 @@ export function validateStart(input) {
   requireThat(Array.isArray(optionalGates) && optionalGates.every(id => gate(id).optional), 'Only optional gates may be selected');
   const dials = Object.fromEntries(Object.keys(DIALS).map(dial => [dial, startDial(dial, input[dial])]));
   workspaceInstruction(input.workspace);
-  return { optionalGates, dials };
+  return { optionalGates, dials, sliceDelivery: sliceDeliveryPolicy(input.sliceDelivery === undefined ? 'local' : input.sliceDelivery) };
 }
 export class CurrentCore {
   constructor(context, store, runtime = {}) {
@@ -267,7 +275,8 @@ export class CurrentCore {
     return { state, events };
   }
   async start(input, operation, replacement = null, { workspace = false, workspaceOperation = 'run.start' } = {}) {
-    const { optionalGates, dials } = validateStart(input);
+    const { optionalGates, dials, sliceDelivery } = validateStart(input);
+    if (replacement) requireThat(input.sliceDelivery === undefined || sliceDelivery === 'hosted', 'Retained activation must preserve hosted slice delivery');
     identifier(input.runId, 'run');
     const active = replacement ? null : await this.store.active();
     requireThat(!active || active.runId === input.runId, 'A current run already exists; resume that run');
@@ -283,7 +292,7 @@ export class CurrentCore {
       const recorded = prepared?.record ? await this.retainWorkspace(prepared) : null;
       // No legacy files are read or overwritten. STARTED is durable before activation.
       await this.store.append(input.runId, 0, 'STARTED', { featureId: this.context.featureId,
-        implementers: [...new Set(input.implementers)], optionalGates: [...new Set(optionalGates)], dials, followUps: 1,
+        implementers: [...new Set(input.implementers)], optionalGates: [...new Set(optionalGates)], dials, followUps: 1, sliceDelivery: replacement ? 'hosted' : sliceDelivery,
         // Gates this run is held to; a run started before a gate existed lacks it (legacy).
         introducedGates: GATES.filter(item => item.introduced).map(item => item.id), ...(replacement ? { priorActive: await this.store.put(replacement.bytes) } : {}),
         ...(recorded ? { workspace: recorded } : {}) }, operation);
@@ -341,6 +350,8 @@ export class CurrentCore {
       const { state } = await this.state();
       requireThat(!input.runId || input.runId === state.runId, 'Another current run is already active');
       requireThat(identity(input.implementers) === identity(state.implementers), 'Resume must preserve the implementing contexts');
+      requireThat(input.sliceDelivery === undefined || sliceDeliveryPolicy(input.sliceDelivery) === state.sliceDelivery,
+        'Resume must preserve the recorded slice delivery policy');
       // Dial choices apply only when resumption starts a run. Never drop a
       // differing choice silently on an already active run.
       for (const dial of Object.keys(DIALS)) {
@@ -638,6 +649,7 @@ export class CurrentCore {
     const { state } = await this.state();
     requireThat((await this.check('implementation')).allowed && state.phase !== 'COMPLETE', 'Current implementation authority is required');
     const current = await this.commitments({ state });
+    if (isLocalSlice(state, input)) await localSlicePins(this, state, input);
     // Spec AC13 (D33): the paired review reads these lifecycle documents; a
     // missing one fails here by name, not later as an unavailable review.
     if (!lightRun(state)) {
@@ -656,7 +668,7 @@ export class CurrentCore {
     else preparedState = (await this.append(state, 'SOURCE_PREPARING', preparation, { id: pendingId, hash: identity(preparation) })).state;
     try {
       await ensurePins(this.context, preparation);
-      const candidate = await sourceCandidate(this.store, this.context, input, { event: authorization.event, subject: authorization.subject, documents: authorization.documents }, preparation, { light: lightRun(state) });
+      const candidate = await sourceCandidate(this.store, this.context, input, { event: authorization.event, subject: authorization.subject, documents: authorization.documents }, preparation, { light: lightRun(state), sliceDelivery: state.sliceDelivery });
       // A light candidate is classified before it is published (spec AC4); an
       // invalid tripwire configuration fails the preparation, never passes it.
       const tripwires = lightRun(state) ? await evaluateTripwires(this.context, candidate.value) : null;
@@ -1067,7 +1079,7 @@ export class CurrentCore {
     const state = proposedState ?? (await this.state()).state;
     if (state.phase === 'COMPLETE' && name === 'completion') {
       const missing = [];
-      try { await this.store.closure([state.candidate, state.decisions, state.results, state.integrations, state.validationFailures]); }
+      try { await this.store.closure([state.candidate, state.decisions, state.results, state.integrations, state.localSlices, state.validationFailures]); }
       catch (error) { missing.push(`Recorded completion evidence unavailable: ${error.message}`); }
       return { name, runId: state.runId, eventCount: state.eventCount, allowed: !missing.length, historical: true, missing, sourceCleanup: state.sourceCleanup };
     }
@@ -1092,6 +1104,7 @@ export class CurrentCore {
       }
     } catch (error) { missing.push(error.message); }
     try { await this.store.closure(state.decisions); } catch (error) { missing.push(`Retained decision closure: ${error.message}`); }
+    try { await this.store.closure(state.localSlices); } catch (error) { missing.push(`Retained local checkpoint closure: ${error.message}`); }
     const liveInputs = { commitments: current ? identity(current.docs) : null };
     admissions.set(liveInputs, admission);
     if (name === 'implementation') {
@@ -1105,6 +1118,7 @@ export class CurrentCore {
       requireThat(candidate.authorization.subject === current?.subject, 'Candidate commitments differ from current authorized requirements');
       requireThat(candidate.authorization.event === findDecision(state, 'authorize-implementation', current?.subject)?.event,
         'Candidate implementation authorization was superseded');
+      if (isLocalSlice(state, candidate) && name !== 'completion') await localSlicePins(this, state, candidate);
     } catch (error) { missing.push(error.message); }
     if (name !== 'completion' && !state.ready) missing.push('candidate readiness declaration');
     // Light runs: tripwires are evaluated again at acceptance (and every later
@@ -1216,7 +1230,7 @@ export class CurrentCore {
     // on the exact candidate head; local evidence alone never suffices there.
     const hostedCi = candidate?.repositories.some(repo => (repo.files ?? []).some(file => file.path.startsWith('.github/workflows/')));
     // Interview D35: hosted-CI repositories only; others keep the assessed alternative.
-    if (candidate && verified && currentContract && hostedCi) {
+    if (candidate && verified && currentContract && hostedCi && !isLocalSlice(state, candidate)) {
       if (!await isCiVerification(this, verified.result)) verificationMissing('verification: this repository has hosted CI (.github/workflows); acceptance needs a passing ci Verification on the exact candidate head; local evidence alone never satisfies acceptance (interview D35)');
       else {
         const runs = (await this.store.json((await this.store.json(verified.result)).runner)).validation.runs;
@@ -1226,7 +1240,10 @@ export class CurrentCore {
         }
       }
     }
+    if (isLocalSlice(state, candidate) && outcomes.some(item => item.required !== false && !allowedRunOutcome(state, item)))
+      missing.push('Local slice acceptance requires qualifying mandatory proof, not a waiver of missing or failing evidence');
     if (['merge', 'completion'].includes(name)) {
+      if (isLocalSlice(state, candidate) && name === 'merge') missing.push('Local SLICE uses the local checkpoint operation, not a hosted merge');
       const acceptances = await qualifyingDecisions(this, state, 'accept', state.candidate?.hash, candidate);
       if (!acceptances.length) missing.push('current human acceptance');
       if (acceptances.length && acceptances.every(item => item.standingGrant || item.delegation)
@@ -1461,7 +1478,7 @@ export class CurrentCore {
     if (['database.inspect','database.history'].includes(operation)) return this.executeObserved(request);
     const label = operation === 'human.decide' ? request.input?.kind
       : operation === 'milestone.pass' ? `milestone:${request.input?.name}` : operation;
-    const category = operation.startsWith('merge.') || operation.startsWith('integration.') || ['review.publish', 'delegation.apply'].includes(operation) ? 'delivery'
+    const category = operation.startsWith('merge.') || operation.startsWith('integration.') || operation.startsWith('slice.') || ['review.publish', 'delegation.apply'].includes(operation) ? 'delivery'
       : operation === 'planning.review' ? 'review'
       : operation === 'candidate.prepare' ? 'setup' : 'operation';
     const activeRun = (await this.store.active().catch(()=>null))?.runId ?? request.input?.runId;
@@ -1477,7 +1494,7 @@ export class CurrentCore {
   async executeObserved(request) {
     const input = request.input ?? {};
     const operation = { id: identifier(request.operationId ?? randomUUID(), 'operation'), hash: identity({ operation: request.operation, input }) };
-    const mutating = !['status', 'snapshot', 'database.inspect', 'database.history', 'milestone.check', 'coverage.status', 'followup.list'].includes(request.operation);
+    const mutating = !['status', 'snapshot', 'database.inspect', 'database.history', 'milestone.check', 'coverage.status', 'followup.list', 'slice.read'].includes(request.operation);
     if (mutating) { await this.assertContext(); await this.store.activationHead({ repair: true }); }
     if (request.operation === 'database.inspect') return this.store.inspect();
     if (request.operation === 'database.history') return this.store.history(input);
@@ -1508,6 +1525,10 @@ export class CurrentCore {
       case 'review.adjudicate': return adjudicateReview(this, input, operation);
       case 'spec.validate': return this.validateSpec(operation);
       case 'candidate.prepare': return this.prepare(input, operation);
+      case 'slice.integrate': return integrateLocalSlice(this, input, operation);
+      case 'slice.read': return readLocalSlice(this, input);
+      case 'slice.tag': return tagLocalSlice(this, input, operation);
+      case 'slice.backup': return backupLocalSlice(this, input, operation);
       case 'candidate.ready': return this.readiness(operation);
       case 'job.abandon': return this.abandonJob(input, operation);
       case 'decision.ask': {
@@ -1525,6 +1546,9 @@ export class CurrentCore {
       case 'milestone.pass': return this.pass(input.name, operation);
       case 'merge.prepare': return prepareMerge(this, input);
       case 'review.publish': {
+        const { state: publicationState } = await this.state();
+        if (publicationState.candidate && isLocalSlice(publicationState, await this.store.json(publicationState.candidate)))
+          throw new ContractError('Local SLICE delivery uses a retained local checkpoint, not PR publication');
         const published = await publishReview(this, input);
         const { state } = await this.state();
         const ready = readyRecord(state, { scope: published.scope }, published, published.observed ?? {}, isGoal(state) ? await agentDecisions(this.context.featureHome) : []);

@@ -41,10 +41,13 @@ remediation and delegation consistent with user/host instructions. Readiness doe
 not launch review. Explicit execution requests do. Review rounds follow the round
 policy (PROTOCOL.md): rounds 1-3 block non-low findings, rounds 4-5 only high
 findings and medium regressions of the previous fix, and round 6 hands back to the
-human (a goal run parks). Iterate rounds on local commits with local Verification,
-push once after the reviews converge, and record the hosted CI run as the final
-Verification; after a CI failure, run one paired delta round on the fix and rerun
-CI. Change approach when repeating a failure and respect human stop rules.
+human (a goal run parks). Iterate rounds on local commits with local Verification.
+New runs default to local slice delivery (`sliceDelivery: local`); for a local
+SLICE record an exact accepted checkpoint with `slice.integrate`, without a
+hosted CI requirement or intermediate PR. Hosted slices and final FEATURE
+candidates retain push once after the reviews qualify, then the exact-head
+hosted CI requirement; after a CI failure, run one paired delta round on the
+fix and rerun CI. Change approach when repeating a failure and respect human stop rules.
 Keep issues, tracker and decision notes useful without generating ceremony on
 each commit. Ordinary commits do not require milestone passage.
 
