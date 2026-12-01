@@ -529,10 +529,12 @@ come from records GateReeve already keeps:
   Its `startedAt` and `completedAt` give the duration, and its JSON output
   (`verdict`, `groups`, `counts`) gives the outcome and the new smells.
   `gatereeve status` shows the code-health outcome at acceptance. To list every
-  receipt of a feature's run, from its checkout:
+  receipt of a feature's run, from its checkout. The run store is outside the
+  checkout (see [Where run data lives](#where-run-data-lives)); `gatereeve status`
+  names it, whether it has moved yet or not:
 
   ```bash
-  store=docs/issues/<feature>/.gatereeve-current/objects
+  store="$(gatereeve status --json | jq -r '.data.runStore.directory')/objects"
   for result in $(gatereeve read events --json | jq -r '.data.data.events[] | select(.type=="JOB_FINISHED") | .payload.results[].hash'); do
     runner=$(gatereeve read result "$result" --json | jq -r '.data.data.result | select(.gate=="verification") | .runner.hash // empty')
     [ -n "$runner" ] && jq -c '.receipts[] | select(.purpose=="code-health") | {outcome, startedAt, completedAt, output: .stdout.hash}' "$store/${runner#sha256:}"
