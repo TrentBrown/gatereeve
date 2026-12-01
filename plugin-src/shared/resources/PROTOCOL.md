@@ -675,9 +675,11 @@ SIGKILL to the wrapper, the descendants recorded before the first signal and
 any they started since; the SIGKILL fires even if the wrapper has already
 closed, so a reviewer that ignores SIGTERM is still ended.
 
-Frozen requirements, source manifests, inputs, results and receipts live beneath
-canonical `docs/issues/<featureId>/.gatereeve-current/`. Git is optional for those
-records. Source itself remains in Git, protected by owner/run-specific refs under
+Frozen requirements, source manifests, inputs, results and receipts live in the
+feature's run store. That store is outside every checkout, under the per-user
+run-store root (issue #173, `RUN-STORES.md`). It is found from the workspace's
+repository key and the feature ID, never from a file in the worktree. Git is
+optional for those records. Source itself remains in Git, protected by owner/run-specific refs under
 `refs/gatereeve/`; source files are not copied into the retained evidence store.
 Candidate publication requires complete owned base/head/target pins and filtered
 manifests. Exact commits establish provenance; equivalent filtered content can
@@ -1090,8 +1092,8 @@ and count exactly as before.
 ### Review progress and retained activity
 
 While a reviewer runs, its standard output is appended as it arrives to
-`.gatereeve-current/progress/<job>.<provider>.jsonl` in the feature home (a
-planning review uses its operation ID as the job). The file starts with a
+`progress/<job>.<provider>.jsonl` in the run store (a planning review uses its
+operation ID as the job). The file starts with a
 `gatereeve.progress/1` header line naming the job, provider, model, stage and
 start time. It holds the provider's stdout unchanged, then an `exited` line
 when the provider process ends, and a trailer line with the final outcome. A
@@ -1140,10 +1142,30 @@ up to the limit is kept. A failed provider run's category is read from stderr
 and the stream's error and result events only, never from tool calls or the
 text the reviewer read.
 
-A run folder (`.gatereeve-current/`) is never committed. The `.gitignore` that
-`run.start` and `run.resume-current` write ignores everything in the folder
-except that file (`/*`, `!/.gitignore`), and an existing one gains the missing
-lines on start or resume.
+### Run stores (issue #173)
+
+A run store is never committed: it lives outside every checkout, under
+`GATEREEVE_RUN_STORE_ROOT`, or else `~/.local/share/gatereeve/run-stores`, on
+every OS. `RUN-STORES.md` is the full on-disk contract.
+
+- **Resolution.** A store is named by the SHA-256 of the workspace's repository
+  key (its normalized remote URL) and the feature ID. Worktrees of one checkout
+  on one host therefore share a feature's store and current run. Hosts never
+  share a store.
+- **Creation.** `run.start` and a fresh `run.resume-current` create the store,
+  staged, with its `origin.json`. Nothing is written under the worktree's
+  `.gatereeve-current/`. A write never creates a missing store.
+- **Migration.** A store written before this change, in
+  `docs/issues/<featureId>/.gatereeve-current/`, is read in place by `status`,
+  `read` and `review.progress`. The first write, or `gatereeve store migrate`,
+  moves it to the root: by rename, or by a verified copy across devices. Its
+  tracked `.gitignore` stays. An old store whose key the root already holds is
+  a conflict: writes from that worktree are refused, and nothing is merged.
+- **Status.** `status` reports
+  `runStore: {root, storeKey, directory, location: "root" | "legacy" | null, conflict}`.
+- **Cleanup.** `gatereeve store sweep` removes a store only with a current
+  harvest receipt, with the human's per-store confirmation, and once its run is
+  complete or it has been idle for 30 days.
 
 ### Complete review packets
 
@@ -1298,8 +1320,8 @@ applicability binds the effective controlled environment; execution receives tha
 Provider structured-value digests use canonical JSON key order with array order preserved. Raw strings and bytes retain their exact-byte digest. Retained provider output therefore validates against the original receipt after storage round-trips; older digest contracts require fresh evaluation.
 
 Current/8 stores activation, ordered events, jobs, decisions and structured
-history in one authoritative `.gatereeve-current/workflow.sqlite.current-8` under
-the canonical feature home. SQLite transactions replace mirrored file journals.
+history in one authoritative `workflow.sqlite.current-8` in the feature's run
+store (issue #173). SQLite transactions replace mirrored file journals.
 Each contract has its own database. Earlier databases (current/7:
 `workflow.sqlite.current-7`; current/6: `workflow.sqlite`) are never written or migrated; a later contract opens them
 read-only only to link their activation as provenance on explicit resumption. A

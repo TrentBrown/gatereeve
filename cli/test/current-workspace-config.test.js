@@ -6,7 +6,7 @@ import { selection, pairExistingEvaluator } from './helpers/paired-review-fixtur
 // the journal and the protected merge are real.
 import assert from 'node:assert/strict';
 import { isolatedTests } from './helpers/isolated-tests.js';
-import { mkdtemp, mkdir, writeFile, readFile, rm, realpath, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, realpath, stat, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { executeCurrentRequest } from '../../plugin-src/shared/resources/protocol/current/adapter.js';
@@ -138,12 +138,17 @@ test('nothing is left behind when run start cannot proceed, and delegation at st
   const delegated = await f.result('run.start', { runId: 'run-one', implementers: ['x'], autonomy: { value: 'delegated', authority: instruction('Delegate run-one.'), reason: 'Unattended' } }, 'delegated');
   assert.equal(delegated.ok, false); assert.match(delegated.error.message, /Delegation needs a configured release branch/u);
   assert.equal(await exists(join(f.root, CONFIG)), false);
-  // A failure after the write (here an unreadable local ignore file, which the
-  // adapter checks after the configuration is written) removes the unrecorded file.
-  await rm(join(f.home, '.gatereeve-current/.gitignore'), { force: true }); // written by the refused delegated start, as before
-  await mkdir(join(f.home, '.gatereeve-current/.gitignore'));
+  // A failure after the write removes the unrecorded file. Here the store
+  // creation, which runs after the configuration is written, refuses an
+  // abandoned staging folder that holds data (issue #173).
+  const { ensureRoot, storeIdentity, incomingPath } = await import('../../plugin-src/shared/resources/storage/run-stores.js');
+  const blockedRoot = join(await mkdtemp(join(tmpdir(), 'blocked-run-stores-')), 'run-stores'); await ensureRoot(blockedRoot);
+  const { storeKey } = await storeIdentity({ featureId: 'feature-x', featureHome: f.home, workspaceRoot: f.root, repositories: [{ alias: 'repository', path: f.root, remote: 'origin' }] });
+  await mkdir(join(incomingPath(blockedRoot, storeKey), 'objects'), { recursive: true });
+  f.runtime.runStoreRoot = blockedRoot;
   const unsafe = await f.result('run.start', { runId: 'run-one', implementers: ['x'] }, 'unsafe');
-  assert.equal(unsafe.ok, false); assert.match(unsafe.error.message, /unsupported type/u);
+  delete f.runtime.runStoreRoot;
+  assert.equal(unsafe.ok, false); assert.match(unsafe.error.message, /holds data/u);
   assert.equal(f.host.api.length, 1);
   assert.equal(await exists(join(f.root, CONFIG)), false, 'the configuration written for the failed start is rolled back');
 });

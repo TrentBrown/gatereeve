@@ -174,7 +174,7 @@ test('an earlier-contract run is retained, reported as needing resumption, and r
   await writeFile(join(f.root, '.agentic-workflow.json'), JSON.stringify({ schemaVersion: 1, featureId: 'feature',
     repositories: { app: { path: 'app', integrationBranch: 'main' } } }));
   // A real contract-6 store: plain workflow.sqlite with an active run and events.
-  const store = join(f.home, '.gatereeve-current');
+  const store = f.core.store.area;
   await mkdir(store, { recursive: true, mode: 0o700 });
   const legacyPath = join(store, 'workflow.sqlite');
   // Contract 5 pointer retained from the earlier 5 -> 6 upgrade.

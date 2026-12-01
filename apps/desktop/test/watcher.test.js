@@ -47,3 +47,24 @@ test('real watcher observes a current event created in a new nested run director
   try { await Promise.race([changed, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Nested current event was not observed')), 3000); })]); }
   finally { clearTimeout(timer); }
 });
+
+// Issue #173 (R17): the run store lives outside the worktree, so the desktop
+// watches it as well as the feature home; each kind of change refreshes once.
+test('a feature-document change and a run-store change each trigger 1 refresh', async t => {
+  const base = await mkdtemp(join(tmpdir(), 'gatereeve-store-watch-'));
+  const featureHome = join(base, 'worktree/docs/issues/f'), storeDirectory = join(base, 'run-stores/stores/key');
+  await mkdir(featureHome, { recursive: true }); await mkdir(storeDirectory, { recursive: true });
+  let refreshes = 0, notify = null;
+  const next = () => new Promise(resolve => { notify = resolve; });
+  const watcher = await createWorktreeWatcher(featureHome, async () => { refreshes += 1; notify?.(); }, { storeDirectory, debounceMs: 40 });
+  t.after(async () => { watcher.close(); await rm(base, { recursive: true, force: true }); });
+  const within = (promise, label) => { let timer; return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${label} was not observed`)), 3000); })]).finally(() => clearTimeout(timer)); };
+  let waiting = next(); await writeFile(join(featureHome, 'spec.md'), '# Spec\n');
+  await within(waiting, 'A feature-document change');
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(refreshes, 1);
+  waiting = next(); await writeFile(join(storeDirectory, 'workflow.sqlite.current-8'), 'db');
+  await within(waiting, 'A run-store change');
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(refreshes, 2);
+});

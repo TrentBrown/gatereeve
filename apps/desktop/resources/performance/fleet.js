@@ -3,7 +3,7 @@ import { inspectDatabase } from '../protocol/current/workflow-database.js';
 import { DatabaseSync } from 'node:sqlite';
 import { lstat } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { report, workerAccounting } from './report.js';
 import { validateRecord } from './store.js';
@@ -370,7 +370,9 @@ export async function knownDatabases(input, store) {
   } catch(error) { if(error.code!=='ENOENT')metrics={...metrics,state:'unavailable',reason:error.message}; }
   if (input.workflow) {
     const row = rows.find(row=>row.id === input.workflow); check(row, 'Unknown local workflow database');
-    return inspectDatabase(row.home);
+    // Since issue #173 a workflow's database is in its run store; a projection
+    // recorded before that names only the feature home's old run folder.
+    return inspectDatabase(JSON.parse(row.body).store ?? join(row.home, '.gatereeve-current'));
   }
   return { metrics, workflows: rows.map(row=>({id:row.id,home:row.home,issue:JSON.parse(row.body).issue,project:JSON.parse(row.body).project})),
     discovery:'Known local workflows only; no recursive filesystem scan. Imported reports never register workflow authority.',

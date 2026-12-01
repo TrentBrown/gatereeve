@@ -1,3 +1,4 @@
+import { RUN_STORE_DIRECTORY } from './run-store.js';
 import { basename, resolve } from 'node:path';
 import { projectWorkflow } from '../../performance/workflow-projection.js';
 import { observe } from '../../performance/observe.js';
@@ -251,13 +252,18 @@ export class CurrentCore {
     this.runtime = runtime;
   }
   get context() {
-    return { ...this.sourceContext, repositories: this.sourceContext.repositories.map(repository => ({
+    // The run store directory rides along under a symbol, so serialized
+    // contexts never carry it (issue #173).
+    return { ...this.sourceContext, [RUN_STORE_DIRECTORY]: this.store.area, repositories: this.sourceContext.repositories.map(repository => ({
       ...repository, gitExecutable: this.runtime.gitExecutable ?? repository.gitExecutable ?? 'git',
     })) };
   }
   async assertContext() { await this.contextGuard(this.runtime.gitExecutable); }
-  static async at(context, runtime = {}) {
-    return new CurrentCore(context, await CurrentStore.at(context.featureHome, context.workspaceRoot), runtime);
+  // mode 'read' never changes the store; 'write' recovers and moves an old
+  // in-worktree store first; 'create' may also create it (run start). The
+  // adapter and hooks pass their mode; direct embedders default to 'create'.
+  static async at(context, runtime = {}, { mode = 'create' } = {}) {
+    return new CurrentCore(context, await CurrentStore.forContext(context, { mode, runtime }), runtime);
   }
   async state() {
     const active = await this.store.active();

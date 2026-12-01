@@ -272,7 +272,8 @@ export async function projectWorkflow(core, store = new MetricsStore()) {
     const storedIds = prefix => db.prepare('SELECT id FROM reporting_latest WHERE id LIKE ? ESCAPE ?').all(`${prefix.replace(/[\\%_]/gu, '\\$&')}%`, '\\').map(row => row.id);
     if (events[0]?.payload?.followUps === 1) observations.push(...await followUpRows(core, events, { base, source, workflow, latestBody, storedIds,
       pending: new Map(observations.filter(row => row.kind === 'finding').map(row => [row.id, row])) }));
-    const body = { ...base, home: core.store.home, sequence: events.length, projection: PROJECTION_VERSION, projectId, featureId: await store.identity(core.context.featureId) };
+    // The run store lives outside the feature home (issue #173); record where.
+    const body = { ...base, home: core.store.home, store: core.store.area, sequence: events.length, projection: PROJECTION_VERSION, projectId, featureId: await store.identity(core.context.featureId) };
     store.transaction(db, () => {
       const current = db.prepare('SELECT body FROM reporting_workflows WHERE id=?').get(workflow);
       if (current && JSON.parse(current.body).projection === PROJECTION_VERSION && JSON.parse(current.body).sequence >= events.length) return;

@@ -291,6 +291,7 @@
       "current/review-history.js",
       "current/review-packet.js",
       "current/round-policy.js",
+      "current/run-store.js",
       "current/source-retention.js",
       "current/source-views.js",
       "current/stop.js",
@@ -349,6 +350,8 @@
       "DELIVERY-EXECUTION.md",
       "PERFORMANCE.md",
       "STORAGE.md",
+      "RUN-STORES.md",
+      "run-store-contract-vectors.json",
       "RESOURCE-ROOT.md"
     ],
     "plannedDocumentation": [

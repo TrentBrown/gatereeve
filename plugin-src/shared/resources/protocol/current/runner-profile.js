@@ -1,4 +1,5 @@
-import { mkdir, open, readFile, lstat, link, rm } from 'node:fs/promises';
+import { open, readFile, lstat, link, rm } from 'node:fs/promises';
+import { RUN_STORE_DIRECTORY } from './run-store.js';
 import { createHmac, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { requireThat } from './contracts.js';
@@ -30,12 +31,13 @@ export function runnerEnvironment(configuration = {}, inherited = process.env) {
   return Object.freeze(environment);
 }
 
+// The key stays with its run store (issue #173): it is never committed or
+// uploaded, and it moves with the store.
 export async function comparisonKey(context) {
-  const home = context.featureHome ?? context.repositories[0]?.path;
-  requireThat(home, 'Environment comparison requires a local feature or repository home');
-  const directory = join(home, '.gatereeve-current');
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  requireThat(!(await lstat(directory)).isSymbolicLink(), 'Unsafe environment key directory');
+  const directory = context[RUN_STORE_DIRECTORY];
+  requireThat(directory, 'Environment comparison requires the run store; start a run first (run.start)');
+  const area = await lstat(directory);
+  requireThat(area.isDirectory() && !area.isSymbolicLink(), 'Unsafe environment key directory');
   const path = join(directory, 'runner-comparison.key');
   try {
     await lstat(path);

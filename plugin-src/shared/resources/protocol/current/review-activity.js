@@ -43,9 +43,11 @@ export function progressFileName(jobId, provider) {
   return `${jobId}.${provider}.jsonl`;
 }
 
-async function progressDirectory(home, create) {
-  let current = home;
-  for (const part of PROGRESS_DIRECTORY.split('/')) {
+// The progress folder lives in the run store (issue #173); the store itself is
+// never created here.
+async function progressDirectory(area, create) {
+  let current = area;
+  for (const part of PROGRESS_DIRECTORY.split('/').slice(1)) {
     current = join(current, part);
     if (create) await mkdir(current, { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
     let info;
@@ -128,8 +130,8 @@ export class ReviewCapture {
   async start() {
     this.startedAt = this.now().toISOString();
     try {
-      await pruneProgress(this.store.home, this.now().getTime()).catch(() => []);
-      const directory = await progressDirectory(this.store.home, true);
+      await pruneProgress(this.store.area, this.now().getTime()).catch(() => []);
+      const directory = await progressDirectory(this.store.area, true);
       this.handle = await open(join(directory, this.file), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
       this.write(Buffer.from(progressLine({ event: 'start', jobId: this.meta.jobId, provider: this.meta.provider, model: this.meta.model,
         stage: this.meta.stage, startedAt: this.startedAt })));
@@ -326,7 +328,7 @@ function reviewerJob(job) {
 export async function reviewProgress(core, { job = null } = {}, now = Date.now()) {
   requireThat(job === null || (typeof job === 'string' && NAME_PART.test(job)), 'Review progress job must be a job or operation ID');
   const store = core.store;
-  const directory = await progressDirectory(store.home, false);
+  const directory = await progressDirectory(store.area, false);
   const attempts = new Map();
   for (const name of directory ? await readdir(directory) : []) {
     const match = FILE_NAME.exec(name);

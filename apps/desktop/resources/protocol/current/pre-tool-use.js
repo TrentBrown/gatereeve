@@ -76,7 +76,7 @@ async function convergenceWarning(cwd, runtime, contextFor) {
     const { CurrentCore } = await import('./core.js');
     const { boundaryReviews } = await import('./boundary-review.js');
     const { checkCandidate } = await import('./evidence.js');
-    const core = await CurrentCore.at(await contextFor({ cwd }), runtime.core ?? {});
+    const core = await CurrentCore.at(await contextFor({ cwd }), runtime.core ?? {}, { mode: 'read' });
     if (!await core.store.active()) return null;
     const { state } = await core.state();
     if (!state.candidate || !['IMPLEMENTING', 'ACCEPTING'].includes(state.phase)) return null;
@@ -97,7 +97,7 @@ async function mergeReason(event) {
     const { contextFor } = await import('./adapter.js');
     const context = await contextFor({ cwd: event.cwd });
     await access(context.featureHome); // Missing configured records cannot authorize delivery.
-    const core = await CurrentCore.at(context);
+    const core = await CurrentCore.at(context, {}, { mode: 'read' });
     if (!await core.store.active()) return 'Resume the preserved feature through the current protocol before merging.';
     const check = await core.check('merge');
     return check.allowed ? 'The milestone is eligible, but this shell command is not bound to the prepared PR action.'
@@ -117,7 +117,7 @@ export async function questionGuard(event, runtime = {}) {
     const { CurrentCore } = await import('./core.js');
     const contextFor = runtime.contextFor ?? (await import('./adapter.js')).contextFor;
     const { isGoal } = await import('./delegation.js');
-    const core = await CurrentCore.at(await contextFor({ cwd: event.cwd ?? process.cwd() }), runtime.core ?? {});
+    const core = await CurrentCore.at(await contextFor({ cwd: event.cwd ?? process.cwd() }), runtime.core ?? {}, { mode: 'read' });
     if (!await core.store.active()) return {};
     const { state } = await core.state();
     return isGoal(state) && !state.park ? deny(NO_ASK_REASON) : {};

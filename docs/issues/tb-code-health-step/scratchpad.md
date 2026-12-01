@@ -146,3 +146,13 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
   - The run store under `.gatereeve-current/` is never committed. Slice 4 untracked the planning-era objects and adopted main's existing rule (issue #147): only each run folder's `.gitignore` is tracked (CH-S4R4-01).
 - **Alternatives:** rebase the feature onto main (rewrites merged slice history); leave the store tracked (Trent declined).
 - **Reversibility:** high.
+
+## S18 — Second main sync: run-store relocation and rc.36
+
+- **Answered by:** agent (mandated autonomy, 2026-12-01; Trent: "go")
+- **Decision:**
+  - `main` gained the run-store relocation (#187) and the rc.36 release after #186 was prepared, so #186 conflicted. `main` is merged into the feature through slice `tb-code-health-step-06-main-sync`, as in S17.
+  - The `current-core` test fixture keeps `main`'s store `reopen` and `area` accessors and this feature's code-health opt-out on `run.start`. The desktop protocol projection is regenerated from the merged source, not hand-merged.
+  - The rc.36 plugin changed the planning parser and contracts that the spec-validation proof is bound to, so `spec.validate` was re-run on the unchanged spec and design. Its first write moved this run's store from `docs/issues/tb-code-health-step/.gatereeve-current/` to the per-user run-store root, which is the out-of-project telemetry location Trent asked for (S17).
+  - As in S17, the sync slice reviews the conflict resolution only; `main`'s own changes were reviewed on `main` (#187).
+- **Reversibility:** high.

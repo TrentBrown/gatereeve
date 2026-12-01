@@ -1,3 +1,4 @@
+import { mkdtempSync } from 'node:fs';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,6 +6,10 @@ import { executePluginRequest } from '../../../plugin-src/shared/resources/proto
 import { git } from '../../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { CurrentCore } from '../../../plugin-src/shared/resources/protocol/current/core.js';
 import { resolveWorkflowContext } from '../../../plugin-src/shared/resources/protocol/context.js';
+
+// Desktop tests use this fixture without the CLI's private-scratch helper, so
+// make sure no fixture ever resolves the real per-user run-store root (#173).
+if (!process.env.GATEREEVE_RUN_STORE_ROOT) process.env.GATEREEVE_RUN_STORE_ROOT = join(mkdtempSync(join(tmpdir(), 'gatereeve-run-stores-')), 'run-stores');
 
 export async function currentFixture(t, { releaseBranch = null } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'gatereeve-current-surface-'));
@@ -23,6 +28,9 @@ export async function currentFixture(t, { releaseBranch = null } = {}) {
   for (const [name, body] of Object.entries({ 'interview.md': '# Interview\nSettled scope.\n', 'design.md': '# Design\nApproved fixture.\n', 'spec.md': '# Spec\n\n## Failure model\n\nOne local writer; others are refused with an error.\n\n## Acceptance Criteria\n- **AC1.** Export answer 42.\n\n## Rubric\n| # | Criterion | Pass | Fail | Evidence |\n|---|---|---|---|---|\n| R1 | AC1 | 42 | other | test |\n\n## Changes\n', 'plan.md': '# Plan\n', 'issues.md': '# Issues\n', 'decisions.md': '# Decisions\nNo changes.\n', 'events.jsonl': 'historical bytes\n' })) await writeFile(join(home, name), body);
   const request = (operation, input = {}, operationId) => executePluginRequest({ operation, input, operationId, cwd: repo });
   const context = await resolveWorkflowContext({ cwd: repo });
-  const core = await CurrentCore.at(context);
-  return { root: context.workspaceRoot, repo: context.repositories[0].path, home: context.featureHome, request, core, context };
+  // `reopen` resolves the run store again, as a new operation does (issue #173).
+  const holder = { core: await CurrentCore.at(context) };
+  return { root: context.workspaceRoot, repo: context.repositories[0].path, home: context.featureHome, request, context,
+    get core() { return holder.core; }, set core(value) { holder.core = value; },
+    async reopen() { holder.core = await CurrentCore.at(await resolveWorkflowContext({ cwd: repo })); return holder.core; } };
 }
