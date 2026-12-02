@@ -201,7 +201,7 @@ outer wrapper. Reports are advisory and never grant gate passage or reuse.
 ## Paired review and autonomous convergence
 
 Use PROTOCOL.md current/8 for the paired-review and autonomous authority contract.
-At the first PR boundary, discover native execution capabilities and select two
+At the first governed slice or PR boundary, discover native execution capabilities and select two
 capable daily-driver models from different providers at high supported effort.
 Record selection observations/rationale with review.select, then use
 review.execute for parallel initial assessments. Honor developer instructions,

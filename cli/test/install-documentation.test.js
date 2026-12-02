@@ -138,5 +138,8 @@ test('connects installation, operational guidance, and visual orientation', asyn
   assert.match(userGuide, /\[`workflow site`\]\(workflow-site\/index\.html\)/);
   assert.match(userGuide, /human on the loop/i);
   assert.match(userGuide, /docs\/issues\/<featureId>\//);
-  assert.match(userGuide, /Run the workflow PR boundary/);
+  assert.match(userGuide, /Run the workflow boundary for this slice/);
+  assert.match(userGuide, /New\s+runs default to local slice delivery/);
+  assert.match(userGuide, /gatereeve slice integrate/);
+  assert.match(userGuide, /--slice-delivery hosted/);
 });

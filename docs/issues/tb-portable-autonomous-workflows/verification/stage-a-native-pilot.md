@@ -23,3 +23,5 @@ Both annotated tags were observed at exact reviewed commits. No intermediate PR,
 ## Retention
 
 Original test workspaces and run stores remain available on the host; also copied the run-store database/objects, local fixture Git history, request/result JSON, script and log to the private durable qualification archive `~/.local/share/gatereeve/qualification-pilots/tb-portable-autonomous-workflows/2026-12-01-stage-a/{attempt-1,attempt-2}`. This is separate from the product Git checkout and is not a new workflow authority. The archive preserves original paths as evidence; it is not a claim that a relocated store can resume unchanged.
+
+The Stage A candidate verification includes `verify-native-pilot.py` against attempt-2. It verifies the stored object digests, required outcomes, exact base/head and tag chain, actual provider receipts and their isolation and policy fields, and emits a bounded evidence record into the candidate runner receipt. It reads the retained pilot rather than claiming a fresh execution.

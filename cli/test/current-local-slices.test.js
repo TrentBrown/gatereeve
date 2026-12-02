@@ -1,7 +1,7 @@
 import './helpers/private-scratch.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fixture, gates, human, delegate } from './helpers/lightweight-fixture.js';
 import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
@@ -98,6 +98,22 @@ test('two independently qualified local slices use the previous accepted commit 
   assert.match(final.missing.join('; '), /hosted CI.*exact candidate head/);
 });
 
+test('delivery resumption refuses a previously accepted checkpoint whose retained receipt is missing', async t => {
+  const f = await localFixture(t);
+  const head = await change(f, 'export const answer = 42;\n');
+  await prepare(f, f.base, head, 'resume'); await gates(f, '-resume'); await accept(f, 'resume');
+  await checkpoint(f, 'resume');
+  const slice = (await f.core.state()).state.localSlices[0];
+  const intact = await f.request('delivery.resume', {}, 'resume-intact');
+  assert.equal(intact.status, 'waiting');
+  assert.equal(intact.checkpoint, slice.id);
+  await rm(join(f.core.store.area, 'objects', slice.receipt.hash.slice(7)));
+  const unavailable = await f.request('delivery.resume', {}, 'resume-unavailable');
+  assert.equal(unavailable.status, 'needs-attention');
+  assert.equal(unavailable.nextAction, 'slice.read');
+  assert.match(unavailable.reason, /checkpoint evidence is unavailable/u);
+});
+
 test('candidate source changes, wrong scope and unauthorized directions refuse local integration', async t => {
   const f = await localFixture(t);
   const first = await change(f, 'export const answer = 42;\n');
@@ -166,6 +182,12 @@ test('annotated tag and explicit backup identify exact accepted SHA, refuse unac
   f.gh.protection.topic=true;
   await assert.rejects(f.request('slice.backup',{...request,authority:human},'protected'), /protected or unverified/);
   f.gh.protection.topic=false;
+  // An absent branch has no verifiable protection state. Do not attempt to
+  // create it even when the caller has explicit authority to back up.
+  await git(f.root, ['--git-dir', join(f.root, 'host.git'), 'update-ref', '-d', 'refs/heads/topic']);
+  await assert.rejects(f.request('slice.backup',{...request,authority:human},'absent'), /protection is unverified/);
+  assert.equal((await git(f.repo,['ls-remote','origin','refs/heads/topic'])).trim(),'');
+  await git(f.root, ['--git-dir', join(f.root, 'host.git'), 'update-ref', 'refs/heads/topic', f.base]);
   const originalGit = f.core.runtime.git;
   let lost = true;
   f.core.runtime.git = async (root,args) => {

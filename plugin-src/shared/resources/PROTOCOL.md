@@ -38,7 +38,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `slice.integrate` | `candidate`: exact current local SLICE hash; qualify current mandatory evidence and candidate-specific human acceptance or current unattended authority, record accepted commit checkpoint and retained receipt. No hosted merge or push. |
 | `slice.read` | `checkpoint`: accepted local slice identity from status; return the retained qualification receipt and references. Read-only. |
 | `slice.tag` | `checkpoint`, `repository`: annotate the exact accepted commit with a stable local tag; verify an existing tag on retry; never overwrite a conflicting tag. |
-| `slice.backup` | `checkpoint`, `repository`, `authority`: explicit human authorization to push the exact accepted commit to its own unprotected GitHub feature branch. No force push, tag push, release or development destination. Remote identity must match the checkpoint; a retry observes the exact commit. |
+| `slice.backup` | `checkpoint`, `repository`, `authority`: explicit human authorization to push the exact accepted commit to its own existing, observably unprotected GitHub feature branch. No branch creation, force push, tag push, release or development destination. Remote identity must match the checkpoint; a retry observes the exact commit. |
 | `gate.execute` | `gates: [id]` or `["code","spec"]`, explicit `configuration`, typed `consumed`, bounded `history`, labeled `claims`, optional `prior` for a delta. `["dependency-scan"]` takes no configuration (send none or `{}`) and an optional top-level `forceRescan: true` (CLI `gatereeve evaluate dependency-scan --force-rescan`); see Dependency scan |
 | `job.abandon` | `jobId`, `reason`: records `JOB_ABANDONED` for a pending verification or acceptance-assessment job whose owning process is verifiably gone (its recorded process identity no longer matches). An abandoned job no longer invalidates proof recorded before it. Refused for a live process, a job with a retained outcome (reconcile it), a job without an owner record, and delivery (completion) jobs |
 | `milestone.check` | `name: implementation|acceptance|merge|completion`; reports missing proof/authority without writing |
@@ -1442,7 +1442,7 @@ Do not open/publish/merge intermediate PRs in this mode; `slice.integrate`
 is the protected local boundary. The next slice may start from that recorded
 head. An optional `slice.tag` creates an annotated `gatereeve/slice/...` tag;
 `slice.backup` is an explicit separately authorized exact-head, non-forced
-feature-branch push (check repository CI trigger policy before authorizing).
+push to an existing, observably unprotected feature branch (check repository CI trigger policy before authorizing). An absent remote branch has no verified protection state; establish it separately before backup.
 Neither ref nor tag substitutes for GateReeve's retained acceptance receipt.
 Hosted slices and final FEATURE PRs retain existing hosted CI and release
 protection requirements.

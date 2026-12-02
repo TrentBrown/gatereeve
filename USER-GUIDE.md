@@ -150,21 +150,21 @@ development database, use Git and GitHub CLI, or exercise a web interface with
 Playwright. Avoid repeatedly copying information between the agent and a source
 it could inspect itself.
 
-Important implementation decisions are captured in `scratchpad.md`. At a PR
+Important implementation decisions are captured in `scratchpad.md`. At a slice or PR
 boundary, you decide which of them deserve promotion to the durable
 `decisions.md` record.
 
-### 6. Run the PR boundary
+### 6. Run the governed slice or PR boundary
 
 When a coherent, reviewable slice is ready, say:
 
-> Run the workflow PR boundary for this slice and prepare it for human review.
+> Run the workflow boundary for this slice and prepare its checkpoint for review.
 
-The boundary is more than opening a pull request. The agent reconciles the
+A boundary qualifies a candidate; it does not necessarily open a pull request. The agent reconciles the
 feature documents, verifies the intended code, evaluates the applicable
 rubric, obtains two complete independent reviews from different model providers,
 explains the change, reconciles material decisions and assembles the evidence
-into the draft PR. Both reviewers assess code, requirements, validation, scope
+into the retained workflow store (and the PR when hosted delivery applies). Both reviewers assess code, requirements, validation, scope
 and findings. Initial reviews normally run in parallel; subsequent work addresses
 their findings and refreshes affected proof. Extra Judge or Pattern Review
 sessions remain available when useful.
@@ -201,10 +201,18 @@ It ends in one of two states:
 Confirm or override any agent entry when you return. A park resumes with your
 `run.continue`.
 
-The boundary deliberately refuses to evaluate an ambiguous local state. The
-intended code must be committed, pushed, represented by an open PR (draft or
-ready for review), and
-synchronized with the remote PR head.
+The boundary deliberately refuses to evaluate an ambiguous local state. New
+runs default to local slice delivery: commit the intended slice, pin the exact
+base and head, run local verification and paired independent review, and record
+the accepted checkpoint with `gatereeve slice integrate`. The checkpoint
+requires current mandatory proof and acceptance authority; no intermediate PR
+or hosted CI is needed. The final FEATURE boundary still requires hosted CI and
+the applicable PR policy on the exact reviewed head.
+
+For a hosted slice run (explicit `gatereeve run start --slice-delivery hosted`
+or an existing legacy run), the intended code must be committed, pushed and
+synchronized with the PR head using the configured delivery policy. Evidence
+does not become accepted simply because either type of boundary was started.
 
 Review the resulting evidence and residual risks before requesting another
 human's approval.
@@ -214,17 +222,23 @@ human's approval.
 If the feature fits in one PR, the final boundary also verifies the complete
 feature against every rubric criterion.
 
-For a larger feature, prefer sequential PRs over one massive PR or a stack of
-dependent branches:
+For a larger feature, prefer sequential, independently vetted slices on the
+feature/integration branch. Each accepted local slice has a retained checkpoint
+identity and exact commit; the next slice uses that head as its base. Optional
+`gatereeve slice tag` creates an annotated tag on the accepted commit.
+`gatereeve slice backup` requires explicit backup authority and an existing,
+observably unprotected remote feature branch; it cannot create a remote branch,
+force a push, or push to a protected, development or release branch. Neither
+tags nor backup replace acceptance evidence.
 
-1. Submit one small, coherent PR.
-2. Wait for it to merge.
-3. Update the integration branch.
-4. Create a fresh delivery branch for the next slice.
-5. Continue using the same stable feature ID and cumulative feature record.
+At the final FEATURE boundary, review the whole feature and use the configured
+hosted PR path. Release merge remains separately authorized.
 
-The first branch may use the feature ID directly. Later branches include the
-same feature ID plus an ordinal and description, such as:
+If you explicitly selected hosted slice delivery, continue using small
+sequential PRs: submit the slice, wait for its authorized merge into the
+integration branch, update that branch, and create the next delivery branch
+while keeping the stable feature ID and cumulative record. Hosted delivery
+branches may include the same feature ID plus an ordinal and description:
 
 ```text
 as-1234-customer-export
@@ -232,7 +246,7 @@ as-1234-customer-export-02-web-interface
 as-1234-customer-export-03-observability
 ```
 
-Each PR remains small and independently reviewable while the feature documents
+Each slice remains small and independently reviewable while the feature documents
 retain the reasoning and progress of the whole effort.
 
 ### Decide the follow-ups
@@ -271,7 +285,7 @@ Specced work uses one cumulative feature folder:
 docs/issues/<featureId>/
 ```
 
-The feature ID is stable across sequential PR branches. When an external task
+The feature ID is stable across local slice checkpoints and sequential hosted PR branches. When an external task
 number exists, preserve it in the ID—for example,
 `as-1234-customer-export`—while storing the external task itself as structured
 workspace configuration rather than relying on the name alone.
@@ -283,13 +297,13 @@ workspace configuration rather than relying on the name alone.
 | `spec.md` | Observable acceptance criteria and the verification rubric |
 | `plan.md` | The implementation strategy mapped to rubric criteria |
 | `issues.md` | The operational breakdown and current status of the work |
-| `tracker.md` | Rubric progress, evidence, and the sequential PR log |
+| `tracker.md` | Rubric progress, evidence, and the slice or PR log |
 | `scratchpad.md` | Decisions captured while the implementation is moving |
 | `decisions.md` | Human-promoted decisions worth preserving permanently |
 
-At a PR boundary, the workflow also writes a per-PR evidence packet containing
-the evaluation, judge, review, Explain Diff, and related reports. Treat these as
-the evidence for one delivery slice; treat the feature folder above as the
+At a governed slice or PR boundary, the workflow retains candidate evidence,
+including evaluation, independent review, and related reports. Hosted delivery
+also prepares the PR evidence packet. Treat these as evidence for one delivery slice; treat the feature folder above as the
 cumulative record for the complete feature.
 
 ### Where run data lives
@@ -358,7 +372,7 @@ your intent unambiguous.
 | Diagnose an installation | “Run workflow-doctor and preserve its real exit status.” |
 | Create or repair feature documents | “Run workflow-branch-bootstrap.” |
 | Evaluate implementation against the spec | “Run workflow-spec-evaluate.” |
-| Run the complete PR boundary | “Run workflow-pr-boundary.” |
+| Run the governed slice or PR boundary | “Run workflow-pr-boundary.” |
 | Review a PR or local diff | “Run workflow-pr-review.” |
 | Produce a visual reviewer-oriented walkthrough | “Run pr-explainer.” |
 | Capture a decision immediately | “Run workflow-decision-record.” |
@@ -377,7 +391,7 @@ complete rule-learning lifecycle manually.
 Start the new session in the same workspace and say:
 
 > Resume feature `as-1234-customer-export` using its workflow documents. Inspect
-> the current repository and PR state before continuing.
+> the current repository, accepted checkpoint and any hosted PR state before continuing.
 
 The agent should recover from the cumulative feature record, Git state, and any
 current checkpoint rather than asking you to retell the feature history.
@@ -397,7 +411,7 @@ records, and they normally stay out of source control.
 Use a handoff when responsibility moves to a different agent or harness:
 
 > Create a handoff for a new Codex agent whose objective is to complete the
-> next PR slice.
+> next delivery slice.
 
 The agent will ask for the recipient and objective before writing the handoff.
 Handoffs live under `.handoffs/` and normally stay out of commits.
@@ -463,10 +477,12 @@ The most important boundaries are:
 - **Design gate:** you approve the synthesized design before specification.
 - **Spec validation:** deterministic checks establish that the acceptance
   criteria and rubric are usable before planning.
-- **PR boundary:** code and evidence are synchronized, reviewed, judged, and
-  prepared for human review.
+- **Slice boundary:** exact committed code and evidence are independently
+  qualified and accepted before the next slice; local delivery records a checkpoint.
+- **Hosted PR boundary:** code and evidence are synchronized with the PR head,
+  reviewed and prepared for human review.
 - **Feature completion:** every rubric criterion passes against the assembled
-  feature, not merely the final PR slice.
+  feature, not merely the final slice.
 
 Agents may recommend a decision and execute ordinary development work, but they
 do not manufacture your approval. A failed judge or verification gate remains
@@ -493,14 +509,14 @@ Ask the agent to run `workflow-branch-bootstrap` or diagnose the workspace
 context. Do not create parallel feature folders merely because a later
 sequential PR uses a different branch.
 
-### The PR boundary refuses to proceed
+### The slice or PR boundary refuses to proceed
 
 This is often a synchronization safeguard rather than a defect. Check for:
 
 - uncommitted intended changes;
-- commits that have not been pushed;
-- no open PR for the current delivery branch;
-- a local branch that differs from the PR head;
+- a local slice whose base differs from the prior accepted checkpoint;
+- missing or stale verification or review evidence;
+- for hosted delivery only, unpublished commits, absent PR or mismatched PR head;
 - a dirty target repository; or
 - the wrong repository selected in a multi-repository workspace.
 
@@ -524,12 +540,12 @@ installations independently.
 - **Follow-up:** a finding that did not block (or a pre-existing condition a
   gate reported), tracked to a recorded decision before Completion.
 - **Feature ID:** the stable identity for one complete feature, independent of
-  the branch used for an individual PR.
-- **Delivery slice:** one coherent, independently reviewable PR within a larger
-  feature.
-- **Evidence packet:** the reports and provenance produced for one PR boundary.
+  the branch or checkpoint used for an individual slice.
+- **Delivery slice:** one coherent, independently qualified unit within a larger
+  feature, integrated by a local checkpoint or a hosted PR.
+- **Evidence packet:** the reports and provenance produced for one slice or PR boundary.
 - **Execution loop:** the agent's fast autonomous work-and-verify cycle.
-- **Delivery loop:** the feature lifecycle from intent through merged slices.
+- **Delivery loop:** the feature lifecycle from intent through accepted slices and final hosted delivery.
 - **Learning loop:** the process that turns downstream mistakes into proposed
   rules and tools.
 - **Stewardship loop:** periodic review of the workflow itself as models,

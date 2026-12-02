@@ -156,17 +156,20 @@ export async function backupLocalSlice(core, input, operation) {
   // Explicit backup permission is distinct from acceptance. Only the exact
   // accepted commit can be pushed to its own feature branch, non-force.
   const existing = (await run(repo.path, ['ls-remote','--heads',remote,ref])).trim();
-  if (existing) {
-    const existingSha = existing.split(/\s/u)[0];
-    const read = core.runtime.gh ?? gh;
-    const branch = JSON.parse(await read(repo.path, ['api', `repos/${name}/branches/${encodeURIComponent(pin.branch)}`]));
-    requireThat(branch.name === pin.branch && branch.protected === false, 'Backup destination branch is protected or unverified');
-    if (existingSha === pin.head) return core.append(state, 'LOCAL_SLICE_REFERENCE', { kind: 'backup', checkpoint: checkpoint.id, repository: pin.alias, head: pin.head, ref, ownerRepo: name, authority: observedAuthority }, operation);
-  }
+  // A nonexistent GitHub branch has no branch-protection observation. Do
+  // not try to create it with backup credentials (which might bypass rules).
+  requireThat(existing, 'Backup destination branch does not exist; protection is unverified. Establish the feature branch separately before backup.');
+  const existingSha = existing.split(/\s/u)[0];
+  const read = core.runtime.gh ?? gh;
+  const branch = JSON.parse(await read(repo.path, ['api', `repos/${name}/branches/${encodeURIComponent(pin.branch)}`]));
+  requireThat(branch.name === pin.branch && branch.protected === false, 'Backup destination branch is protected or unverified');
+  if (existingSha === pin.head) return core.append(state, 'LOCAL_SLICE_REFERENCE', { kind: 'backup', checkpoint: checkpoint.id, repository: pin.alias, head: pin.head, ref, ownerRepo: name, authority: observedAuthority }, operation);
   const current = (await core.state()).state;
   requireThat(current.eventCount === state.eventCount && !current.paused, 'Workflow state changed before backup');
   requireThat(identity(await backupDestination(core, repo)) === identity(destination), 'Backup remote changed');
   await core.assertContext();
+  requireThat((await run(repo.path, ['ls-remote','--heads',remote,ref])).trim() === existing,
+    'Backup destination changed since protection was observed; retry after verification');
   await run(repo.path, ['push', '--no-follow-tags', remote, `${pin.head}:${ref}`]);
   requireThat((await run(repo.path, ['ls-remote','--heads',remote,ref])).trim().split(/\s/u)[0] === pin.head, 'Remote did not confirm the exact accepted checkpoint');
   return core.append(state, 'LOCAL_SLICE_REFERENCE', { kind: 'backup', checkpoint: checkpoint.id, repository: pin.alias, head: pin.head, ref, ownerRepo: name, authority: observedAuthority }, operation);

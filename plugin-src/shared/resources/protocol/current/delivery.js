@@ -71,7 +71,11 @@ export async function resumeDelivery(core, input, operation) {
   if (state.sliceDelivery === 'local' && pinned.scope === 'SLICE') {
     if (input.merge || input.grant) return status('needs-attention', 'Local slices use a checkpoint, not hosted merge or standing PR authorization.', 'slice.integrate');
     const existing = state.localSlices.find(row => row.candidate.hash === state.candidate.hash);
-    if (existing) return status('waiting', 'Local slice integrated; prepare the next slice or final feature.', 'candidate.prepare', { checkpoint: existing.id });
+    if (existing) {
+      try { await request('slice.read', { checkpoint: existing.id }); }
+      catch (error) { return status('needs-attention', `Local slice checkpoint evidence is unavailable: ${error.message}`, 'slice.read', { checkpoint: existing.id }); }
+      return status('waiting', 'Local slice integrated; prepare the next slice or final feature.', 'candidate.prepare', { checkpoint: existing.id });
+    }
     try {
       await request('slice.integrate', { candidate: state.candidate.hash });
       return status('waiting', 'Local slice integrated; prepare the next slice or final feature.', 'candidate.prepare');

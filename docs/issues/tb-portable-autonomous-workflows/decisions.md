@@ -55,3 +55,9 @@ Stage A durable implementation decisions (under the recorded human mandate; not 
   must be requalified if the instruction contract changes.
 
 A3 verification: the fresh test-only pilot passed two actual native-provider slice checkpoints with both mandatory peer verdicts PASS, exact base/head chain, two tag receipts and no hosted CI. Retained evidence: [Stage A controlled native-provider pilot](verification/stage-a-native-pilot.md). The initial FAIL was retained.
+
+## A4 — Fail closed on first backup and missing checkpoint evidence
+
+The Stage A independent review identified a missing destination protection observation for a nonexistent remote branch and a resumption path that skipped retained checkpoint closure. Backup is optional and now requires an existing, observably unprotected feature branch; never attempt creation using backup credentials. This deliberately separates first-time remote branch establishment from qualified checkpoint backup. Resumption reads and closes the accepted receipt before reporting integration. Missing proof is an explicit needs-attention result. Both preserve D5/D14 and FM1; no new release or external authority.
+
+The native pilot evidence remains in its original archived store; the Stage A runner now checks its content-addressed closure and exact Git pins and emits a bounded independent assessment record of the two actual providers, verification and tag receipts. It is not a second product acceptance or a new pilot run.
