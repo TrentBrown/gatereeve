@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { warrenHostClient, buildWorkloadRequest, matchingWarrenRuns, reconcileReservedRun } from '../../plugin-src/shared/resources/protocol/current/warren-api.js';
+import { warrenHostClient, buildWorkloadRequest, matchingWarrenRuns, reconcileReservedRun, governedAuthorization, observeGovernedDelivery } from '../../plugin-src/shared/resources/protocol/current/warren-api.js';
 
 const workflowId='wf-'+ 'a'.repeat(32), requestId='dispatch-1', head='b'.repeat(40);
 const admission={workflowId,admissionId:'admission-id',warren:{instanceId:'fixture',projectId:'prj_fixture'},
   preparation:{source:{head,target:'main',branch:'tb-feature'}}};
 const lifecycle={pending:{requestId},checkpoint:{checkpointId:'checkpoint'},workloads:[],cancelled:false};
 const build=options=>buildWorkloadRequest({admission,lifecycle,bootstrap:'Fixed host bootstrap',baseCommit:head,branchName:'warren/gatereeve-fixture',...options});
-const observed=body=>({id:'run_fixture',projectId:body.project,prompt:body.prompt,ref:body.ref,baseCommit:body.baseCommit,targetBranch:body.targetBranch});
+const observed=body=>({id:'run_fixture',projectId:body.project,prompt:body.prompt,ref:body.ref,baseCommit:body.baseCommit,targetBranch:body.targetBranch,deliveryMode:'governed'});
 
 test('host API sends scoped lifecycle requests, explicit idempotency and refuses insecure endpoints',async()=>{
   const calls=[];
@@ -26,6 +26,8 @@ test('host API sends scoped lifecycle requests, explicit idempotency and refuses
 test('dispatch requires retained checkpoint and exact initial source with safe topic target',()=>{
   const body=build();
   assert.equal(body.baseCommit,head);
+  assert.deepEqual(body.delivery,{mode:'governed'});
+  assert.throws(()=>build({existingBranch:true}),/pinned topic/);
   assert.equal(body.ref,'main');
   assert.equal(body.metadata.gatereeve.requestId,requestId);
   assert.match(body.prompt,/^\[gatereeve-workflow:/);
@@ -45,4 +47,35 @@ test('lost response reconciliation requires exactly one matching observed run an
   await assert.rejects(reconcileReservedRun({...client,runs:async()=>[]},ledger,workflowId,body,'observe'),/unresolved or ambiguous/);
   await assert.rejects(reconcileReservedRun({...client,runs:async()=>[row,{...row,id:'run_duplicate'}]},ledger,workflowId,body,'observe'),/unresolved or ambiguous/);
   await assert.rejects(reconcileReservedRun({...client,run:async()=>({run:{...row,prompt:'changed'}})},ledger,workflowId,body,'observe'),/no longer matches/);
+  await assert.rejects(reconcileReservedRun({...client,run:async()=>({run:{...row,deliveryMode:'standard'}})},ledger,workflowId,body,'observe'),/governed dispatch/);
+});
+
+
+test('authority and terminal delivery are separately observed on exact pins and explicit remote lease',async()=>{
+  const requested={commit:head,branch:'warren/fixture',openPr:true,expectedRemoteSha:null};
+  const authorization={...requested,authorizedAt:'2026-12-02T00:00:00Z'};
+  const run={id:'run_fixture',state:'succeeded',branch:requested.branch,deliveryMode:'governed',deliveryAuthorization:authorization};
+  const calls=[];
+  const api=warrenHostClient({baseUrl:'http://127.0.0.1:8090',token:'fixture-only',fetcher:async(url,opts)=>{
+    calls.push({url:String(url),opts});
+    const body=opts.method==='DELETE'?{run:{...run,deliveryAuthorization:null},revoked:true}
+      :{run,authorization,replayed:false};
+    return new Response(JSON.stringify(body),{status:200});
+  }});
+  assert.equal((await api.authorizeDelivery(run.id,requested)).replayed,false);
+  assert.equal((await api.revokeDeliveryAuthorization(run.id)).revoked,true);
+  assert.match(calls[0].url,/delivery-authorization$/);
+  assert.deepEqual(JSON.parse(calls[0].opts.body),requested);
+  assert.equal(calls[1].opts.method,'DELETE');
+  assert.throws(()=>governedAuthorization({...requested,expectedRemoteSha:undefined}),/observed remote lease/);
+  assert.throws(()=>governedAuthorization({...requested,branch:'development'}),/topic branch/);
+  assert.throws(()=>governedAuthorization({...requested,commit:'abc'}),/exact reviewed commit/);
+  const delivered={outcome:'delivered',commit:head,branch:requested.branch,tree:'c'.repeat(40),
+    headAtFinalize:head,headMatchesCommit:true,expectedRemoteSha:null,at:'2026-12-02T00:00:01Z'};
+  assert.deepEqual(observeGovernedDelivery({...run,deliveryResult:delivered},requested),delivered);
+  assert.throws(()=>observeGovernedDelivery({...run,deliveryResult:{...delivered,commit:'d'.repeat(40)}},requested),/differs/);
+  assert.throws(()=>observeGovernedDelivery({...run,state:'cancelled',deliveryResult:delivered},requested),/differs/);
+  const withheld={outcome:'withheld',reason:'cancelled',commit:head,branch:requested.branch,tree:null,headAtFinalize:null,headMatchesCommit:false,at:delivered.at};
+  assert.equal(observeGovernedDelivery({...run,state:'cancelled',deliveryResult:withheld},requested).outcome,'withheld');
+  assert.throws(()=>observeGovernedDelivery({...run,deliveryResult:null},requested),/no qualifying terminal/);
 });

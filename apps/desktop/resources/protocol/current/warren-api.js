@@ -5,6 +5,10 @@ import { requireThat, identifier } from './contracts.js';
 const SHA=/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 const safeId=/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u;
 const branch=/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/u;
+const safeTopic=value=>typeof value==='string'&&branch.test(value)&&!value.includes('..')&&!value.includes('//')
+  && !value.endsWith('/')&&!/^development(?:-|$)/u.test(value);
+const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)
+  && Object.keys(value).sort().join(',')===[...keys].sort().join(',');
 const bounded=(value,label)=>{requireThat(typeof value==='string'&&safeId.test(value),`Invalid ${label}`);return value};
 
 export function warrenHostClient({baseUrl,token,fetcher=fetch,timeoutMs=30000}={}) {
@@ -27,7 +31,25 @@ export function warrenHostClient({baseUrl,token,fetcher=fetch,timeoutMs=30000}={
     project:id=>call('/projects/'+bounded(id,'project')),
     run:id=>call('/runs/'+bounded(id,'run')),
     cancel:id=>call('/runs/'+bounded(id,'run')+'/cancel',{method:'POST',body:{}}),
-    dispatch:(body,key)=>call('/runs',{method:'POST',body,key:bounded(key,'dispatch request')}),
+    dispatch:(body,key)=>{
+      requireThat(body?.delivery?.mode==='governed'&&exact(body.delivery,['mode'])&&!body.existingBranch,
+        'GateReeve requires explicit governed Warren dispatch');
+      return call('/runs',{method:'POST',body,key:bounded(key,'dispatch request')});
+    },
+    async authorizeDelivery(id,authorization){
+      const body=governedAuthorization(authorization);
+      const result=await call('/runs/'+bounded(id,'run')+'/delivery-authorization',{method:'POST',body});
+      requireThat(result.run?.id===id&&result.run.deliveryMode==='governed'&&result.run.branch===body.branch
+        && matchesAuthorization(result.authorization,body)&&matchesAuthorization(result.run.deliveryAuthorization,body)
+        && typeof result.replayed==='boolean','Warren authorization response differs from the exact requested delivery pin');
+      return result;
+    },
+    async revokeDeliveryAuthorization(id){
+      const result=await call('/runs/'+bounded(id,'run')+'/delivery-authorization',{method:'DELETE'});
+      requireThat(result.run?.id===id&&result.run.deliveryMode==='governed'&&result.run.deliveryAuthorization===null
+        && typeof result.revoked==='boolean','Warren revocation response does not confirm the governed run');
+      return result;
+    },
     async runs(projectId){
       const rows=[],limit=100;
       for(let offset=0;offset<10000;offset+=limit){
@@ -46,19 +68,53 @@ export function dispatchIdentity(workflowId,requestId) {
   identifier(requestId,'dispatch request');
   return `[gatereeve-workflow:${workflowId};dispatch:${requestId}]`;
 }
+// GateReeve deliberately requires an explicit remote lease rather than
+// falling back to Warren's optional/no-lease fast-forward mode. The caller
+// must derive this request from retained, current local handoff proof and
+// observed remote state, not from arbitrary workload-supplied Git identity.
+export function governedAuthorization(value){
+  requireThat(exact(value,['commit','branch','openPr','expectedRemoteSha'])
+    && SHA.test(value.commit)&&safeTopic(value.branch)&&typeof value.openPr==='boolean'
+    && (value.expectedRemoteSha===null||SHA.test(value.expectedRemoteSha)),
+  'An exact reviewed commit, topic branch, explicit PR choice and observed remote lease are required');
+  return structuredClone(value);
+}
+function matchesAuthorization(observed,expected){
+  return observed&&observed.commit===expected.commit&&observed.branch===expected.branch
+    && observed.openPr===expected.openPr&&Object.hasOwn(observed,'expectedRemoteSha')
+    && observed.expectedRemoteSha===expected.expectedRemoteSha&&Number.isFinite(Date.parse(observed.authorizedAt));
+}
+// A delivery receipt is a distinct transport fact, never gate acceptance.
+// Even a succeeded workload may have withheld delivery.
+export function observeGovernedDelivery(run,expected){
+  expected=governedAuthorization(expected);
+  requireThat(run?.deliveryMode==='governed'&&run.branch===expected.branch
+    && matchesAuthorization(run.deliveryAuthorization,expected),'Observed Warren run differs from the exact authorized delivery');
+  const result=run.deliveryResult;
+  requireThat(result&&['delivered','withheld','failed'].includes(result.outcome)
+    && Number.isFinite(Date.parse(result.at)),'Warren has no qualifying terminal delivery observation');
+  if(result.outcome==='delivered'){
+    requireThat(run.state==='succeeded'&&result.commit===expected.commit&&result.branch===expected.branch
+      && result.expectedRemoteSha===expected.expectedRemoteSha&&SHA.test(result.tree)
+      && SHA.test(result.headAtFinalize)&&typeof result.headMatchesCommit==='boolean'
+      && result.headMatchesCommit===(result.headAtFinalize===expected.commit),
+      'Delivered Warren evidence differs from the exact pinned candidate or lease');
+  }
+  return structuredClone(result);
+}
+
 // The caller is the trusted host admission/lifecycle adapter. It chooses the
 // fixed bootstrap prompt, and the target branch, from verified workflow state.
 export function buildWorkloadRequest({admission,lifecycle,bootstrap,baseCommit,branchName,existingBranch=false,maxCostUsd}) {
   requireThat(lifecycle.pending&&!lifecycle.cancelled&&lifecycle.checkpoint,'A retained authoritative checkpoint and reserved dispatch are required');
   requireThat(typeof bootstrap==='string'&&bootstrap.trim().length>0&&SHA.test(baseCommit)
-    && branch.test(branchName)&&!branchName.includes('..')&&!branchName.includes('//')&&!branchName.endsWith('/')
-    && branchName!==admission.preparation.source.target&&!/^development(?:-|$)/u.test(branchName),
+    && safeTopic(branchName)&&branchName!==admission.preparation.source.target&&!existingBranch,
   'A pinned topic workload and fixed bootstrap are required');
   requireThat(lifecycle.workloads.length>0||baseCommit===admission.preparation.source.head,'Initial workload must start at the approved preparation commit');
   const marker=dispatchIdentity(admission.workflowId,lifecycle.pending.requestId);
   return {agent:'claude-code',project:admission.warren.projectId,prompt:marker+'\n'+bootstrap,
     ref:admission.preparation.source.target,baseCommit,
-    ...(existingBranch?{existingBranch:branchName}:{targetBranch:branchName}),
+    targetBranch:branchName,delivery:{mode:'governed'},
     metadata:{gatereeve:{schemaVersion:1,workflowId:admission.workflowId,requestId:lifecycle.pending.requestId,admissionId:admission.admissionId}},
     ...(maxCostUsd===undefined?{}:{maxCostUsd})};
 }
@@ -81,6 +137,7 @@ export async function reconcileReservedRun(client,ledger,workflowId,request,oper
   const matches=matchingWarrenRuns(await client.runs(request.project),request);
   requireThat(matches.length===1,'Dispatch response unresolved or ambiguous; no second workload may be dispatched');
   const actual=await client.run(matches[0].id);
-  requireThat(matchingWarrenRuns([actual.run],request).length===1,'Observed run no longer matches the reserved dispatch');
+  requireThat(matchingWarrenRuns([actual.run],request).length===1&&actual.run.deliveryMode==='governed',
+    'Observed run no longer matches the reserved governed dispatch');
   return ledger.observe(workflowId,operationId,lifecycle.pending.requestId,{instanceId:admission.warren.instanceId,projectId:request.project,runId:actual.run.id});
 }

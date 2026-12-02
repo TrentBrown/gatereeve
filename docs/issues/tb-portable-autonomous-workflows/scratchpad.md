@@ -325,3 +325,33 @@ Harvester or a license to infer authority from telemetry.
   publication remain retained. The current Stage B governing run is not the
   Stage A review candidate; no synthetic Stage B acceptance/merge event was
   recorded.
+
+## B13 — Consume Warren's governed-delivery contract, pending upstream qualification
+
+[ ] **Promote**
+
+- **Answered by:** agent, within ratified B11/Stage B scope.
+- **Trigger:** Separate Warren implementation report, on independently
+  reviewed local head `4edaca6a8d426f3d849e37900a5dd92510c52284`,
+  [Warren PR #3](https://github.com/TrentBrown/warren/pull/3) (open, unmerged).
+- **Decision:** GateReeve will use Warren's generic opt-in governed delivery
+  mode, not the historical standard reap. Submit an exact commit, topic
+  branch, explicit PR choice and observed remote lease while the agent is
+  live. Use the same target branch plus exact base commit for a continuation,
+  not `existingBranch`, which the governed contract rejects. Preserve
+  delivery outcomes and drift evidence distinctly from workflow acceptance.
+- **Evidence:** The Warren worktree at the reported exact head contains
+  `docs/design/governed-delivery.md` and its typed API/authorization/receipt
+  contract. The separate agent reported both independent reviews PASS and
+  8,062 local tests passing, but hosted Actions are not yet enabled on the
+  fork and the PR is not merged. GateReeve-side unit tests cover opt-in
+  dispatch, exact authorization/revocation, explicit remote leases, replay
+  identity, and terminal delivery observations.
+- **Safety boundary:** No substantive dispatch can be admitted until the
+  active deployed runtime is positively verified to implement governed
+  delivery. An older server must not silently accept an unknown request
+  field and push HEAD. Asked the Warren thread for a read-only capability
+  discovery contract or exact installed-build verification path. Do not
+  infer capability from a version string alone or test it by dispatching a
+  run. Shared Playpen deployment requires separate human authorization;
+  the local upstream report does not confer it or satisfy the real pilot.
