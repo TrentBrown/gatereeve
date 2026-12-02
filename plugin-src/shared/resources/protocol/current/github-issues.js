@@ -37,6 +37,30 @@ export function githubIssueTracker({ api = async path => JSON.parse((await run('
         && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(observed.object.sha), 'GitHub did not confirm the preparation branch commit');
       return observed.object.sha;
     },
+    async observeProtection(repository,branch){
+      requireThat(REPOSITORY.test(repository)&&/^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(branch),'Invalid release protection reference');
+      const observed=await api(`repos/${repository}/branches/${encodeURIComponent(branch)}`);
+      requireThat(observed?.name===branch&&typeof observed.protected==='boolean'
+        &&/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(observed.commit?.sha),'GitHub did not confirm the exact release branch');
+      return {name:branch,protected:observed.protected,sha:observed.commit.sha};
+    },
+    // An existing topic PR is a delivery identity, not proof of acceptance.
+    // Inventory all states to prevent an unexpected second PR after retry.
+    async observeTopicPullRequests(repository,branch){
+      requireThat(REPOSITORY.test(repository)&&/^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(branch),'Invalid PR topic reference');
+      const query=new URLSearchParams({state:'all',head:repository.split('/')[0]+':'+branch,per_page:'100'});
+      const rows=await api(`repos/${repository}/pulls?${query}`);
+      requireThat(Array.isArray(rows)&&rows.length<100,'Topic PR inventory is incomplete or unavailable');
+      return rows.map(row=>{
+        requireThat(row.head?.repo?.full_name?.toLowerCase()===repository.toLowerCase()
+          &&row.head.ref===branch&&row.base?.repo?.full_name?.toLowerCase()===repository.toLowerCase()
+          &&Number.isSafeInteger(row.number)&&row.number>0
+          &&['open','closed'].includes(row.state)&&typeof row.html_url==='string'
+          &&/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(row.head.sha),
+        'GitHub topic PR differs from the admitted repository or branch');
+        return {number:row.number,url:row.html_url,head:row.head.sha,target:row.base.ref,state:row.state};
+      });
+    },
     async retrieve(reference, repository) {
       const selected = parseGitHubIssue(reference, repository);
       const repo = await api(`repos/${selected.repository}`);

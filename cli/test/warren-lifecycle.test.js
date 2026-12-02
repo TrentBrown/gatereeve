@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { storeKeyFor } from '../../plugin-src/shared/resources/storage/run-stores.js';
+import { reconcileWarrenDelivery } from '../../plugin-src/shared/resources/protocol/current/warren-delivery-host.js';
 import { awaitWarrenDelivery } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-runtime.js';
 import { openCheckpointTransport,checkpointTransportClient } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-transport.js';
 import { WarrenLifecycle, workflowAdmission } from '../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
@@ -155,8 +156,13 @@ test('exact delivery intent freezes the current generation, and terminal deliver
   await assert.rejects(awaitWarrenDelivery({leasePath,eventId:event,commit:proof.commit,timeoutSeconds:1801}),/bounded/);
   const result={outcome:'delivered',branch:authorization.branch,commit:authorization.commit,tree:'c'.repeat(40),
     headAtFinalize:authorization.commit,headMatchesCommit:true,expectedRemoteSha:authorization.expectedRemoteSha,at:now};
-  ledger.observeDelivery(id,'delivery',writer.runId,{...run,state:'succeeded',deliveryResult:result});
-  ledger.ended(id,'end',writer.runId,'succeeded');
+  const terminal={...run,state:'succeeded',deliveryResult:result,reapedAt:now};
+  const observed=await reconcileWarrenDelivery({ledger,workflowId:id,writer,client:{run:async()=>({run:terminal})}});
+  assert.equal(observed.execution,'succeeded');
+  // Reconcile a terminal observation again without depending on unrelated
+  // mutable RunRow fields or a new dispatch.
+  const replay=await reconcileWarrenDelivery({ledger,workflowId:id,writer,client:{run:async()=>({run:{...terminal,other:'changed'}})}});
+  assert.equal(replay.delivery.result.outcome,'delivered');
   await assert.rejects(client.delivery(),/HTTP 409/);
   const state=ledger.status(id).lifecycle;
   assert.equal(state.phase,'workload-ended');

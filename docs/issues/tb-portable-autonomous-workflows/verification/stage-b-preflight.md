@@ -354,3 +354,18 @@ The protected pilot main remains `68a79295ca1e874e93880e79db8ee82c0422d0fa`.
   declared field in the provider-facing schema, allow an empty dimensions
   list for supplemental gates; do not weaken the five required conclusions
   for consolidated review or alter canonical retained verdict validation.
+
+- `run_0an30ktz4hkg`: actual governed no-delivery preflight using package
+  `c375e0e2`, archive SHA-256
+  `5af1ed3a092792aaa1d9577c60830bb1842c4ec067352e88e33da8ee234faa36`.
+  Both actual independent native providers completed and **PASS**ed
+  the unchanged arithmetic fixture code gate; host canonical verdicts
+  also PASS. Distinct context IDs, fresh contexts, zero inherited turns,
+  self-validation, read-only source, denied network, isolated scratch.
+  Actual Warren run reaped with withheld/no_authorization, no PR/remote
+  topic. Host retained 16 events, candidate/job/attempt correlation and
+  both original receipts; checkpoint
+  `sha256:adcf6ed5fb4d9c40e46986bc416c3f07d75ffeb9c84f83ccb25fb68094bc07d8`.
+  Scoped host transports stopped, leases revoked, exact prior pilot-only
+  mount restored; protected main unchanged. This qualifies actual review
+  transport, not the substantive paired FEATURE review or full pilot AC8.

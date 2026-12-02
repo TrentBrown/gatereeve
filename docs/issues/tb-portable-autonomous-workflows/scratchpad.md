@@ -456,3 +456,24 @@ requirements. This is a validation refresh, not amended scope or authority.
   preparation head or last successfully delivered head, and a continuation
   cannot request a second PR. The live host coordinator and workload exit
   handshake remain P9 work.
+
+### B15 follow-up — retain source before reap and bind live authorization
+
+The actual two-provider scoped transport now passes after correcting the
+strict supplemental provider schema (see Stage B preflight). On the upgraded
+private-Gitdir runtime, retaining SQLite alone is insufficient. The host
+retains a self-contained, exact-ref Git bundle under the private logical
+workflow/candidate identity before acknowledging any actual admitted
+candidate checkpoint. It verifies all three pins, no external bundle
+prerequisites and digest; ordinary source checks are unchanged. An exact
+bundle manifest rides in the authoritative checkpoint metadata. The live
+host authorization routine observes the exact run, project, release branch
+protection/base, remote topic lease and complete topic PR inventory,
+checks ancestry and the retained source archive, then freezes and reserves
+the exact handoff. A dropped authorization response leaves a durable
+pending intent; reconciliation reads Warren's result, never reposts it.
+The workload only obtains a scoped acknowledgement. Terminal delivery
+remains separately observed, not acceptance. The initial and continuation
+workload source restore and final host PR/CI qualification are still needed
+before substantive pilot delivery. Twenty-six scoped regression tests
+passed (including host source archive and exact delivery receipt tests).

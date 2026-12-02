@@ -14,6 +14,7 @@ import { qualifyWarrenHandoff } from '../../plugin-src/shared/resources/protocol
 import { qualifyRetainedWarrenReview } from '../../plugin-src/shared/resources/protocol/current/warren-review-host.js';
 import { WarrenLifecycle } from '../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
 import { exportWorkflowCheckpoint,retainWarrenCheckpoint } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint.js';
+import { retainWarrenSourceBundle } from '../../plugin-src/shared/resources/protocol/current/warren-source-archive.js';
 import { openCheckpointTransport } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-transport.js';
 import { restoreWarrenWorkload,withWarrenCheckpointRuntime } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-runtime.js';
 import { openWarrenReviewTransport } from '../../plugin-src/shared/resources/protocol/current/warren-review-transport.js';
@@ -78,7 +79,11 @@ test('retained boundary and planning intents rebuild exactly on the host; native
       return result;
     }
   }]));
-  const cp=await openCheckpointTransport({ledger,root,workflowId,writer});
+  const sourceRoot=join(root,'sources');await mkdir(sourceRoot,{mode:0o700});
+  const cp=await openCheckpointTransport({ledger,root,workflowId,writer,retainSource:({candidateRef,candidate})=>retainWarrenSourceBundle({
+    root:sourceRoot,workflowId,candidateRef,candidate,repository:{alias:'app',path:replica,remote:'origin'},
+    repositoryKey:'github.com/fixture/project',featureId:'feature'
+  })});
   const reviewRoot=join(root,'reviews');await mkdir(reviewRoot,{mode:0o700});
   const review=await openWarrenReviewTransport({ledger,root:reviewRoot,workflowId,writer,repository:{alias:'app',path:replica,remote:'origin'},
     adapters,workloadRoot:f.repo});
@@ -163,6 +168,9 @@ test('retained boundary and planning intents rebuild exactly on the host; native
   const delivery=await qualifyWarrenHandoff(hostHandoff);
   assert.equal(delivery.eventId,handoff.event.hash);
   assert.equal(delivery.commit,finalHead);
+  const sourceArchive=ledger.status(workflowId).lifecycle.checkpoint.sourceArchives[delivery.candidate.hash];
+  assert.equal(sourceArchive.candidateHash,delivery.candidate.hash);
+  assert.ok(sourceArchive.pins.some(pin=>pin.commit===finalHead));
   assert.notEqual(delivery.commit,f.base);
   await assert.rejects(qualifyWarrenHandoff({...hostHandoff,repository:{...hostHandoff.repository,alias:'other'}}),/alias changed/);
   assert.deepEqual(delivery.reviewResults.map(row=>row.provider).sort(),['claude-code','codex']);

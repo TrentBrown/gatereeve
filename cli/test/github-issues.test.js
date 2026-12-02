@@ -40,3 +40,20 @@ test('missing or mismatched host identity and PR references fail closed', async 
   }
   await assert.rejects(tracker(issue, { ...repo, node_id: null }).retrieve('41', repository));
 });
+
+test('host delivery observes actual protection and complete topic PR inventory without writes',async()=>{
+  const sha='a'.repeat(40),branch='tb-feature';
+  const row={number:42,html_url:'https://github.com/Example/Project/pull/42',state:'open',
+    head:{repo:{full_name:'Example/Project'},ref:branch,sha},base:{repo:{full_name:'Example/Project'},ref:'main'}};
+  const fake=(rows=[row],protection={name:'main',protected:true,commit:{sha}})=>githubIssueTracker({api:async path=>{
+    if(path.endsWith('/branches/main'))return protection;
+    const [endpoint,query]=path.split('?');assert.equal(endpoint,'repos/example/project/pulls');
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(query)),{state:'all',head:'example:'+branch,per_page:'100'});
+    return rows;
+  }});
+  assert.deepEqual(await fake().observeProtection(repository,'main'),{name:'main',protected:true,sha});
+  assert.deepEqual(await fake().observeTopicPullRequests(repository,branch),[{number:42,url:row.html_url,head:sha,target:'main',state:'open'}]);
+  await assert.rejects(fake([{...row,head:{...row.head,repo:{full_name:'other/project'}}}]).observeTopicPullRequests(repository,branch),/differs/);
+  await assert.rejects(fake(Array(100).fill(row)).observeTopicPullRequests(repository,branch),/incomplete/);
+  await assert.rejects(fake([], {name:'some-other',protected:true,commit:{sha}}).observeProtection(repository,'main'),/exact release branch/);
+});

@@ -2,7 +2,7 @@ import './helpers/private-scratch.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { join } from 'node:path';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { currentFixture } from './helpers/current-fixture.js';
 import { git, checkRelocatedSource, checkSource } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 
@@ -34,6 +34,21 @@ test('host verifies actual same-common-directory source closure without changing
   await checkRelocatedSource(candidate,relocated,{repositoryKey:'github.com/example/project',featureId:'feature'});
   await assert.rejects(checkSource(f.core.store,{...f.context,repositories:[relocated]},candidate),/Pinned repository|policy changed/);
   await assert.rejects(checkRelocatedSource(candidate,relocated,{repositoryKey:'github.com/other/project',featureId:'feature'}),/admitted identity/);
+  const {retainWarrenSourceBundle}=await import('../../plugin-src/shared/resources/protocol/current/warren-source-archive.js');
+  const root=join(f.root,'archive');await mkdir(root,{mode:0o700});
+  const archiveOptions={root,workflowId:'wf-'+'a'.repeat(32),candidateRef:state.candidate,candidate,repository:relocated,
+    repositoryKey:'github.com/example/project',featureId:'feature'};
+  const retained=await retainWarrenSourceBundle(archiveOptions);
+  assert.equal(retained.candidateHash,state.candidate.hash);
+  assert.deepEqual(await retainWarrenSourceBundle(archiveOptions),retained);
+  const location=join(root,archiveOptions.workflowId,state.candidate.hash.slice(7),'source.bundle');
+  const restored=join(f.root,'bundle-restore');await mkdir(restored);
+  await git(restored,['init','-b','restored']);
+  await git(restored,['fetch','--no-tags',location,...retained.pins.map(pin=>pin.ref+':'+pin.ref)]);
+  for(const pin of retained.pins)assert.equal((await git(restored,['rev-parse',pin.ref])).trim(),pin.commit);
+  // Independent restored object DB contains the exact source, without any
+  // reference to the original repo or a Warren private Gitdir.
+  await git(restored,['fsck','--full','--no-reflogs']);
   const altered=structuredClone(candidate);altered.repositories[0].files=[];
   await assert.rejects(checkRelocatedSource(altered,relocated,{repositoryKey:'github.com/example/project',featureId:'feature'}),/source closure differs/);
 });

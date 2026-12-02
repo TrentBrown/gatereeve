@@ -259,7 +259,7 @@ async function checkpointCorrelations(verified,prior,writer){
 // Trusted host endpoint seam: serialize publication through the existing
 // lifecycle ledger after validating and fsyncing an immutable generation.
 // An unreferenced generation left by a crash/CAS loser is not authority.
-export async function retainWarrenCheckpoint({ledger,root,workflowId,operationId,writer=null,prior=null,checkpoint,limit=DEFAULT_LIMIT}) {
+export async function retainWarrenCheckpoint({ledger,root,workflowId,operationId,writer=null,prior=null,checkpoint,limit=DEFAULT_LIMIT,retainSource=null}) {
   const {admission,lifecycle}=ledger.status(workflowId);
   const current=lifecycle.checkpoint??null;
   const args={storeId:admission.preparation.authority.store.storeId,
@@ -284,6 +284,29 @@ export async function retainWarrenCheckpoint({ledger,root,workflowId,operationId
   const verified=await restoreWorkflowCheckpoint(checkpoint,target,{...args,priorDirectory:current?.directory??null,
     priorHistories:current?.histories??null,priorOrigin:current?await readOrigin(current.directory):null,
     priorObjects:current?await objectNames(current.directory):[]});
+  if(writer!==null){
+    const store=new CurrentStore(verified.directory,verified.directory);
+    const previousCount=current?.histories?.[verified.runId]?.length??0;
+    const candidates=(await store.events(verified.runId)).slice(previousCount).filter(event=>event.type==='CANDIDATE');
+    // Actual admitted work must close the source evidence before the
+    // authoritative checkpoint is acknowledged. A synthetic transport fixture
+    // may omit this callback only when it has no real admission verification.
+    if(candidates.length&&lifecycle.verification?.admissionId===admission.admissionId)
+      requireThat(typeof retainSource==='function','Actual Warren admission requires durable candidate Git source retention');
+    if(retainSource){
+      const archives={...(current?.sourceArchives??{})};
+      for(const event of candidates){
+        const ref=event.payload,candidate=await store.json(ref);
+        const retained=await retainSource({candidateRef:ref,candidate,eventId:event.hash});
+        requireThat(retained?.kind==='warren-source-bundle'&&retained.workflowId===workflowId
+          &&retained.candidateHash===ref.hash&&retained.repositoryKey==='github.com/'+admission.preparation.repository
+          &&HASH.test(retained.bundle?.digest),'Source archive does not bind the verified candidate');
+        if(archives[ref.hash])requireThat(equal(archives[ref.hash],retained),'Conflicting candidate source archive');
+        archives[ref.hash]=retained;
+      }
+      verified.sourceArchives=archives;
+    }else if(current?.sourceArchives)verified.sourceArchives=current.sourceArchives;
+  }
   // A crash here leaves an unreferenced immutable generation, without
   // advancing authority. The ledger's expected generation CAS is durable.
   return writer===null?ledger.seedCheckpoint(workflowId,operationId,verified)

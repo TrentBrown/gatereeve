@@ -8,6 +8,11 @@ import { CONTRACT, GATES, identity, requireThat } from './contracts.js';
 import { checkRelocatedSource } from './evidence.js';
 import { allowedRunOutcome } from './autonomous.js';
 import { qualifyRetainedWarrenReview } from './warren-review-host.js';
+import { githubRepository,githubIssueTracker } from './github-issues.js';
+import { observeWarrenLocalRepository } from './warren-local-source.js';
+import { sourceGit } from './git-source.js';
+import { governedAuthorization } from './warren-api.js';
+import { retainWarrenSourceBundle } from './warren-source-archive.js';
 
 const same=(a,b)=>identity(a)===identity(b);
 function active(ledger,workflowId,writer){
@@ -107,4 +112,103 @@ export async function qualifyWarrenHandoff({ledger,workflowId,writer,reviewRoot,
     checkpointId:checkpoint.checkpointId,eventId:event.hash,candidate:state.candidate,
     commit:repo.head,branch:p.source.branch,target:repo.target,targetBranch:p.source.target,
     reviewResults:members,hostedCiPending:proof.hostedCiPending};
+}
+
+
+// Independently observe live GitHub and Warren facts before the coordinator
+// reserves the immutable delivery intent. No network write is made here.
+export async function qualifyLiveWarrenDelivery({ledger,workflowId,writer,reviewRoot,sourceRoot,dataRoot,client,tracker=githubIssueTracker()}){
+  const {admission,lifecycle}=active(ledger,workflowId,writer),p=admission.preparation;
+  requireThat(lifecycle.verification?.admissionId===admission.admissionId,
+    'Live delivery requires actual verified host admission');
+  const repository=await observeWarrenLocalRepository({client,ledger,workflowId,writer,dataRoot});
+  const proof=await qualifyWarrenHandoff({ledger,workflowId,writer,reviewRoot,repository});
+  const retained=ledger.status(workflowId).lifecycle.checkpoint;
+  const expectedArchive=retained.sourceArchives?.[proof.candidate.hash];
+  requireThat(expectedArchive?.candidateHash===proof.candidate.hash&&sourceRoot,
+    'Delivery requires the already-retained exact source archive');
+  const store=new CurrentStore(retained.directory,retained.directory);
+  const archive=await retainWarrenSourceBundle({root:sourceRoot,workflowId,candidateRef:proof.candidate,
+    candidate:await store.json(proof.candidate),repository,repositoryKey:'github.com/'+p.repository,featureId:p.featureId});
+  requireThat(same(archive,expectedArchive),'Source archive changed after checkpoint qualification');
+  const response=await client.project(admission.warren.projectId),project=response.project??response;
+  requireThat(project?.id===admission.warren.projectId&&project.defaultBranch===p.source.target
+    &&githubRepository(project.gitUrl,repository.path)===p.repository,'Live Warren project differs from admitted GitHub target');
+  const previous=lifecycle.workloads.slice(0,-1).findLast(row=>row.delivery?.result?.outcome==='delivered');
+  const expectedRemoteSha=previous?.delivery.result.commit??p.source.head;
+  const protection=await tracker.observeProtection(p.repository,p.source.target);
+  requireThat(protection.name===proof.targetBranch&&protection.protected===true&&protection.sha===proof.target,
+    'Protected release branch changed; park rather than deliver stale proof');
+  requireThat(await tracker.observeBranch(p.repository,proof.branch)===expectedRemoteSha,
+    'Remote topic moved beyond the exact prepared or last-delivered lease');
+  await sourceGit(repository,['merge-base','--is-ancestor',expectedRemoteSha,proof.commit]);
+  const prs=await tracker.observeTopicPullRequests(p.repository,proof.branch);
+  requireThat(previous?prs.length===1&&prs[0].state==='open'&&prs[0].target===p.source.target&&prs[0].head===expectedRemoteSha:prs.length===0,
+    'Topic PR inventory is unexpected; do not create or authorize a second PR');
+  const {run}=await client.run(writer.runId);
+  requireThat(run?.id===writer.runId&&run.projectId===admission.warren.projectId
+    &&run.state==='running'&&run.agentEndedAt===null&&run.deliveryMode==='governed'
+    &&run.branch===proof.branch&&run.ref===proof.targetBranch&&run.baseCommit===expectedRemoteSha
+    &&run.deliveryAuthorization===null,
+  'Live workload, source or existing authorization differs from the admitted delivery intent');
+  requireThat(active(ledger,workflowId,writer).lifecycle.checkpoint.checkpointId===proof.checkpointId,
+    'Authoritative checkpoint changed during live delivery observation');
+  return {proof,authorization:governedAuthorization({commit:proof.commit,branch:proof.branch,
+    expectedRemoteSha,openPr:!previous}),priorPullRequest:previous?prs[0]:null};
+}
+
+// Host-only: freeze one exact qualified intent before authorizing Warren.
+// A dropped response leaves the durable pending intent; reconciliation must
+// read Warren before making any further effect. The workload can only poll
+// its scoped acknowledgement, never supply or replace the authorization.
+export async function authorizeWarrenHandoff(options){
+  const {ledger,workflowId,writer,client}=options;
+  const {proof,authorization,priorPullRequest}=await qualifyLiveWarrenDelivery(options);
+  const reserved=ledger.reserveDelivery(workflowId,'delivery-intent-'+proof.eventId.slice(7),writer,proof,authorization);
+  requireThat(!reserved.replayed,'Existing delivery intent must be reconciled, not reposted');
+  const current=active(ledger,workflowId,writer).lifecycle;
+  requireThat(current.workloads.at(-1)?.delivery?.state==='pending'
+    && current.checkpoint.checkpointId===proof.checkpointId,'Reserved delivery is no longer current');
+  // Warren independently rejects an ended/cancelled run and enforces the
+  // expected remote lease at reap; both checks remain required.
+  try{
+    const observed=await client.authorizeDelivery(writer.runId,authorization);
+    const ack=ledger.acknowledgeDelivery(workflowId,'delivery-ack-'+proof.eventId.slice(7),writer,observed.run);
+    return {proof,authorization,receipt:ack.state.workloads.at(-1).delivery.receipt,priorPullRequest};
+  }catch(error){
+    // Do not acknowledge a lost or cancelled lease. The coordinator owns the
+    // operator cancellation path; make a best effort to revoke any live pin,
+    // but never claim withholding without the eventual Warren receipt.
+    if(ledger.status(workflowId).lifecycle.cancelled){
+      await client.revokeDeliveryAuthorization(writer.runId).catch(()=>{});
+      await client.cancel(writer.runId).catch(()=>{});
+    }
+    throw error;
+  }
+}
+
+export async function reconcileWarrenDelivery({ledger,workflowId,writer,client}){
+  const {lifecycle}=ledger.status(workflowId),work=lifecycle.workloads.find(row=>row.runId===writer.runId);
+  requireThat(work?.requestId===writer.requestId,'Delivery reconciliation must identify the observed workload');
+  const {run}=await client.run(writer.runId);
+  requireThat(run?.id===writer.runId&&run.projectId===work.projectId&&run.deliveryMode==='governed',
+    'Warren delivery reconciliation returned a different run');
+  if(['succeeded','failed','cancelled','interrupted'].includes(run.state)&&run.reapedAt){
+    ledger.observeDelivery(workflowId,'delivery-terminal-'+writer.runId,writer.runId,run);
+    if(ledger.status(workflowId).lifecycle.active===writer.runId)
+      ledger.ended(workflowId,'execution-terminal-'+writer.runId,writer.runId,run.state);
+    return ledger.status(workflowId).lifecycle.workloads.find(row=>row.runId===writer.runId);
+  }
+  if(lifecycle.cancelled){
+    await client.revokeDeliveryAuthorization(writer.runId).catch(()=>{});
+    await client.cancel(writer.runId).catch(()=>{});
+    return {state:'cancellation-pending'};
+  }
+  if(work.delivery?.state==='pending'&&run.deliveryAuthorization){
+    const ack=ledger.acknowledgeDelivery(workflowId,'delivery-ack-'+work.delivery.proof.eventId.slice(7),writer,run);
+    return ack.state.workloads.find(row=>row.runId===writer.runId).delivery;
+  }
+  // Never make a second POST after a lost outcome; null on a live run is
+  // unresolved rather than proof that the original operation did not occur.
+  return {state:work.delivery?.state??'not-authorized'};
 }

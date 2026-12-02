@@ -43,7 +43,7 @@ function send(response,status,body) {
 // is secret, should be staged in a private dedicated mount by the operator,
 // and must never be embedded in prompts or logs. Lifecycle cancellation
 // invalidates even a previously issued token.
-export async function openCheckpointTransport({ledger,root,workflowId,writer,limit=LIMIT,bootstrapScope=null,observeProtection=null}){
+export async function openCheckpointTransport({ledger,root,workflowId,writer,limit=LIMIT,bootstrapScope=null,observeProtection=null,retainSource=null}){
   requireThat(Number.isSafeInteger(limit)&&limit>0&&limit<=LIMIT,'Invalid checkpoint transport limit');
   requireThat(exact(writer,['runId','requestId']),'Invalid checkpoint lease writer');
   writer=structuredClone(writer);
@@ -93,7 +93,7 @@ export async function openCheckpointTransport({ledger,root,workflowId,writer,lim
         'Invalid checkpoint transfer request');
       identifier(body.operationId,'checkpoint operation');
       const result=await retainWarrenCheckpoint({ledger,root,workflowId,writer,prior:body.prior,
-        operationId:body.operationId,checkpoint:body.checkpoint,limit});
+        operationId:body.operationId,checkpoint:body.checkpoint,limit,retainSource});
       return send(res,200,{schemaVersion:1,prior:result.state.checkpoint.checkpointId,replayed:result.replayed??false});
     }catch{
       if(!res.headersSent&&!res.destroyed)send(res,409,{error:'checkpoint unavailable or rejected'});

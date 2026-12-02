@@ -202,6 +202,10 @@ export class WarrenLifecycle {
   // The controller supplies the freshly observed Warren response, not a
   // workload assertion. A cancellation racing the POST suppresses the ack.
   acknowledgeDelivery(workflowId,operationId,writer,observed){
+    requireThat(observed&&Object.hasOwn(observed,'agentEndedAt')&&Object.hasOwn(observed,'deliveryAuthorization'),
+      'Incomplete Warren live delivery observation');
+    observed=Object.fromEntries(['id','projectId','deliveryMode','branch','agentEndedAt','state','deliveryAuthorization']
+      .map(key=>[key,observed?.[key]??null]));
     return this.change(workflowId,operationId,{kind:'acknowledge-delivery',writer,observed},(state,admission)=>{
       const work=state.workloads.at(-1),delivery=work?.delivery;
       requireThat(!state.cancelled&&state.active===writer.runId&&work.requestId===writer.requestId
@@ -221,6 +225,10 @@ export class WarrenLifecycle {
   // Reconcile actual terminal delivery from Warren separately from workflow
   // acceptance, including a successful workload whose delivery was withheld.
   observeDelivery(workflowId,operationId,runId,observed){
+    requireThat(observed&&Object.hasOwn(observed,'deliveryAuthorization')&&Object.hasOwn(observed,'deliveryResult'),
+      'Incomplete Warren terminal delivery observation');
+    observed=Object.fromEntries(['id','projectId','deliveryMode','branch','state','deliveryAuthorization','deliveryResult']
+      .map(key=>[key,observed?.[key]??null]));
     return this.change(workflowId,operationId,{kind:'observe-delivery',runId,observed},(state,admission)=>{
       const work=state.workloads.find(row=>row.runId===runId);
       requireThat(work&&observed?.id===runId&&observed.projectId===admission.warren.projectId
