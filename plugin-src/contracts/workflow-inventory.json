@@ -307,6 +307,7 @@
       "current/verdict-check-server.js",
       "current/warren-api.js",
       "current/warren-checkpoint.js",
+      "current/warren-checkpoint-transport.js",
       "current/warren-lifecycle.js",
       "errors.js",
       "index.js",

@@ -8,6 +8,7 @@ import { currentFixture } from './helpers/current-fixture.js';
 import { CurrentStore } from '../../plugin-src/shared/resources/protocol/current/store.js';
 import { exportWorkflowCheckpoint, restoreWorkflowCheckpoint, retainWarrenCheckpoint } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint.js';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
+import { openCheckpointTransport, checkpointTransportClient } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-transport.js';
 import { WarrenLifecycle } from '../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
 import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 
@@ -70,12 +71,32 @@ test('host ledger publishes only verified generations for the active writer and 
   const writer={runId:'run_fixture',requestId:'dispatch'};
   const next={ledger,root,workflowId,operationId:'checkpoint-2',writer,prior:input.checkpoint.checkpointId,checkpoint};
   await assert.rejects(retainWarrenCheckpoint({...next,writer:{...writer,runId:'foreign'}}),/not the active/);
-  const published=await retainWarrenCheckpoint(next);
+  let transport=await openCheckpointTransport({ledger,root,workflowId,writer});
+  t.after(()=>transport.close());
+  const client=checkpointTransportClient(transport.lease);
+  const denied=await fetch(transport.lease.endpoint,{headers:{authorization:'Bearer '+'0'.repeat(64)}});
+  assert.equal(denied.status,401);
+  const downloaded=await client.restore(join(root,'downloaded'),options);
+  assert.equal(downloaded.prior,input.checkpoint.checkpointId);
+  assert.deepEqual(await new CurrentStore(downloaded.restored.directory,downloaded.restored.directory).events(options.runId),
+    await new CurrentStore(seeded.state.checkpoint.directory,seeded.state.checkpoint.directory).events(options.runId));
+  assert.equal((await client.publish(next.operationId,next.prior,checkpoint)).prior,checkpoint.checkpointId);
+  assert.equal((await client.publish(next.operationId,next.prior,checkpoint)).replayed,true);
+  await assert.rejects(client.publish('stale',next.prior,input.checkpoint),/HTTP 409/);
+  const published={state:ledger.status(workflowId).lifecycle};
+  await transport.close();
   ledger.close();ledger=new WarrenLifecycle(join(root,'ledger'));t.after(()=>ledger.close());
   assert.equal(ledger.status(workflowId).lifecycle.checkpoint.checkpointId,checkpoint.checkpointId);
   const restored=new CurrentStore(published.state.checkpoint.directory,published.state.checkpoint.directory);
   assert.deepEqual(await restored.events(options.runId),await store.events(options.runId));
+  transport=await openCheckpointTransport({ledger,root,workflowId,writer});
+  const afterRestart=checkpointTransportClient(transport.lease);
+  const resumed=await afterRestart.restore(join(root,'restart-download'),options);
+  assert.equal(resumed.prior,checkpoint.checkpointId);
+  assert.deepEqual(await new CurrentStore(resumed.restored.directory,resumed.restored.directory).events(options.runId),await store.events(options.runId));
   ledger.cancel(workflowId,'cancel',human);
+  await assert.rejects(afterRestart.restore(join(root,'cancelled-download'),options),/HTTP 409/);
+  await assert.rejects(afterRestart.publish(next.operationId,next.prior,checkpoint),/HTTP 409/);
   await assert.rejects(retainWarrenCheckpoint({...next,ledger}),/not the active/);
 });
 test('identity, digest, object closure and prior provenance fail closed',async t=>{

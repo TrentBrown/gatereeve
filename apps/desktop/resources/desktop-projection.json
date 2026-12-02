@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:4f9b9f9356bd7dbc455f75258c4e6f6072c8c48fd8513757cb4cf68261cdc681",
+  "protocolHash": "sha256:bafb2a0956eec1fb2a7a81200c1040dc01153ebd8a5163b7f7059e84b8539908",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -269,6 +269,11 @@
       "path": "current/warren-api.js",
       "size": 6000,
       "sha256": "1eb3a1d1791c2d8f9fc6f21701557d66c01551a10f9ee4ff459edcb9157898be"
+    },
+    {
+      "path": "current/warren-checkpoint-transport.js",
+      "size": 7379,
+      "sha256": "aae2eddfc72c57ff86be6d066cd09af92701e7155c2d5cfb6c69f4a3fa3e1cf1"
     },
     {
       "path": "current/warren-checkpoint.js",

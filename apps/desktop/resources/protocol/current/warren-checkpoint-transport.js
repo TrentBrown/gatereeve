@@ -1,0 +1,125 @@
+// Workflow-scoped checkpoint transport. No provider, Git forge, or Warren
+// operator credential crosses this boundary. A trusted host lifecycle caller
+// creates a lease only after observing the actual associated Warren run.
+import { createServer } from 'node:http';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { identity, identifier, requireThat } from './contracts.js';
+import { exportWorkflowCheckpoint, restoreWorkflowCheckpoint, retainWarrenCheckpoint } from './warren-checkpoint.js';
+
+const LIMIT=256*1024*1024;
+const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)
+  && Object.keys(value).sort().join(',')===[...keys].sort().join(',');
+const HASH=/^sha256:[0-9a-f]{64}$/u;
+const ROUTE='/v1/checkpoint';
+const privateToken=/^[0-9a-f]{64}$/u;
+function sameSecret(header,token) {
+  const received=Buffer.from(String(header??'')),expected=Buffer.from('Bearer '+token);
+  return received.length===expected.length&&timingSafeEqual(received,expected);
+}
+function active(ledger,workflowId,writer) {
+  const {admission,lifecycle}=ledger.status(workflowId);
+  requireThat(!lifecycle.cancelled&&lifecycle.active===writer.runId
+    && lifecycle.workloads.at(-1)?.requestId===writer.requestId&&lifecycle.checkpoint,
+  'Checkpoint lease is not active');
+  return {admission,lifecycle};
+}
+async function readJson(stream,limit) {
+  const chunks=[];let count=0;
+  for await(const chunk of stream){
+    count+=chunk.length;requireThat(count<=limit,'Checkpoint transport limit exceeded');chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks,count).toString('utf8'));
+}
+function send(response,status,body) {
+  response.writeHead(status,{'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff'});
+  response.end(JSON.stringify(body));
+}
+
+// A single server has a single immutable workflow/run association. The lease
+// is secret, should be staged in a private dedicated mount by the operator,
+// and must never be embedded in prompts or logs. Lifecycle cancellation
+// invalidates even a previously issued token.
+export async function openCheckpointTransport({ledger,root,workflowId,writer,limit=LIMIT}){
+  requireThat(Number.isSafeInteger(limit)&&limit>0&&limit<=LIMIT,'Invalid checkpoint transport limit');
+  requireThat(exact(writer,['runId','requestId']),'Invalid checkpoint lease writer');
+  writer=structuredClone(writer);
+  active(ledger,workflowId,writer);
+  const token=randomBytes(32).toString('hex'),wireLimit=2*limit+1024*1024;
+  const server=createServer(async(req,res)=>{
+    if(req.url!==ROUTE||!['GET','POST'].includes(req.method))return send(res,404,{error:'not found'});
+    if(!sameSecret(req.headers.authorization,token))return send(res,401,{error:'unauthorized'});
+    try {
+      const {admission,lifecycle}=active(ledger,workflowId,writer);
+      const retained=lifecycle.checkpoint;
+      if(req.method==='GET'){
+        const checkpoint=await exportWorkflowCheckpoint(retained.directory,{runId:admission.preparation.authority.runId,limit});
+        requireThat(identity(checkpoint.manifest.histories)===identity(retained.histories)
+          && active(ledger,workflowId,writer).lifecycle.checkpoint.checkpointId===retained.checkpointId,
+        'Checkpoint changed while reading');
+        return send(res,200,{schemaVersion:1,prior:retained.checkpointId,checkpoint});
+      }
+      requireThat(req.headers['content-type']==='application/json','Invalid checkpoint content type');
+      const body=await readJson(req,wireLimit);
+      requireThat(exact(body,['schemaVersion','operationId','prior','checkpoint'])&&body.schemaVersion===1&&HASH.test(body.prior),
+        'Invalid checkpoint transfer request');
+      identifier(body.operationId,'checkpoint operation');
+      const result=await retainWarrenCheckpoint({ledger,root,workflowId,writer,prior:body.prior,
+        operationId:body.operationId,checkpoint:body.checkpoint,limit});
+      return send(res,200,{schemaVersion:1,prior:result.state.checkpoint.checkpointId,replayed:result.replayed??false});
+    }catch{
+      if(!res.headersSent&&!res.destroyed)send(res,409,{error:'checkpoint unavailable or rejected'});
+    }
+  });
+  server.requestTimeout=180000;server.headersTimeout=10000;
+  await new Promise((resolve,reject)=>{
+    server.once('error',reject);
+    server.listen(0,'127.0.0.1',()=>{server.off('error',reject);resolve()});
+  });
+  return {
+    lease:{schemaVersion:1,endpoint:'http://127.0.0.1:'+server.address().port+ROUTE,token,workflowId,writer},
+    close:()=>new Promise((resolve,reject)=>{server.close(error=>error?reject(error):resolve());server.closeAllConnections()})
+  };
+}
+
+// Only accepts a loopback lease, not arbitrary URLs; never logs payloads,
+// credentials, private runner comparison material, or host filesystem paths.
+export function checkpointTransportClient(lease,{fetcher=fetch,limit=LIMIT}={}){
+  requireThat(exact(lease,['schemaVersion','endpoint','token','workflowId','writer'])
+    && lease.schemaVersion===1&&privateToken.test(lease.token)&&/^wf-[0-9a-f]{32}$/u.test(lease.workflowId)
+    && exact(lease.writer,['runId','requestId']),'Invalid checkpoint lease');
+  requireThat(Number.isSafeInteger(limit)&&limit>0&&limit<=LIMIT,'Invalid checkpoint transport limit');
+  const endpoint=new URL(lease.endpoint);
+  requireThat(endpoint.protocol==='http:'&&endpoint.hostname==='127.0.0.1'&&endpoint.pathname===ROUTE
+    && !endpoint.username&&!endpoint.password&&!endpoint.search&&!endpoint.hash&&endpoint.port,'Checkpoint endpoint must be host-local loopback');
+  const request=async(method,body)=>{
+    const response=await fetcher(endpoint,{method,redirect:'error',signal:AbortSignal.timeout(180000),
+      headers:{authorization:'Bearer '+lease.token,...(body?{'content-type':'application/json'}:{})},
+      ...(body?{body:JSON.stringify(body)}:{})});
+    if(!response.ok){await response.body?.cancel();throw Error('Checkpoint handoff rejected (HTTP '+response.status+')')}
+    const reader=response.body.getReader(),chunks=[];let bytes=0;
+    try{
+      for(;;){
+        const next=await reader.read();if(next.done)break;
+        bytes+=next.value.byteLength;requireThat(bytes<=2*limit+1024*1024,'Checkpoint response limit exceeded');chunks.push(next.value);
+      }
+    }finally{await reader.cancel();reader.releaseLock()}
+    const result=JSON.parse(Buffer.concat(chunks,bytes).toString('utf8'));
+    requireThat(result.schemaVersion===1&&HASH.test(result.prior),'Invalid checkpoint handoff result');
+    return result;
+  };
+  return {
+    async restore(directory,options){
+      const result=await request('GET');
+      requireThat(exact(result,['schemaVersion','prior','checkpoint']),'Invalid checkpoint download');
+      const restored=await restoreWorkflowCheckpoint(result.checkpoint,directory,{...options,limit});
+      return {prior:result.prior,restored};
+    },
+    async publish(operationId,prior,checkpoint){
+      identifier(operationId,'checkpoint operation');requireThat(HASH.test(prior),'Missing prior generation');
+      const result=await request('POST',{schemaVersion:1,operationId,prior,checkpoint});
+      requireThat(exact(result,['schemaVersion','prior','replayed'])&&typeof result.replayed==='boolean'
+        && result.prior===checkpoint.checkpointId,'Host did not acknowledge the transferred generation');
+      return result;
+    }
+  };
+}
