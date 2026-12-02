@@ -507,6 +507,17 @@ export class CurrentCore {
       requireThat(doc.hash === value.subject, 'Design approval does not match current bytes');
       value.documents = { 'design.md': doc };
       value.interview = await this.store.capture('interview.md');
+    } else if (value.kind === 'approve-spec') {
+      // Preparation can stop after design/spec approval, without prematurely
+      // granting implementation authority or requiring the optional plan.
+      requireThat(!lightRun(state) && state.phase === 'PLANNING' && state.specValidation, 'Approve a validated full specification during planning');
+      const docs = await requirements(this.store);
+      requireThat(currentDesignApproval(state, docs['design.md'].hash), 'Design approval is not current');
+      requireThat(state.specValidation.spec.hash === docs['spec.md'].hash && state.specValidation.design.hash === docs['design.md'].hash,
+        'Specification validation is not current');
+      await assertPlanningProof(await this.store.json(state.specValidation.proof));
+      requireThat(value.subject === docs['spec.md'].hash, 'Specification approval does not match current bytes');
+      value.documents = docs;
     } else if (value.kind === 'authorize-implementation' && lightRun(state)) {
       // Supervised light: the observed human instruction binds the current brief.
       // Re-authorizing a changed brief supersedes earlier authority and candidates.
@@ -628,6 +639,14 @@ export class CurrentCore {
       value.authority = await delegatedPlanningAuthority(this, state, value);
       if (value.kind === 'authorize-implementation' && lightRun(state) && isDelegated(state)) await assertBriefScopeUnchanged(this, state, value.documents);
       await guardDelegatedAction(this, state, `delegated ${value.kind}`);
+    }
+    // If this supervised planning run is preparing a tracker issue, bind
+    // the observed approval to the same issue snapshot record. The record
+    // is optional for existing non-tracker runs and is never an authority.
+    if (value.authority?.kind === 'human-confirmed' && ['approve-design', 'approve-spec', 'authorize-implementation'].includes(value.kind) && !lightRun(state)) {
+      try { value.issuePreparation = await this.store.capture('issue-preparation.json'); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if (value.issuePreparation) await this.store.currentBytes(value.issuePreparation);
     }
     if (decisionHas(value, 'authorize-merge')) await checkCandidate(this.store, this.context, state.candidate);
     for (const ref of Object.values(value.documents ?? {})) await this.store.currentBytes(ref);

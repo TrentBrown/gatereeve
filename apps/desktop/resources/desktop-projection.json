@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:3c0cea2e752e823a3bb481bb4e5d307a14ee9ccbc4d49ffbb38791e6e18b1e1e",
+  "protocolHash": "sha256:bae563650c04e77dbb5ca7512bbe0756d868c965a3b17b25bde309eb266115a6",
   "contract": "gatereeve/current/8",
-  "contractSha256": "c33cadb3015ee7f28b4d6e990f5282ec5f7c05f17278f43e1c24d17241ade164",
+  "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
     {
       "path": "agent-workflow.js",
@@ -62,13 +62,13 @@
     },
     {
       "path": "current/contracts.js",
-      "size": 26823,
-      "sha256": "c33cadb3015ee7f28b4d6e990f5282ec5f7c05f17278f43e1c24d17241ade164"
+      "size": 26839,
+      "sha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4"
     },
     {
       "path": "current/core.js",
-      "size": 125723,
-      "sha256": "4cca7e4f0611be480dba1a8327374f7b662027fbb140e54ff9f80d8f02c2d9b0"
+      "size": 127288,
+      "sha256": "14dbc312558af6925d290ab77af9648fe60f2a1d7c243eab26f6ea51d2bd0e87"
     },
     {
       "path": "current/coverage.js",
@@ -122,8 +122,8 @@
     },
     {
       "path": "current/follow-ups.js",
-      "size": 35145,
-      "sha256": "8e3ae6fc1d5a2be6dee7c60a0603664015b13047c091458c5bc45e8c44fd1b48"
+      "size": 34389,
+      "sha256": "a3bbe97922cb868520077197386d485cc8b49edf2011f28a7f56bf1f4cb6141d"
     },
     {
       "path": "current/generated-inputs.js",
@@ -136,9 +136,19 @@
       "sha256": "eb26463243dc41b8d83a3f81fce041992bd43edca24a02fe176ed2d6282317d1"
     },
     {
+      "path": "current/github-issues.js",
+      "size": 5356,
+      "sha256": "69390f065ca183e53e8974865b24c773c286f5cf8c27fffac0905dce5f6fe90e"
+    },
+    {
       "path": "current/goal.js",
       "size": 10373,
       "sha256": "a879d1c03934bf1c9e3268f395a1aef50bf7a4b89ea414ee5f6602964501b4c1"
+    },
+    {
+      "path": "current/issue-preparation.js",
+      "size": 7591,
+      "sha256": "9c14eeb43f30a3c44610078e10ee1fd7dc1b2b82517ed95a1079daf2992c276b"
     },
     {
       "path": "current/local-slices.js",

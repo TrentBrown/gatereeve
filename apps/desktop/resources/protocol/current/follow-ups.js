@@ -7,6 +7,7 @@ import { authority as humanAuthority, requireThat, object, text, autonomousValue
 import { scheduledBlocking, severityOf } from './round-policy.js';
 import { sweptClassRegression } from './sweep-records.js';
 import { configuredGit } from './authorization.js';
+import { githubIssueTracker } from './github-issues.js';
 
 // Follow-up records (issue #148, spec AC1-AC9). A review finding that did not
 // block, or a non-review origin's pre-existing condition, is tracked to a
@@ -336,18 +337,10 @@ async function fileIssue(core, state, record, pr, gh) {
   const target = await ownerRepo(core, record.repository);
   if (!target) return { kind: 'seed', repository: record.repository };
   const marker = followUpMarker(record.dedupKey);
-  // Search finds older issues; the newest open issues cover one created
-  // moments ago that the search index has not seen yet (a retry after a lost
-  // response).
-  const find = async args => JSON.parse(await gh(repository.path, ['issue', 'list', '--repo', target, '--state', 'open', ...args, '--json', 'number,url,body']) || '[]')
-    .find(issue => String(issue.body ?? '').includes(marker));
-  const existing = await find(['--search', `"${marker}" in:body`, '--limit', '20']) ?? await find(['--limit', '100']);
-  if (existing) return { kind: 'issue', repository: record.repository, number: existing.number, url: existing.url, reused: true };
   const { title, body } = issueText(record, redactor(core, state, record.repository, target.split('/')[1]), await prBacklink(core, record, pr));
-  const url = (await gh(repository.path, ['issue', 'create', '--repo', target, '--title', title, '--body', body])).trim().split(/\s+/u).at(-1);
-  const number = Number(/\/issues\/(\d+)$/u.exec(url)?.[1]);
-  requireThat(Number.isSafeInteger(number), `Issue filing for ${record.id} returned no issue URL`);
-  return { kind: 'issue', repository: record.repository, number, url, reused: false };
+  const result = await githubIssueTracker({ hostCommand: args => gh(repository.path, args) })
+    .fileFollowUp({ repository: target, marker, title, body });
+  return { kind: 'issue', repository: record.repository, ...result };
 }
 export { issueText };
 

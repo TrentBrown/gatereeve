@@ -384,6 +384,30 @@ The Pattern Review family is intentionally more specialized. Ask for
 workflow runs the applicable pattern gate; users do not need to orchestrate the
 complete rule-learning lifecycle manually.
 
+## Prepare a GitHub issue
+
+The GitHub namespace prepares an issue without submitting an execution workload.
+From an existing named feature branch, run:
+
+```sh
+gatereeve github prepare 123
+```
+
+Or create a fresh topic worktree using
+`gatereeve github prepare 123 --feature tb-issue-123 --worktree /path/to/worktree`.
+Preparation records the observed issue snapshot and starts or resumes supervised
+full planning. Follow the normal design interview and design approval, draft and
+validate the specification, then record the actual human approval using
+`gatereeve decide approve-spec` with the exact validated spec hash. The approval
+does not authorize implementation. Plan/issues may be prepared now or later.
+
+After committing and explicitly pushing the approved artifacts to the feature
+branch, run `gatereeve github prepare 123 --finalize` in that worktree. The
+structured handoff identifies the exact published commit, original base, target,
+issue snapshot, retained approval and validation references. A changed issue,
+unapproved or uncommitted requirements, or missing exact remote commit refuses
+preparation. A handoff is not an implementation grant or execution admission.
+
 ## Common operating patterns
 
 ### Resume work in a new session

@@ -9,11 +9,11 @@
 
 | # | Criterion (short) | Status | Review | Notes |
 |---|-------------------|--------|----|-------|
-| R1 | Default and compatibility | NOT YET | - | Planned for P1 / P4; I-1 / I-4 |
-| R2 | Local proof discipline | NOT YET | - | Planned for P2 / P4; I-2 / I-4 |
-| R3 | Pinned integration and durable identity | NOT YET | - | Planned for P2 / P3 / P4; I-2 / I-3 / I-4 |
-| R4 | Tags, backup and hosted path | NOT YET | - | Planned for P3 / P4; I-3 / I-4 |
-| R5 | Preparation independent of execution | NOT YET | - | Planned for P6 / P10; I-6 / I-10 |
+| R1 | Default and compatibility | PASS | [#205](https://github.com/TrentBrown/gatereeve/pull/205) | Exact accepted 5fcbd45e; whole-feature requalification remains required |
+| R2 | Local proof discipline | PASS | [#205](https://github.com/TrentBrown/gatereeve/pull/205) | Exact accepted 5fcbd45e; whole-feature requalification remains required |
+| R3 | Pinned integration and durable identity | PASS | [#205](https://github.com/TrentBrown/gatereeve/pull/205) | Exact accepted 5fcbd45e; whole-feature requalification remains required |
+| R4 | Tags, backup and hosted path | PASS | [#205](https://github.com/TrentBrown/gatereeve/pull/205) | Exact accepted 5fcbd45e; whole-feature requalification remains required |
+| R5 | Preparation independent of execution | NOT YET | - | Initial implementation and local tests PASS; independent Stage B review pending |
 | R6 | Explicit admission and idempotency | NOT YET | - | Planned for P5 / P6 / P7 / P10; I-5 / I-6 / I-7 / I-10 |
 | R7 | Trusted runtime and two providers | NOT YET | - | Planned for P5 / P7 / P10; I-5 / I-7 / I-10 |
 | R8 | Mandate and amendments/base drift | NOT YET | - | Planned for P7 / P9 / P10; I-7 / I-9 / I-10 |
@@ -28,4 +28,4 @@
 
 ## Review Log
 
-No candidate review yet. Human design approval and specification validation are recorded in the run store; they are not implementation evidence. Stage A and final feature boundaries will be recorded separately.
+Stage A SLICE R1–R4 independently qualified at exact head 5fcbd45eb219cb360b646f25a64b8bd7522d4ace in [PR #205](https://github.com/TrentBrown/gatereeve/pull/205), hosted CI attempt 2 passed, acceptance recorded and review published. See [Stage A review and delivery evidence](verification/stage-a-review.md). No release merge. Stage B separately in progress; R5–R16 are not yet accepted.

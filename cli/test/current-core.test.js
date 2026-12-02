@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CurrentStore } from '../../plugin-src/shared/resources/protocol/current/store.js';
 import { CurrentCore } from '../../plugin-src/shared/resources/protocol/current/core.js';
+import { approvedPreparation, inspectIssuePreparation } from '../../plugin-src/shared/resources/protocol/current/issue-preparation.js';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { git, contentIdentity } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { selection, pairedAdapters } from './helpers/paired-review-fixture.js';
@@ -58,6 +59,66 @@ async function authorize(f) {
 async function candidate(f) {
   await f.request('candidate.prepare', { repositories: [{ alias: 'app', base: f.context.repositories[0].featureBaseSha, head: f.head }], scope: 'FEATURE', criteria: ['R1'] }, 'candidate-one');
 }
+
+test('preparation can record human spec approval without implementation authority', async t => {
+  const f = await fixture(t);
+  await writeFile(join(f.home, 'issue-preparation.json'), '{"snapshot":"prepared"}\n');
+  const design = await f.core.store.capture('design.md');
+  await f.request('human.decide', { kind: 'approve-design', subject: design.hash, authority: human,
+    reason: 'Approved design', consequences: 'Proceed to specification' }, 'prepare-design');
+  const spec = await f.core.store.capture('spec.md');
+  const approval = { kind: 'approve-spec', subject: spec.hash, authority: human,
+    reason: 'Approved specification', consequences: 'Prepare for later dispatch only' };
+  await assert.rejects(f.request('human.decide', approval, 'unvalidated-spec'), /validated full specification/);
+  await f.request('spec.validate', {}, 'prepare-validate');
+  await f.request('human.decide', approval, 'prepare-spec');
+  const { state } = await f.core.state();
+  assert.equal(state.phase, 'PLANNING');
+  assert.equal(state.decisions.at(-1).documents['spec.md'].hash, spec.hash);
+  assert.equal(state.decisions.at(-1).issuePreparation.hash,
+    state.decisions.find(item => item.kind === 'approve-design').issuePreparation.hash);
+  const prepared = await approvedPreparation(f.core);
+  assert.equal(prepared.approvals.spec, state.decisions.at(-1).event);
+  assert.equal((await f.request('milestone.check', { name: 'implementation' })).allowed, false);
+  await writeFile(join(f.home, 'issue-preparation.json'), '{"snapshot":"changed"}\n');
+  await assert.rejects(approvedPreparation(f.core), /not bound/);
+  await writeFile(join(f.home, 'spec.md'), (await readFile(join(f.home, 'spec.md'), 'utf8')) + '\nchanged\n');
+  await assert.rejects(f.request('human.decide', approval, 'stale-spec'), /validation is not current/);
+});
+
+test('prepared handoff pins approved regular Git blobs and the exact published branch', async t => {
+  const f = await fixture(t, { nested: false });
+  const issue = { schemaVersion: 1, snapshotId: 'fixture-issue' };
+  await writeFile(join(f.home, 'issue-preparation.json'), JSON.stringify(issue));
+  const design = await f.core.store.capture('design.md');
+  await f.request('human.decide', { kind: 'approve-design', subject: design.hash, authority: human,
+    reason: 'Approved design', consequences: 'Proceed to specification' }, 'handoff-design');
+  await f.request('spec.validate', {}, 'handoff-validate');
+  const spec = await f.core.store.capture('spec.md');
+  await f.request('human.decide', { kind: 'approve-spec', subject: spec.hash, authority: human,
+    reason: 'Approved specification', consequences: 'Prepare for later dispatch only' }, 'handoff-spec');
+  await git(f.repo, ['branch', '-m', 'feature']);
+  await git(f.repo, ['add', 'docs/issues/feature']);
+  await git(f.repo, ['commit', '-m', 'approved preparation']);
+  const head = (await git(f.repo, ['rev-parse', 'HEAD'])).trim();
+  const context = { ...f.context, mode: 'configured', repositories: [{ ...f.context.repositories[0], releaseBranch: 'main', remote: 'origin' }] };
+  let published = head;
+  const options = {
+    tracker: { retrieve: async () => issue, observeBranch: async () => published },
+    runGit: async (root, args) => args[0] === 'config' ? 'https://github.com/example/project' : git(root, args),
+  };
+  // Fixture has a local identity without a remote; the injected observation
+  // exercises the real committed blobs and store without contacting GitHub.
+  const manifest = await inspectIssuePreparation(context, '41', options);
+  assert.equal(manifest.source.head, head);
+  assert.equal(manifest.artifacts['spec.md'].hash, spec.hash);
+  assert.equal(manifest.issue.snapshotId, issue.snapshotId);
+  published = f.head;
+  await assert.rejects(inspectIssuePreparation(context, '41', options), /Push the approved preparation/);
+  published = head;
+  await writeFile(join(f.home, 'plan.md'), '# changed uncommitted plan');
+  await assert.rejects(inspectIssuePreparation(context, '41', options), /Uncommitted or mismatched/);
+});
 
 test('current run preserves old record and blocks implementation until actual decisions and spec check', async t => {
   const f = await fixture(t);

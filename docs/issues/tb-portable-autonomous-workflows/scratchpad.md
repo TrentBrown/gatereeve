@@ -70,3 +70,65 @@ Stage A is under the human-granted `mandated` authority. The following is implem
   reviewer contract. Only the last is compatible with D5/D14.
 - **Reversibility:** Hosted mode unchanged; local policy-specific evidence
   must be requalified if the instruction contract changes.
+
+## B1 — Separate the Stage B delivery branch
+
+- **Answered by:** agent.
+- **Decision:** Stage A #205 reached exact-head hosted acceptance with no
+  merge. Preserve that PR and immutable head; start the conventional sequential
+  feature branch `tb-portable-autonomous-workflows-02-warren-integration` from
+  `5fcbd45e` for Stage B, retaining the same authoritative feature/run. Stage B
+  authority is the explicitly observed human grant after Stage A acceptance.
+- **Options:** Change the accepted PR, require an additional human merge, or
+  use a dependent topic branch. The latter preserves the accepted boundary
+  without implying a release merge.
+- **Reversibility:** Branch is local; no published Stage A changes.
+
+## B2 — Preparation needs actual separately retained spec approval
+
+- **Answered by:** agent.
+- **Decision:** Add a narrowly scoped, human-only `approve-spec` decision after
+  existing `spec.validate`, binding the exact design and spec and optional
+  preparation issue snapshot. It does not grant implementation authority.
+  Existing human implementation authorization may bind prepared requirements,
+  but a preparation cannot reuse decisions made before the issue was linked.
+  The GitHub CLI uses the existing supervised planning path and reports a
+  manifest of observed objects/events rather than reconstructing authority
+  from committed files. Optional plan/issues do not block spec approval.
+- **Options:** Require plan/issues early, infer approval from prose, or record
+  an explicit spec approval in the existing store. The latter preserves D1/D3.
+- **Reversibility:** Additive decision; ordinary non-tracker runs keep existing
+  semantics. Manifest does not grant dispatch, an eventual admission must
+  independently verify the store and exact Git refs.
+
+## B3 — Actual local Warren runtime persistence/credential feasibility
+
+- **Answered by:** agent (read-only inspection; not a new design grant).
+- **Observation:** Playpen's installed Warren v0.19.3 at
+  `645517b673b0c6b9766bf7e1c2cebae217f598ee` supports exact baseCommit,
+  targetBranch and existingBranch continuation. The local profile offers
+  configured read-only paths, private writable HOME/workspace and network
+  selection; it does not offer a generic per-workflow durable writable mount.
+  Teardown removes HOME/workspace; the observe-only lifecycle bus cannot
+  guarantee pre-reap state persistence. Local runtime intentionally removes
+  its server API token/URL from agent env. Codex host binary presence is not
+  proof of an independent authenticated reviewer inside that sandbox.
+- **Decision:** Establish a supported run-scoped durable storage handoff and
+  direct dual-provider receipt qualification in a controlled pilot before
+  implementing admission/delivery dependent on those capabilities. Do not
+  expose broad server credentials or weaken isolation, and do not invent a
+  Warren core change before demonstrated need.
+- **Options:** Scoped durable endpoint or mount with integrity/acknowledgment,
+  unsafe writable host access, best-effort post-reap observation. Only the
+  scoped verified option conforms to D7/D9 and R7/R10. A host change or new
+  credential grant needs applicable authorization.
+- **Reversibility:** Read-only evidence; no changes to Warren or any live
+  test project yet. Pending explicit pilot authority in T3 conversation.
+
+## Coordination follow-through — Harvester #32
+
+R10/R15 and D13 remain aligned with [Harvester #32](https://github.com/TrentBrown/harvester/issues/32).
+Stage B must preserve a versioned Warren instance/run to GateReeve store/workflow
+association, with job/attempt/event/candidate identities and distinct execution,
+gate and delivery outcomes. This is a contract dependency only, not a change to
+Harvester or a license to infer authority from telemetry.
