@@ -130,3 +130,58 @@ views, distinct provider, and restricted tool/network policy, is a possible
 architecture adjustment. This would not be Warren per-job orchestration.
 It must be ratified and separately qualified before relying on it. Durable
 workflow store persistence also remains unproven.
+
+## Ratified separate evaluator boundary (2026-12-02)
+
+Trent agreed to validate the separate isolated evaluator execution boundary
+after the nested sandbox failure. GateReeve remains the workflow and gate
+authority inside the Warren workload; Warren does not schedule individual
+reviews. Reviewer credentials remain host-side.
+
+First a no-edit host-side control executed the same pinned GateReeve package
+and actual native adapters on the synthetic baseline. Both independent
+receipts validated and returned PASS. Codex's actual read-only file command
+completed successfully (exit 0); no sandbox flags were weakened. This
+establishes that the blocker was nested sandbox execution, not the model,
+login, committed file or structured receipt format.
+
+- Claude context `2bac5b9f-e483-418c-a3a3-c38a315ad168`, output
+  `sha256:f0eb958e51766028341c509e97146150b5d782a6a90a4e01393638ca38c04c07`.
+- Codex context `01a2378c-b921-74a2-a7bf-1f3de6fa1fc6`, output
+  `sha256:94d434ec32e57e7d581e00bf7e02b98235424d7d18972c6277c38dd28d160a2d`.
+- Replay capture `.checkpoints/STAGE-B-P5-HOST-NATIVE-PREFLIGHT.ndjson`,
+  SHA-256 `83a175de561e3da8dc714ca798734c5562993301a3ffdb4819fd4a06ef87c67c`.
+
+Then a transient loopback-only host proof accepted one fixed, authenticated,
+pinned synthetic review request from an actual Warren workload. It ran the
+same actual native independent reviewers outside Warren, retained the
+structured results to a host file with fsync, and returned the exact receipts
+to the workload. The sole mounted capability was a short-lived pilot-only
+lease, not the provider credentials. The lease did not permit arbitrary
+commands, repository selection, source pin changes, or other workloads.
+
+- Warren actual run `run_h4e5mqwhp3fd`, project `prj_fmssckryfvjv`, base
+  `68a79295ca1e874e93880e79db8ee82c0422d0fa`, reaped
+  2026-12-02T16:20:25.103Z, no PR.
+- Request `pilot-host-bridge-proof-01`, missing/wrong authorization rejected
+  HTTP 401; changed source pin rejected HTTP 400; exact replay returned
+  identical results without re-running the independent pair.
+- Claude context `295befaf-0196-45eb-90f1-f92498539b9d`, PASS; Codex context
+  `01a2378e-75f5-7430-ba33-72118682806e`, PASS. Both receipts revalidated in
+  the Warren workload.
+- Actual host retained result digest
+  `27f17960783c24a85fb2be9cd7ce03f7760a37977a87a0d8f02ca4f5ecbd3eb8`
+  was observed again after reap and host proof process stopped.
+- Replay `.checkpoints/STAGE-B-P5-HOST-BRIDGE.ndjson` digest
+  `fefbec9ac89fd330f6e60ef038a835ce4fc7d4eacf0fc66a07f43b45188426ec`;
+  retained result copy `.checkpoints/STAGE-B-P5-HOST-BRIDGE-REVIEW.json`.
+  Proof scripts retained in `.checkpoints/STAGE-B-P5-HOST-BRIDGE/`.
+- Temporary lease mount removed, proof process stopped; no shared settings,
+  service, credentials, other project or protected baseline changed.
+
+This is a real, narrowly scoped evaluator transport feasibility pass, not
+whole-feature acceptance or production endpoint qualification. In particular,
+the proof uses a fixed synthetic candidate and fixed host script; it does not
+prove arbitrary candidate source closure, authenticated workflow/workload
+association, durable authoritative GateReeve store replication, cancellation,
+or restart recovery. Those must be implemented and exercised under R6–R16.

@@ -186,6 +186,22 @@ GateReeve's evaluator runtimes are distinct; there need not be a native Warren
 Codex runtime merely to run GateReeve's direct Codex evaluator. Qualify actual
 execution, not just installed executables, as an admission requirement.
 
+**D20 — native evaluator isolation boundary (ratified after P5).** The local
+Warren sandbox cannot nest Codex's read-only Bubblewrap namespace. Rather than
+weakening either isolation boundary, permit GateReeve's existing native
+evaluator requests to execute through a narrowly scoped trusted host-side
+boundary on the same host, using independently isolated, exact source views
+and host-held provider credentials. GateReeve in the workload selects and
+requests each review, owns the candidate, validates the actual structured
+receipts, retains the evidence, and determines gate progression. The host
+boundary admits only the associated workflow's bounded request and verified
+source closure, with one-use/replay-safe identities; it is not an arbitrary
+command runner, job scheduler or transferable workflow authority. No
+per-gate Warren workloads or general provider credential mount. A direct
+inside-workload evaluator remains valid only where its native isolation and
+credentials actually qualify. The proof and remaining product qualifications
+are recorded in the controlled pilot report.
+
 ### 5. Execution and lifecycle ownership (D6, D7, D15, D16)
 
 ```
@@ -232,7 +248,13 @@ Human + prepared issue / Git commit
 | Release merge and deployment | Separate explicit human authority; not part of factory endpoint |
 
 Use one logical workflow with one initial workload and, only if needed, subsequent
-continuation workloads. The integration component belongs outside Warren core where
+continuation workloads. Admission retains a finite continuation-workload allowance
+selected by the explicit operator grant or approved policy. Reconcile admission
+replays without counting twice; each genuinely admitted continuation consumes one.
+Park before dispatch for exhaustion, repeated unchanged failure without retained
+progress, non-remediable external prerequisites or no distinct feasible remedy;
+only a new explicit human grant can extend the allowance. This does not cap
+productive local review/remediation rounds. The integration component belongs outside Warren core where
 existing APIs/extensions suffice; it is a lifecycle bridge, not an external gate
 scheduler. It does not decide whether a test or review passes. Keep repositories
 separate and do not alter established T3-native MCP or collaboration capabilities.
@@ -411,3 +433,5 @@ than relaxing a ratified requirement.
   (D1–D19). Pending explicit human approval.
 
 - 2026-12-01: Trent approved the design and authorized specification drafting.
+
+- 2026-12-02: D20 ratified following the actual nested sandbox failure and host-side native paired transport proof; clarify finite admitted continuation allowance and park conditions under the existing Stage B mandate.

@@ -62,7 +62,7 @@ Actual controlled multi-slice evidence and hosted compatibility, packaged regres
 
 Read-only investigation plus authorized controlled prerequisites: pinned source, runtime, providers and isolation, persistence, host exact-head delivery, minimal extension needs; record concrete blockers.
 
-Controlled isolated pilot created and read-only pinned package executes. Actual subscription authentication now succeeds and both native adapters produce valid receipts. Preflight remains blocked by Codex read-only nested Bubblewrap namespace failure; actual paired PASS and durable state persistence remain unqualified. See [preflight evidence](verification/stage-b-preflight.md).
+Controlled isolated pilot created and read-only pinned package executes. D20 same-host transport proof passed actual native pair in a Warren workload using a scoped lease, retaining evidence after reap without mounting provider credentials. General admission/source closure and authoritative store persistence remain unqualified. See [preflight evidence](verification/stage-b-preflight.md).
 
 ## I-6 - Prepare GitHub issues with existing supervised workflow
 
@@ -86,7 +86,7 @@ Initial implementation and focused tests passed; no independent Stage B acceptan
 - **Depends on:** I-5, I-6
 - **PR:** -
 
-Fixed grant binding, preflight, version pin and required providers, stable context, duplicate/replay-safe logical dispatch, Goal-mode authority.
+Fixed grant and finite continuation allowance binding, preflight, version pin and required providers, D20 scoped evaluator source/request/receipt transport with denial and replay checks, host-held credentials, stable context, duplicate/replay-safe logical dispatch, Goal-mode authority.
 
 ## I-8 - Preserve authoritative state and lifecycle recovery
 
@@ -97,7 +97,7 @@ Fixed grant binding, preflight, version pin and required providers, stable conte
 - **Depends on:** I-7
 - **PR:** -
 
-Workflow-scoped persistence, source retention, single writer, correlated events, cancellation latch and resume/recovery.
+Workflow-scoped persistence, source retention, single writer, correlated events, cancellation latch, counted continuation allowance and no-progress/exhaustion park, resume/recovery.
 
 ## I-9 - Reconcile exact-host delivery and final CI continuation
 
@@ -108,7 +108,7 @@ Workflow-scoped persistence, source retention, single writer, correlated events,
 - **Depends on:** I-7, I-8
 - **PR:** -
 
-Host push/PR, exact-head CI, scoped issue follow-ups, same-PR continuation, immutable mandate, parked/cancelled/ready state and guarded publication.
+Host push/PR, exact-head CI, scoped issue follow-ups, same-PR remediable continuation within allowance, immutable mandate, non-remediable/no-progress park, parked/cancelled/ready state and guarded publication.
 
 ## I-10 - Demonstrate staged pilot and final qualification
 

@@ -171,3 +171,50 @@ Harvester or a license to infer authority from telemetry.
   structured FAIL as a pass (rejected). No Warren job-level dispatcher.
 - **Reversibility:** Credential mount removed, host dedicated login retained.
   Workloads reaped; no product source/PR change.
+
+## B6 — Ratified single-workload methodology with separate native evaluator execution
+
+- **Answered by:** human (Trent: “Yes, I agree. Let's proceed with that approach.”)
+- **Decision:** Preserve the one Warren workload for complete GateReeve workflow
+  control, but permit a narrow trusted isolated evaluator execution boundary on
+  the host when the runtime cannot safely nest native reviewer sandboxing.
+  GateReeve owns all evaluator requests, candidate and evidence qualification,
+  and remediation; the boundary is not a Warren scheduler or generic job API.
+  Keep provider credentials outside the implementation sandbox.
+- **Evidence:** [Controlled preflight](verification/stage-b-preflight.md):
+  actual distinct native pair PASS in host-side control; actual Warren
+  loopback-only fixed source request, two independent PASS receipts validated
+  in workload, bad credential/pin denied, identical replay, exact evidence
+  retained after reap. This proves feasibility, not the full product contract.
+- **Alternatives:** Relax inner/outer sandbox (rejected); externally dispatch
+  workflow jobs (Option B remains rejected); narrowly scoped isolated
+  evaluator transport using existing native contracts (selected).
+- **Reversibility:** Control proof transient, removed mount and stopped process;
+  no Warren core change. Product implementation must qualify scoped authority,
+  source closure, durable store and recovery; no admission before that.
+
+## B7 — Independently qualified D20 amendment and continuation allowance
+
+- **Answered by:** agent under the existing fixed Stage B mandate; D20 direction
+  was human-ratified, actual revised bytes were independently assessed.
+- **Decision:** Retain the finite operator-admitted continuation-workload
+  allowance (not a cap on productive local review/remediation), count distinct
+  admitted continuation runs, never count replay twice, and park on exhaustion
+  or non-remediable/repeated no-progress failure. This addresses a blocking
+  independent planning finding on bounded continuation. The D20 transport
+  denial, source, receipt and replay requirements are explicit rubric work.
+- **Evidence:** First independent spec review event
+  `sha256:73c7408cbe5660727d71d25bec92591d05a343bac465878b75e5a5b69ff86140`
+  FAIL; revised subject
+  `sha256:272ee729da675fe0829862e24e36b95aacd4292e9bf2b96882c9bd9b73a74b83`,
+  independent review
+  `sha256:35016a663cd744129b3b7dc13203e93ae56a1befad2aa6dcf2f3ef0d635a06c4`
+  PASS, mandate assessment PASS. Governing amendment and implementation
+  authority event `sha256:3dbbe1a79ba41f16e1d7f5454ace3cdef9db6f32a155bbb854dc0c2ca148985b`;
+  actual prior approved artifact revisions retained. This is qualification
+  of the revised plan, not implementation acceptance.
+- **Low follow-ups:** Explicitly cancel/revoke active host evaluator work,
+  distinguish substantive retained progress from bookkeeping/heartbeat
+  events, preserve validated approval provenance in the run store rather than
+  interpreting static document headers as authority. Apply to implementation
+  and verification; do not independently claim these checks PASS.
