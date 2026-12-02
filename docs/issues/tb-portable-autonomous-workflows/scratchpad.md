@@ -151,3 +151,23 @@ Harvester or a license to infer authority from telemetry.
   review (both rejected). No assumption of credential availability.
 - **Reversibility:** Only the dedicated pilot environment was changed.
   Both completed runs yielded no PR, baseline remains protected/unmodified.
+
+## B5 — Authentication is solved; nested evaluator isolation blocks admission
+
+- **Answered by:** agent.
+- **Observation:** Independently authenticated pilot-specific Codex login.
+  Exact read-only credential mount used only for trusted synthetic probes and
+  then removed. Both actual native adapters returned validated distinct
+  context receipts on the same source pin. Claude PASS, Codex FAIL because
+  the native read commands failed with bwrap/namespace errors inside Warren.
+  No credential values recorded, no shared host setting change.
+- **Decision:** Do not waive the negative result or turn off native
+  sandboxing. This proves a concrete compatibility issue in the approved
+  inside-workload evaluator arrangement. Record the evidence and seek a
+  ratified narrow evaluator isolation design that retains the same contracts
+  rather than grant broader privilege.
+- **Options:** Compatible independent isolated execution boundary with
+  host-held credentials; changing outer/inner sandbox permissions or treating
+  structured FAIL as a pass (rejected). No Warren job-level dispatcher.
+- **Reversibility:** Credential mount removed, host dedicated login retained.
+  Workloads reaped; no product source/PR change.

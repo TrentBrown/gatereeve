@@ -76,3 +76,57 @@ required reviewer policy. The bounded pilot authorization expressly requires
 stopping at new credential access. Await the operator's direction before
 proceeding. Durable workflow-scoped storage transport remains a separately
 unproven prerequisite after provider qualification.
+
+## Subscription authentication and native evaluator probes (2026-12-02)
+
+Trent authorized scoped provisioning, selected the existing ChatGPT subscription,
+and directly authenticated a fresh pilot-specific Codex home. Host login status
+succeeded without showing secrets; the dedicated directory is mode 0700 and its
+auth file mode 0600. The normal Playpen Codex login was not copied or changed.
+For the trusted synthetic pilot only, the exact dedicated auth file was
+temporarily mounted read-only, and the probe copied it into the disposable
+workload's private scratch with mode 0600. No other credential directory was
+mounted, credential values printed, or repo modified. The read-only auth mount
+was removed after the probes; the dedicated host login still reports
+authenticated. This is not a production credential delivery design.
+
+Actual pinned GateReeve adapter probes used the same committed math.mjs and
+snapshot `sha256:33020cd2807d8212a6e278a04f6de87f4e3bc93acf6f7d66f95a9fc996d6a8cb`,
+with the original independent fresh-session, read-only, network-denied and
+isolated scratch contracts. The proof is from native completions, not fixture
+or mock output. These are deliberately narrow preflight receipts, NOT a full
+candidate acceptance assessment.
+
+| Workload | Claude Code | Codex | GateReeve preflight |
+|---|---|---|---|
+| `run_28tdyeen937d` | PASS, valid receipt | Authenticated, structured FAIL, first probe suppressed negative receipt | BLOCKED |
+| `run_yzc23va89d2v` | PASS, valid receipt | Valid receipt, FAIL: sandbox prevented reading math.mjs | BLOCKED |
+| `run_rwd9xrgsrpwq` | PASS, valid receipt | Valid receipt, FAIL: two actual read tool commands failed, classification bwrap/namespace, exit 1 | BLOCKED |
+
+Last retained native-stage results independently revalidated with the actual
+GateReeve `validateAgentWorkflowStageResult` contract:
+- Claude context `2974b55e-72dd-480b-a8ef-be103ed3baff`, Sonnet high,
+  PASS, output digest `sha256:97e6b3814a320a179c6acbdf0939c56c84c7a11601d40dbf817edb37735ff814`.
+- Codex context `01a23789-e175-7330-a066-c8b4703d96a8`, gpt-6.2-sol high,
+  FAIL, output digest `sha256:fd7f560dc6f5ab7db3d22f2044274e0da77f653b2ac922bd81683d68e15081a4`.
+
+Replayed event log captures:
+- `.checkpoints/STAGE-B-P5-NATIVE-PREFLIGHT-01.ndjson` SHA-256
+  `94f52002105e36d09a1eb435bad765f806033899b4509e43a824e4c9b3a1c648`.
+- `.checkpoints/STAGE-B-P5-NATIVE-PREFLIGHT-02.ndjson` SHA-256
+  `617b1157a13bfcb0e767e464557ad714ba7ce45e3475e5ede75049622e86219f`.
+- `.checkpoints/STAGE-B-P5-NATIVE-PREFLIGHT-03.ndjson` SHA-256
+  `dc5ec90e9746ac55ded24f3f401edaf2acddb793a5560f1da3acd4383d01a322`.
+
+All run terminal states are Warren succeeded, but GateReeve admission is
+blocked; last run observed reaped and no PR, protected baseline unchanged.
+The actual remaining blocker is nested native Codex sandbox execution, not
+authentication. Installed Warren local launches bwrap with --unshare-all;
+the read-only native Codex shell's bwrap namespace setup fails inside that
+environment. No isolation flags or host namespace policy were weakened.
+A narrowly scoped external trusted evaluator execution boundary, preserving
+GateReeve candidate pin, request and receipt authority, fresh read-only
+views, distinct provider, and restricted tool/network policy, is a possible
+architecture adjustment. This would not be Warren per-job orchestration.
+It must be ratified and separately qualified before relying on it. Durable
+workflow store persistence also remains unproven.
