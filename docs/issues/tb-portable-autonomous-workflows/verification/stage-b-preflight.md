@@ -228,3 +228,29 @@ P8/R10 in its entirety: integration with governed operations, recovery of
 a real approved feature in a distinct workload, cancellation of active
 work, complete source pin retention and delivery remain outstanding. The
 fixture registration is deliberately not a production admission path.
+
+## P7 — Host package and actual native admission capability
+
+The pinned package from `e93d3bb3` (archive SHA-256
+`164a5413d302f25ec5ffd7e0c446bd94c9e8a2bd711315ff199a0f7ab6fa1726`) was
+installed in a new private pilot directory using the same pinned lock. The
+new product `observeWarrenPackage` checked all 275 packed files against the
+actual installation. Product `qualifyWarrenNativePair` supplied an
+unpredictable content challenge in an isolated view to the two native
+providers under the unchanged read-only/network-denied/isolated policy.
+Actual receipts matched the exact run, attempt, policy, input, instructions,
+snapshot and output, and each returned the content read from its view.
+
+- Claude Code context `138651af-6d27-445a-afd4-484d291c2694`, completed.
+- Codex context `01a237b5-a64b-7130-9c7a-956925de0fe8`, completed.
+- Native qualification retained hash
+  `sha256:41bdf0ebbd8d931eec824fe76bb6b4a28a8d73dadb72813e72bdd3ebe614520a`.
+- Exact source challenge snapshot
+  `sha256:4b314439df5f805dbf13b3b89ca97095cb652f915c7eb06fd4d0d7b8b238bab7`.
+- Host-only receipt, no new credential provisioning, no workload or repository
+  modification. Aggregate replay `.checkpoints/STAGE-B-P7-NATIVE-QUALIFICATION.ndjson`.
+
+This validates the actual product preflight routine, not yet the full
+host-side admission of an approved issue or the generalized independent
+review transport. The controlled synthetic capability check does not
+substitute for those gates.
