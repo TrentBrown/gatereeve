@@ -311,6 +311,9 @@ export class WarrenLifecycle {
       requireThat(!state.workloads.at(-1)?.delivery,'Checkpoint is frozen for exact governed delivery');
       requireThat((state.checkpoint?.checkpointId??null)===prior,'Checkpoint generation changed concurrently');
       verifyGeneration(admission,verified);
+      for(const [hash,archive] of Object.entries(state.checkpoint?.sourceArchives??{}))
+        requireThat(verified.sourceArchives?.[hash]&&identity(verified.sourceArchives[hash])===identity(archive),
+          'Checkpoint loses or changes retained candidate source archive');
       const priorHistory=state.checkpoint?.histories??{};
       for(const [id,history] of Object.entries(priorHistory))requireThat(
         verified.histories[id]?.length>=history.length&&history.every((hash,i)=>verified.histories[id][i]===hash),

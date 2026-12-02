@@ -312,6 +312,7 @@
       "current/warren-checkpoint-transport.js",
       "current/warren-checkpoint-runtime.js",
       "current/warren-delivery-host.js",
+      "current/warren-controller.js",
       "current/warren-lifecycle.js",
       "current/warren-local-source.js",
       "current/warren-source-archive.js",

@@ -31,7 +31,7 @@ import { evaluateTripwires, describeHits, hitKey } from './tripwires.js';
 import { qualifyDependencyScan, compactDependencyScan, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
 import { isDelegated, isAutonomous, isGoal, hasRunAuthority, requireProtection, guardDelegatedAction, reviewPlanning, delegatedPlanningAuthority, assertBriefScopeUnchanged, briefScopeChanged, briefScope, applyDelegation, delegationStatus, briefLines } from './delegation.js';
 
-import { sourcePreparation, ensurePins, releasePins } from './source-retention.js';
+import { sourcePreparation, ensurePins, releasePins, WARREN_SOURCE_BINDINGS } from './source-retention.js';
 import { cleanupViews, viewStatus } from './source-views.js';
 import { prepareWorkspace, workspaceInstruction, WORKSPACE_PREPARED } from './workspace.js';
 import { sliceDeliveryPolicy, isLocalSlice, localSlicePins, integrateLocalSlice, readLocalSlice, tagLocalSlice, backupLocalSlice } from './local-slices.js';
@@ -265,7 +265,9 @@ export class CurrentCore {
   get context() {
     // The run store directory rides along under a symbol, so serialized
     // contexts never carry it (issue #173).
-    return { ...this.sourceContext, [RUN_STORE_DIRECTORY]: this.store.area, repositories: this.sourceContext.repositories.map(repository => ({
+    return { ...this.sourceContext, [RUN_STORE_DIRECTORY]: this.store.area,
+      ...(this.runtime.warrenCheckpoint?{[WARREN_SOURCE_BINDINGS]:this.runtime.warrenCheckpoint.sourceBindings??[]}:{}),
+      repositories: this.sourceContext.repositories.map(repository => ({
       ...repository, gitExecutable: this.runtime.gitExecutable ?? repository.gitExecutable ?? 'git',
     })) };
   }

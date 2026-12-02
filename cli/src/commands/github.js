@@ -39,7 +39,7 @@ async function prepare(reference, options) {
   }
   if (options.worktree) {
     ensure(identifier.test(options.feature ?? '') && !/^development(?:-|$)/u.test(options.feature), '--worktree requires a distinct safe --feature topic branch name');
-    const target = repository.releaseBranch ?? repository.integrationBranch ?? await git(repository.path, ['symbolic-ref', '--short', `refs/remotes/${remote}/HEAD`]).then(value => value.slice(remote.length + 1));
+    const target = repository.releaseBranch || repository.integrationBranch || await git(repository.path, ['symbolic-ref', '--short', `refs/remotes/${remote}/HEAD`]).then(value => value.slice(remote.length + 1));
     ensure(target && target !== options.feature, 'Preparation topic must differ from the release target');
     const remoteTarget = await git(repository.path, ['ls-remote', '--heads', remote, `refs/heads/${target}`]);
     const [head, ref] = remoteTarget.split('\t');

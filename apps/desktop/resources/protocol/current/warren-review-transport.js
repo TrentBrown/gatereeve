@@ -45,7 +45,7 @@ async function readRetained(path){
   }catch(error){if(error.code==='ENOENT')return null;throw error}
 }
 
-export async function openWarrenReviewTransport({ledger,root,workflowId,writer,repository,adapters,workloadRoot='/workspace'}){
+export async function openWarrenReviewTransport({ledger,root,workflowId,writer,repository,adapters,workloadRoot='/workspace',sourceBindings=[]}){
   requireThat(/^wf-[0-9a-f]{32}$/u.test(workflowId)&&ID.test(writer.runId)&&ID.test(writer.requestId),'Invalid native review lease association');
   active(ledger,workflowId,writer);
   writer=structuredClone(writer);
@@ -84,7 +84,7 @@ export async function openWarrenReviewTransport({ledger,root,workflowId,writer,r
     },250);
     let response;
     try{
-      const result=await executeWarrenReview({ledger,workflowId,writer,eventId:body.eventId,repository,adapters,workloadRoot},{
+      const result=await executeWarrenReview({ledger,workflowId,writer,eventId:body.eventId,repository,adapters,workloadRoot,sourceBindings},{
         signal:controller.signal,
         onSpawn:async()=>{launched=true;await durable(join(area,'launched.json'),{schemaVersion:1,eventId:body.eventId,requestDigest:body.requestDigest})},
         onPrompt:text=>{prompt=String(text)},

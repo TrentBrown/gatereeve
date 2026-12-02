@@ -115,7 +115,18 @@ export async function qualifyWarrenAdmission(input,{context,client,tracker=githu
   'Observed Warren project does not match the pinned repository and target');
   const installed=await observeWarrenPackage({...installation,pin:admission.package});
   const native=await qualifyWarrenNativePair(adapters,{packageDigest:installed.digest,instanceId:observedInstanceId,projectId:project.id});
-  const authorization={schemaVersion:1,kind:'warren-admission-proof',admissionId:admission.admissionId,preparationId:p.preparationId,
+  // The generated workspace config is local/excluded, not part of the
+  // prepared Git tree. Retain its actual single-repository policy for
+  // controlled bootstrap instead of guessing an alias or target in Warren.
+  const configured=context.repositories[0];
+  requireThat(context.repositories.length===1&&configured.path===context.workspaceRoot
+    &&configured.remote==='origin'&&configured.releaseBranch===p.source.target&&configured.featureBaseSha===p.source.base
+    &&[p.source.target,p.source.branch].includes(configured.integrationBranch),
+  'Managed first-slice admission requires one configured repository at the workspace root');
+  const workspace={schemaVersion:1,featureId:p.featureId,repositories:{[configured.alias]:{path:'.',remote:'origin',
+    integrationBranch:configured.integrationBranch,releaseBranch:configured.releaseBranch,
+    keepPullRequestsClosed:configured.keepPullRequestsClosed??false,featureBaseSha:configured.featureBaseSha}}};
+  const authorization={schemaVersion:1,kind:'warren-admission-proof',admissionId:admission.admissionId,preparationId:p.preparationId,workspace,
     protection,instance:{id:observedInstanceId,version:instance.version,capabilities},project:{id:project.id,repository:p.repository,target:project.defaultBranch},
     package:installed,native};
   return {admission,authorization,core};

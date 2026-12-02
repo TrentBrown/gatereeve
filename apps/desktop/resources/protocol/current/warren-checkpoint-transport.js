@@ -15,6 +15,7 @@ const STATUS=ROUTE+'/status';
 const ADMISSION=ROUTE+'/admission';
 const PROTECTION=ROUTE+'/protection';
 const DELIVERY=ROUTE+'/delivery';
+const SOURCES=ROUTE+'/sources';
 const privateToken=/^[0-9a-f]{64}$/u;
 function sameSecret(header,token) {
   const received=Buffer.from(String(header??'')),expected=Buffer.from('Bearer '+token);
@@ -43,14 +44,27 @@ function send(response,status,body) {
 // is secret, should be staged in a private dedicated mount by the operator,
 // and must never be embedded in prompts or logs. Lifecycle cancellation
 // invalidates even a previously issued token.
-export async function openCheckpointTransport({ledger,root,workflowId,writer,limit=LIMIT,bootstrapScope=null,observeProtection=null,retainSource=null}){
+export async function openCheckpointTransport({ledger,root,workflowId,writer,limit=LIMIT,bootstrapScope=null,observeProtection=null,retainSource=null,sourceBindings=[]}){
   requireThat(Number.isSafeInteger(limit)&&limit>0&&limit<=LIMIT,'Invalid checkpoint transport limit');
   requireThat(exact(writer,['runId','requestId']),'Invalid checkpoint lease writer');
   writer=structuredClone(writer);
+  requireThat(Array.isArray(sourceBindings),'Invalid restored source bindings');
+  sourceBindings=structuredClone(sourceBindings);
+  const observed=ledger.status(workflowId),archives=Object.values(observed.lifecycle.checkpoint?.sourceArchives??{});
+  for(const binding of sourceBindings)requireThat(archives.some(record=>record.bundle.digest===binding.archiveDigest
+    &&record.pins.some(pin=>pin.ref===binding.ref&&pin.commit===binding.commit&&pin.common===binding.originalCommon
+    &&pin.path===binding.path&&pin.format===binding.format)),'Restored source binding is not an authoritative archive pin');
+  if(observed.lifecycle.verification&&observed.lifecycle.workloads.at(-1)?.continuation){
+    requireThat(archives.every(record=>record.pins.every(pin=>sourceBindings.some(binding=>
+      binding.archiveDigest===record.bundle.digest&&binding.ref===pin.ref&&binding.commit===pin.commit
+      &&binding.originalCommon===pin.common&&binding.path===pin.path&&binding.format===pin.format))),
+    'Continuation source restore does not cover every retained candidate pin');
+  }
+
   active(ledger,workflowId,writer);
   const token=randomBytes(32).toString('hex'),wireLimit=2*limit+1024*1024;
   const server=createServer(async(req,res)=>{
-    if(!(req.url===ROUTE&&['GET','POST'].includes(req.method)||[STATUS,ADMISSION,PROTECTION,DELIVERY].includes(req.url)&&req.method==='GET'))return send(res,404,{error:'not found'});
+    if(!(req.url===ROUTE&&['GET','POST'].includes(req.method)||[STATUS,ADMISSION,PROTECTION,DELIVERY,SOURCES].includes(req.url)&&req.method==='GET'))return send(res,404,{error:'not found'});
     if(!sameSecret(req.headers.authorization,token))return send(res,401,{error:'unauthorized'});
     try {
       const {admission,lifecycle}=active(ledger,workflowId,writer);
@@ -72,6 +86,7 @@ export async function openCheckpointTransport({ledger,root,workflowId,writer,lim
         active(ledger,workflowId,writer);
         return send(res,200,{schemaVersion:1,prior:retained.checkpointId,observation});
       }
+      if(req.url===SOURCES)return send(res,200,{schemaVersion:1,prior:retained.checkpointId,bindings:sourceBindings});
       if(req.url===DELIVERY){
         const delivery=lifecycle.workloads.at(-1)?.delivery;
         const receipt=delivery?.state==='authorized'
@@ -148,6 +163,16 @@ export function checkpointTransportClient(lease,{fetcher=fetch,limit=LIMIT}={}){
       requireThat(exact(result,['schemaVersion','prior','observation'])&&typeof result.observation?.name==='string'
         &&typeof result.observation.protected==='boolean','Invalid host protection observation');
       return result.observation;
+    },
+    async sourceBindings(){
+      const result=await request('GET',undefined,SOURCES);
+      requireThat(exact(result,['schemaVersion','prior','bindings'])&&Array.isArray(result.bindings)
+        &&result.bindings.every(row=>exact(row,['ref','commit','path','format','originalCommon','currentCommon','archiveDigest'])
+          &&HASH.test(row.archiveDigest)&&typeof row.path==='string'&&typeof row.originalCommon==='string'
+          &&typeof row.currentCommon==='string'&&row.ref.startsWith('refs/gatereeve/')
+          &&/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(row.commit)&&['sha1','sha256'].includes(row.format)),
+      'Invalid scoped restored source proof');
+      return result.bindings;
     },
     async delivery(){
       const result=await request('GET',undefined,DELIVERY),ack=result.acknowledgement;

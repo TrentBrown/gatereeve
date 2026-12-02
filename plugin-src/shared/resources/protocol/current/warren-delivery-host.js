@@ -121,7 +121,9 @@ export async function qualifyLiveWarrenDelivery({ledger,workflowId,writer,review
   const {admission,lifecycle}=active(ledger,workflowId,writer),p=admission.preparation;
   requireThat(lifecycle.verification?.admissionId===admission.admissionId,
     'Live delivery requires actual verified host admission');
-  const repository=await observeWarrenLocalRepository({client,ledger,workflowId,writer,dataRoot});
+  const namespace=lifecycle.verification.workspace?.repositories;
+  requireThat(namespace&&Object.keys(namespace).length===1,'Admitted single-repository workspace policy unavailable');
+  const repository=await observeWarrenLocalRepository({client,ledger,workflowId,writer,dataRoot,alias:Object.keys(namespace)[0]});
   const proof=await qualifyWarrenHandoff({ledger,workflowId,writer,reviewRoot,repository});
   const retained=ledger.status(workflowId).lifecycle.checkpoint;
   const expectedArchive=retained.sourceArchives?.[proof.candidate.hash];

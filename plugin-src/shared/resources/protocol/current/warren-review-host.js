@@ -36,7 +36,7 @@ function observedIntent(events,eventId){
 // Caller supplies the actual host clone belonging to the configured Warren
 // project, not a path taken from the request. The retained generation is
 // immutable; the temporary copy is for the existing native view registry.
-export async function prepareWarrenBoundaryReview({ledger,workflowId,writer,eventId,repository,adapters,workloadRoot='/workspace'}){
+export async function prepareWarrenBoundaryReview({ledger,workflowId,writer,eventId,repository,adapters,workloadRoot='/workspace',sourceBindings=[]}){
   requireThat(HASH.test(eventId),'Invalid retained review intent identity');
   const {admission,lifecycle}=active(ledger,workflowId,writer);
   const p=admission.preparation;
@@ -72,7 +72,7 @@ export async function prepareWarrenBoundaryReview({ledger,workflowId,writer,even
     && (candidate.scope!=='FEATURE'||candidate.repositories[0].base===p.source.base)
     && value.reviewContract===reviewContract(value.gates,candidate),
   'Candidate differs from the admitted one-repository feature and review contract');
-  const sourceCheck=source=>checkRelocatedSource(source,repository,{repositoryKey:'github.com/'+p.repository,featureId:p.featureId});
+  const sourceCheck=source=>checkRelocatedSource(source,repository,{repositoryKey:'github.com/'+p.repository,featureId:p.featureId,sourceBindings});
   await sourceCheck(candidate);
   requireThat(exact(value.mandate,baseline.dials.autonomy.mandate)
     && exact(value.mandate,admission.mandate),'Review mandate differs from admitted authority');

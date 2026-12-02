@@ -477,3 +477,25 @@ remains separately observed, not acceptance. The initial and continuation
 workload source restore and final host PR/CI qualification are still needed
 before substantive pilot delivery. Twenty-six scoped regression tests
 passed (including host source archive and exact delivery receipt tests).
+
+### B16 — Restore the original source and workspace policy, not a guessed alias
+
+The new Warren runtime reaps the original private Gitdirs, so previous
+candidate refs must be restored into the next observed private Gitdir from
+their exact host archive. The old journal/ref identity is unchanged; only
+a scoped, host-proven pin binding (original common directory, exact
+commit/ref/path/format, new common directory and archive digest) qualifies
+historical source checks. Ordinary T3/non-Warren source identity stays strict.
+The host controller verifies the stable admitted repository, exact release
+protection/base/topic lease, project exclusivity and capability before one
+whole-workflow dispatch; lost responses are reconciled, not blindly reposted.
+It provisions only scoped checkpoint/review leases, uses the host source
+archive and corrected normalized workspace policy, and waits for the actual
+local handoff then independently observes/authorizes the pin. GateReeve's
+local ignored workspace configuration is not part of the prepared Git tree,
+so actual admission retains its normalized single-repository configuration
+and bootstrap reconstructs it only when missing; a conflicting configuration
+is rejected. The pilot preparation CLI also now handles the actual
+unconfigured legacy root's empty branch fields by observing origin HEAD
+before starting the isolated feature worktree. No change to user Git
+protection, no synthetic pilot approval, and no new delivery effect.

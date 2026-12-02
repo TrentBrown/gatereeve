@@ -3,6 +3,16 @@ import { resolve } from 'node:path';
 import { identity, requireThat } from './contracts.js';
 import { sourceGit, objectId } from './git-source.js';
 
+// Only the scoped managed runtime supplies this nonserialized context slot.
+// Each historical reference remains bound to its original identity and the
+// actual host-restored exact ref in the new private Git directory.
+export const WARREN_SOURCE_BINDINGS=Symbol('warren-source-bindings');
+export function restoredSourcePin(bindings,pin,currentCommon){
+  return Array.isArray(bindings)&&bindings.some(binding=>binding.currentCommon===currentCommon
+    &&binding.originalCommon===pin.common&&binding.path===pin.path&&binding.ref===pin.ref
+    &&binding.commit===pin.commit&&binding.format===pin.format
+    &&/^sha256:[0-9a-f]{64}$/u.test(binding.archiveDigest));
+}
 export async function sourcePreparation(store, context, input, runId, operation) {
   requireThat(Array.isArray(input.repositories) && input.repositories.length > 0, 'Select source repositories');
   requireThat(new Set(input.repositories.map(repo => repo.alias)).size === input.repositories.length, 'Duplicate source repository');
@@ -53,7 +63,8 @@ export async function checkPins(context, preparation) {
       repositories.set(pin.alias, { root, common, refs });
     }
     const { root, common, refs } = repositories.get(pin.alias);
-    requireThat(root === pin.path && common === pin.common, 'Pinned repository or Git common directory changed');
+    requireThat(root===pin.path&&(common===pin.common||restoredSourcePin(context[WARREN_SOURCE_BINDINGS],pin,common)),
+      'Pinned repository or Git common directory changed');
     requireThat(refs.get(pin.ref) === pin.commit, `Source retention reference unavailable or changed: ${pin.ref}`);
   }
 }
@@ -65,7 +76,7 @@ export async function releasePins(context, preparations) {
       const repository = context.repositories.find(repo => repo.alias === pin.alias);
       requireThat(repository && await realpath(repository.path) === pin.path, 'Cleanup repository changed or unavailable');
       const common = await realpath(resolve(repository.path, (await sourceGit(repository, ['rev-parse', '--git-common-dir'])).trim()));
-      requireThat(common === pin.common, 'Cleanup Git common directory changed');
+      requireThat(common===pin.common||restoredSourcePin(context[WARREN_SOURCE_BINDINGS],pin,common),'Cleanup Git common directory changed');
       const current = await currentRef(repository, pin.ref);
       requireThat(!current || current === pin.commit, `Conflicting source retention reference: ${pin.ref}`);
       if (current) await sourceGit(repository, ['update-ref', '-d', pin.ref, pin.commit]);

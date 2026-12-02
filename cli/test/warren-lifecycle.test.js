@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { storeKeyFor } from '../../plugin-src/shared/resources/storage/run-stores.js';
+import { dispatchWarrenWorkflow,managedWarrenBootstrap } from '../../plugin-src/shared/resources/protocol/current/warren-controller.js';
 import { reconcileWarrenDelivery } from '../../plugin-src/shared/resources/protocol/current/warren-delivery-host.js';
 import { awaitWarrenDelivery } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-runtime.js';
 import { openCheckpointTransport,checkpointTransportClient } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-transport.js';
@@ -177,4 +178,36 @@ test('exact delivery intent freezes the current generation, and terminal deliver
   ledger.reserveDelivery(id,'reserve-2',writer2,proof2,{...nextAuth,openPr:false});
   ledger.cancel(id,'cancel-2',human);
   assert.throws(()=>ledger.acknowledgeDelivery(id,'ack-2',writer2,{...run,id:'run_2'}),/cancelled/);
+});
+
+
+test('verified whole-workflow dispatch uses fixed bootstrap and reconciles a dropped response without a second POST',async t=>{
+  const root=await fixture(t),a=admission(),ledger=new WarrenLifecycle(root);t.after(()=>ledger.close());
+  const validation=workflowAdmission(a);
+  const {workflowId}=ledger.registerVerified(a,{schemaVersion:1,kind:'warren-admission-proof',admissionId:validation.admissionId,
+    preparationId:a.preparation.preparationId});
+  const {storeId,storeKey}=a.preparation.authority.store,runId=a.preparation.authority.runId;
+  ledger.seedCheckpoint(workflowId,'seed',{storeId,storeKey,runId,checkpointId:hash('seed'),transferId:hash('transfer'),
+    directory:root,histories:{[runId]:[hash('initial')]}});
+  const bootstrapConfig={nodePath:'/opt/node/bin/node',packageRoot:'/opt/gatereeve/package',leaseDirectory:'/opt/gatereeve/lease'};
+  const prompt=managedWarrenBootstrap(bootstrapConfig);
+  assert.match(prompt,/warren bootstrap/);assert.match(prompt,/await-delivery/);assert.match(prompt,/Do not directly push/);
+  assert.throws(()=>managedWarrenBootstrap({...bootstrapConfig,nodePath:'/bin/node;bad'}),/trusted paths/);
+  let count=0,row=null;
+  const tracker={observeProtection:async()=>({name:'main',protected:true,sha:a.preparation.source.base}),
+    observeBranch:async()=>a.preparation.source.head};
+  const client={instance:async()=>({capabilities:{governedDelivery:true}}),
+    project:async()=>({project:{id:a.warren.projectId,gitUrl:'https://github.com/example/project.git',defaultBranch:'main'}}),
+    runs:async()=>row?[row]:[],run:async()=>({run:row}),
+    dispatch:async request=>{
+      count++;
+      row={id:'run_fixture',projectId:request.project,prompt:request.prompt,ref:request.ref,baseCommit:request.baseCommit,
+        branch:request.targetBranch,deliveryMode:'governed',state:'running'};
+      throw Error('Fixture lost response');
+    }};
+  const options={ledger,workflowId,requestId:'dispatch',client,tracker,bootstrapConfig};
+  await assert.rejects(dispatchWarrenWorkflow(options),/lost response/);
+  assert.equal(ledger.status(workflowId).lifecycle.pending.requestId,'dispatch');
+  const result=await dispatchWarrenWorkflow(options);
+  assert.equal(result.state.active,'run_fixture');assert.equal(count,1);
 });

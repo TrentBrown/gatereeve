@@ -100,6 +100,7 @@ export async function withWarrenCheckpointRuntime({leasePath,reviewLeasePath,roo
     const active=await store.active();
     requireThat(active?.runId===options.runId,'Local workload store is not the admitted workflow');
     let retained=await client.status();
+    const sourceBindings=await client.sourceBindings();
     let pending=Promise.resolve();
     const publish=async(core)=>{
       requireThat(core.store.area===directory&&core.store.resolved?.origin?.storeId===options.storeId
@@ -120,6 +121,6 @@ export async function withWarrenCheckpointRuntime({leasePath,reviewLeasePath,roo
       'Managed workload may only observe its admitted release protection through this host capability');
       return JSON.stringify(await client.protection());
     });
-    return fn({...runtime,gh,runStoreRoot:root,warrenCheckpoint:{flush},...(review?{warrenReview:review,evaluators:review.adapters}:{} )});
+    return fn({...runtime,gh,runStoreRoot:root,warrenCheckpoint:{flush,sourceBindings},...(review?{warrenReview:review,evaluators:review.adapters}:{} )});
   });
 }

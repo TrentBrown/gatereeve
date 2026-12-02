@@ -2,7 +2,7 @@
 // store. The authenticated host returns the actual admission and observed
 // source scope; issue text and local agent assertions never grant autonomy.
 import { resolve,join } from 'node:path';
-import { lstat,realpath } from 'node:fs/promises';
+import { lstat,realpath,open } from 'node:fs/promises';
 import { resolveWorkflowContext } from '../context.js';
 import { CurrentCore } from './core.js';
 import { approvedPreparation } from './issue-preparation.js';
@@ -11,6 +11,7 @@ import { git } from './evidence.js';
 import { identity,digest,requireThat } from './contracts.js';
 import { workflowAdmission } from './warren-lifecycle.js';
 import { workloadCheckpointConfig,restoreWarrenWorkload,withWarrenCheckpointRuntime } from './warren-checkpoint-runtime.js';
+import { excludeConfiguration } from './workspace.js';
 import { readSafe } from './store.js';
 
 export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePath}){
@@ -25,12 +26,6 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
     && p.authority.runId===options.runId,'Verified host admission differs from the exact checkpoint lease');
   const scope=response.scope;
   requireThat(scope.kind==='initial'||scope.kind==='continuation','Unknown admitted workload source kind');
-  const context=await resolveWorkflowContext({cwd});
-  const repo=context.repositories[0];
-  requireThat(context.mode==='configured'&&context.repositories.length===1&&context.featureId===p.featureId
-    && context.workspaceRoot===cwd&&repo.path===cwd&&repo.featureBaseSha===p.source.base&&repo.releaseBranch===p.source.target
-    && githubRepository((await git(cwd,['config','--get','remote.'+repo.remote+'.url'])).trim(),cwd)===p.repository,
-  'Configured workload repository and original feature identity differ from admission');
   const head=(await git(cwd,['rev-parse','HEAD'])).trim();
   const branch=(await git(cwd,['symbolic-ref','--short','HEAD'])).trim();
   requireThat(head===scope.baseCommit&&branch===scope.branch,'Actual workspace does not match the exact observed Warren branch/base');
@@ -42,6 +37,33 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
         'Workload preparation artifact differs from the exact approved committed bytes');
     }
   }
+  requireThat(githubRepository((await git(cwd,['config','--get','remote.origin.url'])).trim(),cwd)===p.repository,
+    'Actual workspace remote differs from the admitted repository');
+  const configuration=scope.configuration;
+  if(configuration){
+    const entries=Object.entries(configuration.repositories??{});
+    requireThat(configuration.schemaVersion===1&&configuration.featureId===p.featureId&&entries.length===1
+      &&/^[A-Za-z0-9][A-Za-z0-9_-]*$/u.test(entries[0][0])&&entries[0][1].path==='.'&&entries[0][1].remote==='origin'
+      &&entries[0][1].releaseBranch===p.source.target&&entries[0][1].featureBaseSha===p.source.base
+      &&[p.source.target,p.source.branch].includes(entries[0][1].integrationBranch)
+      &&typeof entries[0][1].keepPullRequestsClosed==='boolean',
+    'Host workspace policy differs from admitted source/target');
+    const path=join(cwd,'.agentic-workflow.json');
+    try{
+      const existing=JSON.parse((await readSafe(cwd,'.agentic-workflow.json')).toString('utf8'));
+      requireThat(identity(existing)===identity(configuration),'Existing local workspace configuration differs from the admitted policy');
+    }catch(error){
+      if(error.code!=='ENOENT')throw error;
+      const file=await open(path,'wx',0o600);
+      try{await file.writeFile(JSON.stringify(configuration,null,2)+'\n');await file.sync()}finally{await file.close()}
+    }
+    await excludeConfiguration(cwd);
+  }
+  const context=await resolveWorkflowContext({cwd}),repo=context.repositories[0];
+  requireThat(context.mode==='configured'&&context.repositories.length===1&&context.featureId===p.featureId
+    &&context.workspaceRoot===cwd&&repo.path===cwd&&repo.featureBaseSha===p.source.base&&repo.releaseBranch===p.source.target
+    &&githubRepository((await git(cwd,['config','--get','remote.'+repo.remote+'.url'])).trim(),cwd)===p.repository,
+  'Configured workload repository and original feature identity differ from admission');
   // No overwrite: an already-restored generation is reused only when its
   // authoritative identity, active run and retained prefix qualify below.
   const directory=join(root,'stores',options.storeKey);

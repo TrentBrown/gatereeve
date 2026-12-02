@@ -23,6 +23,7 @@ test('github prepare creates and resumes supervised issue planning without any W
   await git('commit', '--allow-empty', '-m', 'base');
   await git('remote', 'add', 'origin', 'https://github.com/example/project.git');
   await git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  await git('symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/main');
   await git('switch', '-c', 'tb-issue-41');
   // The only external action is a simulated read of GitHub's issue/repo.
   const host = { full_name: 'example/project', default_branch: 'main', node_id: 'repo-node' };
@@ -45,4 +46,16 @@ esac
   assert.equal(second.runId, first.runId);
   assert.deepEqual(second.issue, first.issue);
   await assert.rejects(invoke('41', '--finalize'), /Preparation must precede candidate implementation|Current human design approval|required|ENOENT/);
+  const bare=join(root,'remote.git');
+  await exec('git',['init','--bare',bare]);
+  await git('config','url.'+bare+'.insteadOf','https://github.com/example/project.git');
+  await git('push','origin','refs/heads/main:refs/heads/main');
+  await git('switch','main');
+  // The legacy root reports empty release/integration branch fields; the
+  // command must still pin the actual remote default target.
+  const secondTree=join(root,'fresh-worktree');
+  const prepared=JSON.parse((await invoke('41','--worktree',secondTree,'--feature','tb-new-issue-41')).stdout);
+  assert.equal(prepared.featureId,'tb-new-issue-41');
+  assert.equal(prepared.phase,'DESIGNING');
+  assert.equal(prepared.cwd,secondTree);
 });

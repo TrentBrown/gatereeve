@@ -71,7 +71,7 @@ test('host qualifies live approved preparation, target, project, package, native
   await core.execute({operation:'spec.validate',operationId:'validate',input:{}});
   const spec=await core.store.capture('spec.md');
   await core.execute({operation:'human.decide',operationId:'spec',input:{kind:'approve-spec',subject:spec.hash,authority:human,reason:'Fixture',consequences:'Prepare only'}});
-  await git(repo,['add','docs/issues','.agentic-workflow.json']);await git(repo,['commit','-m','approved fixture preparation']);
+  await git(repo,['add','docs/issues']);await git(repo,['commit','-m','approved fixture preparation']);
   const head=(await git(repo,['rev-parse','HEAD'])).trim();
   let target=base,observedIssue=issue;
   const tracker={retrieve:async()=>observedIssue,observeBranch:async(_,branch)=>branch==='main'?target:head};
@@ -104,7 +104,7 @@ test('host qualifies live approved preparation, target, project, package, native
   const {workflowId}=accepted.state;
   ledger.reserve(workflowId,'dispatch');ledger.observe(workflowId,'observed','dispatch',{instanceId:'fixture-instance',projectId:'prj_fixture',runId:'run_fixture'});
   const writer={runId:'run_fixture',requestId:'dispatch'};
-  const cp=await openCheckpointTransport({ledger,root:checkpointRoot,workflowId,writer,bootstrapScope:{kind:'initial',baseCommit:head,branch:featureId},
+  const cp=await openCheckpointTransport({ledger,root:checkpointRoot,workflowId,writer,bootstrapScope:{kind:'initial',baseCommit:head,branch:featureId,configuration:accepted.state.verification.workspace},
     observeProtection:async()=>({name:'main',protected:protectedBranch})});
   const reviewRoot=join(root,'reviews');await mkdir(reviewRoot,{mode:0o700});
   const review=await openWarrenReviewTransport({ledger,root:reviewRoot,workflowId,writer,repository:{alias:'app',path:repo,remote:'origin'},adapters:adapters(),workloadRoot:repo});
@@ -113,10 +113,14 @@ test('host qualifies live approved preparation, target, project, package, native
   await writeFile(leasePath,JSON.stringify({lease:cp.lease,options:{runId:preparation.authority.runId,...preparation.authority.store}}),{mode:0o600});
   await writeFile(reviewLeasePath,JSON.stringify(review.lease),{mode:0o600});
   const bootstrap={cwd:repo,root:localRoot,leasePath,reviewLeasePath};
+  // Warren materializes the approved Git commit, not the local ignored
+  // configuration of the preparation worktree.
+  await rm(join(repo,'.agentic-workflow.json'));
   protectedBranch=false;
   await assert.rejects(bootstrapWarrenWorkload(bootstrap),/not observed as protected/);
   protectedBranch=true;
   const result=await bootstrapWarrenWorkload(bootstrap);
+  assert.deepEqual(JSON.parse(await readFile(join(repo,'.agentic-workflow.json'),'utf8')),accepted.state.verification.workspace);
   assert.equal(result.autonomy,'goal');assert.equal(result.replayed,false);
   assert.equal((await bootstrapWarrenWorkload(bootstrap)).replayed,true);
   const retained=new CurrentStore(ledger.status(workflowId).lifecycle.checkpoint.directory,ledger.status(workflowId).lifecycle.checkpoint.directory);

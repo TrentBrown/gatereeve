@@ -7,7 +7,7 @@ import { realpath, lstat } from 'node:fs/promises';
 import { CONTRACT, identity, requireThat, text } from './contracts.js';
 import { readSafe } from './store.js';
 import { CLASSIFIER, CLASSIFICATION_LIMIT, sourceGit, treeEntries, withObjects, smallBlob } from './git-source.js';
-import { checkPins } from './source-retention.js';
+import { checkPins, restoredSourcePin } from './source-retention.js';
 import { normalizeRemote } from '../../storage/run-stores.js';
 
 const exec = promisify(execFile);
@@ -134,7 +134,7 @@ export async function checkSource(store, context, candidate) {
 // the original candidate path identity or weaken the ordinary checkSource
 // contract. This restricted, one-repository check is used only by the trusted
 // host transport after binding the admitted normalized repository.
-export async function checkRelocatedSource(candidate, repository, { repositoryKey, featureId } = {}) {
+export async function checkRelocatedSource(candidate, repository, { repositoryKey, featureId, sourceBindings=[] } = {}) {
   requireThat(candidate.contract === CONTRACT && candidate.sourceStorage === 'git-manifest'
     && candidate.featureId === featureId && candidate.repositories.length === 1,
   'Relocated source requires the admitted single-repository candidate');
@@ -151,7 +151,7 @@ export async function checkRelocatedSource(candidate, repository, { repositoryKe
   const local = { home: resolve(root,'docs','issues',featureId) };
   for (const [endpoint, files] of [['base',repo.baseFiles],['head',repo.files],['target',repo.targetFiles]]) {
     const pin = preparation.pins.find(item=>item.alias===repo.alias&&item.endpoint===endpoint&&item.commit===repo[endpoint]);
-    requireThat(pin && pin.common === common && pin.path === repo.identity.path && pin.format === repo.objectFormat
+    requireThat(pin && (pin.common===common||restoredSourcePin(sourceBindings,pin,common)) && pin.path === repo.identity.path && pin.format === repo.objectFormat
       && pin.ref === `refs/gatereeve/${preparation.owner}/${preparation.id}/${identity(repo.alias).slice(7)}/${endpoint}`,
     'Relocated source pin is not owned by the admitted candidate');
     requireThat((await sourceGit(repository,['rev-parse','--verify',pin.ref])).trim()===pin.commit,'Relocated retained source reference changed');
