@@ -307,3 +307,21 @@ Harvester or a license to infer authority from telemetry.
   established using Claude Opus 5.5, high effort, to implement and qualify the
   Warren contract and report the exact interface and evidence. The integration
   thread will reconcile that contract before a real substantive workload.
+
+## B12 — Merge independently qualified Stage A while Warren work proceeds
+
+[ ] **Promote**
+
+- **Answered by:** human (Trent: "Yes, I authorize the merge. Let's proceed with that approach.")
+- **Trigger:** Independently qualified Stage A can ship without the separate
+  Warren delivery/workspace prerequisite.
+- **Decision:** Merge only PR #205's exact reviewed head, retain its Git
+  ancestry, and merge the observed main into the Stage B topic (never the
+  reverse). Do not merge or deploy Stage B. Confidence HIGH; blast radius is
+  Stage A delivery and the dependent Stage B baseline.
+- **Evidence:** See [Stage A merge observation](verification/stage-a-review.md#stage-a-release-branch-merge-2026-12-02).
+  Main merge `fbc76f513349ed672684d929056301053d51d11d`; dependent topic merge
+  `5495de31527adced53de6ba78128957797f923c0`. Historical acceptance and
+  publication remain retained. The current Stage B governing run is not the
+  Stage A review candidate; no synthetic Stage B acceptance/merge event was
+  recorded.

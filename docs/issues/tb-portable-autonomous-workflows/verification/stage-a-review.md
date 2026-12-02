@@ -74,3 +74,28 @@ review handoff is `sha256:6f961bc61a27cd827838b1356896156eecdd12493ad807692ac9be
 This is Stage A SLICE qualification (R1–R4), not whole-feature acceptance.
 PR #205 remains unmerged; Stage B starts on a separate dependent topic
 branch from the accepted SHA under the separately granted mandate.
+
+## Stage A release-branch merge (2026-12-02)
+
+Trent explicitly authorized merging Stage A PR #205: "Yes, I authorize the
+merge. Let's proceed with that approach." Before merging, the live PR
+reported all 18 checks passed, no pending/failed checks or unresolved review
+threads, and the exact independently qualified head
+`5fcbd45eb219cb360b646f25a64b8bd7522d4ace`.
+The two intervening main commits modified only
+`workflow-site/releases/desktop.json`, with no overlap with Stage A.
+A read-only merge-tree calculation was conflict-free.
+
+T3's exact-head merge operation returned merged, and GitHub subsequently
+confirmed that state. The observed main merge commit
+`fbc76f513349ed672684d929056301053d51d11d` has parents
+`a36db7925c09f2cb18044a10c07e7ee35369a0c9` (prior main) and
+`5fcbd45eb219cb360b646f25a64b8bd7522d4ace` (qualified Stage A).
+The dependent Stage B topic then incorporated that main commit through a
+normal merge, `5495de31527adced53de6ba78128957797f923c0`.
+Only Desktop release metadata changed relative to its prior tip.
+
+This is a historical Stage A delivery observation, not a new acceptance or
+merge milestone for the active Stage B run. Stage B's amended commitments,
+mandate, Warren prerequisite and independent pilot/review requirements remain
+unchanged; no deployment or Stage B merge was authorized.
