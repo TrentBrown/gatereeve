@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:d7f9042b2391b02864685900694a0ef202301ec876d948b58f94607490f66f84",
+  "protocolHash": "sha256:f822aa9d868b01e67144c4b93f4383a4bed484f502579bc9d0ceb36d8a5e3b17",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -282,13 +282,13 @@
     },
     {
       "path": "current/warren-checkpoint-runtime.js",
-      "size": 6258,
-      "sha256": "b82761fbf523734cb78dd0de6427589345cfe3412a1779dc62d9359eeae254be"
+      "size": 7321,
+      "sha256": "13246f2f4e67a7d45174ccb285af16bc6137dac8980ced767b54cc81f612698a"
     },
     {
       "path": "current/warren-checkpoint-transport.js",
-      "size": 9912,
-      "sha256": "8983cc58bd4dc381fb36845bbe61753c33f120af99e6f19c7a870730ed76e0c8"
+      "size": 10903,
+      "sha256": "1653e1e51448e925832dc46ff49daaf3da6a4640e0dcee6bb7d5c51f3a71c3d1"
     },
     {
       "path": "current/warren-checkpoint.js",
@@ -302,8 +302,13 @@
     },
     {
       "path": "current/warren-lifecycle.js",
-      "size": 17938,
-      "sha256": "736df793a5531943c6632ca57bf854e635664f656482bdb5e5fedf8502136df2"
+      "size": 23076,
+      "sha256": "7286182d131b254f5ec48dd813e6e0634759486d63573e1f89eeb1e8ab133a84"
+    },
+    {
+      "path": "current/warren-local-source.js",
+      "size": 2940,
+      "sha256": "f69710d3304ec4c9f367412946dbe45b05409357e0e623a8f7c3a0b96a149a4d"
     },
     {
       "path": "current/warren-review-host.js",

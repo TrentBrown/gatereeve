@@ -6,6 +6,7 @@ import { lstatSync, mkdirSync, openSync, closeSync, realpathSync } from 'node:fs
 import { join, resolve } from 'node:path';
 import { identity, canonical, requireThat, authority, identifier } from './contracts.js';
 import { storeKeyFor } from '../../storage/run-stores.js';
+import { governedAuthorization, observeGovernedDelivery } from './warren-api.js';
 
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 const HASH = /^sha256:[0-9a-f]{64}$/u;
@@ -175,6 +176,76 @@ export class WarrenLifecycle {
       state.pending=null;state.active=observed.runId;state.phase=state.cancelled?'cancelled':'running';
     });
   }
+  // Trusted host only: freeze the exact checkpoint before attempting the
+  // external Warren authorization. A lost response is an unresolved intent,
+  // never permission to select a new commit or automatically retry.
+  reserveDelivery(workflowId,operationId,writer,proof,authorization){
+    authorization=governedAuthorization(authorization);
+    return this.change(workflowId,operationId,{kind:'reserve-delivery',writer,proof,authorization},(state,admission)=>{
+      const p=admission.preparation,work=state.workloads.at(-1),checkpoint=state.checkpoint;
+      requireThat(!state.cancelled&&state.active===writer.runId&&work?.requestId===writer.requestId
+        && checkpoint&&identity(checkpoint.writer)===identity(writer)&&!work.delivery,
+      'Delivery requires the active, unfrozen authoritative workload');
+      requireThat(proof.kind==='warren-qualified-local-handoff'&&proof.schemaVersion===1
+        && proof.workflowId===workflowId&&proof.runId===writer.runId&&proof.checkpointId===checkpoint.checkpointId
+        && checkpoint.histories[p.authority.runId].at(-1)===proof.eventId
+        && proof.commit===authorization.commit&&proof.branch===authorization.branch
+        && proof.branch===p.source.branch&&proof.targetBranch===p.source.target&&proof.target===p.source.base,
+      'Delivery intent does not bind the exact qualified retained handoff');
+      const previous=state.workloads.slice(0,-1).findLast(row=>row.delivery?.result?.outcome==='delivered');
+      requireThat(authorization.expectedRemoteSha===(previous?.delivery.result.commit??p.source.head)
+        && (!previous||authorization.openPr===false),
+      'Delivery lease must match the prepared or last successfully delivered head; never open a second PR');
+      work.delivery={state:'pending',proof:structuredClone(proof),authorization,receipt:null,result:null};
+    });
+  }
+  // The controller supplies the freshly observed Warren response, not a
+  // workload assertion. A cancellation racing the POST suppresses the ack.
+  acknowledgeDelivery(workflowId,operationId,writer,observed){
+    return this.change(workflowId,operationId,{kind:'acknowledge-delivery',writer,observed},(state,admission)=>{
+      const work=state.workloads.at(-1),delivery=work?.delivery;
+      requireThat(!state.cancelled&&state.active===writer.runId&&work.requestId===writer.requestId
+        && delivery?.state==='pending'&&state.checkpoint?.checkpointId===delivery.proof.checkpointId,
+      'Delivery acknowledgement is no longer current or workload cancelled');
+      const expected=delivery.authorization;
+      requireThat(observed?.id===writer.runId&&observed.projectId===admission.warren.projectId&&observed.deliveryMode==='governed'&&observed.branch===expected.branch
+        && observed.agentEndedAt===null&&observed.state==='running'
+        && observed.deliveryAuthorization?.commit===expected.commit&&observed.deliveryAuthorization.branch===expected.branch
+        && observed.deliveryAuthorization.openPr===expected.openPr
+        && observed.deliveryAuthorization.expectedRemoteSha===expected.expectedRemoteSha
+        && Number.isFinite(Date.parse(observed.deliveryAuthorization.authorizedAt)),
+      'Warren did not confirm the exact live delivery authorization');
+      delivery.state='authorized';delivery.receipt=structuredClone(observed.deliveryAuthorization);
+    });
+  }
+  // Reconcile actual terminal delivery from Warren separately from workflow
+  // acceptance, including a successful workload whose delivery was withheld.
+  observeDelivery(workflowId,operationId,runId,observed){
+    return this.change(workflowId,operationId,{kind:'observe-delivery',runId,observed},(state,admission)=>{
+      const work=state.workloads.find(row=>row.runId===runId);
+      requireThat(work&&observed?.id===runId&&observed.projectId===admission.warren.projectId
+        && terminal.has(observed.state)&&observed.deliveryMode==='governed',
+      'Terminal governed delivery observation does not match an associated workload');
+      const delivery=work.delivery;
+      let result;
+      if(delivery&&observed.deliveryAuthorization){
+        result=observeGovernedDelivery(observed,delivery.authorization);
+      }else{
+        const r=observed.deliveryResult;
+        requireThat(observed.deliveryAuthorization===null&&r?.outcome==='withheld'
+          && Number.isFinite(Date.parse(r.at))&&r.branch===observed.branch&&r.commit===null,
+        'An unapproved workload cannot have delivered Git effects');
+        result=structuredClone(r);
+      }
+      if(delivery){
+        requireThat(delivery.result===null||identity(delivery.result)===identity(result),'Delivery result changed after retention');
+        delivery.state='terminal';delivery.result=result;
+      }else{
+        requireThat(!work.withheldDelivery||identity(work.withheldDelivery)===identity(result),'Withheld delivery result changed after retention');
+        work.withheldDelivery=result;
+      }
+    });
+  }
   ended(workflowId, operationId, runId, execution) {
     return this.change(workflowId,operationId,{kind:'ended',runId,execution},state => {
       requireThat(state.active===runId && terminal.has(execution),'Terminal execution observation does not match the active workload');
@@ -229,6 +300,7 @@ export class WarrenLifecycle {
     return this.change(workflowId,operationId,{kind:'publish-checkpoint',writer,prior,verified,correlations},(state,admission)=>{
       requireThat(!state.cancelled&&state.active===writer.runId&&state.workloads.at(-1)?.requestId===writer.requestId,
         'Checkpoint writer is not the active authorized workload');
+      requireThat(!state.workloads.at(-1)?.delivery,'Checkpoint is frozen for exact governed delivery');
       requireThat((state.checkpoint?.checkpointId??null)===prior,'Checkpoint generation changed concurrently');
       verifyGeneration(admission,verified);
       const priorHistory=state.checkpoint?.histories??{};

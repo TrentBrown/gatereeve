@@ -430,3 +430,29 @@ requirements. This is a validation refresh, not amended scope or authority.
   job and cancel rejected. All 20 Warren focused regression tests passed;
   CLI and Desktop protocol staging and plugin inventory lint passed.
   This is not the real two-provider protected repository pilot.
+
+## B15 — Private per-run Git source binding on upgraded Warren
+
+[ ] **Promote**
+
+- **Answered by:** agent, within D20/P9 and the approved Stage B mandate.
+- **Trigger:** The authorized deployed Warren build now uses a private Git
+  directory per local run. The first real managed review probe retained
+  candidate evidence but refused to reconstruct review source against the
+  shared project clone; neither evaluator launched. See Stage B preflight.
+- **Decision:** Resolve the actual host source only from the trusted configured
+  local runtime root and operator-observed active Warren run/sandbox
+  association. Require exact project, branch/target, real paths, private Git
+  common dir and normalized remote before passing the repository to the
+  existing exact relocated-source proof. Do not accept a workload-selected
+  path, weaken source checks, or grant access to another run's Git directory.
+  Retention of source objects/refs through reap and cross-workload historical
+  review still needs explicit actual qualification.
+- **Delivery race:** Persist an exact host-qualified delivery intent before
+  the operator authorization; freeze checkpoint mutation at that generation.
+  The acknowledgement must bind the live associated Warren run and exact
+  authorization; cancellation suppresses acknowledgement. Terminal delivery
+  is a separate observation, not acceptance. The remote lease is the pinned
+  preparation head or last successfully delivered head, and a continuation
+  cannot request a second PR. The live host coordinator and workload exit
+  handshake remain P9 work.

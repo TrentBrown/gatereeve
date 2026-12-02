@@ -4,6 +4,7 @@
 import { readFile, lstat, realpath, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { ensureRoot, withRootLock } from '../../storage/run-stores.js';
 import { requireThat, identifier, identity } from './contracts.js';
 import { checkpointTransportClient } from './warren-checkpoint-transport.js';
@@ -27,6 +28,24 @@ export async function workloadCheckpointConfig(leasePath) {
   'Invalid workload checkpoint configuration');
   identifier(value.options.runId,'workflow run');
   return {client:checkpointTransportClient(value.lease),options:value.options,lease:value.lease};
+}
+// Read-only exit handshake: only the host's durable acknowledgement, not
+// the workload's own handoff assertion, permits a successful delivery exit.
+export async function awaitWarrenDelivery({leasePath,eventId,commit,timeoutSeconds=300}){
+  requireThat(/^sha256:[a-f0-9]{64}$/u.test(eventId)&&/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u.test(commit)
+    && Number.isSafeInteger(timeoutSeconds)&&timeoutSeconds>0&&timeoutSeconds<=1800,
+  'Exact handoff event/commit and bounded delivery wait required');
+  const {client}=await workloadCheckpointConfig(leasePath);
+  const deadline=Date.now()+timeoutSeconds*1000;
+  do{
+    const ack=await client.delivery();
+    if(ack){
+      requireThat(ack.eventId===eventId&&ack.commit===commit,'Host acknowledged a different handoff candidate');
+      return ack;
+    }
+    await delay(Math.min(1000,Math.max(0,deadline-Date.now())));
+  }while(Date.now()<deadline);
+  throw Error('No host delivery acknowledgement; do not treat workload exit as delivery or acceptance');
 }
 function assertPrefix(host,local){
   for(const [run,hashes] of Object.entries(host)){

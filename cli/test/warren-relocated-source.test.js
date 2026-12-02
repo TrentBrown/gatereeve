@@ -37,3 +37,26 @@ test('host verifies actual same-common-directory source closure without changing
   const altered=structuredClone(candidate);altered.repositories[0].files=[];
   await assert.rejects(checkRelocatedSource(altered,relocated,{repositoryKey:'github.com/example/project',featureId:'feature'}),/source closure differs/);
 });
+
+test('Warren private per-run Git directory, not the project clone, is observed from the trusted live run',async t=>{
+  const {mkdir,realpath}=await import('node:fs/promises');
+  const {observeWarrenLocalRepository}=await import('../../plugin-src/shared/resources/protocol/current/warren-local-source.js');
+  const f=await currentFixture(t);
+  const root=await realpath(f.root),runId='run_fixture',requestId='dispatch',
+    sandbox='local-'+runId,local=join(root,'local'),work=join(local,'workspaces',sandbox),common=join(local,'gitdirs',sandbox);
+  await mkdir(work,{recursive:true});await mkdir(join(local,'gitdirs'),{recursive:true});
+  await git(work,['init','--separate-git-dir',common,'-b','feature']);
+  await git(work,['remote','add','origin','https://github.com/example/project.git']);
+  const admission={preparation:{source:{branch:'feature',target:'main'},repository:'example/project'},warren:{projectId:'project'}};
+  const lifecycle={active:runId,cancelled:false,workloads:[{requestId}]};
+  const ledger={status:()=>({admission,lifecycle})};
+  const row={id:runId,projectId:'project',sandboxId:sandbox,deliveryMode:'governed',agentEndedAt:null,state:'running',
+    workspaceReadyAt:'2026-12-02T23:00:00Z',branch:'feature',ref:'main'};
+  const client={instance:async()=>({runtime:'local',capabilities:{governedDelivery:true}}),run:async()=>({run:row})};
+  const options={client,ledger,workflowId:'fixture',writer:{runId,requestId},dataRoot:root};
+  assert.deepEqual(await observeWarrenLocalRepository(options),{alias:'app',path:work,remote:'origin'});
+  await assert.rejects(observeWarrenLocalRepository({...options,client:{...client,run:async()=>({run:{...row,sandboxId:'local-run_other'}})}}),/exact active/);
+  await assert.rejects(observeWarrenLocalRepository({...options,client:{...client,instance:async()=>({runtime:'local'})}}),/affirmatively advertise/);
+  await git(work,['remote','set-url','origin','https://github.com/example/other.git']);
+  await assert.rejects(observeWarrenLocalRepository(options),/remote differs/);
+});

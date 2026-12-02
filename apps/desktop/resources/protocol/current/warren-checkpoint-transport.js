@@ -14,6 +14,7 @@ const ROUTE='/v1/checkpoint';
 const STATUS=ROUTE+'/status';
 const ADMISSION=ROUTE+'/admission';
 const PROTECTION=ROUTE+'/protection';
+const DELIVERY=ROUTE+'/delivery';
 const privateToken=/^[0-9a-f]{64}$/u;
 function sameSecret(header,token) {
   const received=Buffer.from(String(header??'')),expected=Buffer.from('Bearer '+token);
@@ -49,7 +50,7 @@ export async function openCheckpointTransport({ledger,root,workflowId,writer,lim
   active(ledger,workflowId,writer);
   const token=randomBytes(32).toString('hex'),wireLimit=2*limit+1024*1024;
   const server=createServer(async(req,res)=>{
-    if(!(req.url===ROUTE&&['GET','POST'].includes(req.method)||[STATUS,ADMISSION,PROTECTION].includes(req.url)&&req.method==='GET'))return send(res,404,{error:'not found'});
+    if(!(req.url===ROUTE&&['GET','POST'].includes(req.method)||[STATUS,ADMISSION,PROTECTION,DELIVERY].includes(req.url)&&req.method==='GET'))return send(res,404,{error:'not found'});
     if(!sameSecret(req.headers.authorization,token))return send(res,401,{error:'unauthorized'});
     try {
       const {admission,lifecycle}=active(ledger,workflowId,writer);
@@ -70,6 +71,13 @@ export async function openCheckpointTransport({ledger,root,workflowId,writer,lim
           'Host release protection differs from admitted target');
         active(ledger,workflowId,writer);
         return send(res,200,{schemaVersion:1,prior:retained.checkpointId,observation});
+      }
+      if(req.url===DELIVERY){
+        const delivery=lifecycle.workloads.at(-1)?.delivery;
+        const receipt=delivery?.state==='authorized'
+          && delivery.proof.checkpointId===retained.checkpointId
+          ?{eventId:delivery.proof.eventId,commit:delivery.authorization.commit,checkpointId:retained.checkpointId}:null;
+        return send(res,200,{schemaVersion:1,prior:retained.checkpointId,acknowledgement:receipt});
       }
       if(req.url===STATUS)return send(res,200,{schemaVersion:1,prior:retained.checkpointId,histories:retained.histories});
       if(req.method==='GET'){
@@ -140,6 +148,14 @@ export function checkpointTransportClient(lease,{fetcher=fetch,limit=LIMIT}={}){
       requireThat(exact(result,['schemaVersion','prior','observation'])&&typeof result.observation?.name==='string'
         &&typeof result.observation.protected==='boolean','Invalid host protection observation');
       return result.observation;
+    },
+    async delivery(){
+      const result=await request('GET',undefined,DELIVERY),ack=result.acknowledgement;
+      requireThat(exact(result,['schemaVersion','prior','acknowledgement'])&&result.schemaVersion===1
+        && (ack===null||exact(ack,['eventId','commit','checkpointId'])&&HASH.test(ack.eventId)
+          &&HASH.test(ack.checkpointId)&&ack.checkpointId===result.prior&&/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(ack.commit)),
+      'Invalid scoped delivery acknowledgement');
+      return ack;
     },
     async status(){
       const result=await request('GET',undefined,STATUS);

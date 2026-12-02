@@ -304,3 +304,36 @@ need and narrow proposed opt-in per-run exact-SHA delivery gate plus runtime
 hygiene handling are recorded in scratchpad B10 for human ratification.
 No Warren core, shared service configuration, credential or existing workload
 was modified. Full R7/R10/R12–R16 pilot qualification remains outstanding.
+
+## P7/P9 — Requalifying merged Warren after the controlled deployment
+
+Both upstream dependencies were merged and deployed by the separately
+authorized Warren thread: governed delivery PR #3 squash
+`f04bb7d3f85dd663592839f2086c9f56a9c60ec5` and Playpen compatibility PR #4
+squash `d57596dd8ca803b3782b30a484ba290428e7519a`. Both squash trees match their
+reviewed heads. The deployment retained the old checkout and cold/online
+SQLite backups, checked zero active workloads, and left credentials and routes
+unchanged. This thread independently observed the actual deployed commit,
+active service, health=200, operator instance runtime `local` and affirmative
+`capabilities.governedDelivery=true`; not just the unchanged version 0.19.3.
+The protected pilot main remains `68a79295ca1e874e93880e79db8ee82c0422d0fa`.
+
+- `run_171qrx8xgnzb`: actual governed no-change, no-authorized-delivery
+  preflight. Exact base, clean Git status, both previously problematic
+  workspace paths absent (existence only, no credential file read), private
+  HOME outside workspace, working GitHub DNS. Node not on the default PATH;
+  the existing pilot-only absolute toolchain is still needed. Actual
+  execution succeeded, delivery result **withheld/no_authorization**, no PR,
+  workspace reaped, remote topic absent. This is not workflow acceptance.
+- `run_7tvb51phk8gv`: actual governed no-delivery synthetic review transport
+  fixture, pinned GateReeve package from `44c14dc1` archive SHA-256
+  `a50333f45c6ace4c86828620078489896161fbb657fb4ad260f5a9a999a4dd6c`.
+  Successfully prepared the exact unchanged candidate and retained 16
+  authoritative events with both actual Warren/attempt correlations after
+  reap. Both independent gate results were **UNAVAILABLE**, no evaluator
+  launched. Host source qualification correctly rejected the project clone:
+  the upgraded local provider now uses private per-run Git common dirs
+  (`<dataDir>/local/gitdirs/local-<runId>`), instead of the older shared
+  common directory. Actual Warren succeeded and withheld delivery; no PR.
+  Pilot-only transports stopped, lease files removed, original project mount
+  configuration restored. A changed source-binding approach is required.

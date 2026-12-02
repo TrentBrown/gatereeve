@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { storeKeyFor } from '../../plugin-src/shared/resources/storage/run-stores.js';
+import { awaitWarrenDelivery } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-runtime.js';
+import { openCheckpointTransport,checkpointTransportClient } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-transport.js';
 import { WarrenLifecycle, workflowAdmission } from '../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
 
 const human = { kind:'human-confirmed', instruction:'Admit this bounded test workflow.', context:'Test fixture only' };
@@ -110,4 +112,63 @@ test('versioned correlation retains distinct event and candidate identities with
   assert.equal(result.correlation[0].instanceId,'playpen-fixture');
   assert.equal(result.lifecycle.phase,'running'); // A projection cannot accept.
   assert.equal(result.lifecycle.workloads[0].execution,'active');
+});
+
+test('exact delivery intent freezes the current generation, and terminal delivery is not acceptance',async t=>{
+  const root=await fixture(t),a=admission(),ledger=new WarrenLifecycle(root);t.after(()=>ledger.close());
+  const {workflowId:id}=ledger.registerVerified(a);
+  const {storeId,storeKey}=a.preparation.authority.store,runId=a.preparation.authority.runId;
+  const writer={runId:'run_1',requestId:'dispatch'},first=hash('initial'),event=hash('handoff');
+  const gen=(checkpoint,history)=>({storeId,storeKey,runId,checkpointId:hash(checkpoint),transferId:hash('transfer-'+checkpoint),
+    directory:root,histories:{[runId]:history}});
+  const seed=gen('seed',[first]),locked=gen('handoff',[first,event]);
+  ledger.seedCheckpoint(id,'seed',seed);
+  ledger.reserve(id,'dispatch');ledger.observe(id,'observe','dispatch',observe(writer.runId));
+  const correlation={warrenRunId:writer.runId,storeId,storeKey,workflowRunId:runId,eventId:event,jobId:null,
+    attemptId:null,candidateSha:'e'.repeat(40),gateOutcome:null,deliveryOutcome:null};
+  ledger.publishCheckpoint(id,'publish',writer,seed.checkpointId,locked,[correlation]);
+  const proof={schemaVersion:1,kind:'warren-qualified-local-handoff',workflowId:id,runId:writer.runId,
+    checkpointId:locked.checkpointId,eventId:event,commit:'e'.repeat(40),branch:a.preparation.source.branch,
+    targetBranch:'main',target:a.preparation.source.base};
+  const authorization={commit:proof.commit,branch:proof.branch,openPr:true,expectedRemoteSha:a.preparation.source.head};
+  assert.throws(()=>ledger.reserveDelivery(id,'wrong-lease',writer,proof,{...authorization,expectedRemoteSha:'f'.repeat(40)}),/lease/);
+  assert.throws(()=>ledger.reserveDelivery(id,'wrong-event',writer,{...proof,eventId:first},authorization),/exact qualified/);
+  const transport=await openCheckpointTransport({ledger,root,workflowId:id,writer});
+  t.after(()=>transport.close());
+  const client=checkpointTransportClient(transport.lease);
+  assert.equal(await client.delivery(),null);
+  ledger.reserveDelivery(id,'reserve-delivery',writer,proof,authorization);
+  assert.equal(await client.delivery(),null);
+  assert.equal(ledger.reserveDelivery(id,'reserve-delivery',writer,proof,authorization).replayed,true);
+  assert.throws(()=>ledger.publishCheckpoint(id,'late',writer,locked.checkpointId,gen('late',[first,event]),[]),/frozen/);
+  const now='2026-12-02T23:00:00Z';
+  const run={id:writer.runId,projectId:a.warren.projectId,state:'running',agentEndedAt:null,branch:proof.branch,
+    deliveryMode:'governed',deliveryAuthorization:{...authorization,authorizedAt:now}};
+  assert.throws(()=>ledger.acknowledgeDelivery(id,'bad-ack',writer,{...run,deliveryAuthorization:{...run.deliveryAuthorization,commit:'c'.repeat(40)}}),/exact live/);
+  ledger.acknowledgeDelivery(id,'ack',writer,run);
+  const expectedAck={eventId:event,commit:proof.commit,checkpointId:locked.checkpointId};
+  assert.deepEqual(await client.delivery(),expectedAck);
+  const leasePath=join(root,'lease.json');
+  await writeFile(leasePath,JSON.stringify({lease:transport.lease,options:{runId,storeId,storeKey}}),{mode:0o600});
+  assert.deepEqual(await awaitWarrenDelivery({leasePath,eventId:event,commit:proof.commit,timeoutSeconds:1}),expectedAck);
+  await assert.rejects(awaitWarrenDelivery({leasePath,eventId:first,commit:proof.commit,timeoutSeconds:1}),/different handoff/);
+  await assert.rejects(awaitWarrenDelivery({leasePath,eventId:event,commit:proof.commit,timeoutSeconds:1801}),/bounded/);
+  const result={outcome:'delivered',branch:authorization.branch,commit:authorization.commit,tree:'c'.repeat(40),
+    headAtFinalize:authorization.commit,headMatchesCommit:true,expectedRemoteSha:authorization.expectedRemoteSha,at:now};
+  ledger.observeDelivery(id,'delivery',writer.runId,{...run,state:'succeeded',deliveryResult:result});
+  ledger.ended(id,'end',writer.runId,'succeeded');
+  await assert.rejects(client.delivery(),/HTTP 409/);
+  const state=ledger.status(id).lifecycle;
+  assert.equal(state.phase,'workload-ended');
+  assert.equal(state.workloads[0].delivery.result.outcome,'delivered');
+  ledger.reserve(id,'continue',remedy());
+  ledger.observe(id,'observe-2','continue',observe('run_2'));
+  const writer2={runId:'run_2',requestId:'continue'},nextEvent=hash('next-handoff'),next=gen('next',[first,event,nextEvent]);
+  ledger.publishCheckpoint(id,'publish-2',writer2,locked.checkpointId,next,[{...correlation,warrenRunId:writer2.runId,eventId:nextEvent}]);
+  const proof2={...proof,runId:writer2.runId,checkpointId:next.checkpointId,eventId:nextEvent,commit:'f'.repeat(40)};
+  const nextAuth={...authorization,commit:proof2.commit,expectedRemoteSha:authorization.commit};
+  assert.throws(()=>ledger.reserveDelivery(id,'second-pr',writer2,proof2,nextAuth),/never open a second PR/);
+  ledger.reserveDelivery(id,'reserve-2',writer2,proof2,{...nextAuth,openPr:false});
+  ledger.cancel(id,'cancel-2',human);
+  assert.throws(()=>ledger.acknowledgeDelivery(id,'ack-2',writer2,{...run,id:'run_2'}),/cancelled/);
 });

@@ -69,5 +69,16 @@ export function warrenCommands() {
       console.log(JSON.stringify({event:event.hash,commit:event.payload.commit,target:event.payload.targetBranch,
         state:'local-delivery-qualified',hostedCiPending:event.payload.hostedCiPending},null,2));
     });
+  root.command('await-delivery').description('Wait for the host acknowledgement of the exact local handoff; no Git authority is conveyed')
+    .requiredOption('--lease-file <path>','Private checkpoint lease file')
+    .requiredOption('--event <id>','Exact local handoff event hash')
+    .requiredOption('--commit <sha>','Exact local handoff commit')
+    .option('--timeout-seconds <seconds>','Bounded wait (maximum 1800)','300')
+    .action(async options=>{
+      const {awaitWarrenDelivery}=await loadResource('warren-checkpoint-runtime.js');
+      const ack=await awaitWarrenDelivery({leasePath:resolve(options.leaseFile),eventId:options.event,
+        commit:options.commit,timeoutSeconds:Number(options.timeoutSeconds)});
+      console.log(JSON.stringify(ack,null,2));
+    });
   return root;
 }
