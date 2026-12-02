@@ -1,4 +1,4 @@
-# Stage B controlled preflight — blocked
+# Stage B controlled preflight — partial qualification
 
 **Date:** 2026-12-02  
 **Authority:** Trent explicitly authorized the bounded private, non-client pilot
@@ -185,3 +185,46 @@ the proof uses a fixed synthetic candidate and fixed host script; it does not
 prove arbitrary candidate source closure, authenticated workflow/workload
 association, durable authoritative GateReeve store replication, cancellation,
 or restart recovery. Those must be implemented and exercised under R6–R16.
+
+## P8 — Actual scoped checkpoint transport feasibility (2026-12-02)
+
+The pilot used the immutable package built from `02e1b85852a07582ed09b262a4ce2e2834093b2f`,
+archive SHA-256 `434e7804316f71905dbfd4ab539dcff0fe134d2724ca6eee0c09465c9169586d`;
+package and lock digests matched locally and on Playpen. No provider credentials
+were mounted. Only the dedicated project's temporary read-only package, client,
+and per-workload checkpoint lease paths were enabled.
+
+- Synthetic **fixture only**, not real issue admission or implementation
+  approval: a real GateReeve CurrentStore with one RUN_STARTED event, created
+  by the actual current core. Verified initial generation retained before
+  reserving dispatch. The only new event in the workload was OBSERVATION,
+  with a content-addressed fixture object; no human approval, mandate grant,
+  candidate, acceptance or implementation operation was fabricated.
+- Actual Warren run `run_h14neg7sbegv`, project `prj_fmssckryfvjv`,
+  exact pinned baseline `68a79295ca1e874e93880e79db8ee82c0422d0fa`.
+  Host inspected exact run, project, base and fixed prompt before issuing
+  the one-run loopback lease. Workload verified the baseline and observed
+  its Git common directory at the exact host project clone's .git path,
+  confirming the common-directory aspect of D20 source relocation.
+- Initial generation `sha256:69aab4cae639c23676c09c98b3b18fc1bf931c079b16e6e1e60bb780869ac7fa`.
+  Real workload restored the same fixture store/run; host verified and
+  acknowledged generation `sha256:db3cf1c30d7068f4805eecb4a7211f483f35f07172b9292fade03788f87eeb29`,
+  observation `sha256:19b5254b5425d10d9e6f173add64d48c334846bb4d47a253f05897aad16ec0de`,
+  two events total. Exact replay acknowledged with replay=true.
+- Warren succeeded, no PR, reaped at 2026-12-02T16:52:59.693Z. After
+  host proof process termination, a fresh host process reopened the
+  durable ledger, checked both event hashes and decoded the observation's
+  referenced content-addressed object. Same generation and observation.
+  Original protected baseline and exact original pilot mount config retained;
+  temporary lease file removed.
+- Local replay `.checkpoints/STAGE-B-P8-CHECKPOINT-PROOF.ndjson` SHA-256
+  `7bd298366794b2743b58903624b94e8a7dce51c1921c04a839e36b324ec2d9b2`.
+  Fresh host retention observation `.checkpoints/STAGE-B-P8-CHECKPOINT-RETAINED.txt`
+  SHA-256 `5fa7ab93b5baeff85cc53af931960a5c3bcb31625bd04b02be5c3b6b532212f4`.
+  Exact proof scripts and run observations retained in .checkpoints.
+
+This qualifies the narrow actual transport and persistence primitive, not
+P8/R10 in its entirety: integration with governed operations, recovery of
+a real approved feature in a distinct workload, cancellation of active
+work, complete source pin retention and delivery remain outstanding. The
+fixture registration is deliberately not a production admission path.
