@@ -132,3 +132,22 @@ Stage B must preserve a versioned Warren instance/run to GateReeve store/workflo
 association, with job/attempt/event/candidate identities and distinct execution,
 gate and delivery outcomes. This is a contract dependency only, not a change to
 Harvester or a license to infer authority from telemetry.
+
+## B4 — Controlled P5 probe distinguishes runtime from gate qualification
+
+- **Answered by:** agent.
+- **Observation:** Trent authorized the dedicated controlled pilot. Private
+  protected test repo and separate Warren project registered successfully
+  with existing credentials. Two actual no-edit workloads demonstrate that
+  the exact GateReeve package and copied pilot-only Node/Codex toolchain can
+  be mounted read-only and execute the synthetic test. Codex login status
+  is nonzero in the isolated workload. No independent pair receipt.
+- **Decision:** Treat this as an admission blocker, not a successful
+  preflight, even though Warren reports succeeded. Preserve existing
+  isolation and stop at the credential boundary specified by Trent.
+  See [controlled preflight evidence](verification/stage-b-preflight.md).
+- **Options:** Use a supported narrow approved Codex credential provision;
+  expose general host credentials or fall back to a second same-provider
+  review (both rejected). No assumption of credential availability.
+- **Reversibility:** Only the dedicated pilot environment was changed.
+  Both completed runs yielded no PR, baseline remains protected/unmodified.

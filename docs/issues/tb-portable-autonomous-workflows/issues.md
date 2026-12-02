@@ -62,7 +62,7 @@ Actual controlled multi-slice evidence and hosted compatibility, packaged regres
 
 Read-only investigation plus authorized controlled prerequisites: pinned source, runtime, providers and isolation, persistence, host exact-head delivery, minimal extension needs; record concrete blockers.
 
-Read-only runtime/API inspection complete. Actual controlled sandbox/provider and durable persistence feasibility remains pending the separately authorized pilot environment.
+Controlled isolated pilot created and read-only pinned package executes. Actual preflight blocked at unauthenticated Codex in the sandbox; two-provider review and durable persistence remain unqualified. See [preflight evidence](verification/stage-b-preflight.md).
 
 ## I-6 - Prepare GitHub issues with existing supervised workflow
 
