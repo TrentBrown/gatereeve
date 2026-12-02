@@ -47,5 +47,16 @@ export function warrenCommands() {
       if(options.json) console.log(JSON.stringify(result,null,2));
       else console.log('Restored '+result.runId+' at retained generation '+result.prior);
     });
+  root.command('bootstrap').description('Restore and activate the exact host-admitted Goal workflow inside Warren')
+    .option('--cwd <path>','Managed single-repository workspace',process.cwd())
+    .requiredOption('--lease-file <path>','Private checkpoint lease file')
+    .requiredOption('--review-lease-file <path>','Private native review lease file')
+    .requiredOption('--run-store-root <path>','Explicit isolated run-store root')
+    .action(async options=>{
+      const {bootstrapWarrenWorkload}=await loadResource('warren-bootstrap.js');
+      const result=await bootstrapWarrenWorkload({cwd:options.cwd,root:options.runStoreRoot,leasePath:options.leaseFile,
+        reviewLeasePath:options.reviewLeaseFile});
+      console.log(JSON.stringify(result,null,2));
+    });
   return root;
 }

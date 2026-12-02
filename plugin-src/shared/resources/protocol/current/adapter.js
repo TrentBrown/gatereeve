@@ -263,7 +263,7 @@ export async function executeCurrentRequest(request, runtime = {}) {
   const leasePath=process.env.GATEREEVE_WARREN_CHECKPOINT_LEASE;
   if(leasePath&&!runtime.warrenCheckpoint){
     try {
-      return await withWarrenCheckpointRuntime({leasePath,root:process.env.GATEREEVE_RUN_STORE_ROOT},runtime,operation,
+      return await withWarrenCheckpointRuntime({leasePath,reviewLeasePath:process.env.GATEREEVE_WARREN_REVIEW_LEASE,root:process.env.GATEREEVE_RUN_STORE_ROOT},runtime,operation,
         executeScoped);
     } catch(error) { return failureResult(operation,error); }
   }

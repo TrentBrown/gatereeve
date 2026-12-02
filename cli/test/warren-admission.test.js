@@ -11,6 +11,11 @@ import { git } from '../../plugin-src/shared/resources/protocol/current/evidence
 import { identity,digest } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { inspectIssuePreparation } from '../../plugin-src/shared/resources/protocol/current/issue-preparation.js';
 import { admitPreparedWarrenWorkflow,qualifyWarrenNativePair } from '../../plugin-src/shared/resources/protocol/current/warren-admission.js';
+import { bootstrapWarrenWorkload } from '../../plugin-src/shared/resources/protocol/current/warren-bootstrap.js';
+import { openCheckpointTransport } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-transport.js';
+import { openWarrenReviewTransport } from '../../plugin-src/shared/resources/protocol/current/warren-review-transport.js';
+import { CurrentStore } from '../../plugin-src/shared/resources/protocol/current/store.js';
+import { project } from '../../plugin-src/shared/resources/protocol/current/core.js';
 import { WarrenLifecycle } from '../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
 import { AGENT_WORKFLOW_PROTOCOL_VERSION,sha256Digest } from '../../plugin-src/shared/resources/protocol/agent-workflow.js';
 
@@ -95,4 +100,27 @@ test('host qualifies live approved preparation, target, project, package, native
   assert.equal(accepted.state.checkpoint.runId,'prepared-fixture');
   assert.equal(accepted.state.active,null);
   assert.equal((await core.state()).state.phase,'PLANNING');
+  const {workflowId}=accepted.state;
+  ledger.reserve(workflowId,'dispatch');ledger.observe(workflowId,'observed','dispatch',{instanceId:'fixture-instance',projectId:'prj_fixture',runId:'run_fixture'});
+  const writer={runId:'run_fixture',requestId:'dispatch'};
+  const cp=await openCheckpointTransport({ledger,root:checkpointRoot,workflowId,writer,bootstrapScope:{kind:'initial',baseCommit:head,branch:featureId},
+    observeProtection:async()=>({name:'main',protected:protectedBranch})});
+  const reviewRoot=join(root,'reviews');await mkdir(reviewRoot,{mode:0o700});
+  const review=await openWarrenReviewTransport({ledger,root:reviewRoot,workflowId,writer,repository:{alias:'app',path:repo,remote:'origin'},adapters:adapters(),workloadRoot:repo});
+  t.after(async()=>{await review.close();await cp.close()});
+  const leasePath=join(root,'checkpoint.json'),reviewLeasePath=join(root,'review.json'),localRoot=join(root,'workload-store');
+  await writeFile(leasePath,JSON.stringify({lease:cp.lease,options:{runId:preparation.authority.runId,...preparation.authority.store}}),{mode:0o600});
+  await writeFile(reviewLeasePath,JSON.stringify(review.lease),{mode:0o600});
+  const bootstrap={cwd:repo,root:localRoot,leasePath,reviewLeasePath};
+  protectedBranch=false;
+  await assert.rejects(bootstrapWarrenWorkload(bootstrap),/not observed as protected/);
+  protectedBranch=true;
+  const result=await bootstrapWarrenWorkload(bootstrap);
+  assert.equal(result.autonomy,'goal');assert.equal(result.replayed,false);
+  assert.equal((await bootstrapWarrenWorkload(bootstrap)).replayed,true);
+  const retained=new CurrentStore(ledger.status(workflowId).lifecycle.checkpoint.directory,ledger.status(workflowId).lifecycle.checkpoint.directory);
+  const state=project(await retained.events(preparation.authority.runId));
+  assert.equal(state.dials.autonomy.value,'goal');
+  assert.deepEqual(state.dials.autonomy.mandate,input.mandate);
+  assert.equal((await core.state()).state.dials.autonomy.value,'supervised','Original prepared store has not been mutated');
 });

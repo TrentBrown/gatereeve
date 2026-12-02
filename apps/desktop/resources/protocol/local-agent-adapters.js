@@ -112,8 +112,10 @@ function killIfSame({ pid, started }) {
 // `diagnosticOutput` chooses which part of stdout a failed run's category is
 // read from: an event-stream provider passes its error and result events
 // only, never the transcript of what the reviewer read (issue #147).
-export async function runAgentProcess(executable, args, { cwd, input, env = process.env, timeoutSeconds, idleLock = null, inhibitor = systemIdleInhibitor, onSpawn = null, onOutput = null, diagnosticOutput = text => text }) {
+export async function runAgentProcess(executable, args, { cwd, input, env = process.env, timeoutSeconds, idleLock = null, inhibitor = systemIdleInhibitor, onSpawn = null, onOutput = null, diagnosticOutput = text => text, signal = null }) {
+  signal?.throwIfAborted();
   const launch = await idleInhibitedLaunch(executable, args, idleLock, inhibitor);
+  signal?.throwIfAborted();
   assertArgumentSizes(launch.args);
   // `onSpawn` runs once the reviewer process has actually started, so callers
   // can tell a failure before launch from one after it (issue #140). The run's
@@ -155,7 +157,7 @@ export async function runAgentProcess(executable, args, { cwd, input, env = proc
     let recorded = [];
     const terminate = () => {
       if (killTimer !== null) return;
-      recorded = launch.idleInhibitor ? processDescendants(child.pid) : [];
+      recorded = launch.idleInhibitor || signal?.aborted ? processDescendants(child.pid) : [];
       child.kill('SIGTERM');
       killTimer = setTimeout(() => {
         const seen = new Set(recorded.map(item => item.pid));
@@ -169,6 +171,10 @@ export async function runAgentProcess(executable, args, { cwd, input, env = proc
         for (const item of targets) killIfSame(item);
       }, 2_000);
     };
+    let cancelled=false;
+    const abort=()=>{cancelled=true;terminate();};
+    signal?.addEventListener('abort',abort,{once:true});
+    if(signal?.aborted)abort();
     const stdout = [];
     const stderr = [];
     let size = 0;
@@ -205,12 +211,14 @@ export async function runAgentProcess(executable, args, { cwd, input, env = proc
       if (kept) stderr.push(kept);
       if (marker && !marked && Buffer.concat(stderr).toString('utf8').includes(marker)) marked = true;
     });
-    child.on('error', reject);
+    child.on('error', error=>{signal?.removeEventListener('abort',abort);reject(error)});
     child.on('close', (code, exitSignal) => {
       if (marked && code !== 126 && code !== 127) report();
       clearTimeout(timer);
+      signal?.removeEventListener('abort',abort);
       if (killTimer !== null && recorded.length === 0) clearTimeout(killTimer);
       const completedAt = new Date();
+      if (cancelled) return reject(Object.assign(new Error('Evaluator cancelled by the authorized workload lifecycle'),{code:'AGENT_PROVIDER_CANCELLED'}));
       if (timedOut) return reject(Object.assign(new Error(`${executable} timed out`), {code:'AGENT_PROVIDER_TIMEOUT'}));
       if (size > MAX_OUTPUT_BYTES) return reject(new Error(`${executable} exceeded the output limit`));
       const result = {
@@ -570,6 +578,7 @@ export function createCodexAgentAdapter({
           idleLock: { why: idleInhibitorWhy({ provider: 'codex', stage: request.stage.id, feature: request.featureId ?? request.runId }) },
           ...(hooks.onSpawn ? { onSpawn: hooks.onSpawn } : {}),
           ...(hooks.onOutput ? { onOutput: hooks.onOutput } : {}),
+          ...(hooks.signal ? { signal: hooks.signal } : {}),
           diagnosticOutput: providerDiagnostic,
         });
         // Prose around one JSON object is unwrapped only for a caller that
@@ -653,6 +662,7 @@ export function createClaudeCodeAgentAdapter({
         idleLock: { why: idleInhibitorWhy({ provider: 'claude-code', stage: request.stage.id, feature: request.featureId ?? request.runId }) },
         ...(hooks.onSpawn ? { onSpawn: hooks.onSpawn } : {}),
         ...(hooks.onOutput ? { onOutput: hooks.onOutput } : {}),
+        ...(hooks.signal ? { signal: hooks.signal } : {}),
         diagnosticOutput: providerDiagnostic,
       });
       const parsed = parseClaudeStream(processResult.stdout, { unwrap: Boolean(hooks.onNormalized) });

@@ -241,3 +241,53 @@ Harvester or a license to infer authority from telemetry.
   Verify actual Warren mount/path identity, connect scoped host transport to
   verified admission and governed runtime, and demonstrate reap/restart and
   exact delivery. Do not infer a rubric pass from local tests.
+
+## B9 — Native reviewer transport uses retained intent, not a remote prompt
+
+- **Answered by:** agent under approved D20 and Stage B mandate.
+- **Decision:** GateReeve's actual boundary and planning review preparation
+  retain an immutable request intent tied to the baseline, job/attempt,
+  exact provider/model, mandate and request digest; the active workload
+  can ask only for that intent. The host rebuilds the existing review packet,
+  schema, source/evidence view and self-validation launch from the verified
+  retained journal and actual project Git common directory. Native adapter
+  receipt qualification remains unchanged; provider credentials stay on the
+  host, and no arbitrary command, host path, prompt or MCP launch is accepted
+  over the transport. Durable begin/result records reconcile exact replay and
+  uncertain attempts; revoke the active lease and cancel its native process
+  on lifecycle cancellation.
+- **Evidence:** Scoped native bridge fixture integration covers exact
+  request reconstruction, retained history, self-validation context,
+  provider receipts, wrong authorization/digest denial, exact replay and
+  active cancellation. Actual native subprocess abort regression passes.
+  Prepared workflow bootstrap separately verifies exact approved Git artifacts,
+  original run/approval identity and live protected target before activating
+  the original human-admitted Goal mandate. Actual product native preflight
+  and P8 checkpoint feasibility are documented in verification/stage-b-preflight.md.
+- **Boundary:** Full end-to-end real feature delivery is not yet qualified;
+  secure source-view transport is intentionally separate from host Git
+  authority and release-policy observation.
+
+## B10 — Concrete Warren finalization delivery blocker (unratified)
+
+- **Discovered by:** agent through installed Warren v0.19.3 source inspection.
+- **Evidence:** `src/runs/reap/finalize-intent.ts` constructs `push: true`
+  unconditionally; `src/runtime/local/finalize.ts` pushes `HEAD:<branch>`
+  with the host-minted forge credential. `src/runs/cancel.ts` calls the same
+  reap path for a terminal cancellation. `src/runs/reap/pr-open.ts` allows
+  auto-open for succeeded runs and some provider-error runs, after the branch
+  has already been pushed. `src/runs/pr.ts` resolves a global default-on
+  auto-open policy, not a per-dispatch exact GateReeve candidate permission.
+- **Impact:** A workload can terminate or be cancelled before any retained
+  GateReeve delivery authorization, and the installed host still attempts
+  push. Observing or correcting that afterward cannot satisfy AC5's cancellation
+  or AC6's reviewed exact-commit precondition. The controller cannot veto a
+  reap-time push via the current observer/HTTP surfaces. A global config
+  change would impact unrelated workloads and is outside the approved pilot.
+- **Recommendation (requires Trent's decision):** add a narrowly scoped,
+  opt-in Warren run delivery gate with exact candidate/target authorization,
+  default-deny until qualified/cancelled, preserve normal Warren behavior.
+  Study and implement only in a separate Warren branch if authorized; no
+  deployment onto the shared Playpen service without separate permission.
+  Do not dispatch substantive controlled feature workloads until the delivery
+  guarantee exists. No Warren code/config change was made.

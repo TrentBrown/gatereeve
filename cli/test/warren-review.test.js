@@ -1,0 +1,127 @@
+import './helpers/private-scratch.js';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp,realpath,rm,writeFile,readFile,mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fixture,human,evaluator } from './helpers/lightweight-fixture.js';
+import { CurrentCore } from '../../plugin-src/shared/resources/protocol/current/core.js';
+import { CurrentStore } from '../../plugin-src/shared/resources/protocol/current/store.js';
+import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
+import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
+import { WarrenLifecycle } from '../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
+import { exportWorkflowCheckpoint,retainWarrenCheckpoint } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint.js';
+import { openCheckpointTransport } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-transport.js';
+import { restoreWarrenWorkload,withWarrenCheckpointRuntime } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-runtime.js';
+import { openWarrenReviewTransport } from '../../plugin-src/shared/resources/protocol/current/warren-review-transport.js';
+import { sha256Digest } from '../../plugin-src/shared/resources/protocol/agent-workflow.js';
+import { runAgentProcess } from '../../plugin-src/shared/resources/protocol/local-agent-adapters.js';
+
+test('retained boundary and planning intents rebuild exactly on the host; native replay and denial are scoped',async t=>{
+  const f=await fixture(t,{rigor:'full',integration:'main',release:'main',canonicalRemote:true});
+  const mandate={goal:'Export the constant answer.',constraints:['Keep public export named answer.']};
+  await f.request('run.set-dial',{dial:'autonomy',value:'goal',actor:'human',runId:'run-one',authority:human,reason:'Fixture only',mandate},'goal');
+  await f.request('candidate.prepare',{repositories:[{alias:'app',base:f.base,head:f.base,target:f.base}],scope:'FEATURE',criteria:['R1']},'candidate');
+  await f.request('candidate.ready',{},'ready');
+  const store=f.core.store,options={runId:'run-one',storeId:store.resolved.origin.storeId,storeKey:store.resolved.storeKey};
+  const stable={tracker:'github',host:'github.com',repositoryId:'repo-fixture',issueId:'review-fixture',number:1};
+  const snapshot={stable,repository:'fixture/project',title:'Synthetic review only',body:'Fixture',state:'open',updatedAt:'2026-12-02T00:00:00Z'};
+  const p={schemaVersion:1,kind:'gatereeve-issue-preparation',featureId:'feature',repository:'fixture/project',
+    issue:{schemaVersion:1,stable,snapshot,snapshotId:identity(snapshot)},source:{branch:'feature',target:'main',base:f.base,head:f.base},
+    authority:{runId:options.runId,store:{storeId:options.storeId,storeKey:options.storeKey},approvals:{design:identity('fixture'),spec:identity('fixture'),validation:{hash:identity('fixture')}}},
+    artifacts:Object.fromEntries(['design.md','spec.md','issue-preparation.json'].map(name=>[name,{hash:identity(name)}]))};
+  const root=await realpath(await mkdtemp(join(tmpdir(),'warren-review-')));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const ledger=new WarrenLifecycle(join(root,'ledger'));t.after(()=>ledger.close());
+  const {workflowId}=ledger.registerVerified({preparation:{...p,preparationId:identity(p)},warren:{instanceId:'test',projectId:'prj_fixture'},
+    package:{version:'0.1.0',digest:identity('package')},mandate,authority:human,continuationAllowance:0});
+  await retainWarrenCheckpoint({ledger,root,workflowId,operationId:'seed',checkpoint:await exportWorkflowCheckpoint(store.area,options)});
+  ledger.reserve(workflowId,'dispatch');ledger.observe(workflowId,'observed','dispatch',{instanceId:'test',projectId:'prj_fixture',runId:'run_fixture'});
+  const writer={runId:'run_fixture',requestId:'dispatch'};
+  const replica=join(root,'host-view');
+  await git(f.repo,['worktree','add','--detach',replica,f.base]);
+  t.after(async()=>{await git(f.repo,['worktree','remove',replica]).catch(()=>{})});
+  const calls=evaluator(f),base=f.core.runtime.evaluator;
+  let waiting=null,entered=null;
+  const adapters=Object.fromEntries(['codex','claude-code'].map(provider=>[provider,{
+    reportsSpawn:true,selfValidation:true,
+    describe:async()=>({...await base.describe(),provider}),
+    async runStage(request,hooks){
+      assert.notEqual(request.repositoryPath,f.repo);
+      await hooks.onSpawn();
+      if(waiting){
+        entered();
+        await new Promise((resolve,reject)=>hooks.signal.addEventListener('abort',()=>reject(Error('fixture cancelled')),{once:true}));
+      }
+      hooks.onPrompt?.('fixture exact prompt');
+      hooks.onOutput?.(Buffer.from('fixture stream'));
+      if(request.stage.id==='review'){
+        assert.match(await readFile(join(request.repositoryPath,'repositories/app/app.js'),'utf8'),/answer/);
+        assert.ok(request.selfValidation,'Native boundary retains the existing self-validation tool');
+        assert.ok(await readFile(join(request.repositoryPath,'validation/context.json'),'utf8'));
+        if(calls.length)assert.ok(request.input.history.length||request.input.historyIndex.total,'Prior review is carried forward');
+      } else {
+        assert.match(await readFile(join(request.repositoryPath,'requirements/spec.md'),'utf8'),/Acceptance Criteria/);
+      }
+      const result=await base.runStage(request);
+      if(request.input.mandate){
+        if(request.stage.id==='planning-review')result.output.mandateAssessment={outcome:'PASS',evidence:'Fixture mandate proof'};
+        else for(const row of result.output.verdicts)row.mandateAssessment={outcome:'PASS',evidence:'Fixture mandate proof'};
+      }
+      result.receipt.isolation.selfValidation=Boolean(request.selfValidation);
+      result.receipt.provider.id=provider;
+      result.receipt.provider.contextId=provider+'-independent-fixture';
+      result.receipt.digests.output=sha256Digest(result.output);
+      return result;
+    }
+  }]));
+  const cp=await openCheckpointTransport({ledger,root,workflowId,writer});
+  const reviewRoot=join(root,'reviews');await mkdir(reviewRoot,{mode:0o700});
+  const review=await openWarrenReviewTransport({ledger,root:reviewRoot,workflowId,writer,repository:{alias:'app',path:replica,remote:'origin'},
+    adapters,workloadRoot:f.repo});
+  t.after(async()=>{await review.close();await cp.close()});
+  const leasePath=join(root,'checkpoint.json'),reviewLeasePath=join(root,'review.json'),localRoot=join(root,'workload-store');
+  await writeFile(leasePath,JSON.stringify({lease:cp.lease,options}),{mode:0o600});
+  await writeFile(reviewLeasePath,JSON.stringify(review.lease),{mode:0o600});
+  await restoreWarrenWorkload({leasePath,root:localRoot});
+  const scoped={leasePath,reviewLeasePath,root:localRoot};
+  const call=(operation,input,operationId)=>withWarrenCheckpointRuntime(scoped,{gh:f.core.runtime.gh},operation,async runtime=>{
+    const core=await CurrentCore.at(f.context,runtime,{mode:'write'});
+    return core.execute({operation,input,operationId});
+  });
+  const assessed=await call('gate.execute',{gates:['code'],configuration:{provider:'codex',model:'fixture'}},'native-code');
+  const current=()=>new CurrentStore(ledger.status(workflowId).lifecycle.checkpoint.directory,ledger.status(workflowId).lifecycle.checkpoint.directory);
+  const gateResult=await current().json(assessed.event.payload.results[0]);
+  assert.equal(gateResult.outcome,'PASS',gateResult.summary);
+  assert.equal(calls.length,1);
+  const intent=(await current().events('run-one')).find(row=>row.type==='WARREN_REVIEW_INTENT');
+  const body={schemaVersion:1,eventId:intent.hash,requestDigest:intent.payload.requestDigest};
+  const send=(payload,token=review.lease.token)=>fetch(review.lease.endpoint,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(payload)});
+  assert.equal((await send(body,'0'.repeat(64))).status,401);
+  assert.equal((await send({...body,requestDigest:identity('wrong')})).status,409);
+  const replay=await send(body);
+  assert.equal(replay.status,200);
+  assert.equal((await replay.json()).status,'completed');
+  assert.equal(calls.length,1,'same retained intent does not run a second native evaluator');
+  const rechecked=await call('gate.execute',{gates:['code'],configuration:{provider:'codex',model:'fixture',timeoutSeconds:600}},'native-code-again');
+  assert.equal((await current().json(rechecked.event.payload.results[0])).outcome,'PASS');
+  assert.equal(calls.length,2);
+  const planned=await call('planning.review',{artifact:'spec',configuration:{provider:'claude-code',model:'fixture'}},'native-plan');
+  assert.equal(planned.event.payload.outcome,'PASS');
+  assert.equal(calls.length,3);
+  waiting=new Promise(resolve=>{entered=resolve});
+  const unfinished=call('gate.execute',{gates:['code'],configuration:{provider:'codex',model:'fixture',timeoutSeconds:500}},'native-in-flight');
+  unfinished.catch(()=>{});
+  await Promise.race([waiting,new Promise((_,reject)=>{const timeout=setTimeout(()=>reject(Error('Host evaluator did not launch')),5000);timeout.unref()})]);
+  ledger.cancel(workflowId,'cancel',human);
+  await assert.rejects(unfinished,/HTTP 409/);
+  assert.equal((await send(body)).status,409);
+});
+
+test('native runner observes authorized cancellation before and during actual subprocess execution',async()=>{
+  const cancelled=new AbortController();cancelled.abort();
+  await assert.rejects(runAgentProcess(process.execPath,['-e','process.exit(0)'],{timeoutSeconds:10,signal:cancelled.signal}),/abort/i);
+  const running=new AbortController();
+  const promise=runAgentProcess(process.execPath,['-e','setInterval(()=>{},1000)'],{timeoutSeconds:10,signal:running.signal,onSpawn:()=>running.abort()});
+  await assert.rejects(promise,/cancelled by the authorized workload lifecycle/);
+});

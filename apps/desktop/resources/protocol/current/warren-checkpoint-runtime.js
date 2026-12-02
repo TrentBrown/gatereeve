@@ -5,24 +5,28 @@ import { readFile, lstat, realpath, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ensureRoot, withRootLock } from '../../storage/run-stores.js';
-import { requireThat, identifier } from './contracts.js';
+import { requireThat, identifier, identity } from './contracts.js';
 import { checkpointTransportClient } from './warren-checkpoint-transport.js';
 import { exportWorkflowCheckpoint } from './warren-checkpoint.js';
 import { CurrentStore } from './store.js';
+import { reviewTransportClient } from './warren-review-transport.js';
 
 const exact=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)
   && Object.keys(obj).sort().join(',')===[...keys].sort().join(',');
 const HASH=/^[0-9a-f]{64}$/u;
-async function config(leasePath) {
+async function privateJson(leasePath){
   const path=resolve(leasePath),info=await lstat(path);
   requireThat(info.isFile()&&!info.isSymbolicLink()&&await realpath(path)===path&&(info.mode&0o077)===0
     && info.size<=16384,'Private workload checkpoint lease is required');
-  const value=JSON.parse(await readFile(path,'utf8'));
+  return JSON.parse(await readFile(path,'utf8'));
+}
+export async function workloadCheckpointConfig(leasePath) {
+  const value=await privateJson(leasePath);
   requireThat(exact(value,['lease','options'])&&exact(value.options,['runId','storeId','storeKey'])
     && HASH.test(value.options.storeKey)&&typeof value.options.storeId==='string'&&value.options.storeId,
   'Invalid workload checkpoint configuration');
   identifier(value.options.runId,'workflow run');
-  return {client:checkpointTransportClient(value.lease),options:value.options};
+  return {client:checkpointTransportClient(value.lease),options:value.options,lease:value.lease};
 }
 function assertPrefix(host,local){
   for(const [run,hashes] of Object.entries(host)){
@@ -44,7 +48,7 @@ async function privateLock(root){
 // by the existing storage subsystem on this machine, not transferred.
 export async function restoreWarrenWorkload({leasePath,root}){
   requireThat(root,'An explicit isolated workload run-store root is required');
-  const {client,options}=await config(leasePath);
+  const {client,options}=await workloadCheckpointConfig(leasePath);
   root=await realpath((await ensureRoot(root)).root);
   return withRootLock(await privateLock(root),async()=>{
     const directory=join(root,'stores',options.storeKey);
@@ -57,8 +61,15 @@ export async function restoreWarrenWorkload({leasePath,root}){
 // lost acknowledgement. Never accept an older local history or start a new
 // logical run. Local mutation is not delivered until checkpoint publication
 // succeeds. The same operation may be inspected/reconciled after failure.
-export async function withWarrenCheckpointRuntime({leasePath,root},runtime,operation,fn){
-  const {client,options}=await config(leasePath);
+export async function withWarrenCheckpointRuntime({leasePath,reviewLeasePath,root},runtime,operation,fn){
+  const {client,options,lease}=await workloadCheckpointConfig(leasePath);
+  let review=null;
+  if(reviewLeasePath){
+    const reviewLease=await privateJson(reviewLeasePath);
+    requireThat(reviewLease.workflowId===lease.workflowId&&identity(reviewLease.writer)===identity(lease.writer),
+      'Native review and checkpoint leases do not identify the same active workload');
+    review=reviewTransportClient(reviewLease);
+  }
   requireThat(root,'An explicit isolated workload run-store root is required');
   root=await realpath(root);
   const lock=await privateLock(root);
@@ -70,7 +81,8 @@ export async function withWarrenCheckpointRuntime({leasePath,root},runtime,opera
     const active=await store.active();
     requireThat(active?.runId===options.runId,'Local workload store is not the admitted workflow');
     let retained=await client.status();
-    const flush=async(core)=>{
+    let pending=Promise.resolve();
+    const publish=async(core)=>{
       requireThat(core.store.area===directory&&core.store.resolved?.origin?.storeId===options.storeId
         && core.store.resolved?.storeKey===options.storeKey&&(await core.store.active())?.runId===options.runId,
       'Governed operation does not belong to the active Warren checkpoint lease');
@@ -79,8 +91,16 @@ export async function withWarrenCheckpointRuntime({leasePath,root},runtime,opera
       const result=await client.publish('cp-'+randomUUID(),retained.prior,checkpoint);
       retained={prior:result.prior,histories:checkpoint.manifest.histories};
     };
+    const flush=core=>{pending=pending.then(()=>publish(core));return pending;};
     // Make an interrupted local mutation reconcile on the next governed
     // operation, before any new external effect is attempted.
-    return fn({...runtime,runStoreRoot:root,warrenCheckpoint:{flush}});
+    const gh=runtime.gh??(async(_cwd,args)=>{
+      const {admission}=await client.admission(),p=admission.preparation;
+      requireThat(Array.isArray(args)&&args.length===4&&args[0]==='api'&&args[1]==='--method'&&args[2]==='GET'
+        && String(args[3]).toLowerCase()===('repos/'+p.repository+'/branches/'+p.source.target).toLowerCase(),
+      'Managed workload may only observe its admitted release protection through this host capability');
+      return JSON.stringify(await client.protection());
+    });
+    return fn({...runtime,gh,runStoreRoot:root,warrenCheckpoint:{flush},...(review?{warrenReview:review,evaluators:review.adapters}:{} )});
   });
 }

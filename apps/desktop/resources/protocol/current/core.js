@@ -187,6 +187,7 @@ export function project(events) {
         if (state.dials.autonomy.value === 'delegated') state.delegationBlocked = state.dials.autonomy.event;
         break; }
       case 'OBSERVATION': break; // Agent memory; never grants authority.
+      case 'WARREN_REVIEW_INTENT': break; // Scoped host transport request, not a gate outcome.
       case 'WORKSPACE_CONFIGURED': state.workspace = { ...value, at: event.recordedAt, event: event.hash }; break;
       case 'DIAL_SET': {
         const recorded = { ...normalizedDial(value), at: event.recordedAt, event: event.hash };

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:21754256bb815e8f74cf363996318a933123174c35c777b2506dcfd1a6a590fc",
+  "protocolHash": "sha256:0fc276141eb4145a92597af058bb810a51da1279173be8c81eadc355ef9bd0ef",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -27,8 +27,8 @@
     },
     {
       "path": "current/adapter.js",
-      "size": 20338,
-      "sha256": "12153e012aab4b367813bd131dde2dd75e2aa2cda4b24102d06952873926c28c"
+      "size": 20396,
+      "sha256": "3d251f9e46ec5205291db6db622924b1f8ddf96e4204790ed13cc6136ae53242"
     },
     {
       "path": "current/authorization.js",
@@ -67,8 +67,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 127878,
-      "sha256": "292f567a2b6124dbe0a39326632105f50ccfbd0aaeb5ba5956b5a62c1a2b639f"
+      "size": 127974,
+      "sha256": "65744cafbd95e85c5035b046bff07a3d80a90c51238172ea92537ac74da61e50"
     },
     {
       "path": "current/coverage.js",
@@ -77,8 +77,8 @@
     },
     {
       "path": "current/delegation.js",
-      "size": 53963,
-      "sha256": "cb3ed0919374dacb8d4aa7bb6be668747797e502d8a034d3494d93a6b0e0b8a4"
+      "size": 54505,
+      "sha256": "970339104e5abfbc12c4c43ef08ab6a4bc43eb2afbf82f0af3f1522a2ea9300d"
     },
     {
       "path": "current/delivery.js",
@@ -112,8 +112,8 @@
     },
     {
       "path": "current/execution.js",
-      "size": 134069,
-      "sha256": "2d4690a6ede9288bea36991f7742e5055bff4b11267092d43a9e840a3dda3efa"
+      "size": 135900,
+      "sha256": "58176fcdad08001e64dc1ca8ccfc0b2097b18697b9dd18c1ce1733e303165436"
     },
     {
       "path": "current/final-handoff.js",
@@ -147,8 +147,8 @@
     },
     {
       "path": "current/issue-preparation.js",
-      "size": 7591,
-      "sha256": "9c14eeb43f30a3c44610078e10ee1fd7dc1b2b82517ed95a1079daf2992c276b"
+      "size": 7583,
+      "sha256": "54410f259a4d0232c890290e2163dac164c8dbb317d0acb1e89e3bf8eb8de254"
     },
     {
       "path": "current/local-slices.js",
@@ -276,14 +276,19 @@
       "sha256": "1eb3a1d1791c2d8f9fc6f21701557d66c01551a10f9ee4ff459edcb9157898be"
     },
     {
+      "path": "current/warren-bootstrap.js",
+      "size": 5424,
+      "sha256": "9da1679c927545c0034d8fda4090d0f753d256b743b788d53034896439ea2bbe"
+    },
+    {
       "path": "current/warren-checkpoint-runtime.js",
-      "size": 4948,
-      "sha256": "398d05aab75975801eaa5a80fb9ec26b91be067c3e6b0ad47311fea124f52e58"
+      "size": 6258,
+      "sha256": "b82761fbf523734cb78dd0de6427589345cfe3412a1779dc62d9359eeae254be"
     },
     {
       "path": "current/warren-checkpoint-transport.js",
-      "size": 8056,
-      "sha256": "fc4492cbda3251a10ba12b0504e87d67f0a940a15aa24d1468597019ea2689c8"
+      "size": 9912,
+      "sha256": "8983cc58bd4dc381fb36845bbe61753c33f120af99e6f19c7a870730ed76e0c8"
     },
     {
       "path": "current/warren-checkpoint.js",
@@ -294,6 +299,21 @@
       "path": "current/warren-lifecycle.js",
       "size": 17347,
       "sha256": "fe979a43bcae0a4b0531479c785b1e566df569904aaefbcdcfac07748e0ccd9d"
+    },
+    {
+      "path": "current/warren-review-host.js",
+      "size": 16455,
+      "sha256": "db940f66382513ff525a31bd244530ed82f6dd65e9625a2f7ada1f70f899ac6b"
+    },
+    {
+      "path": "current/warren-review-request.js",
+      "size": 3034,
+      "sha256": "f2a373848af1b6b9efcb9e51e96f5d2830bb9846c896c97c91f803719f9f96b1"
+    },
+    {
+      "path": "current/warren-review-transport.js",
+      "size": 11535,
+      "sha256": "5b0b3f267d9dba11a7aa822a0b8b95973ddf5226573a4c7f80e8309425c25d46"
     },
     {
       "path": "current/workflow-database.js",
@@ -327,8 +347,8 @@
     },
     {
       "path": "local-agent-adapters.js",
-      "size": 33926,
-      "sha256": "baeeff91e606f828fd901dd80cdc2e8ab495bd23bb63d39b989049700470d1fa"
+      "size": 34566,
+      "sha256": "28c3cbda1262c1c8862933f96d33a5b3c8512729a1c34edc27841e782237a82c"
     },
     {
       "path": "module-runtime.js",

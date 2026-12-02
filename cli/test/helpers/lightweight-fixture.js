@@ -21,7 +21,7 @@ export async function writeFullDocuments(home) {
 }
 
 export async function fixture(t, { rigor = 'light', integration = 'feature-int', release = 'main', protection = { [release]: true },
-  autonomy = undefined, authorize = true, files = {}, codeHealth = false, sliceDelivery = 'hosted' } = {}) {
+  autonomy = undefined, authorize = true, files = {}, codeHealth = false, sliceDelivery = 'hosted', canonicalRemote = false } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gatereeve-s5-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const repo = join(root, 'app'), home = join(root, 'docs/issues/feature');
@@ -40,6 +40,7 @@ export async function fixture(t, { rigor = 'light', integration = 'feature-int',
   await git(repo, ['remote', 'add', 'origin', 'https://github.com/fixture/project.git']);
   await git(repo, ['config', `url.${bare}.insteadOf`, 'https://github.com/fixture/project.git']);
   for (const branch of new Set([integration, release])) await git(repo, ['push', 'origin', `HEAD:refs/heads/${branch}`]);
+  if(canonicalRemote) await git(repo,['config','--unset',`url.${bare}.insteadOf`]);
   if (rigor === 'light') await writeFile(join(home, 'brief.md'), BRIEF);
   else await writeFullDocuments(home);
   const context = { featureId: 'feature', featureHome: home, workspaceRoot: root,

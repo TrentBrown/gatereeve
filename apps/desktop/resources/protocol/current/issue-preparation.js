@@ -75,7 +75,7 @@ export async function inspectIssuePreparation(context, reference, { tracker = gi
     // Read only tracked, regular blobs of this immutable preparation commit.
     try { blob = await call(['ls-tree', head, '--', path]); } catch (error) { throw new Error(`Cannot inspect preparation artifact ${path}: ${error.message}`); }
     if (!blob && !required) continue;
-    requireThat(/^100(?:644|755) blob [0-9a-f]+\t/u.test(blob), `Missing or unsafe committed preparation artifact: ${path}`);
+    requireThat(/^100644 blob [0-9a-f]+\t/u.test(blob), `Missing or unsafe committed preparation artifact: ${path}`);
     const bytes = await core.store.localBytes(name);
     const ref = { hash: digest(bytes), bytes: bytes.length };
     // Compute the Git blob ID from the exact captured bytes, rather than
