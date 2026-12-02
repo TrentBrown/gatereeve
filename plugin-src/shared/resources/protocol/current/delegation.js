@@ -630,7 +630,9 @@ export function delegationStatus(core, state) {
     scope: (core.context.repositories ?? []).map(repository => {
       const { integration, release, distinct } = deliveryBranches(repository);
       return { repository: repository.alias, integrationBranch: integration, releaseBranch: release,
-        delegatedMerges: distinct ? (isAutonomous(state) ? `SLICE PRs into ${integration} with mandatory proof and any eligible adjudication` : `SLICE PRs into ${integration} with every required gate PASS`) : 'none (integration and release are the same branch, or none is configured)' };
+        delegatedMerges: state.sliceDelivery === 'local'
+          ? 'none (local slice policy); qualifying local SLICE checkpoints use slice.integrate with current authority and mandatory proof'
+          : distinct ? (isAutonomous(state) ? `SLICE PRs into ${integration} with mandatory proof and any eligible adjudication` : `SLICE PRs into ${integration} with every required gate PASS`) : 'none (integration and release are the same branch, or none is configured)' };
     }),
     handBackTriggers: isAutonomous(state) ? [] : HAND_BACK_TRIGGERS, handBacks, lastHandBack: handBacks.at(-1) ?? null,
     decisions: state.decisions.filter(item => [DELEGATED_AUTHORITY, AUTONOMOUS_AUTHORITY].includes(item.authority?.kind))

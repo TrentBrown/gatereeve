@@ -228,8 +228,11 @@ mandatory checks, or merge the final release PR without the human instruction.
 Under `goal`, grill-me and decision records answer their own questions as
 `Answered by: agent` entries, which both independent reviewers assess and the
 PR lists. The harness question tools are denied until a recorded park. The
-native goal, or the Stop hook, keeps the run active. While CI is pending, wait
-with a PR watcher. A real blocker gets an open PR listing it, then
+native goal, or the Stop hook, keeps the run active. For pending local
+verification or independent reviews, reconnect to the existing job and use
+`review.progress` or `gatereeve review watch --follow` for reviewers. For hosted
+CI or review bots on an existing PR, wait with a PR watcher. Do not create an
+intermediate PR to wait for local work. A real blocker gets an open PR listing it, then
 `goal.park`, then a question; a human `run.continue` resumes the run. The grant
 also covers the test methods needed to prove the change, even where project
 files say to ask first. List each method in the PR. Production, data deletion

@@ -21,9 +21,11 @@ Boundary reviewers assess these for the candidate under review:
 3. **Build and lint.** The build succeeds, and the project's linters report
    no errors on changed files.
 4. **Verification scope.** The verification the review consumes covers the
-   focused tests of every changed source area and every affected test suite,
-   and the hosted CI planned for after review convergence covers the
-   approved scope.
+   focused tests of every changed source area and every affected test suite.
+   For hosted SLICE and final FEATURE delivery, the hosted CI planned for
+   after review convergence covers the approved scope. For a local SLICE,
+   independently assess the local receipts; hosted CI is deferred to the
+   final FEATURE boundary, not required or asserted at that checkpoint.
 5. **Decisions recorded.** Material decisions are in the feature's decision
    log; the tracker and issues reflect the work done.
 6. **Scope.** The change does what the specification asks and nothing

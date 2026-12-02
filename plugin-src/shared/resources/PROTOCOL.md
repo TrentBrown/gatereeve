@@ -552,9 +552,12 @@ During rounds, the Verification a round consumes needs at least one passing
 runner receipt on the candidate tree (otherwise the review is not qualifying), plus
 receipts for the focused tests of every changed source area and every affected
 test suite; reviewers assess that coverage in the evidence dimension and report a
-missing receipt as an evidence finding. After the scope converges, push once and
-record a `ci` Verification for the exact head (`checks` may be empty for a `ci`
-Verification). A runner-role check, with no model call, qualifies it against the
+missing receipt as an evidence finding. For a `SLICE` under recorded local
+slice delivery, complete convergence with independently assessed local receipts
+and `slice.integrate`; do not push or record hosted CI merely for that slice.
+For hosted SLICE or final FEATURE delivery, after the scope converges, push once
+and record a `ci` Verification for the exact head (`checks` may be empty for a
+`ci` Verification). A runner-role check, with no model call, qualifies it against the
 converged reviews: the run is on the exact candidate head (a same-tree other
 commit never qualifies); every CI job the converged reviews' consumed local
 Verification planned in `validation.ciRequiredChecks` (assessed by the
@@ -573,11 +576,13 @@ verification outcome. A `ci` Verification for a different tree is rejected namin
 both trees, and a different commit with the same tree is not the exact head.
 Acceptance refuses a latest Verification that is local evidence the converged
 reviews did not assess (rerunning the same checks on the same tree is the same
-evidence). A candidate repository with hosted CI (workflows under
-`.github/workflows/` in its tree) is accepted only on a passing `ci`
-Verification for the exact candidate head; local evidence alone never suffices
-there. A repository without hosted CI keeps the independently assessed local
-alternative (interview D35). These acceptance rules apply once a pair member was reviewed under
+evidence). For hosted SLICE and final FEATURE scopes, a candidate repository
+with hosted CI (workflows under `.github/workflows/` in its tree) is accepted
+only on a passing `ci` Verification for the exact candidate head; local evidence
+alone never suffices there. A local SLICE defers that requirement to the final
+FEATURE boundary, retaining every applicable mandatory gate and independently
+assessed local verification. A repository without hosted CI keeps the
+independently assessed local alternative (interview D35). These acceptance rules apply once a pair member was reviewed under
 the round policy; a pair retained from an earlier contract keeps its recorded
 qualification (spec AC11). After a hosted CI failure, fix locally, run one paired delta review of
 the fix (one round), then rerun hosted CI. The PreToolUse guard warns, without

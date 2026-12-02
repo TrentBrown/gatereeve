@@ -42,6 +42,18 @@ test('delegation needs a human instruction naming the run and an observed protec
   assert.deepEqual((await snapshot(f)).dials, { rigor: 'light', autonomy: 'delegated' });
 });
 
+test('local delegated and autonomous status advertises checkpoints, never hosted slice merges', async t => {
+  for (const value of ['delegated', 'mandated', 'goal']) {
+    const f = await fixture(t, { sliceDelivery: 'local' });
+    await f.request('run.set-dial', { dial: 'autonomy', value, actor: 'human', authority: human,
+      runId: 'run-one', reason: 'Fixture only', ...(value === 'delegated' ? {} : { mandate: { goal: 'Export the constant answer.', constraints: [] } }) });
+    const scope = (await status(f)).delegation.scope[0];
+    assert.match(scope.delegatedMerges, /^none \(local slice policy\).*slice\.integrate.*mandatory proof/u);
+    assert.doesNotMatch(scope.delegatedMerges, /SLICE PRs into/u);
+    assert.equal((await snapshot(f)).delegation.scope[0].delegatedMerges, scope.delegatedMerges);
+  }
+});
+
 test('delegation at run start records protection; without it no run is created', async t => {
   const choice = { value: 'delegated', authority: { ...human, instruction: 'Delegate run-one.' }, reason: 'Issue fix' };
   const f = await fixture(t, { rigor: 'full', autonomy: choice, authorize: false });

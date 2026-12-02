@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:403ebdbbba8a346fce0a38792e47a42d9117ea46805e9de516d2ab40e963c36b",
+  "protocolHash": "sha256:e0be1a434bf1f013fa1671649967f0c674e16942f963ba07926d1462555e7149",
   "contract": "gatereeve/current/8",
   "contractSha256": "80fd9d80d357dd5f422c7fa3168f08a80fe1e80aa5bb5739413bb561bf63c342",
   "files": [
@@ -27,8 +27,8 @@
     },
     {
       "path": "current/adapter.js",
-      "size": 19703,
-      "sha256": "c75e0110fc781f09e231567083cf444f64843f12b2d355a287ab6df922207fd3"
+      "size": 19741,
+      "sha256": "fbdc1d734be449a1d433b20db94ec750914d3f2a3b5c9681d30fba2ef3470d7b"
     },
     {
       "path": "current/authorization.js",
@@ -72,8 +72,8 @@
     },
     {
       "path": "current/delegation.js",
-      "size": 53780,
-      "sha256": "e00f19aa70c24401bacbc83908bd8928cf135e53ee06dfab97e86dfeb6021920"
+      "size": 53963,
+      "sha256": "cb3ed0919374dacb8d4aa7bb6be668747797e502d8a034d3494d93a6b0e0b8a4"
     },
     {
       "path": "current/delivery.js",
@@ -162,8 +162,8 @@
     },
     {
       "path": "current/pre-tool-use.js",
-      "size": 10058,
-      "sha256": "b3472bfa07b088d5e7bf10ccfb33669894c04d1e74cfb9d5dc8ae09da5a25469"
+      "size": 10178,
+      "sha256": "8c109a82a3c82b726c94b1caa47816bc6514ba70efd2f713054c0b9e54b851c9"
     },
     {
       "path": "current/publication.js",
@@ -222,8 +222,8 @@
     },
     {
       "path": "current/stop.js",
-      "size": 2673,
-      "sha256": "8782de179c7945fb7f34da3f32f78e585aab4367cfebdc76d5a2d2002ea06705"
+      "size": 2912,
+      "sha256": "a93aa1bdb4ab3e69678c17648db59b8aa21ed30fa33174be36722ccd1472797e"
     },
     {
       "path": "current/store.js",
@@ -262,8 +262,8 @@
     },
     {
       "path": "DEFINITION-OF-DONE.md",
-      "size": 2268,
-      "sha256": "16c27065a694f23550a6fd212a754e8b61d3363165d34babcd7a9d0be106c925"
+      "size": 2473,
+      "sha256": "c7471df686c7ed1e3837ea8c1f39cb591ef61106df3738ab3e4f13be3b75a7b2"
     },
     {
       "path": "errors.js",

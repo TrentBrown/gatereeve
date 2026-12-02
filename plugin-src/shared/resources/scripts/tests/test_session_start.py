@@ -162,6 +162,11 @@ class SessionStartStateTests(unittest.TestCase):
                     self.assertNotIn("delegated only for SLICE PRs", local)
                     if autonomy == "delegated":
                         self.assertIn("every required gate PASS and current delegated authority", local)
+                    if autonomy == "goal":
+                        self.assertIn("local verification or independent reviews are pending", local)
+                        self.assertIn("use review.progress", local)
+                        self.assertIn("For hosted CI or review bots on an existing PR, wait with a PR watcher", local)
+                        self.assertIn("Do not create an intermediate PR to wait for local work", local)
                     data["current"]["sliceDelivery"] = "hosted"
                     hosted = render_context(data)
                     self.assertIn("sliceDelivery=hosted", hosted)

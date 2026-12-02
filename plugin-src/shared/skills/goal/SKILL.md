@@ -83,8 +83,12 @@ last approval, an amendment must pin it before milestones pass.
   used in the PR description. Rules about *how* to test still apply.
   Production, data deletion and harness or system approval prompts are not
   covered.
-- **Stay active.** While CI or review bots are pending, wait with a PR watcher
-  (for example `watch_pull_request`) instead of ending the turn.
+- **Stay active.** While local verification or independent reviews are pending,
+  reconnect to the existing job; use `review.progress` or
+  `gatereeve review watch --follow` for reviewers. For hosted CI or review bots
+  on an existing PR, wait with a PR watcher (for example `watch_pull_request`)
+  instead of ending the turn. Do not create an intermediate PR to wait for
+  local work.
 - **Blockers.** A blocker is a missing second provider, an unprovable check,
   credentials or production access, a needed mandate change, lost
   protection, or a usage limit you can still act on. When one stops you:

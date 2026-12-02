@@ -70,7 +70,7 @@ async function directoryReasons(push, directory, runtime, contextFor) {
 // converges is warned about, never denied. Tags-only pushes carry no branch.
 // Fails open: an unreadable run state gives no warning.
 export const PREMATURE_PUSH = 'GateReeve: the current review scope has not converged (the paired boundary review of the current candidate is not a qualifying PASS). '
-  + 'Review rounds run on local commits with local Verification; push once after the reviews converge so hosted CI runs once per scope. This is a warning; the push is not blocked.';
+  + 'Review rounds run on local commits with local Verification. For hosted SLICE or final FEATURE delivery, push once after reviews converge so hosted CI runs once per scope; a local SLICE instead records an accepted checkpoint without a PR or hosted CI. This is a warning; the push is not blocked.';
 async function convergenceWarning(cwd, runtime, contextFor) {
   try {
     const { CurrentCore } = await import('./core.js');
