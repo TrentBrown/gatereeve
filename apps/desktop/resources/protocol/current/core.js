@@ -1507,6 +1507,13 @@ export class CurrentCore {
       const existing = (await this.store.events(active.runId)).find(event => event.operation.id === operation.id);
       if (existing) {
         requireThat(existing.operation.hash === operation.hash, 'Operation identity reused for different input');
+        // Local slice passage and its optional references depend on retained
+        // checkpoint proof even on an exact operation-ID replay. Do not report
+        // successful integration or an accepted reference when that closure is
+        // unavailable. A replay returns the historical event, never a new write.
+        if (existing.type === 'LOCAL_SLICE_INTEGRATED' || existing.type === 'LOCAL_SLICE_REFERENCE') {
+          await readLocalSlice(this, { checkpoint: existing.type === 'LOCAL_SLICE_INTEGRATED' ? existing.payload.id : existing.payload.checkpoint });
+        }
         return { event: existing, state: project(await this.store.events(active.runId)) };
       }
     }

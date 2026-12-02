@@ -1444,6 +1444,9 @@ head. An optional `slice.tag` creates an annotated `gatereeve/slice/...` tag;
 `slice.backup` is an explicit separately authorized exact-head, non-forced
 push to an existing, observably unprotected feature branch (check repository CI trigger policy before authorizing). An absent remote branch has no verified protection state; establish it separately before backup.
 Neither ref nor tag substitutes for GateReeve's retained acceptance receipt.
+An exact operation-ID replay of a recorded checkpoint or reference returns the
+historical event only after re-closing the checkpoint receipt; it does not
+write or claim a refreshed remote observation.
 Hosted slices and final FEATURE PRs retain existing hosted CI and release
 protection requirements.
 

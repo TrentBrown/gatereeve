@@ -98,12 +98,25 @@ test('two independently qualified local slices use the previous accepted commit 
   assert.match(final.missing.join('; '), /hosted CI.*exact candidate head/);
 });
 
-test('delivery resumption refuses a previously accepted checkpoint whose retained receipt is missing', async t => {
+test('delivery resumption and direct operation replay refuse accepted checkpoints with missing proof', async t => {
   const f = await localFixture(t);
   const head = await change(f, 'export const answer = 42;\n');
   await prepare(f, f.base, head, 'resume'); await gates(f, '-resume'); await accept(f, 'resume');
-  await checkpoint(f, 'resume');
+  const integrated = await checkpoint(f, 'resume');
   const slice = (await f.core.state()).state.localSlices[0];
+  const request = { checkpoint: slice.id, repository: 'app' };
+  const tagged = await f.request('slice.tag', request, 'resume-tag');
+  const backed = await f.request('slice.backup', { ...request, authority: human }, 'resume-backup');
+  assert.equal((await checkpoint(f, 'resume')).event.hash, integrated.event.hash);
+  assert.equal((await f.request('slice.tag', request, 'resume-tag')).event.hash, tagged.event.hash);
+  assert.equal((await f.request('slice.backup', { ...request, authority: human }, 'resume-backup')).event.hash, backed.event.hash);
+  const history = await f.request('database.history', { kind: 'integration' });
+  assert.equal(history.length, 3);
+  for (const event of [integrated.event, tagged.event, backed.event]) {
+    const retained = history.find(row => row.id === event.hash);
+    assert.ok(retained);
+    assert.deepEqual(retained.body, { type: event.type, ...event.payload });
+  }
   const intact = await f.request('delivery.resume', {}, 'resume-intact');
   assert.equal(intact.status, 'waiting');
   assert.equal(intact.checkpoint, slice.id);
@@ -112,6 +125,11 @@ test('delivery resumption refuses a previously accepted checkpoint whose retaine
   assert.equal(unavailable.status, 'needs-attention');
   assert.equal(unavailable.nextAction, 'slice.read');
   assert.match(unavailable.reason, /checkpoint evidence is unavailable/u);
+  const proofError = /ENOENT|missing|object|retain|integrity/iu;
+  await assert.rejects(checkpoint(f, 'resume'), proofError);
+  await assert.rejects(f.request('slice.tag', request, 'resume-tag'), proofError);
+  await assert.rejects(f.request('slice.backup', { ...request, authority: human }, 'resume-backup'), proofError);
+  assert.equal((await f.request('database.history', { kind: 'integration' })).length, 3, 'historical observations remain; no new reference or passage');
 });
 
 test('candidate source changes, wrong scope and unauthorized directions refuse local integration', async t => {
