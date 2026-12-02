@@ -378,3 +378,55 @@ read-only capability advertisement on the operator instance surface,
 reflecting the actual boot-resolved runtime. GateReeve's existing fail-closed
 client requirement remains unchanged. This approval does not include
 Warren PR merge, shared Playpen deployment, or substantive pilot dispatch.
+
+### B13 upstream qualification update
+
+Warren PR #3 now advertises the approved read-only runtime capability at
+`d9db490a526b816ee4f19c277dc9326912446d5c`. The independent upstream agent
+reported 12/12 local gates, 8,080 tests and paired boundary review PASS,
+and the exact instance implementation/tests were inspected. The operator
+projection returns the boot-resolved provider's affirmative boolean; the
+spectator projection omits it. The installed version string is unchanged.
+This satisfies the interface dependency in source, **not deployed runtime
+qualification**: hosted CI remains blocked by disabled Actions on the fork;
+the PR is unmerged and Playpen is unchanged. No real pilot dispatch is
+authorized against the old runtime.
+
+The unchanged Stage B planning inputs were revalidated using the installed
+GateReeve rc.38 adapter (the former rc.36 installation is gone):
+`sha256:3a85783f7f9c3d0cda9317c7b9a370a4415aa9d074ae52dccae52f582a75654b`.
+The implementation milestone check returned allowed with no missing
+requirements. This is a validation refresh, not amended scope or authority.
+
+## B14 — Bind the retained local handoff to actual host-native review proof
+
+[ ] **Promote**
+
+- **Answered by:** agent, within D20/P9 and the Stage B mandate.
+- **Trigger:** A workload-owned journal's completed gate and
+  `WARREN_DELIVERY_READY` projection alone must not grant the host Git effect.
+- **Decision:** Apply the same canonical verdict contract on the host against
+  its independently reconstructed frozen packet, retain that qualification
+  privately alongside the native receipt/output, and require matching
+  canonical verdict content for a completed job of the current candidate.
+  Locate the native receipt via the retained historical workload association,
+  not a caller path or the current run's name. No change to the normal
+  workload review response or malformed-verdict repair.
+- **Host proof:** Require the latest authoritative generation and active
+  writer; current full-rigor FEATURE handoff under the admitted Goal
+  mandate, exact retained Git source/target/base and protection observation;
+  all required core/runner evidence present; distinct qualified Codex and
+  Claude Code native results assessed against the exact local Verification;
+  any residual-risk adjudication retained for that pair and grant. An
+  intervening journal event, pending job, candidate change/cancellation,
+  missing prior qualification, incompatible receipt, or source mismatch
+  blocks the proof. This proof alone performs no push, PR creation,
+  acceptance, or authorization. Live protection/remote lease and controlled
+  host authorization/exit and final CI reconciliation remain P9 work.
+- **Evidence:** Local actual SQLite/checkpoint, Git and scoped HTTP
+  transports using fixture native adapter responses, committed substantive
+  candidate and paired core boundary review: positive exact-handoff proof;
+  wrong candidate/gate, altered host verdict, wrong source alias, intervening
+  job and cancel rejected. All 20 Warren focused regression tests passed;
+  CLI and Desktop protocol staging and plugin inventory lint passed.
+  This is not the real two-provider protected repository pilot.

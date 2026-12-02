@@ -9,6 +9,9 @@ import { CurrentCore } from '../../plugin-src/shared/resources/protocol/current/
 import { CurrentStore } from '../../plugin-src/shared/resources/protocol/current/store.js';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
+import { selection } from './helpers/paired-review-fixture.js';
+import { qualifyWarrenHandoff } from '../../plugin-src/shared/resources/protocol/current/warren-delivery-host.js';
+import { qualifyRetainedWarrenReview } from '../../plugin-src/shared/resources/protocol/current/warren-review-host.js';
 import { WarrenLifecycle } from '../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
 import { exportWorkflowCheckpoint,retainWarrenCheckpoint } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint.js';
 import { openCheckpointTransport } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-transport.js';
@@ -101,6 +104,19 @@ test('retained boundary and planning intents rebuild exactly on the host; native
   assert.equal(correlated.jobId,intent.payload.jobId);
   assert.equal(correlated.candidateSha,f.base);
   assert.equal(correlated.gateOutcome,null);
+  const qualification={ledger,workflowId,writer,reviewRoot,resultRef:assessed.event.payload.results[0],gateId:'code'};
+  const authenticated=await qualifyRetainedWarrenReview(qualification);
+  assert.equal(authenticated.provider,'codex');
+  assert.equal(authenticated.eventId,intent.hash);
+  assert.equal(authenticated.outcome,'PASS');
+  await assert.rejects(qualifyRetainedWarrenReview({...qualification,gateId:'review'}),/exact current candidate/);
+  const hostPath=join(reviewRoot,workflowId,writer.runId,intent.hash.slice(7),'result.json');
+  const intact=await readFile(hostPath,'utf8');
+  const changed=JSON.parse(intact);
+  changed.qualifiedVerdicts[0].summary='Different host verdict';
+  await writeFile(hostPath,JSON.stringify(changed));
+  await assert.rejects(qualifyRetainedWarrenReview(qualification),/verdict content differs/);
+  await writeFile(hostPath,intact);
   const gateProjection=projected.find(row=>row.eventId===assessed.event.hash);
   assert.equal(gateProjection.gateOutcome,'PASS');
   assert.equal(gateProjection.deliveryOutcome,null);
@@ -119,13 +135,47 @@ test('retained boundary and planning intents rebuild exactly on the host; native
   const planned=await call('planning.review',{artifact:'spec',configuration:{provider:'claude-code',model:'fixture'}},'native-plan');
   assert.equal(planned.event.payload.outcome,'PASS');
   assert.equal(calls.length,3);
+  // Build a real core FEATURE handoff with the actual scoped native transports.
+  // No GitHub or Warren writes occur in this host qualification.
+  const hostHandoff={ledger,workflowId,writer,reviewRoot,repository:{alias:'app',path:replica,remote:'origin'}};
+  await assert.rejects(qualifyWarrenHandoff(hostHandoff),/No current local FEATURE handoff/);
+  await writeFile(join(f.repo,'app.js'),'export const answer = 42;\n');
+  await git(f.repo,['add','app.js']);await git(f.repo,['commit','-m','Fixture substantive candidate']);
+  const finalHead=(await git(f.repo,['rev-parse','HEAD'])).trim();
+  await call('candidate.prepare',{repositories:[{alias:'app',base:f.base,head:finalHead,target:f.base}],scope:'FEATURE',criteria:['R1']},'feature-candidate');
+  await call('candidate.ready',{},'feature-ready');
+  await assert.rejects(qualifyRetainedWarrenReview(qualification),/exact current candidate/);
+  await call('gate.execute',{gates:['dependency-scan']},'dependency-scan');
+  const local=await call('gate.execute',{gates:['verification'],configuration:{
+    validation:{kind:'alternative',reason:'Fixture has no hosted CI',scope:'The approved criterion'},
+    checks:[{repository:'app',command:process.execPath,args:['--input-type=module','-e',"import { answer } from './app.js'; if(answer !== 42) process.exit(1)"],purpose:'Fixture verification'}]
+  }},'local-verification');
+  const localResult=await current().json(local.event.payload.results[0]);
+  assert.equal(localResult.outcome,'PASS',localResult.summary);
+  await call('review.select',selection(),'reviewers');
+  const pair=await call('review.execute',{},'paired');
+  const refs=pair.event.payload.outcomes.flatMap(row=>row.results??[]);
+  assert.equal(refs.length,2,JSON.stringify(pair.event.payload.outcomes));
+  for(const ref of refs){const verdict=await current().json(ref);assert.equal(verdict.outcome,'PASS',verdict.summary);}
+  await call('gate.execute',{gates:['context']},'context');
+  await call('gate.execute',{gates:['packet'],consumed:[...local.event.payload.results,...refs]},'packet');
+  const handoff=await call('warren.handoff',{},'feature-handoff');
+  const delivery=await qualifyWarrenHandoff(hostHandoff);
+  assert.equal(delivery.eventId,handoff.event.hash);
+  assert.equal(delivery.commit,finalHead);
+  assert.notEqual(delivery.commit,f.base);
+  await assert.rejects(qualifyWarrenHandoff({...hostHandoff,repository:{...hostHandoff.repository,alias:'other'}}),/alias changed/);
+  assert.deepEqual(delivery.reviewResults.map(row=>row.provider).sort(),['claude-code','codex']);
+  assert.equal(delivery.targetBranch,'main');
   waiting=new Promise(resolve=>{entered=resolve});
   const unfinished=call('gate.execute',{gates:['code'],configuration:{provider:'codex',model:'fixture',timeoutSeconds:500}},'native-in-flight');
   unfinished.catch(()=>{});
   await Promise.race([waiting,new Promise((_,reject)=>{const timeout=setTimeout(()=>reject(Error('Host evaluator did not launch')),5000);timeout.unref()})]);
+  await assert.rejects(qualifyWarrenHandoff(hostHandoff),/No current local FEATURE handoff/);
   ledger.cancel(workflowId,'cancel',human);
   await assert.rejects(unfinished,/HTTP 409/);
   assert.equal((await send(body)).status,409);
+  await assert.rejects(qualifyRetainedWarrenReview(qualification),/no longer associated/);
 });
 
 test('native runner observes authorized cancellation before and during actual subprocess execution',async()=>{

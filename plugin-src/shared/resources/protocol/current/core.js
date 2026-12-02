@@ -219,7 +219,7 @@ export function project(events) {
 }
 // A required (non-supplemental) gate: optional ones only when enabled, and an
 // introduced one only for runs that recorded it at start.
-const requiredGate = (state, item) => !item.supplemental && (!item.optional || state.optionalGates.includes(item.id))
+export const requiredGate = (state, item) => !item.supplemental && (!item.optional || state.optionalGates.includes(item.id))
   && (!item.introduced || (state.introducedGates ?? []).includes(item.id));
 function enabled(state, at) {
   return GATES.filter(item => item.at === at && requiredGate(state, item));

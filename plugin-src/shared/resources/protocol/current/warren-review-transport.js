@@ -92,7 +92,7 @@ export async function openWarrenReviewTransport({ledger,root,workflowId,writer,r
       });
       requireThat(size<=MAX_OUTPUT_BYTES,'Native activity exceeds bounded retention');
       response={schemaVersion:1,eventId:body.eventId,requestDigest:body.requestDigest,status:'completed',
-        result:result.result,normalized:result.normalized,launched:result.launched,prompt,stdout:Buffer.concat(chunks).toString('base64')};
+        result:result.result,normalized:result.normalized,qualifiedVerdicts:result.qualifiedVerdicts,launched:result.launched,prompt,stdout:Buffer.concat(chunks).toString('base64')};
     }catch{
       response={schemaVersion:1,eventId:body.eventId,requestDigest:body.requestDigest,status:'unavailable',
         result:null,normalized:[],launched,prompt,stdout:Buffer.concat(chunks).toString('base64')};
@@ -120,7 +120,10 @@ export async function openWarrenReviewTransport({ledger,root,workflowId,writer,r
       // Preserve evidence even if cancel arrived while the provider ran; do
       // not return it to the revoked workload or grant a new effect.
       active(ledger,workflowId,writer);
-      return send(res,200,result);
+      // The independent host verdict binding is retained for the delivery
+      // coordinator, not an extra workload-supplied qualification fact.
+      const {qualifiedVerdicts: _qualifiedVerdicts,...wire}=result;
+      return send(res,200,wire);
     }catch{if(!res.headersSent&&!res.destroyed)send(res,409,{error:'native review unavailable or rejected'})}
   });
   server.requestTimeout=1900000;server.headersTimeout=10000;

@@ -1,14 +1,14 @@
 // D20 host reconstruction of the existing GateReeve native review contract.
 // The workload may select only a retained intent for its authorized active
 // GateReeve job. It cannot select a host path, command, prompt, or MCP launch.
-import { mkdtemp, realpath, rm, mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdtemp, realpath, rm, mkdir, writeFile, lstat } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { CurrentStore, localPath } from './store.js';
+import { CurrentStore, localPath, readSafe } from './store.js';
 import { project } from './core.js';
-import { CONTRACT, identity, requireThat, gate } from './contracts.js';
+import { CONTRACT, ID, identity, requireThat, gate } from './contracts.js';
 import { checkRelocatedSource, contentIdentity } from './evidence.js';
-import { boundaryReviewPacket, materializeIndependentReview, changedPaths, reviewContract } from './execution.js';
+import { boundaryReviewPacket, materializeIndependentReview, changedPaths, reviewContract, reviewEnvelope, checkReviewVerdicts } from './execution.js';
 import { exportWorkflowCheckpoint, restoreWorkflowCheckpoint } from './warren-checkpoint.js';
 import { reviewRequestIdentity } from './warren-review-request.js';
 import { PLANNING_ARTIFACTS, planningInstructions, planningOutputSchema, planningReviewRule, raisedFromLight } from './delegation.js';
@@ -115,7 +115,7 @@ export async function prepareWarrenBoundaryReview({ledger,workflowId,writer,even
     view=shaped.view;
     requireThat(shaped.fitted.fits&&reviewRequestIdentity(shaped.request)===intent.requestDigest,
       'Host-reconstructed native request differs from the retained exact request');
-    return {adapter,request:shaped.request,intent,runId:options.runId,implementers:baseline.implementers,
+    return {adapter,request:shaped.request,intent,runId:options.runId,implementers:baseline.implementers,contractContext,
       close:async()=>{try{await view.close()}finally{await rm(temp,{recursive:true,force:true})}}};
   }catch(error){try{await view?.close()}finally{await rm(temp,{recursive:true,force:true})}throw error}
 }
@@ -210,6 +210,108 @@ export async function executeWarrenReview(options,{onSpawn,signal,onPrompt,onOut
       && r.digests.snapshot===request.snapshotDigest&&Boolean(r.isolation.selfValidation)===intent.selfValidation,
     'Actual native host receipt differs from the exact retained intent');
     requireThat(launched||adapter.reportsSpawn!==true,'Native adapter did not report launch');
-    return {result,normalized,launched:true,requestDigest:intent.requestDigest};
+    // Independently apply the existing verdict contract to the host's frozen
+    // packet. Keep this result on the host for subsequent delivery qualification;
+    // the workload's normalized GateReeve verdict is not sufficient by itself.
+    let qualifiedVerdicts=null;
+    if(prepared.contractContext)try{
+      qualifiedVerdicts=checkReviewVerdicts(reviewEnvelope(result.output).output.verdicts,prepared.contractContext);
+    }catch{
+      // Preserve the ordinary workload-side invalid-response repair path.
+      // An invalid output simply cannot qualify as host delivery evidence.
+    }
+    return {result,normalized,qualifiedVerdicts,launched:true,requestDigest:intent.requestDigest};
   }finally{await prepared.close()}
+}
+
+
+// Authenticate a completed current-candidate gate result against the actual
+// host-native execution. This is a proof component, not delivery authority:
+// the coordinator still needs the complete current FEATURE handoff, gate
+// convergence, remote lease and protection checks before any write.
+export async function qualifyRetainedWarrenReview({ledger,workflowId,writer,reviewRoot,resultRef,gateId}){
+  const {admission,lifecycle}=active(ledger,workflowId,writer);
+  const p=admission.preparation, generation=lifecycle.checkpoint;
+  const store=new CurrentStore(generation.directory,generation.directory);
+  const events=await store.events(p.authority.runId),state=project(events);
+  requireThat(!state.paused&&state.dials.autonomy.value==='goal'
+    && exact(state.dials.autonomy.mandate,admission.mandate)
+    && exact(state.dials.autonomy.authority,admission.authority)
+    && state.results.some(ref=>exact(ref,resultRef)),'Native review is not a retained result of the authorized workflow');
+  const report=await store.json(resultRef), receipt=await store.json(report.receipt);
+  const input=await store.json(report.input), job=state.jobs[receipt.jobId];
+  requireThat(report.kind==='result'&&report.contract===CONTRACT&&report.runId===p.authority.runId
+    && report.featureId===p.featureId&&report.gate===gateId&&['PASS','FAIL'].includes(report.outcome)
+    && ['independent','assessment'].includes(gate(gateId).role)
+    && receipt.kind==='execution'&&receipt.contract===CONTRACT&&receipt.role===gate(gateId).role
+    && receipt.runId===p.authority.runId&&receipt.input===report.input.hash
+    && exact(input.gates,receipt.gates)
+    && input.gates.includes(gateId)&&receipt.gates.includes(gateId)
+    && exact(input.candidate,state.candidate)&&job?.finished&&!job.abandoned
+    && exact(job.input,report.input)&&job.results.some(ref=>exact(ref,resultRef)),
+  'Native review does not bind the exact current candidate and completed gate job');
+  if(gateId==='review')requireThat(input.roundPolicy&&input.configuration.reviewerSelection===state.reviewerSelection?.event
+    && exact(input.mandate,admission.mandate),'Boundary review is not from the current selected reviewers and mandate');
+  const intents=events.filter(row=>row.type==='WARREN_REVIEW_INTENT'
+    && row.payload.kind==='boundary-review'&&row.payload.jobId===receipt.jobId);
+  requireThat(intents.length===1,'Native review has no unique retained execution intent');
+  const event=intents[0],intent=event.payload;
+  requireThat(job.sequence<event.sequence&&event.sequence<job.finishedSequence
+    && exact(intent.prepared,report.input)&&HASH.test(intent.requestDigest)
+    && intent.provider===input.configuration.provider&&intent.model===input.configuration.model
+    && intent.reasoningEffort===(input.configuration.reasoningEffort??'high'),
+  'Native intent differs from the completed gate job');
+  // Locate the host-owned receipt by its actual historical Warren association,
+  // not by the current workload ID (a continuation may consume old evidence).
+  const correlations=ledger.status(workflowId).correlation.filter(row=>row.eventId===event.hash);
+  const association=correlations[0];
+  requireThat(correlations.length===1&&association.jobId===receipt.jobId
+    && association.attemptId===report.input.hash&&ID.test(association.warrenRunId)
+    && lifecycle.workloads.some(row=>row.runId===association.warrenRunId),
+  'Native review intent lacks its retained host workload association');
+  requireThat(/^wf-[0-9a-f]{32}$/u.test(workflowId)&&HASH.test(event.hash),'Invalid native review retention identity');
+  const root=resolve(reviewRoot),info=await lstat(root);
+  requireThat(info.isDirectory()&&!info.isSymbolicLink()&&await realpath(root)===root&&(info.mode&0o077)===0,
+    'Native review root is not a private host directory');
+  const path=workflowId+'/'+association.warrenRunId+'/'+event.hash.slice(7)+'/result.json';
+  const file=await lstat(join(root,path));
+  requireThat(file.isFile()&&!file.isSymbolicLink()&&(file.mode&0o077)===0,'Unsafe retained host native review');
+  const record=JSON.parse((await readSafe(root,path)).toString('utf8'));
+  requireThat(record.schemaVersion===1&&record.eventId===event.hash&&record.requestDigest===intent.requestDigest
+    && record.status==='completed'&&record.launched===true&&Array.isArray(record.qualifiedVerdicts),
+  'No completed independently qualified host verdict for the retained intent');
+  validateAgentWorkflowStageResult(record.result);
+  const native=record.result.receipt;
+  requireThat(native.runId===p.authority.runId&&native.attemptId===report.input.hash
+    && native.provider.id===intent.provider&&native.provider.model===intent.model
+    && native.provider.reasoningEffort===intent.reasoningEffort&&native.status==='completed'
+    && native.isolation.freshContext===true&&native.isolation.inheritedTurns===0
+    && !state.implementers.includes(native.provider.contextId)
+    && native.policy.repositoryAccess==='read-only'&&native.policy.networkAccess==='deny'&&native.policy.scratch==='isolated'
+    && Boolean(native.isolation.selfValidation)===intent.selfValidation
+    && exact(native.capabilityProfile,HIGH_CAPABILITY_PROFILE)
+    && receipt.evaluator?.contextId===native.provider.contextId&&receipt.evaluator.provider===native.provider.id
+    && receipt.evaluator.model===native.provider.model&&receipt.evaluator.reasoningEffort===native.provider.reasoningEffort
+    && receipt.evaluator.freshContext===true&&receipt.evaluator.inheritedTurns===0
+    && exact(receipt.evaluator.capabilityProfile,native.capabilityProfile),
+  'Retained workflow receipt differs from the actual independent host execution');
+  requireThat(report.artifacts?.length>=2
+    && exact(await store.json(report.artifacts[0]),native)
+    && exact(await store.json(report.artifacts[1]),record.result.output),
+  'Workflow native receipt or output differs from host-retained evidence');
+  const qualified=record.qualifiedVerdicts.filter(row=>row.gate===gateId);
+  requireThat(qualified.length===1&&qualified[0].outcome===report.outcome&&!qualified[0].invalidVerdictContract,
+    'Workflow verdict differs from host qualification');
+  // The executor adds normalization/activity and bookkeeping to the canonical
+  // verdict. All substantive canonical verdict fields must still match.
+  const semantic=value=>Object.fromEntries(Object.entries(value).filter(([key])=>![
+    'contract','kind','featureId','runId','input','receipt','artifacts','runner','activity',
+    'mode','prior','priorCandidate','reviewerLaunched','normalized'
+  ].includes(key)));
+  requireThat(exact(semantic(report),semantic(qualified[0])),
+    'Workflow verdict content differs from host qualification');
+  requireThat(active(ledger,workflowId,writer).lifecycle.checkpoint.checkpointId===generation.checkpointId,
+    'Authoritative checkpoint changed during native review qualification');
+  return {provider:native.provider.id,contextId:native.provider.contextId,gate:gateId,outcome:report.outcome,
+    eventId:event.hash,result:resultRef,checkpointId:generation.checkpointId};
 }
