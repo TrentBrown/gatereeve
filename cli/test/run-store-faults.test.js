@@ -193,7 +193,7 @@ test('R13: a takeover is reported on standard error by default', async t => {
   const root = join(await realpath(await mkdtemp(join(tmpdir(), 'run-store-report-'))), 'run-stores');
   t.after(() => rm(join(root, '..'), { recursive: true, force: true }));
   await ensureRoot(root);
-  await mkdir(join(root, LOCK)); await writeFile(join(root, LOCK, 'owner.json'), JSON.stringify({ kind: 'gatereeve-run-stores/1', processId: 2 ** 22 + 13, processStartedAt: 'never' }));
+  await mkdir(join(root, LOCK)); await writeFile(join(root, LOCK, 'owner.json'), JSON.stringify({ kind: 'gatereeve-run-stores/1', processId: process.pid, processStartedAt: 'a previously exited process with this PID' }));
   const { stderr } = await run(process.execPath, ['--input-type=module', '-e', `import { withRootLock } from ${JSON.stringify(RUN_STORES)}; await withRootLock(${JSON.stringify(root)}, async () => {});`]);
   assert.match(stderr, /took over the run-store maintenance lock/u);
 });

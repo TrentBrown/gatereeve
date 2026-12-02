@@ -182,7 +182,7 @@ export async function assertClean(repository, store) {
 // A light run has no rubric: its single criterion is the brief's goal and scope.
 export const LIGHT_CRITERION = 'brief';
 export const briefBased = candidate => Boolean(candidate?.requirements && Object.hasOwn(candidate.requirements, 'brief.md'));
-export async function sourceCandidate(store, context, input, authorization, sourceRetention, { light = false } = {}) {
+export async function sourceCandidate(store, context, input, authorization, sourceRetention, { light = false, sliceDelivery = 'hosted' } = {}) {
   requireThat(Array.isArray(input.repositories) && input.repositories.length > 0, 'Select at least one repository');
   requireThat(new Set(input.repositories.map(repo => repo.alias)).size === input.repositories.length, 'Duplicate repository selection');
   const repos = [];
@@ -220,6 +220,7 @@ export async function sourceCandidate(store, context, input, authorization, sour
       afterMerge.length ? `Feature review must cover the entire rubric except rows marked "After merge:" (${afterMerge.join(', ')})` : 'Feature review must cover the entire rubric');
   }
   const value = { contract: CONTRACT, kind: 'candidate', sourceStorage: 'git-manifest', sourceRetention, featureId: context.featureId, repositories: repos,
+    ...(sliceDelivery === 'local' && input.scope === 'SLICE' ? { sliceDelivery: 'local' } : {}),
     requirements: docs, authorization, scope: input.scope, criteria: [...input.criteria].sort() };
   await checkSource(store, context, value);
   return { value, ref: await store.putJson(value) };
@@ -227,7 +228,12 @@ export async function sourceCandidate(store, context, input, authorization, sour
 export function contentIdentity(candidate) {
   return identity({ contract: candidate.contract, featureId: candidate.featureId, scope: candidate.scope, criteria: candidate.criteria,
     requirements: candidate.requirements,
-    repositories: [...candidate.repositories].sort((a, b) => a.alias.localeCompare(b.alias)).map(repo => ({ identity: repo.identity, alias: repo.alias, objectFormat: repo.objectFormat, baseFiles: repo.baseFiles, files: repo.files, targetFiles: repo.targetFiles })) });
+    // A local checkpoint is identified by the exact reviewed commits rather
+    // than only equivalent trees. Hosted and retained candidates keep their
+    // established content-based qualification contract.
+    ...(candidate.sliceDelivery === 'local' ? { sliceDelivery: 'local' } : {}),
+    repositories: [...candidate.repositories].sort((a, b) => a.alias.localeCompare(b.alias)).map(repo => ({ identity: repo.identity, alias: repo.alias, objectFormat: repo.objectFormat, baseFiles: repo.baseFiles, files: repo.files, targetFiles: repo.targetFiles,
+      ...(candidate.sliceDelivery === 'local' ? { base: repo.base, head: repo.head, target: repo.target } : {}) })) });
 }
 // Retained candidates must satisfy today's source-isolation policy too. This
 // path-only guard also protects history export without reinterpreting its proof.

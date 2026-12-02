@@ -124,7 +124,7 @@ test('R6: an open job refuses for a live owner, moves for a gone one, and needs 
   assert.match((await migrateFeature(alive.context, { allowUnownedJobs: true })).outcome, /^refused: .*running job/u, '--open-jobs never overrides a live owner');
   assert.ok(await exists(join(alive.legacy, DATABASE_NAME)));
   const gone = await world(t);
-  addJob(gone.legacy, 'gone', { processId: 2 ** 22 + 11, processStartedAt: 'long ago' });
+  addJob(gone.legacy, 'gone', { processId: process.pid, processStartedAt: 'a previously exited process with this PID' });
   assert.equal((await migrateFeature(gone.context)).outcome, 'moved (rename)');
   const unrecorded = await world(t);
   addJob(unrecorded.legacy, 'unowned');

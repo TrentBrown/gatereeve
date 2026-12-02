@@ -27,6 +27,10 @@ const CLI_FORMS = Object.freeze({
   'job.abandon': 'gatereeve abandon-job --help',
   'run.set-dial': 'gatereeve run set-dial --help',
   'merge.prepare': 'gatereeve merge prepare --number <PR> --source-repository <alias>',
+  'slice.integrate': 'gatereeve slice integrate --candidate <hash>',
+  'slice.read': 'gatereeve slice show --checkpoint <hash>',
+  'slice.tag': 'gatereeve slice tag --checkpoint <hash> --source-repository <alias>',
+  'slice.backup': 'gatereeve slice backup <authority.json>',
   'merge.execute': 'gatereeve merge execute --number <PR> --source-repository <alias>',
 });
 

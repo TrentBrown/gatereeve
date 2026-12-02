@@ -24,7 +24,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `status`, `snapshot`, `next` | Current phase, commitment hashes, obligations, applicability, exceptions and milestone blockers |
 | `read` | Top-level `kind` = artifact/events/model/result/activity; artifact/result `id` must come from status. `activity` takes a review record hash (a review result, a planning review, or a failed planning review attempt linked by an `artifact` observation) and rebuilds that review from the run store alone (see Review progress and retained activity) |
 | `review.progress` | Optional `job` (a review job or planning review operation ID). Read-only: one row per review attempt with provider, model, elapsed time, files read, current activity, tokens and state (see Review progress and retained activity) |
-| `run.start` | `implementers`: actual implementing context IDs; optional `runId`, `optionalGates: ["whiteboard"]`, `rigor`/`autonomy` choices `{value, authority?, reason?}` (defaults `full`/`supervised`; every explicit choice needs `authority` or `reason`, and a non-default value needs an observed human `authority`; `delegated` and `autonomous` also need the protected release branch; autonomous additionally needs a fixed human mandate); optional `codeHealth: {optOut: true, authority}` (a human opt-out of the default-on code-health check; see Code health); optional `workspace: {confirmFeature, authority}` or `{replace: true, authority}` (see Workspace configuration). In a repository with a GitHub remote and no workspace configuration it writes a minimal one and records it in `STARTED.workspace` |
+| `run.start` | `implementers`: actual implementing context IDs; optional `runId`, `sliceDelivery: local|hosted` (new run default local, retained runs preserve policy), `optionalGates: ["whiteboard"]`, `rigor`/`autonomy` choices `{value, authority?, reason?}` (defaults `full`/`supervised`; every explicit choice needs `authority` or `reason`, and a non-default value needs an observed human `authority`; `delegated` and `autonomous` also need the protected release branch; autonomous additionally needs a fixed human mandate); optional `codeHealth: {optOut: true, authority}` (a human opt-out of the default-on code-health check; see Code health); optional `workspace: {confirmFeature, authority}` or `{replace: true, authority}` (see Workspace configuration). In a repository with a GitHub remote and no workspace configuration it writes a minimal one and records it in `STARTED.workspace` |
 | `workspace.configure` | Optional `{confirmFeature, authority}` or `{replace: true, authority}`. For an existing run without a workspace configuration, write it under the run-start rules and record `WORKSPACE_CONFIGURED`; reports `written: false` when the configuration already names the feature |
 | `run.set-dial` | `dial: rigor|autonomy`, `value`, `actor: human|agent`, `reason`, `authority` (required for `human`, forbidden for `agent`). Raising rigor or returning to supervised is open to either actor. Rigor never falls within a run: to work light, start a new light run on a new topic branch; this run and its evidence stay retained. Asking for `light` on a light run reports that it is already light Delegating (`autonomy: delegated`) is human-only, must name the run (`runId`) and needs the release branch observed as protected (see Delegated autonomy) |
 | `planning.review` | `artifact: design|spec|brief`, `configuration: {provider, model, reasoningEffort?}`; an independent fresh-context review of the planning artifact, recorded as `PLANNING_REVIEWED` with its exact subject. A delegated planning decision cites a PASS |
@@ -35,6 +35,10 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `spec.validate` | Run trusted spec lint after the model's semantic review of AC, rubric and boundary feasibility |
 | `candidate.prepare` | `repositories: [{alias,base,head,target?}]` full commit IDs, `scope: SLICE|FEATURE`, `criteria: ["R1", ...]`; FEATURE requires every rubric row. A full-rigor run fails naming `decisions.md` when the feature's decisions log is missing. A light run has no rubric: `criteria` is exactly `["brief"]` for either scope, and its change is classified by the tripwires (result `tripwires`) |
 | `candidate.ready` | Declare the pinned candidate ready; launches nothing |
+| `slice.integrate` | `candidate`: exact current local SLICE hash; qualify current mandatory evidence and candidate-specific human acceptance or current unattended authority, record accepted commit checkpoint and retained receipt. No hosted merge or push. |
+| `slice.read` | `checkpoint`: accepted local slice identity from status; return the retained qualification receipt and references. Read-only. |
+| `slice.tag` | `checkpoint`, `repository`: annotate the exact accepted commit with a stable local tag; verify an existing tag on retry; never overwrite a conflicting tag. |
+| `slice.backup` | `checkpoint`, `repository`, `authority`: explicit human authorization to push the exact accepted commit to its own existing, observably unprotected GitHub feature branch. No branch creation, force push, tag push, release or development destination. Remote identity must match the checkpoint; a retry observes the exact commit. |
 | `gate.execute` | `gates: [id]` or `["code","spec"]`, explicit `configuration`, typed `consumed`, bounded `history`, labeled `claims`, optional `prior` for a delta. `["dependency-scan"]` takes no configuration (send none or `{}`) and an optional top-level `forceRescan: true` (CLI `gatereeve evaluate dependency-scan --force-rescan`); see Dependency scan |
 | `job.abandon` | `jobId`, `reason`: records `JOB_ABANDONED` for a pending verification or acceptance-assessment job whose owning process is verifiably gone (its recorded process identity no longer matches). An abandoned job no longer invalidates proof recorded before it. Refused for a live process, a job with a retained outcome (reconcile it), a job without an owner record, and delivery (completion) jobs |
 | `milestone.check` | `name: implementation|acceptance|merge|completion`; reports missing proof/authority without writing |
@@ -271,14 +275,17 @@ rigor (for example by a tripwire), design and spec reviews also receive the brie
 last authorized while light and must block commitments that go beyond its goal or
 scope; a delegated decision must cite such a review.
 
-**Delivery.** `delegation.apply` accepts and authorizes the merge of a `SLICE`
+**Delivery.** Under recorded local slice delivery, `slice.integrate` qualifies
+the current delegated authority, release protection and every mandatory gate
+before recording an exact `SLICE` checkpoint, without a PR or merge. In hosted
+slice delivery, `delegation.apply` accepts and authorizes the merge of a `SLICE`
 candidate only for a prepared PR into a distinct integration branch, with every
 required gate PASS (no exceptions) and the review summary published.
 `merge.execute` then merges through the protected path after re-observing
 protection. `FEATURE` PRs, release-branch merges and repositories whose
 integration and release branches are the same have no delegated merge; they need
-the per-PR human `authorize-merge`. `delivery.resume` applies delegation for a
-SLICE PR into integration.
+the per-PR human `authorize-merge`. `delivery.resume` records a qualifying local
+checkpoint or applies delegation for a hosted SLICE PR into integration.
 
 **Hand-back.** Autonomy returns to supervised, recorded as `DIAL_SET`, on:
 
@@ -326,8 +333,10 @@ optOutSubject, approvals}`; runs started earlier report `required: false`.
   repository alias), or a scoped human `waive` with `gates: ["code-health"]`
   covers the candidate. Acceptance reports the `code-health` outcome from the
   accepted Verification, per repository; a waiver keeps the original outcome.
-- **CI coverage.** Hosted CI does not run the wrapper. Re-run the
-  `code-health` check in the final `ci` Verification on the identical tree; a
+- **CI coverage.** Local SLICE checkpoints still require qualifying
+  code-health receipts when the run enables the gate; CI is deferred, not
+  code health. Hosted CI does not run the wrapper. For hosted SLICE and final
+  FEATURE, re-run the `code-health` check in the final `ci` Verification on the identical tree; a
   passing receipt for the same repository covers each consumed code-health
   receipt, whatever approvals its command carried. The human code-health waiver
   that let a round qualify also excuses its receipt's coverage, and a run
@@ -586,9 +595,12 @@ During rounds, the Verification a round consumes needs at least one passing
 runner receipt on the candidate tree (otherwise the review is not qualifying), plus
 receipts for the focused tests of every changed source area and every affected
 test suite; reviewers assess that coverage in the evidence dimension and report a
-missing receipt as an evidence finding. After the scope converges, push once and
-record a `ci` Verification for the exact head (`checks` may be empty for a `ci`
-Verification). A runner-role check, with no model call, qualifies it against the
+missing receipt as an evidence finding. For a `SLICE` under recorded local
+slice delivery, complete convergence with independently assessed local receipts
+and `slice.integrate`; do not push or record hosted CI merely for that slice.
+For hosted SLICE or final FEATURE delivery, after the scope converges, push once
+and record a `ci` Verification for the exact head (`checks` may be empty for a
+`ci` Verification). A runner-role check, with no model call, qualifies it against the
 converged reviews: the run is on the exact candidate head (a same-tree other
 commit never qualifies); every CI job the converged reviews' consumed local
 Verification planned in `validation.ciRequiredChecks` (assessed by the
@@ -607,11 +619,13 @@ verification outcome. A `ci` Verification for a different tree is rejected namin
 both trees, and a different commit with the same tree is not the exact head.
 Acceptance refuses a latest Verification that is local evidence the converged
 reviews did not assess (rerunning the same checks on the same tree is the same
-evidence). A candidate repository with hosted CI (workflows under
-`.github/workflows/` in its tree) is accepted only on a passing `ci`
-Verification for the exact candidate head; local evidence alone never suffices
-there. A repository without hosted CI keeps the independently assessed local
-alternative (interview D35). These acceptance rules apply once a pair member was reviewed under
+evidence). For hosted SLICE and final FEATURE scopes, a candidate repository
+with hosted CI (workflows under `.github/workflows/` in its tree) is accepted
+only on a passing `ci` Verification for the exact candidate head; local evidence
+alone never suffices there. A local SLICE defers that requirement to the final
+FEATURE boundary, retaining every applicable mandatory gate and independently
+assessed local verification. A repository without hosted CI keeps the
+independently assessed local alternative (interview D35). These acceptance rules apply once a pair member was reviewed under
 the round policy; a pair retained from an earlier contract keeps its recorded
 qualification (spec AC11). After a hosted CI failure, fix locally, run one paired delta review of
 the fix (one round), then rerun hosted CI. The PreToolUse guard warns, without
@@ -1454,6 +1468,38 @@ recorded, message}` (and, for a configured workspace, whether the current branch
 belongs to it) and offers a `configure-workspace` action for an unconfigured run.
 
 ## Delivery targets and release merges
+
+### Local slice checkpoints
+
+New runs default to `sliceDelivery: local`; an explicit `hosted` selection
+retains the established slice PR path. Historical STARTED events without the
+selector replay as hosted; resume cannot change a recorded policy. This is
+independent of rigor and autonomy. A new local SLICE requires the checked-out
+feature or distinct feature integration branch, not a release, development
+or unrelated branch; first base/target is configured `featureBaseSha`, and
+later base/target is that repository's previous accepted checkpoint. The
+head must be a distinct descendant commit. Candidate currentness includes
+its exact commit IDs for local slices, even if another commit has the same
+tree. The existing qualification machinery for local checks, paired review,
+dependency policy and packet is retained; only the hosted-CI requirement is
+deferred for local SLICE. No hosted CI result is invented. Current mandatory
+proof is required, including eligible recorded autonomous review adjudication
+but not a waiver in place of verification. Supervised integration requires
+explicit candidate acceptance; unattended integration uses the recorded grant
+and re-observes release protection. The operation records a checkpoint on
+the current branch without merging, changing a commit, or pushing. Resulting
+identity, base/head, authority and receipt appear in status and `slice.read`.
+Do not open/publish/merge intermediate PRs in this mode; `slice.integrate`
+is the protected local boundary. The next slice may start from that recorded
+head. An optional `slice.tag` creates an annotated `gatereeve/slice/...` tag;
+`slice.backup` is an explicit separately authorized exact-head, non-forced
+push to an existing, observably unprotected feature branch (check repository CI trigger policy before authorizing). An absent remote branch has no verified protection state; establish it separately before backup.
+Neither ref nor tag substitutes for GateReeve's retained acceptance receipt.
+An exact operation-ID replay of a recorded checkpoint or reference returns the
+historical event only after re-closing the checkpoint receipt; it does not
+write or claim a refreshed remote observation.
+Hosted slices and final FEATURE PRs retain existing hosted CI and release
+protection requirements.
 
 Each repository configures an `integrationBranch` and a `releaseBranch` (default:
 the integration branch). When they differ, scope is bound to target at

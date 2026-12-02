@@ -38,6 +38,15 @@ change the complete-feature evaluation range.
 
 ## Integration and release branches
 
+New runs default to recorded `sliceDelivery: local`. Local slices accumulate
+as accepted exact commit checkpoints on the feature or distinct integration
+branch, without hosted PRs. Set `sliceDelivery: hosted` at run start to retain
+the prior slice PR path; an existing run preserves its recorded mode. The
+local slice baseline is `featureBaseSha` for each repository and then its last
+accepted checkpoint; the release target remains separate. See
+`PROTOCOL.md`, Local slice checkpoints. The branch definitions below describe
+the hosted path and final feature delivery.
+
 - **Release branch** (`releaseBranch`): the branch the finished feature ships to,
   usually `main`. Defaults to the integration branch when omitted.
 - **Integration branch** (`integrationBranch`): where slices of this feature
@@ -146,7 +155,9 @@ feature identity and home stay the same.
 
 ## Sequential delivery branches
 
-The first delivery branch may use the exact feature ID. Later PRs use a fresh
+For local slice delivery, keep the feature/integration branch and use the last
+accepted checkpoint as the next base. For hosted slice delivery, the first
+delivery branch may use the exact feature ID. Later PRs use a fresh
 branch containing the stable feature ID, an ordinal, and a slice description:
 
 ```bash
@@ -156,7 +167,7 @@ python3 "<plugin-root>/resources/scripts/workflow_context.py" delivery-branch \
   --description application-shell
 ```
 
-This prints `tb-1234-my-important-feature-02-application-shell`. Begin every
+This prints `tb-1234-my-important-feature-02-application-shell`. In hosted mode, begin every
 later slice from the updated integration branch after the preceding PR merges.
 After the last slice, the final PR runs from the integration branch into the
 release branch.

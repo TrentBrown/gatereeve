@@ -119,6 +119,28 @@ test('a round without a PASS code-health receipt is not qualifying, naming code-
   assert.ok(accepted.exception);
 });
 
+test('local slice delivery retains default-on code health and refuses missing proof without hosted CI', async t => {
+  const f = await started(t, { sliceDelivery: 'local', integration: 'topic' });
+  const missing = await round(f, 'local-missing', { 'src/a.js': 'SMELL:oversized-function:eslint:x\n// touched\n' }, [focusedCheck('Unit tests')]);
+  assert.equal(missing.pair.outcome, 'UNAVAILABLE');
+  await f.request('candidate.ready', {});
+  const blocked = await f.request('milestone.check', { name: 'acceptance' });
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.missing.some(item => /code-health/u.test(item)));
+  await localVerification(f, 'verify-local-health', [focusedCheck('Unit tests'), healthCheck()]);
+  await f.request('review.execute', {}, 'round-local-health');
+  const accepted = await f.request('milestone.check', { name: 'acceptance' });
+  assert.equal(accepted.allowed, true, accepted.missing.join('; '));
+  assert.equal(accepted.outcomes.find(row => row.id === 'code-health').outcome, 'PASS');
+  const { state } = await f.core.state();
+  await f.request('human.decide', { kind: 'accept', subject: state.candidate.hash,
+    authority: human('Accept verified fixture checkpoint'), reason: 'Fixture', consequences: 'Local checkpoint only' });
+  const integrated = await f.request('slice.integrate', { candidate: state.candidate.hash });
+  assert.equal(integrated.event.type, 'LOCAL_SLICE_INTEGRATED');
+  const proof = await f.core.store.json(integrated.event.payload.receipt);
+  assert.equal(proof.outcomes.find(row => row.id === 'code-health').outcome, 'PASS');
+});
+
 test('a repository without code-health setup is UNAVAILABLE with the way forward', async t => {
   withFakeTools(t);
   const f = await fixture(t, { codeHealth: true });

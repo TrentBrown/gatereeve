@@ -65,6 +65,10 @@ async function run(options, operation, input = {}, detail = {}) {
     if (cleanup) console.log(`Source retention: ${cleanup.status}; ${cleanup.errors?.map(item => item.reason).join('; ') || 'completed-run pins released; later reuse checks availability'}`);
     for (const view of result.data.current?.temporaryViews ?? result.data.temporaryViews ?? []) console.log(`Review view ${view.id}: ${view.status}`);
     const workspaceState = result.data.workspace;
+    const current = result.data.current ?? result.data;
+    if (current.sliceDelivery) console.log(`Slice delivery: ${current.sliceDelivery}`);
+    for (const checkpoint of current.localSlices ?? []) console.log(`Accepted local slice ${checkpoint.id}: ${checkpoint.repositories.map(pin => `${pin.alias} ${pin.base.slice(0, 12)}..${pin.head.slice(0, 12)}`).join(', ')}; receipt ${checkpoint.receipt.hash}`);
+    for (const reference of current.localSliceReferences ?? []) console.log(`Slice ${reference.kind}: ${reference.checkpoint} ${reference.repository} ${reference.ref} (${reference.head})`);
     if (workspaceState?.recorded && ['created', 'replaced'].includes(workspaceState.recorded.status)) console.log(`Workspace configuration ${workspaceState.recorded.status} ${({ 'run.start': 'at run start', 'run.resume-current': 'when resumption started the run' })[workspaceState.recorded.operation] ?? 'by workspace.configure'}: ${workspaceState.recorded.configPath} (feature ${workspaceState.recorded.featureId}; integration and release ${workspaceState.recorded.configuration.repositories.repository.integrationBranch}; excluded locally in ${workspaceState.recorded.exclude.path})`);
     if (workspaceState?.message) console.log(`Workspace: ${workspaceState.message}`);
     for (const blocker of result.data.blockers ?? []) console.log(blocker.message);
@@ -141,10 +145,12 @@ export function currentCommands() {
       .requiredOption('--implementer <context>', 'Implementing context identity', collect, [])
       .option('--planning <file>', 'Observed design and implementation approval records for resumption')
       .option('--whiteboard', 'Include the optional whiteboard gate')
+      .option('--slice-delivery <mode>', 'local (new run default) or hosted; resumption preserves recorded policy')
       .option('--choices <file>', 'Explicit per-run rigor/autonomy choices and optional runId; mandated and goal need a human mandate');
     workspaceOptions(item);
     runCommand.addCommand(item.action(async options => run(options, `run.${action}`, { ...(options.choices ? await readJsonFile(options.choices) : {}), implementers: options.implementer,
       optionalGates: options.whiteboard ? ['whiteboard'] : [], ...(options.planning ? { planning: await readJsonFile(options.planning) } : {}),
+      ...(options.sliceDelivery ? { sliceDelivery: options.sliceDelivery } : {}),
       ...(workspaceInput(options) ? { workspace: workspaceInput(options) } : {}) })));
   }
   runCommand.addCommand(command('set-dial', 'Record a per-run human choice or permitted agent return/escalation')
@@ -288,6 +294,20 @@ export function currentCommands() {
   const observe = command('observe-integration', 'Verify reviewed content on configured integration without asserting quality')
     .requiredOption('--source-repository <alias>', 'Pinned repository alias')
     .action(options => run(options, 'integration.observe', { repository: options.sourceRepository }));
+  const slice = new Command('slice').description('Integrate accepted local checkpoints and optionally tag or back up the exact source');
+  slice.addCommand(command('show', 'Read an accepted local slice and retained qualification receipt')
+    .requiredOption('--checkpoint <hash>', 'Recorded local slice identity')
+    .action(options => run(options, 'slice.read', { checkpoint: options.checkpoint })));
+  slice.addCommand(command('integrate', 'Qualify and record the exact current local SLICE checkpoint (no merge or push)')
+    .requiredOption('--candidate <hash>', 'Current candidate identity')
+    .action(options => run(options, 'slice.integrate', { candidate: options.candidate })));
+  slice.addCommand(command('tag', 'Create or verify an annotated tag for an accepted local slice')
+    .requiredOption('--checkpoint <hash>', 'Recorded local slice identity')
+    .requiredOption('--source-repository <alias>', 'Accepted repository alias')
+    .action(options => run(options, 'slice.tag', { checkpoint: options.checkpoint, repository: options.sourceRepository })));
+  slice.addCommand(command('backup', 'Back up the accepted commit to its feature branch with explicit human authority')
+    .argument('<file>', 'Exact checkpoint, repository and observed human authority')
+    .action(async (file, options) => run(options, 'slice.backup', await readJsonFile(file))));
   const apply = command('apply-authorization', 'Apply an existing standing grant to a fully passing candidate')
     .requiredOption('--grant <hash>', 'Recorded standing grant event identity')
     .option('--action <file>', 'Exact prepared merge action when merge permission is included')
@@ -307,5 +327,5 @@ export function currentCommands() {
     .action(async (file, options) => run(options, 'followup.decide', await readJsonFile(file))));
   followUps.addCommand(command('render', 'Regenerate follow-ups.md in the feature folder from the workflow records')
     .action(options => run(options, 'followup.render')));
-  return [status, coverage, database, ask, note, read, review, runCommand, workspace, spec, candidate, ready, gate, selectReviewers, reviewBoundary, adjudicateReview, abandonJob, decide, delegatedDecision, autonomousDecision, planningReview, apply, applyDelegation, milestone, merge, publish, observe, delivery, followUps];
+  return [status, coverage, database, ask, note, read, review, runCommand, workspace, spec, candidate, ready, gate, selectReviewers, reviewBoundary, adjudicateReview, abandonJob, decide, delegatedDecision, autonomousDecision, planningReview, apply, applyDelegation, milestone, merge, publish, observe, slice, delivery, followUps];
 }

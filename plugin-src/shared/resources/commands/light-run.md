@@ -13,7 +13,7 @@ Delegated autonomy, Delivery targets) for the exact operation inputs. Do not loa
   and "forgot to choose" means full.
 - Start the run with `run.start` and
   `rigor: {value: "light", authority: <the human's observed instruction>, reason}`.
-  Autonomy stays `supervised` unless the human explicitly grants delegated or autonomous authority for this run.
+  Autonomy stays `supervised` unless the human explicitly grants delegated or autonomous authority for this run. New runs default to `sliceDelivery: local`; choose `hosted` explicitly for intermediate PRs. Resumption preserves the recorded policy.
 - Delivery needs a workspace configuration. In a repository with a GitHub remote
   and no `.agentic-workflow.json`, `run.start` writes a minimal one (this branch as
   the feature, the default branch as integration and release, excluded locally) and
@@ -100,6 +100,10 @@ Light acceptance requires the same gates as full: `context`, `review`,
 - Prepare the candidate with `criteria: ["brief"]` (no rubric IDs).
 - Run `verification` with real checks. Record provenance honestly: agent-run
   receipts, hosted CI on the exact head, or none. "No CI checks" is never green CI.
+  When the recorded run requires code health, include a `purpose: "code-health"`
+  check in each round's Verification, for local and hosted slices; for hosted
+  SLICE or final FEATURE include it in the final `ci` Verification as well.
+  Follow PROTOCOL.md (Code health); no new exception is implied by local delivery.
 - Select two different providers with `review.select` and run `review.execute` in two fresh, independent contexts in parallel. It assesses code defects and
   interactions, verification sufficiency and scope against the brief's goal and
   scope. `spec`, `judge`, `reconcile` and `triage` are refused for a brief-based
@@ -121,15 +125,23 @@ Light acceptance requires the same gates as full: `context`, `review`,
   contradiction with the shipped code or the brief). Wording, style,
   structure, narrower restatements and suggestions to document more are low.
   Documentation the brief asks for is still a requirement.
-- Run `review.publish` so the PR description carries the current review summary
-  before presenting the PR for human review or merge authorization.
-- Supervised: present the candidate and risks for the human's `accept`.
-- Delegated: for a `SLICE` PR into a distinct integration branch with every
-  required gate PASS, `merge.prepare` then `delegation.apply` with that action
-  records the delegated acceptance and merge authority. Anything else (a `FEATURE`
-  PR, a release-branch target, a gate that is not PASS) goes to the human.
+- For a `SLICE` under recorded `sliceDelivery: local`, use candidate-specific
+  human `accept` when supervised, or qualifying recorded unattended authority
+  and current mandatory proof. Record the accepted checkpoint with
+  `slice.integrate` and inspect it via `slice.read`. Start the next slice from
+  the accepted commit. No intermediate PR, hosted CI, `review.publish` or
+  `merge.prepare` applies to this local boundary. Do not waive mandatory proof.
+- For a hosted SLICE or final FEATURE, run `review.publish` so the PR description
+  carries the current review summary before presenting the PR for human review
+  or merge authorization; retain the hosted CI policy.
+- Supervised hosted delivery: present the candidate and risks for the human's
+  `accept`.
+- Delegated hosted delivery: for a `SLICE` PR into a distinct integration branch
+  with every required gate PASS, `merge.prepare` then `delegation.apply` records
+  delegated acceptance and merge authority. A `FEATURE` PR, release-branch
+  target or gate failure requires the applicable human decision.
 
-## 6. Merge
+## 6. Merge (hosted delivery only)
 
 If `merge.prepare` reports that the workspace has no configuration, run the
 `workspace.configure` operation it names (or ask the human to write the file when

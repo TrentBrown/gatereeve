@@ -50,7 +50,7 @@ async function fixture(t, { rigor = 'light' } = {}) {
   const core = await CurrentCore.at(context);
   const request = (operation, input = {}, operationId) => core.execute({ operation, input, operationId });
   await request('run.start', { runId: 'run-one', implementers: ['implementer-one'],
-    ...(rigor === 'light' ? { rigor: { value: 'light', authority: human, reason: 'Small slice' } } : {}), codeHealth: CODE_HEALTH_OPT_OUT }, 'start-one');
+    ...(rigor === 'light' ? { rigor: { value: 'light', authority: human, reason: 'Small slice' } } : {}), codeHealth: CODE_HEALTH_OPT_OUT, sliceDelivery: 'hosted' }, 'start-one');
   return { root, repo, home, head, context, core, request };
 }
 async function authorizeBrief(f, operationId = 'authorize-brief') {

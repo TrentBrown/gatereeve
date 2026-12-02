@@ -63,3 +63,15 @@ test('the Stop hook blocks a goal run until it reaches a terminal state, with a 
   assert.equal((await stopHook({ cwd: '/unused' }, runtime)).decision, 'block', 'progress resets the stall valve');
   assert.deepEqual(await stopHook({ cwd: '/unused' }, { contextFor: async () => { throw new Error('unreadable'); } }), {});
 });
+
+
+test('goal Stop guidance observes local reviews without creating a PR, and watches only existing hosted PRs', async t => {
+  const f = await fixture(t, { sliceDelivery: 'local' });
+  await goal(f);
+  const runtime = { ...runtimeFor(f), stallDirectory: await mkdtemp(join(tmpdir(), 'gatereeve-stop-local-')) };
+  const result = await stopHook({ cwd: '/unused' }, runtime);
+  assert.equal(result.decision, 'block');
+  assert.match(result.reason, /pending local verification or independent reviews, reconnect to the existing job; use review\.progress/u);
+  assert.match(result.reason, /For hosted CI or review bots on an existing PR, wait with a PR watcher/u);
+  assert.match(result.reason, /Do not create an intermediate PR to wait for local work/u);
+});

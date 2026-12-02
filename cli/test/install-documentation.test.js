@@ -138,5 +138,38 @@ test('connects installation, operational guidance, and visual orientation', asyn
   assert.match(userGuide, /\[`workflow site`\]\(workflow-site\/index\.html\)/);
   assert.match(userGuide, /human on the loop/i);
   assert.match(userGuide, /docs\/issues\/<featureId>\//);
-  assert.match(userGuide, /Run the workflow PR boundary/);
+  assert.match(userGuide, /Run the workflow boundary for this slice/);
+  assert.match(userGuide, /New\s+runs default to local slice delivery/);
+  assert.match(userGuide, /gatereeve slice integrate/);
+  assert.match(userGuide, /--slice-delivery hosted/);
+});
+
+
+test('operational guidance separates local slice authority from hosted PR actions in both rigors', async () => {
+  const resource = path => readFile(resolve(repositoryRoot, 'plugin-src/shared/resources', path), 'utf8');
+  const [light, boundary, review, workflow, workspace, protocol] = await Promise.all([
+    resource('commands/light-run.md'), resource('commands/pr-boundary.md'), resource('commands/pr-review.md'),
+    resource('policy/WORKFLOW.md'), resource('policy/WORKSPACE-CONTEXT.md'), resource('PROTOCOL.md'),
+  ]);
+  assert.match(light, /New runs default to `sliceDelivery: local`/u);
+  assert.match(light, /For a `SLICE` under recorded `sliceDelivery: local`[\s\S]*?`slice.integrate`[\s\S]*?No intermediate PR, hosted CI, `review.publish` or[\s\S]*?`merge.prepare` applies/u);
+  assert.match(light, /For a hosted SLICE or final FEATURE, run `review.publish`/u);
+  assert.match(light, /## 6\. Merge \(hosted delivery only\)/u);
+  assert.match(boundary, /hosted-only publication and merge steps[\s\S]*?do not apply/u);
+  assert.match(review, /For a local SLICE, retain both[\s\S]*?`slice.integrate`/u);
+  assert.match(workflow, /Under local slice delivery, `slice.integrate`[\s\S]*?Under hosted[\s\S]*?`delegation.apply`/u);
+  assert.match(workspace, /For local slice delivery, keep the feature\/integration branch[\s\S]*?For hosted slice delivery/u);
+  assert.match(protocol, /Under recorded local slice delivery, `slice.integrate`[\s\S]*?In hosted[\s\S]*?`delegation.apply`/u);
+  const ciProcedure = protocol.split('**CI after review convergence.**')[1].split('Every Verification result')[0];
+  assert.match(ciProcedure, /For a `SLICE` under recorded local[\s\S]*?do not push or record hosted CI merely for that slice/u);
+  assert.match(ciProcedure, /For hosted SLICE or final FEATURE delivery, after the scope converges, push once/u);
+  assert.match(ciProcedure, /A local SLICE defers that requirement to the final[\s\S]*?FEATURE boundary/u);
+  const done = await resource('protocol/DEFINITION-OF-DONE.md');
+  assert.match(done, /For hosted SLICE and final FEATURE delivery,[\s\S]*?hosted CI planned/u);
+  assert.match(done, /For a local SLICE,[\s\S]*?hosted CI is deferred to the[\s\S]*?final FEATURE boundary/u);
+  const goalSkill = await readFile(resolve(repositoryRoot, 'plugin-src/shared/skills/goal/SKILL.md'), 'utf8');
+  for (const text of [goalSkill, workflow]) {
+    assert.match(text, /local[\s\S]*?verification or independent reviews[\s\S]*?review\.progress/u);
+    assert.match(text, /hosted[\s\S]*?CI or review bots[\s\S]*?on an existing PR, wait with a PR watcher/iu);
+  }
 });

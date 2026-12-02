@@ -43,7 +43,7 @@ async function fixture(t, { nested = true, optionalGates = [] } = {}) {
   // a write (issue #173).
   const holder = { core: await CurrentCore.at(context) };
   const request = (operation, input = {}, operationId) => holder.core.execute({ operation, input, operationId });
-  await request('run.start', { runId: 'run-one', implementers: ['implementer-one'], optionalGates, codeHealth: CODE_HEALTH_OPT_OUT }, 'start-one');
+  await request('run.start', { runId: 'run-one', implementers: ['implementer-one'], optionalGates, codeHealth: CODE_HEALTH_OPT_OUT, sliceDelivery: 'hosted' }, 'start-one');
   return { root, repo, home, head, context, request,
     get core() { return holder.core; }, set core(value) { holder.core = value; }, get area() { return holder.core.store.area; },
     async reopen() { holder.core = await CurrentCore.at(context); return holder.core; } };
@@ -105,7 +105,7 @@ test('repeat operations return original passage; conflicting reuse and concurren
 test('interrupted startup reconciles durable run before activating it', async t => {
   const f = await fixture(t);
   await database(f.area,true,db=>db.prepare("DELETE FROM metadata WHERE key='active'").run());
-  await f.request('run.start', {runId:'run-one',implementers:['implementer-one'],optionalGates:[],codeHealth:CODE_HEALTH_OPT_OUT}, 'start-one');
+  await f.request('run.start', {runId:'run-one',implementers:['implementer-one'],optionalGates:[],codeHealth:CODE_HEALTH_OPT_OUT,sliceDelivery:'hosted'}, 'start-one');
   assert.equal((await f.request('status')).runId,'run-one');
   assert.deepEqual((await f.core.store.events('run-one')).map(event=>event.type),['STARTED']);
 });

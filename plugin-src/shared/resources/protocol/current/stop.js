@@ -36,7 +36,8 @@ export async function stopHook(event, runtime = {}) {
     const next = status.current?.phase ? `phase ${status.current.phase}; ${goal.reason}` : goal.reason;
     return block(`GateReeve goal run is not finished: ${goal.condition} Current state: ${next}. `
       + 'Keep working toward a ready final PR without asking the human. If a real blocker stops you, open a PR listing the blockers, '
-      + 'record goal.park, then ask through the question tool. While CI or reviews are pending, wait with a PR watcher instead of ending the turn.');
+      + 'record goal.park, then ask through the question tool. For pending local verification or independent reviews, reconnect to the existing job; use review.progress or gatereeve review watch --follow for reviewers. '
+      + 'For hosted CI or review bots on an existing PR, wait with a PR watcher instead of ending the turn. Do not create an intermediate PR to wait for local work.');
   } catch { return {}; }
 }
 

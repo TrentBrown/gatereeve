@@ -41,10 +41,13 @@ remediation and delegation consistent with user/host instructions. Readiness doe
 not launch review. Explicit execution requests do. Review rounds follow the round
 policy (PROTOCOL.md): rounds 1-3 block non-low findings, rounds 4-5 only high
 findings and medium regressions of the previous fix, and round 6 hands back to the
-human (a goal run parks). Iterate rounds on local commits with local Verification,
-push once after the reviews converge, and record the hosted CI run as the final
-Verification; after a CI failure, run one paired delta round on the fix and rerun
-CI. Change approach when repeating a failure and respect human stop rules.
+human (a goal run parks). Iterate rounds on local commits with local Verification.
+New runs default to local slice delivery (`sliceDelivery: local`); for a local
+SLICE record an exact accepted checkpoint with `slice.integrate`, without a
+hosted CI requirement or intermediate PR. Hosted slices and final FEATURE
+candidates retain push once after the reviews qualify, then the exact-head
+hosted CI requirement; after a CI failure, run one paired delta round on the
+fix and rerun CI. Change approach when repeating a failure and respect human stop rules.
 Keep issues, tracker and decision notes useful without generating ceremony on
 each commit. Ordinary commits do not require milestone passage.
 
@@ -167,10 +170,12 @@ protected on GitHub. While delegated, `approve-design` and
 `authorize-implementation` may be recorded under the `delegated-evaluator`
 authority after an independent `planning.review` PASS of the design, the spec
 (after `spec.validate`) or, in a light run, the brief. Such decisions are never
-reported as human-confirmed. `delegation.apply` accepts and authorizes a `SLICE` PR
-into a distinct integration branch when every required gate PASSes and the review
-summary is published; the final `FEATURE` PR into the release branch always needs
-the human. Hand back to supervised and stop for the human on a scope-changing
+reported as human-confirmed. Under local slice delivery, `slice.integrate`
+records a qualifying `SLICE` checkpoint with current delegated authority and
+every required gate PASS; no intermediate PR or hosted CI applies. Under hosted
+slice delivery, `delegation.apply` accepts and authorizes a `SLICE` PR into a
+distinct integration branch with every required gate PASS and published review
+summary. The final `FEATURE` PR into the release branch always needs the human. Hand back to supervised and stop for the human on a scope-changing
 amendment, uncertainty (an agent hand-back is always allowed), an external merge
 blocker or lost release-branch protection; GateReeve records the automatic ones.
 
@@ -198,7 +203,7 @@ outer wrapper. Reports are advisory and never grant gate passage or reuse.
 ## Paired review and autonomous convergence
 
 Use PROTOCOL.md current/8 for the paired-review and autonomous authority contract.
-At the first PR boundary, discover native execution capabilities and select two
+At the first governed slice or PR boundary, discover native execution capabilities and select two
 capable daily-driver models from different providers at high supported effort.
 Record selection observations/rationale with review.select, then use
 review.execute for parallel initial assessments. Honor developer instructions,
@@ -223,8 +228,11 @@ mandatory checks, or merge the final release PR without the human instruction.
 Under `goal`, grill-me and decision records answer their own questions as
 `Answered by: agent` entries, which both independent reviewers assess and the
 PR lists. The harness question tools are denied until a recorded park. The
-native goal, or the Stop hook, keeps the run active. While CI is pending, wait
-with a PR watcher. A real blocker gets an open PR listing it, then
+native goal, or the Stop hook, keeps the run active. For pending local
+verification or independent reviews, reconnect to the existing job and use
+`review.progress` or `gatereeve review watch --follow` for reviewers. For hosted
+CI or review bots on an existing PR, wait with a PR watcher. Do not create an
+intermediate PR to wait for local work. A real blocker gets an open PR listing it, then
 `goal.park`, then a question; a human `run.continue` resumes the run. The grant
 also covers the test methods needed to prove the change, even where project
 files say to ask first. List each method in the PR. Production, data deletion

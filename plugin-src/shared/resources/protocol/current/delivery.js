@@ -67,6 +67,20 @@ export async function resumeDelivery(core, input, operation) {
   const pending = Object.values(state.jobs).filter(job => !job.finished);
   if (pending.length) return status('running', 'Reconnect to existing work; no replacement launched.', 'observe', { jobs: pending.map(job => job.jobId) });
   if (!state.candidate) return status('needs-attention', 'Prepare a candidate and choose its validation.', 'candidate.prepare');
+  const pinned = await core.store.json(state.candidate);
+  if (state.sliceDelivery === 'local' && pinned.scope === 'SLICE') {
+    if (input.merge || input.grant) return status('needs-attention', 'Local slices use a checkpoint, not hosted merge or standing PR authorization.', 'slice.integrate');
+    const existing = state.localSlices.find(row => row.candidate.hash === state.candidate.hash);
+    if (existing) {
+      try { await request('slice.read', { checkpoint: existing.id }); }
+      catch (error) { return status('needs-attention', `Local slice checkpoint evidence is unavailable: ${error.message}`, 'slice.read', { checkpoint: existing.id }); }
+      return status('waiting', 'Local slice integrated; prepare the next slice or final feature.', 'candidate.prepare', { checkpoint: existing.id });
+    }
+    try {
+      await request('slice.integrate', { candidate: state.candidate.hash });
+      return status('waiting', 'Local slice integrated; prepare the next slice or final feature.', 'candidate.prepare');
+    } catch (error) { return status('needs-attention', error.message, 'slice.integrate'); }
+  }
   if (input.merge && !state.integrations[input.merge.repository]
     && state.actions[identity({ candidate: state.candidate, input: input.merge })]) {
     const recovered = await request('merge.execute', input.merge);

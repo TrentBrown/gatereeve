@@ -299,8 +299,15 @@ packet.incorporated lists documents the specification incorporates by reference,
 
 const briefInstructions = `This is a light-rigor run. Its requirement basis is requirements/brief.md (goal, scope and findings log); there is no specification rubric or planning record. The single selected criterion "brief" means the change achieves the brief's goal within its stated scope. Assess code defects and interactions, verification sufficiency and scope against the brief; the requirements dimension assesses conformance to the brief's goal and scope. Blocking findings set criterion to brief or exactly gate:<gate>; findings about the brief itself cite requirements/brief.md.
 Documentation bar for this light run: a finding about documentation or operations prose (runbooks, guides, README text, code comments) blocks only when a reader following the text as written, in a realistic scenario, reaches a wrong or unsafe outcome: a wrong command, flag, path or value; a missing warning before a destructive or irreversible step; or a statement that contradicts the shipped code or the brief. Wording, style, tone, structure, narrower restatements of an already fixed point, rare edge cases the text does not mention and suggestions to document more are low. The bar never lowers the brief: documentation that the brief's goal or scope asks for is a requirement, and a missing or wrong part of it is judged like any other unmet requirement.`;
-// Full-rigor rules stay byte-identical; a brief-based candidate adds its basis.
-export const evaluatorInstructions = candidate => briefBased(candidate) ? `${instructions}\n${briefInstructions}` : instructions;
+// Hosted/FEATURE instructions and their retained contract stay byte-identical.
+// Only the core-pinned local SLICE policy defers the hosted CI plan; implementer
+// prose or a validation configuration cannot select this exception.
+const hostedCiInstruction = 'Also assess runner.validation.ciRequiredChecks: the hosted CI jobs planned for after convergence must cover the approved scope; an absent or too narrow plan is an evidence finding, because CI after convergence is qualified mechanically against this plan.';
+const localCiInstruction = 'This is a core-pinned local SLICE checkpoint (packet.sliceDelivery is local). Hosted CI is deferred until final FEATURE delivery. Do not require runner.validation.ciRequiredChecks or a hosted run at this slice; assess the actual local focused tests and affected regression suites against the selected scope, and report inadequate local evidence. Do not claim hosted CI passed. Final FEATURE and hosted slices still require the hosted CI policy.';
+export const evaluatorInstructions = candidate => {
+  const body = candidate?.scope === 'SLICE' && candidate.sliceDelivery === 'local' ? instructions.replace(hostedCiInstruction, localCiInstruction) : instructions;
+  return briefBased(candidate) ? `${body}\n${briefInstructions}` : body;
+};
 // Gates that need a specification rubric or planning record; refused for a brief-based candidate.
 export const RUBRIC_GATES = Object.freeze(['spec', 'judge', 'reconcile', 'triage']);
 const PLANNING_PATHS = ['requirements/spec.md', 'requirements/design.md', 'planning/plan.md', 'planning/issues.md', 'planning/tracker.md', 'planning/scratchpad.md', 'planning/decisions.md'];
@@ -1305,6 +1312,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   try {
     if (role === 'independent' || role === 'assessment') {
       const packet = { contract: CONTRACT, rules: input.gates.map(id => ({ id, rule: gate(id).rule })), pattern: value.pattern, gates: input.gates, criteria: candidate.criteria, scope: candidate.scope,
+        ...(candidate.scope === 'SLICE' && candidate.sliceDelivery === 'local' ? { sliceDelivery: 'local' } : {}),
         source: candidate.repositories.map(repo => ({ alias: repo.alias, base: repo.base, head: repo.head, target: repo.target, metadata: `metadata/${repo.alias}.json`, entries: [...repo.baseFiles, ...repo.files, ...repo.targetFiles].filter(file => file.entryKind).map(({ path, mode, entryKind }) => ({ path, mode, entryKind })) })),
         history: [], historyIndex: null, mandate, ...(mandate ? { mandateAuthority: state.dials.autonomy.authority } : {}), ...(value.agentDecisions ? { agentDecisions: value.agentDecisions } : {}), coverageClaims: replacements, repair: value.repair, historyGaps: missingHistory, reconsiderClosures: value.reconsiderClosures, claims, changedPaths: changes, consumedReferences: consumed, consumed: await Promise.all(consumed.map(ref => core.store.json(ref))) };
       packet.consumedReferences = [...new Map([...packet.consumedReferences, ...replacements.flatMap(claim => claim.kind === 'check-replacement' ? [claim.verification] : [...claim.supersedes, ...claim.replacements])].map(ref => [ref.hash, ref])).values()];

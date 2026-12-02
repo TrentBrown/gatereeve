@@ -51,7 +51,7 @@ async function fixture(t, { rigor = 'full', integration = 'feature-int', release
   const core = await CurrentCore.at(context);
   const request = (operation, input = {}, operationId) => core.execute({ operation, input, operationId });
   await request('run.start', { runId: 'run-one', implementers: ['implementer-one'],
-    ...(rigor === 'light' ? { rigor: { value: 'light', authority: { ...human, instruction: 'Light for this one.' }, reason: 'Small change' } } : {}), codeHealth: CODE_HEALTH_OPT_OUT }, 'start');
+    ...(rigor === 'light' ? { rigor: { value: 'light', authority: { ...human, instruction: 'Light for this one.' }, reason: 'Small change' } } : {}), codeHealth: CODE_HEALTH_OPT_OUT, sliceDelivery: 'hosted' }, 'start');
   if (rigor === 'light') {
     await request('human.decide', { kind: 'authorize-implementation', subject: (await core.commitments()).subject, authority: { ...human, instruction: 'The brief looks right.' }, reason: 'Confirmed brief', consequences: 'May implement' }, 'authorize');
   } else {
