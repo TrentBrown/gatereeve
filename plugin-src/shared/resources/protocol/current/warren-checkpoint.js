@@ -212,6 +212,50 @@ export async function restoreWorkflowCheckpoint(checkpoint,directory,{storeId,st
   }
 }
 
+// Derive the analytical projection from actual retained events, never from
+// workload-supplied telemetry. Each newly retained event is atomically
+// associated with the one active writer in the lifecycle ledger.
+async function checkpointCorrelations(verified,prior,writer){
+  const store=new CurrentStore(verified.directory,verified.directory);
+  const events=await store.events(verified.runId), start=prior?.histories?.[verified.runId]?.length??0;
+  for(const id of Object.keys(verified.histories)){
+    if(id!==verified.runId)requireThat(equal(verified.histories[id],prior?.histories?.[id]),'Active writer changed another retained workflow history');
+  }
+  const jobs=new Map(),rows=[];let candidateSha=null;
+  const head=async reference=>{
+    const candidate=await store.json(reference);
+    requireThat(candidate.repositories?.length===1&&/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(candidate.repositories[0].head),
+      'Retained Warren candidate must bind one exact repository SHA');
+    return candidate.repositories[0].head;
+  };
+  for(const event of events){
+    const p=event.payload;let jobId=p.jobId??null,attemptId=null,gateOutcome=null;
+    if(event.type==='CANDIDATE')candidateSha=await head(p);
+    if(event.type==='JOB_STARTED'){
+      const input=await store.json(p.input);
+      jobs.set(jobId,{attemptId:p.input.hash,candidateSha:await head(input.candidate)});
+    }
+    if(event.type==='WARREN_REVIEW_INTENT'&&p.kind==='planning-review'){
+      jobId=p.operationId;attemptId=identity({operation:p.operationId,subject:p.subject,documents:p.documents});
+    }
+    if(event.type==='PLANNING_REVIEWED'){
+      jobId=event.operation.id;
+      const result=await store.json(p.result),receipt=await store.json(result.receipt);
+      attemptId=receipt.attemptId;gateOutcome=p.outcome;
+    }
+    if(event.type==='JOB_FINISHED'){
+      const outcomes=await Promise.all(p.results.map(async ref=>(await store.json(ref)).outcome));
+      gateOutcome=outcomes.includes('FAIL')?'FAIL':outcomes.includes('UNAVAILABLE')?'UNAVAILABLE':outcomes.every(value=>value==='PASS')?'PASS':null;
+    }
+    if(event.sequence<=start)continue;
+    const job=jobs.get(jobId);
+    rows.push({warrenRunId:writer.runId,storeId:verified.storeId,storeKey:verified.storeKey,workflowRunId:verified.runId,
+      eventId:event.hash,jobId,attemptId:attemptId??job?.attemptId??null,candidateSha:job?.candidateSha??candidateSha,
+      gateOutcome,deliveryOutcome:null});
+  }
+  return rows;
+}
+
 // Trusted host endpoint seam: serialize publication through the existing
 // lifecycle ledger after validating and fsyncing an immutable generation.
 // An unreferenced generation left by a crash/CAS loser is not authority.
@@ -243,5 +287,5 @@ export async function retainWarrenCheckpoint({ledger,root,workflowId,operationId
   // A crash here leaves an unreferenced immutable generation, without
   // advancing authority. The ledger's expected generation CAS is durable.
   return writer===null?ledger.seedCheckpoint(workflowId,operationId,verified)
-    :ledger.publishCheckpoint(workflowId,operationId,writer,prior,verified);
+    :ledger.publishCheckpoint(workflowId,operationId,writer,prior,verified,await checkpointCorrelations(verified,current,writer));
 }

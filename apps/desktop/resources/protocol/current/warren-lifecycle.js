@@ -200,30 +200,33 @@ export class WarrenLifecycle {
   // versioned analytical association only, never an acceptance operation.
   correlate(workflowId, operationId, observed) {
     return this.change(workflowId,operationId,{kind:'correlate',observed},(state,admission)=>{
-      requireThat(exact(observed,['warrenRunId','storeId','storeKey','workflowRunId','eventId','jobId','attemptId','candidateSha','gateOutcome','deliveryOutcome'])
-        && state.workloads.some(run=>run.runId===observed.warrenRunId)
-        && observed.storeId===admission.preparation.authority.store.storeId
-        && observed.storeKey===admission.preparation.authority.store.storeKey
-        && observed.workflowRunId===admission.preparation.authority.runId
-        && HASH.test(observed.eventId)
-        && (observed.jobId===null||nonempty(observed.jobId))
-        && (observed.attemptId===null||nonempty(observed.attemptId))
-        && (observed.candidateSha===null||SHA.test(observed.candidateSha))
-        && (observed.gateOutcome===null||['PASS','FAIL','UNAVAILABLE'].includes(observed.gateOutcome))
-        && (observed.deliveryOutcome===null||['pending','succeeded','failed','unavailable'].includes(observed.deliveryOutcome)),
-      'Correlation must identify an observed workload and the same authoritative store/workflow event');
-      const row={schemaVersion:1,kind:'gatereeve-warren-correlation',workflowId,instanceId:admission.warren.instanceId,
-        projectId:admission.warren.projectId,...observed};
-      const prior=this.db.prepare('SELECT body FROM correlation WHERE workflow=? AND event_id=?').get(workflowId,observed.eventId);
-      if(prior) requireThat(prior.body===canonical(row),'Correlation event identity already binds different facts');
-      else this.db.prepare('INSERT INTO correlation VALUES (?,?,?)').run(workflowId,observed.eventId,canonical(row));
+      this.insertCorrelation(workflowId,state,admission,observed);
     });
+  }
+  insertCorrelation(workflowId,state,admission,observed) {
+    requireThat(exact(observed,['warrenRunId','storeId','storeKey','workflowRunId','eventId','jobId','attemptId','candidateSha','gateOutcome','deliveryOutcome'])
+      && state.workloads.some(run=>run.runId===observed.warrenRunId)
+      && observed.storeId===admission.preparation.authority.store.storeId
+      && observed.storeKey===admission.preparation.authority.store.storeKey
+      && observed.workflowRunId===admission.preparation.authority.runId
+      && HASH.test(observed.eventId)
+      && (observed.jobId===null||nonempty(observed.jobId))
+      && (observed.attemptId===null||nonempty(observed.attemptId))
+      && (observed.candidateSha===null||SHA.test(observed.candidateSha))
+      && (observed.gateOutcome===null||['PASS','FAIL','UNAVAILABLE'].includes(observed.gateOutcome))
+      && (observed.deliveryOutcome===null||['pending','succeeded','failed','unavailable'].includes(observed.deliveryOutcome)),
+    'Correlation must identify an observed workload and the same authoritative store/workflow event');
+    const row={schemaVersion:1,kind:'gatereeve-warren-correlation',workflowId,instanceId:admission.warren.instanceId,
+      projectId:admission.warren.projectId,...observed};
+    const prior=this.db.prepare('SELECT body FROM correlation WHERE workflow=? AND event_id=?').get(workflowId,observed.eventId);
+    if(prior) requireThat(prior.body===canonical(row),'Correlation event identity already binds different facts');
+    else this.db.prepare('INSERT INTO correlation VALUES (?,?,?)').run(workflowId,observed.eventId,canonical(row));
   }
   // The host checkpoint receiver validates the actual materialized SQLite
   // generation before calling this compare-and-publish operation. No agent
   // supplied result or telemetry can publish a generation directly.
-  publishCheckpoint(workflowId,operationId,writer,prior,verified) {
-    return this.change(workflowId,operationId,{kind:'publish-checkpoint',writer,prior,verified},(state,admission)=>{
+  publishCheckpoint(workflowId,operationId,writer,prior,verified,correlations=[]) {
+    return this.change(workflowId,operationId,{kind:'publish-checkpoint',writer,prior,verified,correlations},(state,admission)=>{
       requireThat(!state.cancelled&&state.active===writer.runId&&state.workloads.at(-1)?.requestId===writer.requestId,
         'Checkpoint writer is not the active authorized workload');
       requireThat((state.checkpoint?.checkpointId??null)===prior,'Checkpoint generation changed concurrently');
@@ -232,6 +235,11 @@ export class WarrenLifecycle {
       for(const [id,history] of Object.entries(priorHistory))requireThat(
         verified.histories[id]?.length>=history.length&&history.every((hash,i)=>verified.histories[id][i]===hash),
         'Checkpoint rewrites retained workflow history');
+      const run=admission.preparation.authority.runId, start=priorHistory[run]?.length??0;
+      const suffix=verified.histories[run].slice(start);
+      requireThat(correlations.length===suffix.length&&correlations.every((row,i)=>row.eventId===suffix[i]&&row.warrenRunId===writer.runId),
+        'Host correlation does not cover the exact newly retained workflow events');
+      for(const row of correlations)this.insertCorrelation(workflowId,state,admission,row);
       state.checkpoint={...verified,writer:structuredClone(writer)};
     });
   }

@@ -95,6 +95,16 @@ test('retained boundary and planning intents rebuild exactly on the host; native
   assert.equal(gateResult.outcome,'PASS',gateResult.summary);
   assert.equal(calls.length,1);
   const intent=(await current().events('run-one')).find(row=>row.type==='WARREN_REVIEW_INTENT');
+  const projected=ledger.status(workflowId).correlation;
+  const correlated=projected.find(row=>row.eventId===intent.hash);
+  assert.equal(correlated.attemptId,intent.payload.prepared.hash);
+  assert.equal(correlated.jobId,intent.payload.jobId);
+  assert.equal(correlated.candidateSha,f.base);
+  assert.equal(correlated.gateOutcome,null);
+  const gateProjection=projected.find(row=>row.eventId===assessed.event.hash);
+  assert.equal(gateProjection.gateOutcome,'PASS');
+  assert.equal(gateProjection.deliveryOutcome,null);
+  assert.equal(gateProjection.warrenRunId,'run_fixture');
   const body={schemaVersion:1,eventId:intent.hash,requestDigest:intent.payload.requestDigest};
   const send=(payload,token=review.lease.token)=>fetch(review.lease.endpoint,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(payload)});
   assert.equal((await send(body,'0'.repeat(64))).status,401);
