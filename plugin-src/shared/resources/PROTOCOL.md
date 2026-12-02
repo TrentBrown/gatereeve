@@ -275,14 +275,17 @@ rigor (for example by a tripwire), design and spec reviews also receive the brie
 last authorized while light and must block commitments that go beyond its goal or
 scope; a delegated decision must cite such a review.
 
-**Delivery.** `delegation.apply` accepts and authorizes the merge of a `SLICE`
+**Delivery.** Under recorded local slice delivery, `slice.integrate` qualifies
+the current delegated authority, release protection and every mandatory gate
+before recording an exact `SLICE` checkpoint, without a PR or merge. In hosted
+slice delivery, `delegation.apply` accepts and authorizes the merge of a `SLICE`
 candidate only for a prepared PR into a distinct integration branch, with every
 required gate PASS (no exceptions) and the review summary published.
 `merge.execute` then merges through the protected path after re-observing
 protection. `FEATURE` PRs, release-branch merges and repositories whose
 integration and release branches are the same have no delegated merge; they need
-the per-PR human `authorize-merge`. `delivery.resume` applies delegation for a
-SLICE PR into integration.
+the per-PR human `authorize-merge`. `delivery.resume` records a qualifying local
+checkpoint or applies delegation for a hosted SLICE PR into integration.
 
 **Hand-back.** Autonomy returns to supervised, recorded as `DIAL_SET`, on:
 

@@ -55,7 +55,7 @@ the pinned target only at this handoff. The local explainer and thread summary
 link to the detailed Mutineer report retained in the acceptance packet. The
 GitHub PR description carries the independent review summary and evidence
 identifiers. Offer pruning separately when a maintainer requests it.
-Present the exact candidate and risks for human acceptance unless an applicable recorded
+For hosted delivery, present the exact candidate and risks for human acceptance unless an applicable recorded
 standing acceptance grant already covers this work, or the run is delegated and
 the candidate is a fully passing `SLICE` PR into the integration branch
 (`delegation.apply`; PROTOCOL.md Delegated autonomy). A light run's tripwire hits

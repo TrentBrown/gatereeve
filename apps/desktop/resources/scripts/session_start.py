@@ -148,7 +148,7 @@ def no_run_context(data: dict[str, Any] | None, reason: str | None = None) -> st
     prefix = f"GateReeve: no current run{feature}." if reason is None else f"GateReeve run state unavailable ({reason})."
     parts = [
         prefix,
-        f"A new run starts at the built-in defaults: rigor={DEFAULT_DIALS['rigor']}, autonomy={DEFAULT_DIALS['autonomy']}.",
+        f"A new run starts at the built-in defaults: rigor={DEFAULT_DIALS['rigor']}, autonomy={DEFAULT_DIALS['autonomy']}, sliceDelivery=local (explicit hosted opt-out).",
         ASK_UP_FRONT,
         "For full rigor, load the software-development-workflow skill; for light rigor, "
         f"follow the light-run procedure at {LIGHT_PROCEDURE}.",
@@ -170,12 +170,20 @@ def no_run_context(data: dict[str, Any] | None, reason: str | None = None) -> st
 def run_context(data: dict[str, Any]) -> str:
     dials = _dials(data)
     current = data.get("current") if isinstance(data.get("current"), dict) else {}
+    # Historical STARTED records without the selector retain hosted delivery.
+    slice_delivery = "local" if current.get("sliceDelivery") == "local" else "hosted"
     parts = [
         f"GateReeve current run: feature={_text(data.get('featureId'))}; "
-        f"rigor={dials['rigor']}; autonomy={dials['autonomy']}; "
+        f"rigor={dials['rigor']}; autonomy={dials['autonomy']}; sliceDelivery={slice_delivery}; "
         f"phase={_text(current.get('phase'))}; blockers={_blockers(data)}; "
         f"blocked milestones={_blocked_milestones(data)}."
     ]
+    if slice_delivery == "local":
+        parts.append(
+            "For a local SLICE, qualify mandatory proof and record the accepted commit with "
+            "slice.integrate; inspect it via slice.read. No intermediate PR, review.publish, "
+            "merge.prepare or hosted CI applies to that slice. Final FEATURE retains hosted delivery."
+        )
     if dials["rigor"] == "light":
         parts.append(
             f"This is a light run: follow the light-run procedure at {LIGHT_PROCEDURE}. "
@@ -189,10 +197,17 @@ def run_context(data: dict[str, Any]) -> str:
         )
     if dials["autonomy"] == "delegated":
         integration, release = _branches(data)
+        delivery_guidance = (
+            "local SLICE integration uses slice.integrate with every required gate PASS "
+            "and current delegated authority. "
+            if slice_delivery == "local"
+            else f"acceptance and protected merge are delegated only for SLICE PRs into {integration} "
+                 "with every required gate PASS. "
+        )
         parts.append(
             "Autonomy is delegated: planning decisions may be recorded as delegated only after an "
-            "independent evaluator PASS on the artifact; acceptance and protected merge are "
-            f"delegated only for SLICE PRs into {integration} with every required gate PASS. "
+            "independent evaluator PASS on the artifact; "
+            f"{delivery_guidance}"
             f"Merges into {release} still need a per-PR human instruction. Hand back to "
             f"supervised and stop for the human on {HAND_BACK_TRIGGERS}."
         )

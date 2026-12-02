@@ -148,6 +148,33 @@ class SessionStartStateTests(unittest.TestCase):
                     self.assertIn(LIGHT_PROCEDURE, context)
                     self.assertNotIn(FULL_WORKFLOW_SKILL, context)
 
+    def test_slice_delivery_guidance_uses_retained_policy_in_both_rigors(self) -> None:
+        for rigor in ("full", "light"):
+            for autonomy in ("supervised", "delegated", "mandated", "goal"):
+                with self.subTest(rigor=rigor, autonomy=autonomy):
+                    data = governed(rigor, autonomy)
+                    data["current"]["sliceDelivery"] = "local"
+                    local = render_context(data)
+                    self.assertIn("sliceDelivery=local", local)
+                    self.assertIn("slice.integrate", local)
+                    self.assertIn("No intermediate PR", local)
+                    self.assertIn("Final FEATURE retains hosted delivery", local)
+                    self.assertNotIn("delegated only for SLICE PRs", local)
+                    if autonomy == "delegated":
+                        self.assertIn("every required gate PASS and current delegated authority", local)
+                    data["current"]["sliceDelivery"] = "hosted"
+                    hosted = render_context(data)
+                    self.assertIn("sliceDelivery=hosted", hosted)
+                    self.assertNotIn("No intermediate PR", hosted)
+                    if autonomy == "delegated":
+                        self.assertIn("delegated only for SLICE PRs into fixture-integration", hosted)
+        legacy = render_context(governed("light", "delegated"))
+        self.assertIn("sliceDelivery=hosted", legacy)
+        self.assertIn("delegated only for SLICE PRs", legacy)
+
+    def test_new_run_guidance_defaults_to_local(self) -> None:
+        self.assertIn("sliceDelivery=local (explicit hosted opt-out)", render_context(NO_RUN))
+
     def test_autonomous_runs_retain_mode_and_mandate_bound_guidance(self) -> None:
         for rigor in ("full", "light"):
             with self.subTest(rigor=rigor):
@@ -280,7 +307,8 @@ class SessionStartHookTests(unittest.TestCase):
             self.assertTrue(json.loads(initialized.stdout)["ok"])
             context = discover_status_context(root)
             self.assertIn("GateReeve current run:", context)
-            self.assertIn("rigor=full; autonomy=supervised; phase=DESIGNING", context)
+            self.assertIn("rigor=full; autonomy=supervised; sliceDelivery=local; phase=DESIGNING", context)
+            self.assertIn("slice.integrate", context)
             self.assertIn(FULL_WORKFLOW_SKILL, context)
             # No GitHub remote: nothing was written, and the run is told what delivery needs.
             self.assertFalse((repository / ".agentic-workflow.json").exists())

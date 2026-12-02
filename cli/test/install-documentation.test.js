@@ -143,3 +143,21 @@ test('connects installation, operational guidance, and visual orientation', asyn
   assert.match(userGuide, /gatereeve slice integrate/);
   assert.match(userGuide, /--slice-delivery hosted/);
 });
+
+
+test('operational guidance separates local slice authority from hosted PR actions in both rigors', async () => {
+  const resource = path => readFile(resolve(repositoryRoot, 'plugin-src/shared/resources', path), 'utf8');
+  const [light, boundary, review, workflow, workspace, protocol] = await Promise.all([
+    resource('commands/light-run.md'), resource('commands/pr-boundary.md'), resource('commands/pr-review.md'),
+    resource('policy/WORKFLOW.md'), resource('policy/WORKSPACE-CONTEXT.md'), resource('PROTOCOL.md'),
+  ]);
+  assert.match(light, /New runs default to `sliceDelivery: local`/u);
+  assert.match(light, /For a `SLICE` under recorded `sliceDelivery: local`[\s\S]*?`slice.integrate`[\s\S]*?No intermediate PR, hosted CI, `review.publish` or[\s\S]*?`merge.prepare` applies/u);
+  assert.match(light, /For a hosted SLICE or final FEATURE, run `review.publish`/u);
+  assert.match(light, /## 6\. Merge \(hosted delivery only\)/u);
+  assert.match(boundary, /hosted-only publication and merge steps[\s\S]*?do not apply/u);
+  assert.match(review, /For a local SLICE, retain both[\s\S]*?`slice.integrate`/u);
+  assert.match(workflow, /Under local slice delivery, `slice.integrate`[\s\S]*?Under hosted[\s\S]*?`delegation.apply`/u);
+  assert.match(workspace, /For local slice delivery, keep the feature\/integration branch[\s\S]*?For hosted slice delivery/u);
+  assert.match(protocol, /Under recorded local slice delivery, `slice.integrate`[\s\S]*?In hosted[\s\S]*?`delegation.apply`/u);
+});

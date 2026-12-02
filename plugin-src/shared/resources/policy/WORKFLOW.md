@@ -170,10 +170,12 @@ protected on GitHub. While delegated, `approve-design` and
 `authorize-implementation` may be recorded under the `delegated-evaluator`
 authority after an independent `planning.review` PASS of the design, the spec
 (after `spec.validate`) or, in a light run, the brief. Such decisions are never
-reported as human-confirmed. `delegation.apply` accepts and authorizes a `SLICE` PR
-into a distinct integration branch when every required gate PASSes and the review
-summary is published; the final `FEATURE` PR into the release branch always needs
-the human. Hand back to supervised and stop for the human on a scope-changing
+reported as human-confirmed. Under local slice delivery, `slice.integrate`
+records a qualifying `SLICE` checkpoint with current delegated authority and
+every required gate PASS; no intermediate PR or hosted CI applies. Under hosted
+slice delivery, `delegation.apply` accepts and authorizes a `SLICE` PR into a
+distinct integration branch with every required gate PASS and published review
+summary. The final `FEATURE` PR into the release branch always needs the human. Hand back to supervised and stop for the human on a scope-changing
 amendment, uncertainty (an agent hand-back is always allowed), an external merge
 blocker or lost release-branch protection; GateReeve records the automatic ones.
 

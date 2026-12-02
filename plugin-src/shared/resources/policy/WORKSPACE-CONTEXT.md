@@ -155,7 +155,9 @@ feature identity and home stay the same.
 
 ## Sequential delivery branches
 
-The first delivery branch may use the exact feature ID. Later PRs use a fresh
+For local slice delivery, keep the feature/integration branch and use the last
+accepted checkpoint as the next base. For hosted slice delivery, the first
+delivery branch may use the exact feature ID. Later PRs use a fresh
 branch containing the stable feature ID, an ordinal, and a slice description:
 
 ```bash
@@ -165,7 +167,7 @@ python3 "<plugin-root>/resources/scripts/workflow_context.py" delivery-branch \
   --description application-shell
 ```
 
-This prints `tb-1234-my-important-feature-02-application-shell`. Begin every
+This prints `tb-1234-my-important-feature-02-application-shell`. In hosted mode, begin every
 later slice from the updated integration branch after the preceding PR merges.
 After the last slice, the final PR runs from the integration branch into the
 release branch.

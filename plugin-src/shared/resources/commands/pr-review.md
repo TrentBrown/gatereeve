@@ -52,5 +52,7 @@ return persistent disputes to the human with evidence. Under explicit autonomous
 authority only, use `review.adjudicate` for eligible in-mandate judgment calls,
 residual risk and diminishing-returns stopping. Preserve FAIL and dissent.
 Mandatory failures, missing perspectives and mandate violations still block.
-Publish both perspectives and any adjudication with `review.publish` before
-presenting the PR. Supplemental code/spec/Judge reviews remain optional.
+For hosted delivery, publish both perspectives and any adjudication with
+`review.publish` before presenting the PR. For a local SLICE, retain both
+perspectives and any adjudication in the workflow store for `slice.integrate`;
+do not publish an intermediate PR. Supplemental code/spec/Judge reviews remain optional.
