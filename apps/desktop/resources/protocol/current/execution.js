@@ -183,7 +183,11 @@ export function reviewSchema(gates, criteria, ledgers = {}) {
   const output = structuredClone(schema);
   output.properties.verdicts.items = { anyOf: gates.map(id => {
     const verdict = structuredClone(schema.properties.verdicts.items);
-    verdict.required = Object.keys(verdict.properties).filter(key => key !== 'dimensions' || id === 'review');
+    // Codex structured output requires every declared object property to be
+    // required. Non-consolidated gates may return dimensions: [] (the
+    // canonical verdict still makes that field optional for retained legacy
+    // results); consolidated review still requires all five conclusions.
+    verdict.required = Object.keys(verdict.properties);
     verdict.properties.gate.enum = [id];
     verdict.properties.findings.items.properties.criterion.enum = [...criteria, `gate:${id}`];
     verdict.properties.criteria.items.properties.id.enum = [...criteria];

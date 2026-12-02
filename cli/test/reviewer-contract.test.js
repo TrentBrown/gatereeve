@@ -229,7 +229,7 @@ test('an unrelated low finding never makes an independent failure adjudicable', 
 
 test('a disposition cannot carry or change a severity', () => {
   const schemaFor = gate => reviewSchema([gate], ['R1']).properties.verdicts.items.anyOf[0];
-  const verdict = { ...gateVerdict('code', candidate, [finding('F1')]), mandateAssessment: null, coverageDecisions: [] };
+  const verdict = { ...gateVerdict('code', candidate, [finding('F1')]), mandateAssessment: null, coverageDecisions: [], dimensions: [] };
   assert.doesNotThrow(() => validateJsonSchema(schemaFor('code'), verdict, { label: 'code' }));
   for (const extra of [{ severity: 'low' }, { severity: 'high' }]) {
     assert.throws(() => validateJsonSchema(schemaFor('code'), { ...verdict, dispositions: [{ ...disposition('F1', 'present'), ...extra }] }, { label: 'code' }));
@@ -321,4 +321,22 @@ test('a claimed blocking finding marked present on PASS is recorded as FAIL', ()
   const result = validateVerdict(verdict, ['code'], candidate, null, history, claims, reconsider);
   assert.equal(result.outcome, 'FAIL');
   assert.equal(result.normalized[0].rule, 'pass-with-blocking-finding');
+});
+
+test('provider-facing verdict schema declares every object property required for strict structured output', () => {
+  const check = shape => {
+    if(shape?.type==='object'){
+      assert.deepEqual([...shape.required].sort(),Object.keys(shape.properties).sort());
+      Object.values(shape.properties).forEach(check);
+    }
+    if(shape?.items)check(shape.items);
+    if(shape?.anyOf)shape.anyOf.forEach(check);
+  };
+  for(const gate of ['code','spec','judge','review','verification','pattern']){
+    check(reviewSchema([gate],['R1']));
+  }
+  // Review retains the dimensions obligation; optional assessment gates may
+  // return [] and historical verdict validation remains backward compatible.
+  const variant=reviewSchema(['code'],['R1']).properties.verdicts.items.anyOf[0];
+  assert.ok(variant.required.includes('dimensions'));
 });

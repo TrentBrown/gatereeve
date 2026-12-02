@@ -337,3 +337,20 @@ The protected pilot main remains `68a79295ca1e874e93880e79db8ee82c0422d0fa`.
   common directory. Actual Warren succeeded and withheld delivery; no PR.
   Pilot-only transports stopped, lease files removed, original project mount
   configuration restored. A changed source-binding approach is required.
+
+- `run_66p0wmzj896q`: changed approach, product
+  `observeWarrenLocalRepository` resolved the operator-observed active
+  private sandbox and common Git directory. Package from `1cee5569`.
+  Exact source binding and 16 retained checkpoint events passed; independent
+  Claude Code actual receipt completed with fresh custom-agent context,
+  read-only repository, denied network, isolated scratch and self-validation;
+  its code assessment and host canonical verdict both PASS. Actual Codex
+  launched but returned a structured-output HTTP 400
+  `invalid_json_schema`: the supplemental gate schema declared optional
+  `dimensions` without naming it in `required`. Retained result UNAVAILABLE,
+  not an authentication failure or an independent PASS. Warren succeeded
+  and withheld delivery without authorization; no PR. Both scoped leases
+  revoked and prior pilot mount restored. Changed approach: require every
+  declared field in the provider-facing schema, allow an empty dimensions
+  list for supplemental gates; do not weaken the five required conclusions
+  for consolidated review or alter canonical retained verdict validation.
