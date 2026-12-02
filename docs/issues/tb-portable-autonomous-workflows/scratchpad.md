@@ -291,3 +291,19 @@ Harvester or a license to infer authority from telemetry.
   deployment onto the shared Playpen service without separate permission.
   Do not dispatch substantive controlled feature workloads until the delivery
   guarantee exists. No Warren code/config change was made.
+
+## B11 — Ratified generic Warren prerequisite, separate repository
+
+- **Answered by:** Trent, 2026-12-02.
+- **Decision:** Proceed with the two narrow Warren-side prerequisites as
+  reusable capabilities, not GateReeve-specific changes: opt-in governed Git
+  delivery with explicit exact-candidate authorization; separation of runtime
+  credential/configuration material from application source. Keep ordinary
+  Warren behavior compatible.
+- **Authority boundary:** Separate Warren branch/worktree; no shared Playpen
+  deployment or configuration modification, no credential exposure, no
+  autonomous merge. GateReeve remains the owner of Stage B workflow
+  qualification and controlled pilot. A separate T3 laptop thread was
+  established using Claude Opus 5.5, high effort, to implement and qualify the
+  Warren contract and report the exact interface and evidence. The integration
+  thread will reconcile that contract before a real substantive workload.
