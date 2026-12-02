@@ -1,0 +1,39 @@
+import './helpers/private-scratch.js';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { join } from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { currentFixture } from './helpers/current-fixture.js';
+import { git, checkRelocatedSource, checkSource } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
+
+const human={kind:'human-confirmed',instruction:'Fixture design/spec approved',context:'Test only'};
+test('host verifies actual same-common-directory source closure without changing the original candidate path identity',async t=>{
+  const f=await currentFixture(t);
+  await git(f.repo,['remote','add','origin','https://github.com/example/project.git']);
+  const head=(await git(f.repo,['rev-parse','HEAD'])).trim();
+  const configPath=join(f.root,'.agentic-workflow.json');
+  const config=JSON.parse(await readFile(configPath,'utf8'));
+  config.repositories.app.featureBaseSha=head;
+  await writeFile(configPath,JSON.stringify(config));
+  await writeFile(join(f.home,'tracker.md'),'# Tracker\n');
+  const call=async(operation,input,id)=>{
+    const result=await f.request(operation,input,id);assert.equal(result.ok,true,result.error?.message);return result.data;
+  };
+  await call('run.start',{implementers:['fixture']},'start');
+  await f.reopen();
+  const {hash}=await f.core.store.capture('design.md');
+  await call('human.decide',{kind:'approve-design',subject:hash,authority:human,reason:'Fixture design',consequences:'Specifying'},'design');
+  await call('spec.validate',{},'validate');
+  const commitment=await f.core.commitments();
+  await call('human.decide',{kind:'authorize-implementation',subject:commitment.subject,authority:human,reason:'Fixture scope',consequences:'Implement'},'authority');
+  await call('candidate.prepare',{repositories:[{alias:'app',base:head,head,target:head}],scope:'FEATURE',criteria:['R1']},'candidate');
+  const {state}=await f.core.state(),candidate=await f.core.store.json(state.candidate);
+  const host=join(f.root,'host-view');
+  await git(f.repo,['worktree','add','--detach',host,head]);
+  const relocated={alias:'app',path:host,remote:'origin'};
+  await checkRelocatedSource(candidate,relocated,{repositoryKey:'github.com/example/project',featureId:'feature'});
+  await assert.rejects(checkSource(f.core.store,{...f.context,repositories:[relocated]},candidate),/Pinned repository|policy changed/);
+  await assert.rejects(checkRelocatedSource(candidate,relocated,{repositoryKey:'github.com/other/project',featureId:'feature'}),/admitted identity/);
+  const altered=structuredClone(candidate);altered.repositories[0].files=[];
+  await assert.rejects(checkRelocatedSource(altered,relocated,{repositoryKey:'github.com/example/project',featureId:'feature'}),/source closure differs/);
+});

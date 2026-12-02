@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:bae563650c04e77dbb5ca7512bbe0756d868c965a3b17b25bde309eb266115a6",
+  "protocolHash": "sha256:4f9b9f9356bd7dbc455f75258c4e6f6072c8c48fd8513757cb4cf68261cdc681",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -107,8 +107,8 @@
     },
     {
       "path": "current/evidence.js",
-      "size": 19087,
-      "sha256": "e9e2f7bb780e753b8c63eceed9d0350aab4952f6087ded515bccbd144650b799"
+      "size": 21869,
+      "sha256": "60c0823c5e2a95be0eefe5f84c9e56c0c6010e51427156b46df49125957d2e87"
     },
     {
       "path": "current/execution.js",
@@ -264,6 +264,21 @@
       "path": "current/verdict-check-server.js",
       "size": 5922,
       "sha256": "ec14e99460d557f136839cb1c4b63ad77e2738406f38fc763da046c66fa6956a"
+    },
+    {
+      "path": "current/warren-api.js",
+      "size": 6000,
+      "sha256": "1eb3a1d1791c2d8f9fc6f21701557d66c01551a10f9ee4ff459edcb9157898be"
+    },
+    {
+      "path": "current/warren-checkpoint.js",
+      "size": 15867,
+      "sha256": "f018522a8673bba34ac737dd157ef8167dd5f1c48b29dd62a7a91975ee2b4a02"
+    },
+    {
+      "path": "current/warren-lifecycle.js",
+      "size": 16983,
+      "sha256": "37b59f048417b9b66d3113b94cb4be5b01410ce6943f0cfe2480af824e016321"
     },
     {
       "path": "current/workflow-database.js",

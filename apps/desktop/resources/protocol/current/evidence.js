@@ -2,12 +2,13 @@ import { afterMergeCriteria } from './review-packet.js';
 import { planningFacts } from './planning.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { relative, sep, isAbsolute, join, dirname } from 'node:path';
+import { relative, sep, isAbsolute, join, dirname, resolve } from 'node:path';
 import { realpath, lstat } from 'node:fs/promises';
 import { CONTRACT, identity, requireThat, text } from './contracts.js';
 import { readSafe } from './store.js';
 import { CLASSIFIER, CLASSIFICATION_LIMIT, sourceGit, treeEntries, withObjects, smallBlob } from './git-source.js';
 import { checkPins } from './source-retention.js';
+import { normalizeRemote } from '../../storage/run-stores.js';
 
 const exec = promisify(execFile);
 export async function git(root, args, options = {}) {
@@ -125,6 +126,38 @@ export async function checkSource(store, context, candidate) {
       const actual = checked.get(key);
       requireThat(identity(actual.files) === identity(files) && identity(actual.classifications) === identity(classifications), 'Pinned source manifest or classification changed');
     }
+  }
+}
+
+// D20: The host evaluator reads the same retained Git common directory but
+// its checkout pathname is not the workload's /workspace. Do not reinterpret
+// the original candidate path identity or weaken the ordinary checkSource
+// contract. This restricted, one-repository check is used only by the trusted
+// host transport after binding the admitted normalized repository.
+export async function checkRelocatedSource(candidate, repository, { repositoryKey, featureId } = {}) {
+  requireThat(candidate.contract === CONTRACT && candidate.sourceStorage === 'git-manifest'
+    && candidate.featureId === featureId && candidate.repositories.length === 1,
+  'Relocated source requires the admitted single-repository candidate');
+  const [repo] = candidate.repositories;
+  requireThat(repo.alias === repository.alias, 'Relocated source alias changed');
+  const root = await assertRepositoryRoot(repository);
+  const remote = (await git(root, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`])).trim();
+  requireThat(normalizeRemote(remote,root) === repositoryKey, 'Relocated repository does not match admitted identity');
+  const common = await realpath(resolve(root,(await sourceGit(repository,['rev-parse','--git-common-dir'])).trim()));
+  requireThat((await sourceGit(repository,['rev-parse','--show-object-format'])).trim() === repo.objectFormat,'Relocated object format changed');
+  const preparation = candidate.sourceRetention;
+  requireThat(/^[0-9a-f]{64}$/u.test(preparation?.owner) && /^[0-9a-f]{64}$/u.test(preparation?.id)
+    && /^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(featureId) && Array.isArray(preparation.pins),'Missing retained source pins');
+  const local = { home: resolve(root,'docs','issues',featureId) };
+  for (const [endpoint, files] of [['base',repo.baseFiles],['head',repo.files],['target',repo.targetFiles]]) {
+    const pin = preparation.pins.find(item=>item.alias===repo.alias&&item.endpoint===endpoint&&item.commit===repo[endpoint]);
+    requireThat(pin && pin.common === common && pin.path === repo.identity.path && pin.format === repo.objectFormat
+      && pin.ref === `refs/gatereeve/${preparation.owner}/${preparation.id}/${identity(repo.alias).slice(7)}/${endpoint}`,
+    'Relocated source pin is not owned by the admitted candidate');
+    requireThat((await sourceGit(repository,['rev-parse','--verify',pin.ref])).trim()===pin.commit,'Relocated retained source reference changed');
+    const observed = await manifest(local,repository,pin.commit,repo.objectFormat);
+    requireThat(identity(observed.files)===identity(files)
+      && identity(observed.classifications)===identity(repo.classifications[endpoint]), 'Relocated pinned source closure differs');
   }
 }
 export async function requirements(store, names = ['design.md', 'spec.md'], { capture = true } = {}) {

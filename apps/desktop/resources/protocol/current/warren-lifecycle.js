@@ -1,0 +1,243 @@
+// The host lifecycle ledger is not GateReeve's workflow journal. It retains
+// admission, dispatch intent, workload association and cancellation facts;
+// acceptance remains solely in the authoritative CurrentStore.
+import { DatabaseSync } from 'node:sqlite';
+import { lstatSync, mkdirSync, openSync, closeSync, realpathSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { identity, canonical, requireThat, authority, identifier } from './contracts.js';
+import { storeKeyFor } from '../../storage/run-stores.js';
+
+const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
+const HASH = /^sha256:[0-9a-f]{64}$/u;
+const nonempty = value => typeof value === 'string' && value.length > 0;
+const integer = value => Number.isSafeInteger(value) && value >= 0;
+const terminal = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
+const exact = (value, keys) => value && typeof value === 'object' && !Array.isArray(value)
+  && Object.keys(value).sort().join(',') === [...keys].sort().join(',');
+
+// Shape validation is deliberately separate from actual admission evidence:
+// the operator-side admission adapter must observe protection, package and
+// provider qualification, preparation approvals and source on the host.
+export function workflowAdmission(input) {
+  requireThat(exact(input, ['preparation', 'warren', 'package', 'mandate', 'authority', 'continuationAllowance']),
+    'Admission requires exact preparation, Warren identity, package, mandate, human authority and continuation allowance');
+  const { preparation: p, warren, package: pinned, mandate } = input;
+  requireThat(p?.schemaVersion === 1 && p.kind === 'gatereeve-issue-preparation' && HASH.test(p.preparationId)
+    && identity(Object.fromEntries(Object.entries(p).filter(([key]) => key !== 'preparationId'))) === p.preparationId,
+  'Prepared issue identity does not match its contents');
+  requireThat(nonempty(p.featureId) && nonempty(p.repository) && p.issue?.stable?.tracker === 'github'
+    && nonempty(p.issue.stable.repositoryId) && nonempty(p.issue.stable.issueId)
+    && HASH.test(p.issue.snapshotId) && identity(p.issue.snapshot) === p.issue.snapshotId
+    && identity(p.issue.snapshot.stable) === identity(p.issue.stable) && p.issue.snapshot.repository === p.repository,
+  'Admission requires a stable pinned GitHub issue');
+  requireThat(p.source && SHA.test(p.source.head) && SHA.test(p.source.base)
+    && nonempty(p.source.target) && p.source.branch === p.featureId && p.source.branch !== p.source.target
+    && !/^development(?:-|$)/u.test(p.source.branch), 'Admission requires a pinned topic and distinct target');
+  requireThat(p.authority?.store?.storeId && /^[0-9a-f]{64}$/u.test(p.authority.store.storeKey)
+    && p.authority.store.storeKey === storeKeyFor('github.com/'+p.repository,p.featureId)
+    && nonempty(p.authority.runId) && HASH.test(p.authority.approvals?.design)
+    && HASH.test(p.authority.approvals?.spec) && HASH.test(p.authority.approvals?.validation?.hash)
+    && ['design.md','spec.md','issue-preparation.json'].every(name => HASH.test(p.artifacts?.[name]?.hash)),
+  'Admission must name the retained preparation authority and committed artifacts');
+  requireThat(exact(warren, ['instanceId', 'projectId']) && nonempty(warren.instanceId)
+    && nonempty(warren.projectId), 'Warren identity must be configured and stable');
+  requireThat(exact(pinned, ['version', 'digest']) && nonempty(pinned.version) && HASH.test(pinned.digest),
+    'Admission requires the exact trusted package digest');
+  requireThat(exact(mandate, ['goal', 'constraints']) && nonempty(mandate.goal)
+    && Array.isArray(mandate.constraints) && mandate.constraints.every(nonempty), 'An explicit fixed mandate is required');
+  authority(input.authority);
+  requireThat(integer(input.continuationAllowance), 'A finite nonnegative continuation-workload allowance is required');
+  const issueKey = identity({ tracker: p.issue.stable.tracker, repositoryId: p.issue.stable.repositoryId, issueId: p.issue.stable.issueId });
+  const workflowId = 'wf-' + issueKey.slice(7, 39);
+  return { schemaVersion: 1, workflowId, issueKey, admissionId: identity(input), ...structuredClone(input) };
+}
+
+function safeRoot(root, readOnly) {
+  const path = resolve(root);
+  if (!readOnly) mkdirSync(path, { recursive: true, mode: 0o700 });
+  const info = lstatSync(path);
+  requireThat(info.isDirectory() && !info.isSymbolicLink() && realpathSync(path) === path && (info.mode & 0o077) === 0,
+    'Warren lifecycle ledger root must be a private real directory');
+  return path;
+}
+function verifyGeneration(admission,verified) {
+  requireThat(verified.storeId===admission.preparation.authority.store.storeId
+    && verified.storeKey===admission.preparation.authority.store.storeKey
+    && verified.runId===admission.preparation.authority.runId&&HASH.test(verified.checkpointId)&&HASH.test(verified.transferId)
+    && nonempty(verified.directory)&&Array.isArray(verified.histories?.[verified.runId])&&verified.histories[verified.runId].length,
+  'Verified generation does not match the admitted store/workflow');
+}
+
+export class WarrenLifecycle {
+  constructor(root, { readOnly = false } = {}) {
+    const path = join(safeRoot(root,readOnly), 'warren-lifecycle.sqlite');
+    if (!readOnly) try { closeSync(openSync(path, 'wx', 0o600)); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+    const info = lstatSync(path);
+    requireThat(info.isFile() && !info.isSymbolicLink() && info.nlink === 1 && (info.mode & 0o077) === 0,
+      'Unsafe Warren lifecycle ledger');
+    this.db = new DatabaseSync(path,{readOnly});
+    if (!readOnly) this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
+      CREATE TABLE IF NOT EXISTS workflows(id TEXT PRIMARY KEY, issue_key TEXT UNIQUE NOT NULL, store_key TEXT UNIQUE NOT NULL, admission TEXT NOT NULL, state TEXT NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS operations(workflow TEXT NOT NULL, operation_id TEXT NOT NULL, input_hash TEXT NOT NULL, body TEXT NOT NULL,
+        PRIMARY KEY(workflow,operation_id)) STRICT;
+      CREATE TABLE IF NOT EXISTS associations(instance TEXT NOT NULL, run_id TEXT NOT NULL, workflow TEXT NOT NULL, request_id TEXT NOT NULL,
+        PRIMARY KEY(instance,run_id), UNIQUE(workflow,request_id)) STRICT;
+      CREATE TABLE IF NOT EXISTS correlation(workflow TEXT NOT NULL, event_id TEXT NOT NULL, body TEXT NOT NULL,
+        PRIMARY KEY(workflow,event_id)) STRICT;`);
+  }
+  close() { this.db.close(); }
+  transaction(fn) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try { const result = fn(); this.db.exec('COMMIT'); return result; }
+    catch (error) { this.db.exec('ROLLBACK'); throw error; }
+  }
+  // Only the host admission coordinator may call this after independently
+  // observing protection, exact preparation, package and provider evidence.
+  // It is deliberately not exposed as a CLI/HTTP operation.
+  registerVerified(input) {
+    const admission = workflowAdmission(input);
+    return this.transaction(() => {
+      const existing = this.db.prepare('SELECT admission,state FROM workflows WHERE issue_key=?').get(admission.issueKey);
+      if (existing) {
+        requireThat(JSON.parse(existing.admission).admissionId === admission.admissionId,
+          'Issue already has a different logical workflow; reconcile or obtain explicit authority, do not redispatch');
+        return JSON.parse(existing.state);
+      }
+      const storeKey=admission.preparation.authority.store.storeKey;
+      requireThat(!this.db.prepare('SELECT id FROM workflows WHERE store_key=?').get(storeKey),
+        'Authoritative feature store already belongs to another logical workflow');
+      const state = { schemaVersion: 1, workflowId: admission.workflowId, admissionId: admission.admissionId, revision: 0,
+        phase: 'admitted', cancelled: false, allowance: admission.continuationAllowance,
+        continuations: 0, workloads: [], pending: null, active: null, blocker: null, checkpoint: null };
+      this.db.prepare('INSERT INTO workflows VALUES (?,?,?,?,?)').run(admission.workflowId, admission.issueKey, storeKey, canonical(admission), canonical(state));
+      return state;
+    });
+  }
+  status(workflowId) {
+    const row = this.db.prepare('SELECT admission,state FROM workflows WHERE id=?').get(workflowId);
+    requireThat(row, 'Unknown logical workflow');
+    return { admission: JSON.parse(row.admission), lifecycle: JSON.parse(row.state),
+      correlation: this.db.prepare('SELECT body FROM correlation WHERE workflow=? ORDER BY rowid').all(workflowId).map(r=>JSON.parse(r.body)) };
+  }
+  change(workflowId, operationId, input, fn) {
+    identifier(operationId, 'lifecycle operation');
+    const inputHash = identity(input);
+    return this.transaction(() => {
+      const prior = this.db.prepare('SELECT input_hash,body FROM operations WHERE workflow=? AND operation_id=?').get(workflowId, operationId);
+      if (prior) {
+        requireThat(prior.input_hash === inputHash, 'Lifecycle operation identity reused for different input');
+        // A replay never returns an obsolete pending dispatch as new work.
+        // The retained operation receipt remains queryable in the ledger.
+        return { state: this.status(workflowId).lifecycle, replayed: true };
+      }
+      const { admission, lifecycle } = this.status(workflowId);
+      fn(lifecycle, admission);
+      lifecycle.revision++;
+      this.db.prepare('UPDATE workflows SET state=? WHERE id=?').run(canonical(lifecycle),workflowId);
+      this.db.prepare('INSERT INTO operations VALUES (?,?,?,?)').run(workflowId,operationId,inputHash,canonical({schemaVersion:1, input, state:lifecycle}));
+      return { state: lifecycle, replayed: false };
+    });
+  }
+  // Record the intent before external POST. An unresolved intention is never
+  // automatically retried under a fresh request ID (Warren dedupe is ephemeral).
+  reserve(workflowId, operationId, continuation = null) {
+    return this.change(workflowId,operationId,{kind:'reserve',continuation},state => {
+      requireThat(!state.cancelled && !state.active && !state.pending,'Workflow is cancelled or already has an active or ambiguous workload');
+      if (state.workloads.length === 0) requireThat(continuation === null && state.phase === 'admitted','Initial workload must be reserved first');
+      else {
+        requireThat(exact(continuation,['failure','progress','remedy','remediable']) && HASH.test(continuation.failure)
+          && HASH.test(continuation.progress) && nonempty(continuation.remedy) && typeof continuation.remediable === 'boolean',
+        'Continuation requires a retained failure and substantive progress pin, remedy, and feasibility');
+        const previous = state.workloads.at(-1).continuation;
+        const blocker = state.continuations >= state.allowance ? 'continuation allowance exhausted'
+          : !continuation.remediable ? 'non-remediable failure'
+          : previous?.failure === continuation.failure && previous?.progress === continuation.progress ? 'repeated failure without retained progress'
+          : null;
+        if (blocker) { state.phase='parked'; state.blocker=blocker; return; }
+        requireThat(state.phase === 'workload-ended','Continuation must follow an observed workload end');
+      }
+      state.pending={requestId:operationId,continuation:structuredClone(continuation)};
+      state.phase='dispatch-pending'; state.blocker=null;
+    });
+  }
+  observe(workflowId, operationId, requestId, observed) {
+    return this.change(workflowId,operationId,{kind:'observe',requestId,observed},(state,admission) => {
+      requireThat(state.pending?.requestId === requestId && exact(observed,['instanceId','projectId','runId'])
+        && observed.instanceId===admission.warren.instanceId && observed.projectId===admission.warren.projectId
+        && nonempty(observed.runId),'Observed Warren run does not match the reserved dispatch');
+      this.db.prepare('INSERT INTO associations VALUES (?,?,?,?)').run(observed.instanceId,observed.runId,workflowId,requestId);
+      const workload={...observed,requestId,continuation:state.pending.continuation,execution:'active'};
+      if(workload.continuation) state.continuations++;
+      state.workloads.push(workload);
+      state.pending=null;state.active=observed.runId;state.phase=state.cancelled?'cancelled':'running';
+    });
+  }
+  ended(workflowId, operationId, runId, execution) {
+    return this.change(workflowId,operationId,{kind:'ended',runId,execution},state => {
+      requireThat(state.active===runId && terminal.has(execution),'Terminal execution observation does not match the active workload');
+      state.workloads.at(-1).execution=execution;state.active=null;
+      state.phase=state.cancelled?'cancelled':'workload-ended';
+    });
+  }
+  cancel(workflowId, operationId, human) {
+    authority(human);
+    return this.change(workflowId,operationId,{kind:'cancel',human},state => {
+      state.cancelled=true;state.phase='cancelled';state.blocker='human cancellation';
+      // Keep pending/active identity so the host can reconcile and cancel it.
+    });
+  }
+  resume(workflowId, operationId, human) {
+    authority(human);
+    return this.change(workflowId,operationId,{kind:'resume',human},state => {
+      requireThat(state.cancelled && !state.active && !state.pending,'Reconcile outstanding cancelled work before resume');
+      state.cancelled=false;state.phase=state.workloads.length?'workload-ended':'admitted';state.blocker=null;
+    });
+  }
+  // The caller observes a retained GateReeve journal event; this is a
+  // versioned analytical association only, never an acceptance operation.
+  correlate(workflowId, operationId, observed) {
+    return this.change(workflowId,operationId,{kind:'correlate',observed},(state,admission)=>{
+      requireThat(exact(observed,['warrenRunId','storeId','storeKey','workflowRunId','eventId','jobId','attemptId','candidateSha','gateOutcome','deliveryOutcome'])
+        && state.workloads.some(run=>run.runId===observed.warrenRunId)
+        && observed.storeId===admission.preparation.authority.store.storeId
+        && observed.storeKey===admission.preparation.authority.store.storeKey
+        && observed.workflowRunId===admission.preparation.authority.runId
+        && HASH.test(observed.eventId)
+        && (observed.jobId===null||nonempty(observed.jobId))
+        && (observed.attemptId===null||nonempty(observed.attemptId))
+        && (observed.candidateSha===null||SHA.test(observed.candidateSha))
+        && (observed.gateOutcome===null||['PASS','FAIL','UNAVAILABLE'].includes(observed.gateOutcome))
+        && (observed.deliveryOutcome===null||['pending','succeeded','failed','unavailable'].includes(observed.deliveryOutcome)),
+      'Correlation must identify an observed workload and the same authoritative store/workflow event');
+      const row={schemaVersion:1,kind:'gatereeve-warren-correlation',workflowId,instanceId:admission.warren.instanceId,
+        projectId:admission.warren.projectId,...observed};
+      const prior=this.db.prepare('SELECT body FROM correlation WHERE workflow=? AND event_id=?').get(workflowId,observed.eventId);
+      if(prior) requireThat(prior.body===canonical(row),'Correlation event identity already binds different facts');
+      else this.db.prepare('INSERT INTO correlation VALUES (?,?,?)').run(workflowId,observed.eventId,canonical(row));
+    });
+  }
+  // The host checkpoint receiver validates the actual materialized SQLite
+  // generation before calling this compare-and-publish operation. No agent
+  // supplied result or telemetry can publish a generation directly.
+  publishCheckpoint(workflowId,operationId,writer,prior,verified) {
+    return this.change(workflowId,operationId,{kind:'publish-checkpoint',writer,prior,verified},(state,admission)=>{
+      requireThat(!state.cancelled&&state.active===writer.runId&&state.workloads.at(-1)?.requestId===writer.requestId,
+        'Checkpoint writer is not the active authorized workload');
+      requireThat((state.checkpoint?.checkpointId??null)===prior,'Checkpoint generation changed concurrently');
+      verifyGeneration(admission,verified);
+      const priorHistory=state.checkpoint?.histories??{};
+      for(const [id,history] of Object.entries(priorHistory))requireThat(
+        verified.histories[id]?.length>=history.length&&history.every((hash,i)=>verified.histories[id][i]===hash),
+        'Checkpoint rewrites retained workflow history');
+      state.checkpoint={...verified,writer:structuredClone(writer)};
+    });
+  }
+  seedCheckpoint(workflowId,operationId,verified) {
+    return this.change(workflowId,operationId,{kind:'seed-checkpoint',verified},(state,admission)=>{
+      requireThat(state.phase==='admitted'&&!state.cancelled&&!state.active&&!state.pending&&!state.checkpoint&&!state.workloads.length,
+        'Initial generation must precede workload admission');
+      verifyGeneration(admission,verified);
+      state.checkpoint={...verified,writer:null};
+    });
+  }
+}

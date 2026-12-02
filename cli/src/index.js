@@ -9,6 +9,7 @@ import { cleanupCommands } from './commands/cleanup.js';
 import { worktreeCommands } from './commands/worktree.js';
 import { storeCommands } from './commands/store.js';
 import { githubCommands } from './commands/github.js';
+import { warrenCommands } from './commands/warren.js';
 
 export function createProgram() {
   const program = new Command().enablePositionalOptions();
@@ -27,6 +28,7 @@ export function createProgram() {
   program.addCommand(worktreeCommands());
   program.addCommand(storeCommands());
   program.addCommand(githubCommands());
+  program.addCommand(warrenCommands());
   addTreeCommand(program, { cliName: 'GateReeve CLI' });
 
   return program;

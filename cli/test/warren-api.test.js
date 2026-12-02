@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { warrenHostClient, buildWorkloadRequest, matchingWarrenRuns, reconcileReservedRun } from '../../plugin-src/shared/resources/protocol/current/warren-api.js';
+
+const workflowId='wf-'+ 'a'.repeat(32), requestId='dispatch-1', head='b'.repeat(40);
+const admission={workflowId,admissionId:'admission-id',warren:{instanceId:'fixture',projectId:'prj_fixture'},
+  preparation:{source:{head,target:'main',branch:'tb-feature'}}};
+const lifecycle={pending:{requestId},checkpoint:{checkpointId:'checkpoint'},workloads:[],cancelled:false};
+const build=options=>buildWorkloadRequest({admission,lifecycle,bootstrap:'Fixed host bootstrap',baseCommit:head,branchName:'warren/gatereeve-fixture',...options});
+const observed=body=>({id:'run_fixture',projectId:body.project,prompt:body.prompt,ref:body.ref,baseCommit:body.baseCommit,targetBranch:body.targetBranch});
+
+test('host API sends scoped lifecycle requests, explicit idempotency and refuses insecure endpoints',async()=>{
+  const calls=[];
+  const api=warrenHostClient({baseUrl:'http://127.0.0.1:8090',token:'fixture-only',fetcher:async(url,opts)=>{
+    calls.push({url:String(url),opts});
+    return new Response(JSON.stringify({runs:[]}),{status:200});
+  }});
+  await api.runs('prj_fixture');await api.dispatch(build(),requestId);
+  assert.match(calls[0].url,/\/runs\?project=prj_fixture/);
+  assert.equal(calls[1].opts.headers['idempotency-key'],requestId);
+  assert.equal(calls[1].opts.redirect,'error');
+  assert.doesNotMatch(calls[1].opts.body,/fixture-only/);
+  assert.throws(()=>warrenHostClient({baseUrl:'http://example.com',token:'fixture'}),/trusted HTTPS/);
+  assert.throws(()=>api.run('../other'),/Invalid run/);
+});
+test('dispatch requires retained checkpoint and exact initial source with safe topic target',()=>{
+  const body=build();
+  assert.equal(body.baseCommit,head);
+  assert.equal(body.ref,'main');
+  assert.equal(body.metadata.gatereeve.requestId,requestId);
+  assert.match(body.prompt,/^\[gatereeve-workflow:/);
+  assert.throws(()=>build({baseCommit:'c'.repeat(40)}),/approved preparation/);
+  assert.throws(()=>build({branchName:'development-stage'}),/pinned topic/);
+  assert.throws(()=>build({lifecycle:{...lifecycle,checkpoint:null}}),/retained authoritative/);
+  assert.throws(()=>build({lifecycle:{...lifecycle,cancelled:true}}),/retained authoritative/);
+});
+test('lost response reconciliation requires exactly one matching observed run and never reposts',async()=>{
+  const body=build();
+  const row=observed(body), calls=[];
+  const ledger={status:()=>({admission,lifecycle}),observe:(...args)=>{calls.push(args);return 'recorded'}};
+  const client={runs:async()=>[row],run:async()=>({run:row}),dispatch:()=>assert.fail('must not redispatch')};
+  assert.equal(await reconcileReservedRun(client,ledger,workflowId,body,'observe'), 'recorded');
+  assert.equal(calls[0][3].runId,row.id);
+  assert.equal(matchingWarrenRuns([{...row,baseCommit:'c'.repeat(40)},row],body).length,1);
+  await assert.rejects(reconcileReservedRun({...client,runs:async()=>[]},ledger,workflowId,body,'observe'),/unresolved or ambiguous/);
+  await assert.rejects(reconcileReservedRun({...client,runs:async()=>[row,{...row,id:'run_duplicate'}]},ledger,workflowId,body,'observe'),/unresolved or ambiguous/);
+  await assert.rejects(reconcileReservedRun({...client,run:async()=>({run:{...row,prompt:'changed'}})},ledger,workflowId,body,'observe'),/no longer matches/);
+});

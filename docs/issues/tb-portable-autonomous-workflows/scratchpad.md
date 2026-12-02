@@ -218,3 +218,26 @@ Harvester or a license to infer authority from telemetry.
   events, preserve validated approval provenance in the run store rather than
   interpreting static document headers as authority. Apply to implementation
   and verification; do not independently claim these checks PASS.
+
+## B8 — Separate durable host lifecycle and authoritative workflow state
+
+- **Answered by:** agent within approved Stage B mandate.
+- **Decision:** Host lifecycle SQLite retains workflow admission, immutable
+  dispatch intent, active-writer association, finite allowance, cancellation
+  and versioned correlation; it cannot confer GateReeve acceptance. Transport
+  the existing authoritative SQLite store by coherent backup and verified
+  content-addressed closure into an immutable generation, preserving original
+  origin, event prefix, private runner comparison material and required retained
+  artifacts. Publish by compare-and-swap only for the current authorized writer.
+  Do not reconstruct authority from telemetry. A lost dispatch response must
+  reconcile actual run identity without a second POST.
+- **Evidence:** 20 focused tests passed (lifecycle, API, checkpoint, source,
+  GitHub preparation and package parity); plugin lint and validation passed.
+  A read-only export/restore of the actual local governing run separately
+  verified 175 events, 325 objects and 21 attachments. Host-side relocated
+  source test verifies exact retained Git refs and file closure in a separate
+  same-common-directory worktree without altering ordinary candidate checks.
+- **Boundary:** These are building blocks, not whole-workload qualification.
+  Verify actual Warren mount/path identity, connect scoped host transport to
+  verified admission and governed runtime, and demonstrate reap/restart and
+  exact delivery. Do not infer a rubric pass from local tests.
