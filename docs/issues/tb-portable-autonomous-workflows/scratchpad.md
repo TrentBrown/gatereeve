@@ -369,3 +369,12 @@ upstream read-only capability projection is pending Trent's approval in
 the Warren thread; no deployment or dispatch until the qualified installed
 build actually supplies the evidence. Seven focused admission/API tests
 passed.
+
+### B13 ratification — affirmative capability discovery
+
+**Answered by:** Trent: "Yes, I approve that approach. Please proceed."
+The separate Warren thread has authority to add and qualify the narrow
+read-only capability advertisement on the operator instance surface,
+reflecting the actual boot-resolved runtime. GateReeve's existing fail-closed
+client requirement remains unchanged. This approval does not include
+Warren PR merge, shared Playpen deployment, or substantive pilot dispatch.
