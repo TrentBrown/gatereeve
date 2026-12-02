@@ -11,6 +11,14 @@ const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)
   && Object.keys(value).sort().join(',')===[...keys].sort().join(',');
 const bounded=(value,label)=>{requireThat(typeof value==='string'&&safeId.test(value),`Invalid ${label}`);return value};
 
+// A matching version string or a success response after dispatch is not
+// positive pre-dispatch evidence. Old servers can ignore an unknown field.
+export function requireGovernedDeliveryCapability(instance){
+  requireThat(instance?.capabilities?.governedDelivery===true,
+    'Warren must affirmatively advertise governedDelivery for its active runtime; dispatch refused');
+  return {governedDelivery:true};
+}
+
 export function warrenHostClient({baseUrl,token,fetcher=fetch,timeoutMs=30000}={}) {
   const url=new URL(baseUrl);
   requireThat(!url.username&&!url.password&&!url.search&&!url.hash&&url.pathname==='/'&&
@@ -31,10 +39,14 @@ export function warrenHostClient({baseUrl,token,fetcher=fetch,timeoutMs=30000}={
     project:id=>call('/projects/'+bounded(id,'project')),
     run:id=>call('/runs/'+bounded(id,'run')),
     cancel:id=>call('/runs/'+bounded(id,'run')+'/cancel',{method:'POST',body:{}}),
-    dispatch:(body,key)=>{
+    async dispatch(body,key){
       requireThat(body?.delivery?.mode==='governed'&&exact(body.delivery,['mode'])&&!body.existingBranch,
         'GateReeve requires explicit governed Warren dispatch');
-      return call('/runs',{method:'POST',body,key:bounded(key,'dispatch request')});
+      requireGovernedDeliveryCapability(await call('/instance'));
+      const result=await call('/runs',{method:'POST',body,key:bounded(key,'dispatch request')});
+      requireThat(result.run?.deliveryMode==='governed',
+        'Warren dispatch response did not confirm governed delivery; reconcile the reserved run, never retry automatically');
+      return result;
     },
     async authorizeDelivery(id,authorization){
       const body=governedAuthorization(authorization);

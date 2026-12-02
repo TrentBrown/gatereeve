@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:4978edcd452cccc012921eddab9849ba5af8477ee70d11e1f5fe8b8f24d3e6dd",
+  "protocolHash": "sha256:d8add4d637ba925ef056c67b5f26d2dc4888c76814c4a7ac1d2c1a2cdd40bcae",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -267,13 +267,13 @@
     },
     {
       "path": "current/warren-admission.js",
-      "size": 10270,
-      "sha256": "1bca035d159c0d27ae49e60533da63000cc9ae2d9a151d61213ee2d1bf4d3a24"
+      "size": 10427,
+      "sha256": "859ccd065a0169d18f490825bec0d8c967a62cd361723678939679e0e4d69d44"
     },
     {
       "path": "current/warren-api.js",
-      "size": 9670,
-      "sha256": "fad1e1e3ae24b433bc1e9a53c88a0a8dc1291d612d0009bdf0c96e2261d4b5eb"
+      "size": 10367,
+      "sha256": "db6294b3406a7c4d4492ac44f601a5e3a4aab3055f3bdc4359f86365504513dd"
     },
     {
       "path": "current/warren-bootstrap.js",

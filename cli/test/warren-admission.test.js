@@ -81,7 +81,7 @@ test('host qualifies live approved preparation, target, project, package, native
   execFileSync('tar',['-czf',archive,'-C',root,'package']);
   const bytes=await readFile(archive);
   let projectId='prj_fixture';
-  const client={instance:async()=>({version:'0.19.3'}),project:async()=>({project:{id:projectId,gitUrl:'https://github.com/example/project.git',defaultBranch:'main'}}),
+  const client={instance:async()=>({version:'0.19.3',capabilities:{governedDelivery:true}}),project:async()=>({project:{id:projectId,gitUrl:'https://github.com/example/project.git',defaultBranch:'main'}}),
     dispatch:()=>assert.fail('admission validation must not dispatch')};
   const input={preparation,warren:{instanceId:'fixture-instance',projectId},package:{version:'0.1.0',digest:digest(bytes)},
     mandate:{goal:'Fixture only',constraints:['No merge']},authority:human,continuationAllowance:1};
@@ -94,6 +94,7 @@ test('host qualifies live approved preparation, target, project, package, native
   await assert.rejects(admitPreparedWarrenWorkflow({...input,package:{...input.package,digest:identity('different')}},host),/Pinned GateReeve package/);
   observedIssue={...issue,snapshotId:identity('changed')};await assert.rejects(admitPreparedWarrenWorkflow(input,host),/Issue changed/);observedIssue=issue;
   assert.equal(ledger.db.prepare('SELECT COUNT(*) AS count FROM workflows').get().count,0);
+  await assert.rejects(admitPreparedWarrenWorkflow(input,{...host,client:{...client,instance:async()=>({version:'0.19.3'})}}),/affirmatively advertise/);
   const accepted=await admitPreparedWarrenWorkflow(input,host);
   assert.equal(accepted.state.phase,'admitted');
   assert.equal(accepted.state.verification.preparationId,preparation.preparationId);

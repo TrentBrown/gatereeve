@@ -13,13 +13,14 @@ test('host API sends scoped lifecycle requests, explicit idempotency and refuses
   const calls=[];
   const api=warrenHostClient({baseUrl:'http://127.0.0.1:8090',token:'fixture-only',fetcher:async(url,opts)=>{
     calls.push({url:String(url),opts});
-    return new Response(JSON.stringify({runs:[]}),{status:200});
+    return new Response(JSON.stringify(url.pathname==='/instance'?{version:'0.19.3',capabilities:{governedDelivery:true}}:opts.method==='POST'?{run:{deliveryMode:'governed'}}:{runs:[]}),{status:200});
   }});
   await api.runs('prj_fixture');await api.dispatch(build(),requestId);
   assert.match(calls[0].url,/\/runs\?project=prj_fixture/);
-  assert.equal(calls[1].opts.headers['idempotency-key'],requestId);
-  assert.equal(calls[1].opts.redirect,'error');
-  assert.doesNotMatch(calls[1].opts.body,/fixture-only/);
+  assert.match(calls[1].url,/\/instance$/);
+  assert.equal(calls[2].opts.headers['idempotency-key'],requestId);
+  assert.equal(calls[2].opts.redirect,'error');
+  assert.doesNotMatch(calls[2].opts.body,/fixture-only/);
   assert.throws(()=>warrenHostClient({baseUrl:'http://example.com',token:'fixture'}),/trusted HTTPS/);
   assert.throws(()=>api.run('../other'),/Invalid run/);
 });
@@ -78,4 +79,20 @@ test('authority and terminal delivery are separately observed on exact pins and 
   const withheld={outcome:'withheld',reason:'cancelled',commit:head,branch:requested.branch,tree:null,headAtFinalize:null,headMatchesCommit:false,at:delivered.at};
   assert.equal(observeGovernedDelivery({...run,state:'cancelled',deliveryResult:withheld},requested).outcome,'withheld');
   assert.throws(()=>observeGovernedDelivery({...run,deliveryResult:null},requested),/no qualifying terminal/);
+});
+
+
+test('no substantive dispatch on missing or false capability, even for a matching version',async()=>{
+  for(const instance of [{version:'0.19.3'},{version:'0.19.3',capabilities:{governedDelivery:false}}]){
+    const calls=[];
+    const api=warrenHostClient({baseUrl:'http://127.0.0.1:8090',token:'fixture-only',fetcher:async(url,opts)=>{
+      calls.push({url:String(url),method:opts.method});
+      return new Response(JSON.stringify(instance),{status:200});
+    }});
+    await assert.rejects(api.dispatch(build(),requestId),/affirmatively advertise/);
+    assert.deepEqual(calls.map(call=>call.method),['GET']);
+  }
+  const badResponse=warrenHostClient({baseUrl:'http://127.0.0.1:8090',token:'fixture-only',fetcher:async(url,opts)=>
+    new Response(JSON.stringify(url.pathname==='/instance'?{capabilities:{governedDelivery:true}}:{run:{deliveryMode:'standard'}}),{status:200})});
+  await assert.rejects(badResponse.dispatch(build(),requestId),/reconcile the reserved run/);
 });

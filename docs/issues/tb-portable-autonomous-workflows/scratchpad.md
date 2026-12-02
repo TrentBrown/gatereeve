@@ -355,3 +355,17 @@ Harvester or a license to infer authority from telemetry.
   infer capability from a version string alone or test it by dispatching a
   run. Shared Playpen deployment requires separate human authorization;
   the local upstream report does not confer it or satisfy the real pilot.
+
+### B13 follow-up — fail closed before any governed dispatch
+
+Warren confirmed that both the installed old build and the reviewed branch
+report version 0.19.3; its current read-only route-existence observation is
+not an affirmative runtime capability field. GateReeve now requires a
+positive operator `GET /instance` `capabilities.governedDelivery === true`
+both during admission and immediately before dispatch, and checks the
+created-run mode before continuing. A missing/false field (even the same
+version) refuses the POST; no fallback to a write probe. The proposed
+upstream read-only capability projection is pending Trent's approval in
+the Warren thread; no deployment or dispatch until the qualified installed
+build actually supplies the evidence. Seven focused admission/API tests
+passed.

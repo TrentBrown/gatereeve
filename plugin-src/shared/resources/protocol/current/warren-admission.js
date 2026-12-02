@@ -14,6 +14,7 @@ import { CurrentCore } from './core.js';
 import { requireProtection } from './delegation.js';
 import { githubIssueTracker, githubRepository } from './github-issues.js';
 import { workflowAdmission } from './warren-lifecycle.js';
+import { requireGovernedDeliveryCapability } from './warren-api.js';
 import { exportWorkflowCheckpoint, retainWarrenCheckpoint } from './warren-checkpoint.js';
 import { AGENT_WORKFLOW_PROTOCOL_VERSION, sha256Digest, validateAgentWorkflowStageResult } from '../agent-workflow.js';
 
@@ -105,7 +106,9 @@ export async function qualifyWarrenAdmission(input,{context,client,tracker=githu
   requireThat(protection.length===1&&protection[0].branch===p.source.target
     && protection[0].ownerRepo.toLowerCase()===p.repository,'Release protection observation differs from the admission target');
   requireThat(await tracker.observeBranch(p.repository,p.source.target)===p.source.base,'Release target moved; reprepare before admission');
-  const instance=await client.instance(),projectResponse=await client.project(admission.warren.projectId);
+  const instance=await client.instance();
+  const capabilities=requireGovernedDeliveryCapability(instance);
+  const projectResponse=await client.project(admission.warren.projectId);
   const project=projectResponse.project??projectResponse;
   requireThat(instance&&typeof instance.version==='string'&&instance.version&&project?.id===admission.warren.projectId
     && githubRepository(project.gitUrl,context.workspaceRoot)===p.repository&&project.defaultBranch===p.source.target,
@@ -113,7 +116,7 @@ export async function qualifyWarrenAdmission(input,{context,client,tracker=githu
   const installed=await observeWarrenPackage({...installation,pin:admission.package});
   const native=await qualifyWarrenNativePair(adapters,{packageDigest:installed.digest,instanceId:observedInstanceId,projectId:project.id});
   const authorization={schemaVersion:1,kind:'warren-admission-proof',admissionId:admission.admissionId,preparationId:p.preparationId,
-    protection,instance:{id:observedInstanceId,version:instance.version},project:{id:project.id,repository:p.repository,target:project.defaultBranch},
+    protection,instance:{id:observedInstanceId,version:instance.version,capabilities},project:{id:project.id,repository:p.repository,target:project.defaultBranch},
     package:installed,native};
   return {admission,authorization,core};
 }
