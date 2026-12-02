@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:bafb2a0956eec1fb2a7a81200c1040dc01153ebd8a5163b7f7059e84b8539908",
+  "protocolHash": "sha256:21754256bb815e8f74cf363996318a933123174c35c777b2506dcfd1a6a590fc",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -27,8 +27,8 @@
     },
     {
       "path": "current/adapter.js",
-      "size": 19741,
-      "sha256": "fbdc1d734be449a1d433b20db94ec750914d3f2a3b5c9681d30fba2ef3470d7b"
+      "size": 20338,
+      "sha256": "12153e012aab4b367813bd131dde2dd75e2aa2cda4b24102d06952873926c28c"
     },
     {
       "path": "current/authorization.js",
@@ -67,8 +67,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 127288,
-      "sha256": "14dbc312558af6925d290ab77af9648fe60f2a1d7c243eab26f6ea51d2bd0e87"
+      "size": 127878,
+      "sha256": "292f567a2b6124dbe0a39326632105f50ccfbd0aaeb5ba5956b5a62c1a2b639f"
     },
     {
       "path": "current/coverage.js",
@@ -266,14 +266,24 @@
       "sha256": "ec14e99460d557f136839cb1c4b63ad77e2738406f38fc763da046c66fa6956a"
     },
     {
+      "path": "current/warren-admission.js",
+      "size": 10270,
+      "sha256": "1bca035d159c0d27ae49e60533da63000cc9ae2d9a151d61213ee2d1bf4d3a24"
+    },
+    {
       "path": "current/warren-api.js",
       "size": 6000,
       "sha256": "1eb3a1d1791c2d8f9fc6f21701557d66c01551a10f9ee4ff459edcb9157898be"
     },
     {
+      "path": "current/warren-checkpoint-runtime.js",
+      "size": 4948,
+      "sha256": "398d05aab75975801eaa5a80fb9ec26b91be067c3e6b0ad47311fea124f52e58"
+    },
+    {
       "path": "current/warren-checkpoint-transport.js",
-      "size": 7379,
-      "sha256": "aae2eddfc72c57ff86be6d066cd09af92701e7155c2d5cfb6c69f4a3fa3e1cf1"
+      "size": 8056,
+      "sha256": "fc4492cbda3251a10ba12b0504e87d67f0a940a15aa24d1468597019ea2689c8"
     },
     {
       "path": "current/warren-checkpoint.js",
@@ -282,8 +292,8 @@
     },
     {
       "path": "current/warren-lifecycle.js",
-      "size": 16983,
-      "sha256": "37b59f048417b9b66d3113b94cb4be5b01410ce6943f0cfe2480af824e016321"
+      "size": 17347,
+      "sha256": "fe979a43bcae0a4b0531479c785b1e566df569904aaefbcdcfac07748e0ccd9d"
     },
     {
       "path": "current/workflow-database.js",

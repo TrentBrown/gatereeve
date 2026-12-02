@@ -94,8 +94,11 @@ export class WarrenLifecycle {
   // Only the host admission coordinator may call this after independently
   // observing protection, exact preparation, package and provider evidence.
   // It is deliberately not exposed as a CLI/HTTP operation.
-  registerVerified(input) {
+  registerVerified(input,verification=null) {
     const admission = workflowAdmission(input);
+    if(verification!==null)requireThat(verification.schemaVersion===1&&verification.kind==='warren-admission-proof'
+      && verification.admissionId===admission.admissionId&&verification.preparationId===admission.preparation.preparationId,
+    'Host qualification does not bind the exact admission');
     return this.transaction(() => {
       const existing = this.db.prepare('SELECT admission,state FROM workflows WHERE issue_key=?').get(admission.issueKey);
       if (existing) {
@@ -107,7 +110,7 @@ export class WarrenLifecycle {
       requireThat(!this.db.prepare('SELECT id FROM workflows WHERE store_key=?').get(storeKey),
         'Authoritative feature store already belongs to another logical workflow');
       const state = { schemaVersion: 1, workflowId: admission.workflowId, admissionId: admission.admissionId, revision: 0,
-        phase: 'admitted', cancelled: false, allowance: admission.continuationAllowance,
+        phase: 'admitted', verification:structuredClone(verification), cancelled: false, allowance: admission.continuationAllowance,
         continuations: 0, workloads: [], pending: null, active: null, blocker: null, checkpoint: null };
       this.db.prepare('INSERT INTO workflows VALUES (?,?,?,?,?)').run(admission.workflowId, admission.issueKey, storeKey, canonical(admission), canonical(state));
       return state;

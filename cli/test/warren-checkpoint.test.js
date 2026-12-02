@@ -8,6 +8,8 @@ import { currentFixture } from './helpers/current-fixture.js';
 import { CurrentStore } from '../../plugin-src/shared/resources/protocol/current/store.js';
 import { exportWorkflowCheckpoint, restoreWorkflowCheckpoint, retainWarrenCheckpoint } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint.js';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
+import { CurrentCore } from '../../plugin-src/shared/resources/protocol/current/core.js';
+import { restoreWarrenWorkload, withWarrenCheckpointRuntime } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-runtime.js';
 import { openCheckpointTransport, checkpointTransportClient } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-transport.js';
 import { WarrenLifecycle } from '../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
 import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
@@ -94,7 +96,26 @@ test('host ledger publishes only verified generations for the active writer and 
   const resumed=await afterRestart.restore(join(root,'restart-download'),options);
   assert.equal(resumed.prior,checkpoint.checkpointId);
   assert.deepEqual(await new CurrentStore(resumed.restored.directory,resumed.restored.directory).events(options.runId),await store.events(options.runId));
+  const leasePath=join(root,'lease.json');
+  await writeFile(leasePath,JSON.stringify({lease:transport.lease,options}),{mode:0o600});
+  const localRoot=join(root,'workload-root');
+  await restoreWarrenWorkload({leasePath,root:localRoot});
+  await assert.rejects(restoreWarrenWorkload({leasePath,root:localRoot}),/EEXIST/);
+  const managed={leasePath,root:localRoot};
+  await assert.rejects(withWarrenCheckpointRuntime(managed,{},'run.start',()=>assert.fail('must not start')),/reuse the restored/);
+  const observation=await withWarrenCheckpointRuntime(managed,{},'workflow.observe',async runtime=>{
+    const execution=await CurrentCore.at(f.context,runtime,{mode:'write'});
+    return execution.execute({operation:'workflow.observe',operationId:'managed-observation',
+      input:{kind:'artifact',reason:'Fixture retained through actual core'}});
+  });
+  const retained=ledger.status(workflowId).lifecycle.checkpoint;
+  const managedStore=new CurrentStore(retained.directory,retained.directory);
+  const retainedEvents=await managedStore.events(options.runId);
+  assert.equal(retainedEvents.at(-1).hash,observation.event.hash);
+  assert.equal(retainedEvents.at(-1).type,'OBSERVATION');
+  assert.notEqual((await store.events(options.runId)).at(-1).hash,observation.event.hash);
   ledger.cancel(workflowId,'cancel',human);
+  await assert.rejects(withWarrenCheckpointRuntime(managed,{},'workflow.observe',()=>assert.fail('cancel should refuse')),/HTTP 409/);
   await assert.rejects(afterRestart.restore(join(root,'cancelled-download'),options),/HTTP 409/);
   await assert.rejects(afterRestart.publish(next.operationId,next.prior,checkpoint),/HTTP 409/);
   await assert.rejects(retainWarrenCheckpoint({...next,ledger}),/not the active/);

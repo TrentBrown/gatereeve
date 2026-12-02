@@ -1428,6 +1428,10 @@ export class CurrentCore {
     const active = await this.store.active();
     requireThat(active.runId === state.runId, 'Active run changed');
     const event = await this.store.append(state.runId, state.eventCount, type, payload, operation);
+    // A managed workload reports no mutation as successful before the host
+    // acknowledges the authoritative generation. This also retains JOB_STARTED
+    // and candidate pins before an external evaluator or delivery effect.
+    await this.runtime.warrenCheckpoint?.flush(this);
     // Return the state produced by this event, never a later concurrent mutation.
     return { event, state: project((await this.store.events(state.runId)).slice(0, event.sequence)) };
   }
@@ -1530,8 +1534,15 @@ export class CurrentCore {
         ...(operation==='gate.execute'?{check:request.input.gates?.join(',')??'unknown',validator:request.input.gates?.some(id=>['independent','assessment'].includes(gate(id).role))?'agentic':'deterministic',
           ...(request.input.configuration?.model?{model:request.input.configuration.model}:{}),...(request.input.configuration?.provider?{provider:request.input.configuration.provider}:{})}:{} )},
       label, category, command: operation, worker: false }, async () => {
+      const mutating=!['status','snapshot','database.inspect','database.history','milestone.check','coverage.status','followup.list','slice.read'].includes(operation);
+      if (mutating && this.runtime.warrenCheckpoint) await this.runtime.warrenCheckpoint.flush(this);
       try { return await this.executeObserved(request); }
-      finally { if (!['status','snapshot','database.inspect','database.history','milestone.check','coverage.status','followup.list'].includes(operation)) await projectWorkflow(this); }
+      finally {
+        if (mutating) {
+          await this.runtime.warrenCheckpoint?.flush(this);
+          await projectWorkflow(this);
+        } else if(operation==='slice.read') await projectWorkflow(this);
+      }
     });
   }
   async executeObserved(request) {

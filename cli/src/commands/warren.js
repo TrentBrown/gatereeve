@@ -3,10 +3,10 @@ import { lstat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-async function loadLedger() {
+async function loadResource(name) {
   for (const url of [
-    new URL('../../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js',import.meta.url),
-    new URL('../../resources/protocol/current/warren-lifecycle.js',import.meta.url),
+    new URL('../../../plugin-src/shared/resources/protocol/current/'+name,import.meta.url),
+    new URL('../../resources/protocol/current/'+name,import.meta.url),
   ]) {
     try { await lstat(url); return import(url.href); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -21,7 +21,7 @@ export function warrenCommands() {
     .option('--ledger-root <path>','Host lifecycle ledger directory',join(homedir(),'.local/share/gatereeve/warren-workflows'))
     .option('--json','Print the structured lifecycle record')
     .action(async (workflow,options)=>{
-      const {WarrenLifecycle}=await loadLedger();
+      const {WarrenLifecycle}=await loadResource('warren-lifecycle.js');
       const ledger=new WarrenLifecycle(resolve(options.ledgerRoot),{readOnly:true});
       try {
         const result=ledger.status(workflow);
@@ -36,6 +36,16 @@ export function warrenCommands() {
           for(const run of state.workloads) console.log(`${run.instanceId}/${run.runId}: ${run.execution}`);
         }
       } finally {ledger.close();}
+    });
+  root.command('restore').description('Restore the active admitted workflow into a fresh isolated workload run-store root')
+    .requiredOption('--lease-file <path>','Operator-provisioned private checkpoint lease file')
+    .requiredOption('--run-store-root <path>','Explicit isolated workload run-store root')
+    .option('--json','Print the restored identity and retained generation')
+    .action(async options=>{
+      const {restoreWarrenWorkload}=await loadResource('warren-checkpoint-runtime.js');
+      const result=await restoreWarrenWorkload({leasePath:resolve(options.leaseFile),root:resolve(options.runStoreRoot)});
+      if(options.json) console.log(JSON.stringify(result,null,2));
+      else console.log('Restored '+result.runId+' at retained generation '+result.prior);
     });
   return root;
 }

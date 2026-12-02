@@ -12,6 +12,7 @@ import { resolveEntryPoints, operationCommand, recoveryText } from './entry-poin
 import { reconstructReview, activityRecordRef, reviewProgress } from './review-activity.js';
 import { storeMode } from './run-store.js';
 import { RunStoreError } from '../../storage/run-stores.js';
+import { withWarrenCheckpointRuntime } from './warren-checkpoint-runtime.js';
 
 // brief.md is a light run's commitment; it is listed only when present.
 const DOCUMENTS = ['brief.md', 'interview.md', 'design.md', 'spec.md', 'plan.md', 'issues.md', 'tracker.md', 'scratchpad.md', 'decisions.md'];
@@ -254,6 +255,17 @@ async function unrecorded(core, prepared, operation, input) {
 
 export async function executeCurrentRequest(request, runtime = {}) {
   const operation = request?.operation ?? 'unknown';
-  if (['database.inspect','database.history'].includes(operation)) return executeObservedRequest(request,runtime);
-  return observe({project:request?.cwd ?? process.cwd(), category:['status','snapshot','next'].includes(operation)?'poll':'operation', command:operation, worker:false}, () => executeObservedRequest(request,runtime));
+  const executeScoped=scoped=>['database.inspect','database.history'].includes(operation)
+    ? executeObservedRequest(request,scoped)
+    : observe({project:request?.cwd ?? process.cwd(), category:['status','snapshot','next'].includes(operation)?'poll':'operation', command:operation, worker:false}, () => executeObservedRequest(request,scoped));
+  // Only the operator-provisioned workload bootstrap sets these values. They
+  // do not confer authority or affect ordinary local/T3 runs.
+  const leasePath=process.env.GATEREEVE_WARREN_CHECKPOINT_LEASE;
+  if(leasePath&&!runtime.warrenCheckpoint){
+    try {
+      return await withWarrenCheckpointRuntime({leasePath,root:process.env.GATEREEVE_RUN_STORE_ROOT},runtime,operation,
+        executeScoped);
+    } catch(error) { return failureResult(operation,error); }
+  }
+  return executeScoped(runtime);
 }

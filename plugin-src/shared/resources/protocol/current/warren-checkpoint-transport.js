@@ -11,6 +11,7 @@ const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)
   && Object.keys(value).sort().join(',')===[...keys].sort().join(',');
 const HASH=/^sha256:[0-9a-f]{64}$/u;
 const ROUTE='/v1/checkpoint';
+const STATUS=ROUTE+'/status';
 const privateToken=/^[0-9a-f]{64}$/u;
 function sameSecret(header,token) {
   const received=Buffer.from(String(header??'')),expected=Buffer.from('Bearer '+token);
@@ -46,11 +47,12 @@ export async function openCheckpointTransport({ledger,root,workflowId,writer,lim
   active(ledger,workflowId,writer);
   const token=randomBytes(32).toString('hex'),wireLimit=2*limit+1024*1024;
   const server=createServer(async(req,res)=>{
-    if(req.url!==ROUTE||!['GET','POST'].includes(req.method))return send(res,404,{error:'not found'});
+    if(!(req.url===ROUTE&&['GET','POST'].includes(req.method)||req.url===STATUS&&req.method==='GET'))return send(res,404,{error:'not found'});
     if(!sameSecret(req.headers.authorization,token))return send(res,401,{error:'unauthorized'});
     try {
       const {admission,lifecycle}=active(ledger,workflowId,writer);
       const retained=lifecycle.checkpoint;
+      if(req.url===STATUS)return send(res,200,{schemaVersion:1,prior:retained.checkpointId,histories:retained.histories});
       if(req.method==='GET'){
         const checkpoint=await exportWorkflowCheckpoint(retained.directory,{runId:admission.preparation.authority.runId,limit});
         requireThat(identity(checkpoint.manifest.histories)===identity(retained.histories)
@@ -91,8 +93,9 @@ export function checkpointTransportClient(lease,{fetcher=fetch,limit=LIMIT}={}){
   const endpoint=new URL(lease.endpoint);
   requireThat(endpoint.protocol==='http:'&&endpoint.hostname==='127.0.0.1'&&endpoint.pathname===ROUTE
     && !endpoint.username&&!endpoint.password&&!endpoint.search&&!endpoint.hash&&endpoint.port,'Checkpoint endpoint must be host-local loopback');
-  const request=async(method,body)=>{
-    const response=await fetcher(endpoint,{method,redirect:'error',signal:AbortSignal.timeout(180000),
+  const request=async(method,body,path=ROUTE)=>{
+    const url=new URL(path,endpoint);
+    const response=await fetcher(url,{method,redirect:'error',signal:AbortSignal.timeout(180000),
       headers:{authorization:'Bearer '+lease.token,...(body?{'content-type':'application/json'}:{})},
       ...(body?{body:JSON.stringify(body)}:{})});
     if(!response.ok){await response.body?.cancel();throw Error('Checkpoint handoff rejected (HTTP '+response.status+')')}
@@ -108,6 +111,14 @@ export function checkpointTransportClient(lease,{fetcher=fetch,limit=LIMIT}={}){
     return result;
   };
   return {
+    async status(){
+      const result=await request('GET',undefined,STATUS);
+      requireThat(exact(result,['schemaVersion','prior','histories'])&&result.histories
+        && typeof result.histories==='object'&&!Array.isArray(result.histories)
+        && Object.values(result.histories).every(history=>Array.isArray(history)&&history.every(hash=>HASH.test(hash))),
+      'Invalid retained checkpoint status');
+      return result;
+    },
     async restore(directory,options){
       const result=await request('GET');
       requireThat(exact(result,['schemaVersion','prior','checkpoint']),'Invalid checkpoint download');
