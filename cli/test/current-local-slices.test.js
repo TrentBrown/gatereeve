@@ -221,3 +221,39 @@ test('annotated tag and explicit backup identify exact accepted SHA, refuse unac
   assert.match(await git(f.repo,['ls-remote','origin','refs/heads/main']),new RegExp(f.base));
   assert.equal((await f.request('slice.backup',{...request,authority:human},'backup')).event.hash,backed.event.hash);
 });
+
+test('managed full-feature handoff permits exact local convergence only; hosted CI remains mandatory for acceptance',async t=>{
+  let f=await localFixture(t);
+  const mandate={goal:'One fixture feature',constraints:['No merge']};
+  await f.request('run.set-dial',{dial:'autonomy',value:'goal',actor:'human',runId:'run-one',authority:human,reason:'Fixture grant',mandate},'goal');
+  let head=await change(f,'export const answer = 42;\n');
+  await prepare(f,f.base,head,'handoff','FEATURE');
+  await assert.rejects(f.request('warren.handoff',{},'outside'),/scoped admitted workload/);
+  await gates(f,'-unplanned');
+  f.core.runtime.warrenCheckpoint={flush:async()=>{}};
+  f.core.runtime.warrenReview={}; // Handoff policy fixture, not a real transport receipt.
+  await assert.rejects(f.request('warren.handoff',{},'unplanned'),error=>error.details?.missing.some(text=>text.includes('explicit hosted CI plan')));
+  f=await localFixture(t);
+  await f.request('run.set-dial',{dial:'autonomy',value:'goal',actor:'human',runId:'run-one',authority:human,reason:'Fixture grant',mandate},'goal');
+  head=await change(f,'export const answer = 42;\n');
+  await prepare(f,f.base,head,'handoff','FEATURE');
+  await gates(f,'-planned',{ciRequiredChecks:['test']});
+  f.core.runtime.warrenCheckpoint={flush:async()=>{}};f.core.runtime.warrenReview={};
+  const ordinary=await f.request('milestone.check',{name:'acceptance'});
+  assert.equal(ordinary.allowed,false);
+  assert.match(ordinary.missing.join('; '),/hosted CI.*exact candidate head/);
+  const handoff=await f.request('warren.handoff',{},'handoff');
+  assert.equal(handoff.event.type,'WARREN_DELIVERY_READY');
+  assert.equal(handoff.event.payload.commit,head);
+  assert.equal(handoff.event.payload.hostedCiPending,true);
+  assert.equal(handoff.state.phase,'IMPLEMENTING');
+  assert.equal(handoff.state.goalReady,null);
+  assert.equal((await f.request('warren.handoff',{},'handoff')).event.hash,handoff.event.hash);
+  const acceptance=await f.request('milestone.check',{name:'acceptance'});
+  assert.equal(acceptance.allowed,false);
+  assert.equal(f.gh.calls.length,0,'handoff never publishes or merges');
+  // A new candidate invalidates the old exact handoff even if its operation ID is reused.
+  const next=await change(f,'export const answer = 42; // changed after handoff\n');
+  await prepare(f,f.base,next,'new','FEATURE');
+  await assert.rejects(f.request('warren.handoff',{},'handoff'),/no longer current/);
+});

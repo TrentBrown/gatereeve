@@ -137,9 +137,9 @@ export function evaluator(f, { outcome = 'PASS', planning = 'PASS', contextId = 
   return runs;
 }
 // Readiness plus every required acceptance gate, all PASS.
-export async function gates(f, suffix = '') {
+export async function gates(f, suffix = '', {ciRequiredChecks} = {}) {
   await f.request('candidate.ready', {}, `ready${suffix}`);
-  const refs = [...(await f.request('gate.execute', { gates: ['verification'], configuration: { validation: { kind: 'alternative', reason: 'Fixture has no hosted CI', scope: 'The approved criterion' },
+  const refs = [...(await f.request('gate.execute', { gates: ['verification'], configuration: { validation: { kind: 'alternative', reason: ciRequiredChecks?'Fixture local evidence':'Fixture has no hosted CI', scope: 'The approved criterion', ...(ciRequiredChecks?{ciRequiredChecks}:{}) },
     checks: [{ repository: 'app', command: process.execPath, args: ['-e', 'process.exit(0)'], purpose: 'Fixture verification' }] } }, `verify${suffix}`)).event.payload.results];
   const { selection, pairedAdapters, passingReviewRefs } = await import('./paired-review-fixture.js');
   if (!(await f.core.state()).state.reviewerSelection) await f.request('review.select', selection(), `select${suffix}`);

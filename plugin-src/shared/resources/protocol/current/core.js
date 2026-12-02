@@ -188,6 +188,7 @@ export function project(events) {
         break; }
       case 'OBSERVATION': break; // Agent memory; never grants authority.
       case 'WARREN_REVIEW_INTENT': break; // Scoped host transport request, not a gate outcome.
+      case 'WARREN_DELIVERY_READY': state.warrenHandoff={...value,event:event.hash,at:event.recordedAt}; break;
       case 'WORKSPACE_CONFIGURED': state.workspace = { ...value, at: event.recordedAt, event: event.hash }; break;
       case 'DIAL_SET': {
         const recorded = { ...normalizedDial(value), at: event.recordedAt, event: event.hash };
@@ -210,7 +211,8 @@ export function project(events) {
     }
     // A published ready summary describes one review state; any later change
     // to reviews, evidence, decisions or dials needs a republish (spec AC2).
-    if (GOAL_READY_STALE.has(event.type)) state.goalReady = null;
+    if (GOAL_READY_STALE.has(event.type)) { state.goalReady = null; delete state.warrenHandoff; }
+    if (['PAUSED','LOCAL_SLICE_INTEGRATED'].includes(event.type)) delete state.warrenHandoff;
   }
   requireThat(PHASES.includes(state.phase), 'Invalid current phase');
   return state;
@@ -1109,7 +1111,8 @@ export class CurrentCore {
   async check(name, proposedState = null, memo = new Map()) {
     return observe({category:'verification',label:'proof-qualification',worker:true,project:this.context.workspaceRoot,feature:this.context.featureId}, () => this.checkObserved(name,proposedState,memo));
   }
-  async checkObserved(name, proposedState = null, memo = new Map()) {
+  async checkObserved(name, proposedState = null, memo = new Map(), { warrenDelivery=false } = {}) {
+    requireThat(!warrenDelivery||name==='acceptance'&&this.runtime.warrenCheckpoint&&this.runtime.warrenReview,'Local delivery handoff is available only inside the scoped managed workflow');
     requireThat(MILESTONES.includes(name), 'Unknown milestone');
     const state = proposedState ?? (await this.state()).state;
     if (state.phase === 'COMPLETE' && name === 'completion') {
@@ -1273,7 +1276,23 @@ export class CurrentCore {
     // on the exact candidate head; local evidence alone never suffices there.
     const hostedCi = candidate?.repositories.some(repo => (repo.files ?? []).some(file => file.path.startsWith('.github/workflows/')));
     // Interview D35: hosted-CI repositories only; others keep the assessed alternative.
-    if (candidate && verified && currentContract && hostedCi && !isLocalSlice(state, candidate)) {
+    if(warrenDelivery){
+      if(candidate?.scope!=='FEATURE'||candidate.repositories.length!==1)missing.push('Warren delivery requires the whole single-repository FEATURE candidate');
+      if(!isGoal(state)||lightRun(state))missing.push('Warren delivery requires the full-rigor admitted Goal workflow');
+      if(!currentContract||!reviewPair?.members.every(member=>member.ref))missing.push('Warren delivery requires the current independent paired boundary review');
+      if(outcomes.some(item=>item.required!==false&&!allowedRunOutcome(state,item)))missing.push('Warren delivery requires qualified mandatory gate evidence, not a waiver of missing or failing evidence');
+      if(!verified)missing.push('Warren delivery requires actual local Verification assessed by the paired review');
+      if(verified&&hostedCi){
+        if(await isCiVerification(this,verified.result))missing.push('Initial Warren delivery must bind the assessed local Verification, not hosted CI');
+        else{
+          const report=await this.store.json(verified.result),runner=await this.store.json(report.runner);
+          const planned=runner.validation?.ciRequiredChecks??(await this.store.json(report.input)).configuration?.validation?.ciRequiredChecks;
+          const alias=candidate.repositories[0].alias,names=Array.isArray(planned)?planned:planned?.[alias];
+          if(!Array.isArray(names)||!names.length)missing.push('Warren delivery requires an explicit hosted CI plan assessed by the converged reviews');
+        }
+      }
+    }
+    if (!warrenDelivery && candidate && verified && currentContract && hostedCi && !isLocalSlice(state, candidate)) {
       if (!await isCiVerification(this, verified.result)) verificationMissing('verification: this repository has hosted CI (.github/workflows); acceptance needs a passing ci Verification on the exact candidate head; local evidence alone never satisfies acceptance (interview D35)');
       else {
         const runs = (await this.store.json((await this.store.json(verified.result)).runner)).validation.runs;
@@ -1327,6 +1346,26 @@ export class CurrentCore {
     if (current && candidate) try { await this.assertLiveInputs(state, name, liveInputs); } catch (error) { missing.push(error.message); }
     return { name, runId: state.runId, eventCount: state.eventCount, allowed: missing.length === 0, missing, candidate: state.candidate, outcomes, liveInputs,
       ...(tripwires ? { tripwires: { hits: tripwires.hits, subject: tripwires.subject, skipped: tripwires.skipped, coveredByStayLight: Boolean(tripwires.hits.length && stayLightCovers(state, tripwires.hits)) } } : {}) };
+  }
+  async warrenHandoff(operation) {
+    requireThat(this.runtime.warrenCheckpoint&&this.runtime.warrenReview,'Warren handoff requires the scoped admitted workload');
+    const {state}=await this.state();
+    requireThat(['IMPLEMENTING','ACCEPTING'].includes(state.phase)&&isGoal(state)&&!state.paused,'Warren handoff is outside the authorized local convergence phase');
+    const check=await this.checkObserved('acceptance',state,new Map(),{warrenDelivery:true});
+    requireThat(check.allowed,'Warren local delivery handoff is blocked',check);
+    const current=(await this.state()).state;
+    requireThat(current.runId===check.runId&&current.eventCount===check.eventCount,'Workflow changed during handoff qualification');
+    const candidate=await this.store.json(state.candidate),repo=candidate.repositories[0];
+    await this.assertLiveInputs(state,'acceptance',check.liveInputs);
+    const protection=await requireProtection(this);
+    const proof={schemaVersion:1,kind:'warren-local-delivery-handoff',runId:state.runId,featureId:state.featureId,
+      candidate:state.candidate,commit:repo.head,base:repo.base,target:repo.target,targetBranch:repo.identity.releaseBranch,
+      outcomes:check.outcomes,protection,mandate:state.dials.autonomy.mandate,authority:state.dials.autonomy.authority,
+      hostedCiPending:repo.files.some(file=>file.path.startsWith('.github/workflows/'))};
+    // This event authorizes neither a push nor acceptance by itself: the
+    // trusted host independently checks the exact candidate and delivery
+    // policy against the live association before releasing its Git effect.
+    return this.append(state,'WARREN_DELIVERY_READY',proof,operation);
   }
   async pass(name, operation) {
     const prior = (await this.state()).state;
@@ -1569,7 +1608,14 @@ export class CurrentCore {
         if (existing.type === 'LOCAL_SLICE_INTEGRATED' || existing.type === 'LOCAL_SLICE_REFERENCE') {
           await readLocalSlice(this, { checkpoint: existing.type === 'LOCAL_SLICE_INTEGRATED' ? existing.payload.id : existing.payload.checkpoint });
         }
-        return { event: existing, state: project(await this.store.events(active.runId)) };
+        const current=project(await this.store.events(active.runId));
+        if(existing.type==='WARREN_DELIVERY_READY'){
+          requireThat(this.runtime.warrenCheckpoint&&this.runtime.warrenReview&&current.warrenHandoff?.event===existing.hash
+            &&!current.paused,'Retained delivery handoff is no longer current');
+          const check=await this.checkObserved('acceptance',current,new Map(),{warrenDelivery:true});
+          requireThat(check.allowed,'Retained local delivery handoff no longer qualifies',check);
+        }
+        return { event: existing, state: current };
       }
     }
     switch (request.operation) {
@@ -1625,6 +1671,7 @@ export class CurrentCore {
       case 'followup.render':
         requireThat(!Object.keys(input).length, 'followup.render accepts no input');
         return renderFollowUps(this);
+      case 'warren.handoff': requireThat(!Object.keys(input).length,'Warren handoff accepts no asserted candidate or verdict'); return this.warrenHandoff(operation);
       case 'goal.park': {
         const { observePullRequest } = await import('./publication.js');
         return parkGoal(this, input, operation, observePullRequest);

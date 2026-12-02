@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { lstat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { executeProtocolRequest } from '../protocol/client.js';
 
 async function loadResource(name) {
   for (const url of [
@@ -57,6 +58,16 @@ export function warrenCommands() {
       const result=await bootstrapWarrenWorkload({cwd:options.cwd,root:options.runStoreRoot,leasePath:options.leaseFile,
         reviewLeasePath:options.reviewLeaseFile});
       console.log(JSON.stringify(result,null,2));
+    });
+  root.command('handoff').description('Record a qualified local FEATURE handoff; does not push, open a PR, or claim acceptance')
+    .option('--cwd <path>','Managed single-repository workspace',process.cwd())
+    .option('--operation-id <id>','Stable operation identity for exact replay')
+    .action(async options=>{
+      const result=await executeProtocolRequest({cwd:options.cwd,operation:'warren.handoff',input:{},operationId:options.operationId});
+      if(!result.ok)throw Error(result.error.message+': '+JSON.stringify(result.error.details??{}));
+      const event=result.data.event;
+      console.log(JSON.stringify({event:event.hash,commit:event.payload.commit,target:event.payload.targetBranch,
+        state:'local-delivery-qualified',hostedCiPending:event.payload.hostedCiPending},null,2));
     });
   return root;
 }

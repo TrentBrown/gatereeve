@@ -254,3 +254,53 @@ This validates the actual product preflight routine, not yet the full
 host-side admission of an approved issue or the generalized independent
 review transport. The controlled synthetic capability check does not
 substitute for those gates.
+
+## P7/P9 — Actual managed review preflight and installed Warren blockers
+
+GateReeve's scoped native review transport has been implemented with exact
+retained intent reconstruction and fixture-level end-to-end tests, including
+both native-review contracts, history and self-validation, durable replay,
+revocation and real subprocess cancellation. The full existing core regression
+reported 202 registered cases across four isolated groups (201 passed, one
+existing skip, none failed); the new focused combined suite passed 24 tests.
+The separate actual native provider qualification and actual P8 checkpoint
+transfer reported above remain valid.
+
+The next controlled, no-source-change probe used package archive SHA-256
+`a7d2e7fc791cc00e692c4f8f8bd39096fadeabcbedb3eb66106485610d330601`,
+from `9a6f5aba`, and separate synthetic fixture proof state (not an approved
+issue, candidate acceptance or real feature workload):
+
+- `run_f5r546nahw5r`: the actual Warren TMPDIR was inside
+  `/workspace/.sandbox-tmp`; GateReeve correctly refused storing its logical
+  authority inside a Git working tree. Reaped without PR. Changed only the
+  fixed proof client to use private workload HOME for its scratch/store root.
+- `run_46wwkwjsrvxc`: restored the synthetic store in the isolated HOME, but
+  actual candidate preparation refused dirty application source. Reaped
+  without PR. No source commit, new native evaluator receipt or gate pass
+  claimed. Both temporary host services stopped, scopes revoked and exact
+  original project mount configuration restored.
+- Separate read-only workspace hygiene probe `run_1y84c7185b0x` observed
+  the exact unchanged baseline and two untracked Warren-created paths:
+  `.claude/.credentials.json` and `.claude/settings.local.json`. No file
+  contents read, credential copied or printed, source or PR changed.
+  This confirms a concrete workspace-runtime hygiene prerequisite.
+  Do not broadly ignore dirty paths or weaken candidate source checks.
+- Retained replays: `.checkpoints/STAGE-B-P7-NATIVE-TRANSPORT-PROOF*.ndjson`
+  and `.checkpoints/STAGE-B-P7-WORKSPACE-HYGIENE.ndjson`.
+
+Separately, actual installed Warren source at `645517b673b0c6b9766bf7e1c2cebae217f598ee`
+demonstrated a delivery boundary incompatibility. `src/runs/reap/finalize-intent.ts`
+sets `push: true` unconditionally; local `src/runtime/local/finalize.ts` pushes
+worktree HEAD, not a GateReeve-authorized commit. `src/runs/cancel.ts` invokes
+the same reap path for terminal cancellation. `src/runs/reap/pr-open.ts`
+permits PR opening for a success or certain provider-error terminal outcomes,
+and `src/runs/pr.ts` defines the global default-on auto-open policy.
+This is not a failure that can be repaired by observing Git after the effect.
+
+Do not dispatch a substantive feature workload against the installed Warren
+delivery path: it could publish an unqualified or cancelled HEAD. The concrete
+need and narrow proposed opt-in per-run exact-SHA delivery gate plus runtime
+hygiene handling are recorded in scratchpad B10 for human ratification.
+No Warren core, shared service configuration, credential or existing workload
+was modified. Full R7/R10/R12–R16 pilot qualification remains outstanding.
