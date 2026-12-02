@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { StringDecoder } from 'node:string_decoder';
 import { setTimeout as delay } from 'node:timers/promises';
-import { chmod, cp, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, lstat, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rename, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { tmpdir, uptime } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
@@ -247,31 +247,83 @@ async function treeTotals(path, device, openInodes = new Set()) {
   return { bytes, files };
 }
 
-async function linuxOpenFiles(path, device, openInodes) {
-  // With no pathname selector, lsof enumerates process handles without walking
-  // the review tree. Request NUL-terminated fields so spaces and line breaks in
-  // a handle's name cannot be mistaken for record separators.
-  const { stdout, stderr } = await execute('lsof', ['-nP', '-F0fDin'], {
-    timeout: 30000, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' },
-  });
-  assert(!stderr.trim() && stdout.endsWith('\0\n'), 'Open-file inventory is incomplete');
-  let controller = false, descriptor = '', matchingDevice = false, sawControllerCwd = false;
-  for (const field of stdout.split('\0')) {
-    const start = field.startsWith('\n') ? 1 : 0;
-    const tag = field[start], value = field.slice(start + 1);
-    if (tag === 'p') {
-      controller = value === String(process.pid);
-    } else if (tag === 'f') {
-      descriptor = value;
-      matchingDevice = false;
-    } else if (tag === 'D') matchingDevice = /^0x[0-9a-f]+$/iu.test(value) && BigInt(value) === device;
-    else if (tag === 'i' && /^\d+$/u.test(value)) {
-      if (controller && descriptor === 'cwd') sawControllerCwd = true;
-      if (matchingDevice) openInodes.add(BigInt(value));
-    } else if (tag === 'n') {
-      if (contains(path, value) || value === `${path} (deleted)`) return true;
+// glibc makedev(), the encoding Node reports as a bigint `stat.dev` on Linux.
+const makedev = (major, minor) => ((major & 0xfffff000n) << 32n) | ((major & 0xfffn) << 8n)
+  | ((minor & 0xffffff00n) << 12n) | (minor & 0xffn);
+const gone = error => ['ENOENT', 'ESRCH'].includes(error.code);
+const denied = error => ['EACCES', 'EPERM'].includes(error.code);
+// A process that exited is skipped. One the invoking user cannot inspect is
+// skipped only when it is more privileged than the user: another user's
+// process, a non-dumpable one (sd-pam, sshd-session), whose entries the kernel
+// gives to root, or one holding effective capabilities (systemd --user), which
+// the kernel's ptrace read check protects from unprivileged readers. The
+// user's lsof cannot see these either. Any other denial makes the
+// inventory inconclusive, so the scratch is retained (S4R2-SCRATCH-1).
+const capable = status => /^CapEff:\s*0*[1-9a-f]/imu.test(status);
+// `own` re-reads the process's ownership. A denial is re-checked against it:
+// a process that just exec'd a setuid program (mount) or exited between the
+// first check and the read is no longer the user's to inspect.
+const unobservable = async (error, own) => {
+  if (gone(error)) return true;
+  if (!denied(error)) throw error;
+  if (!await own()) return true;
+  assert(false, `Open-file inventory is incomplete: ${error.path ?? 'a process'} cannot be inspected`);
+};
+const inspectable = (base, user) => async () => {
+  try { return (await stat(join(base, 'fd'))).uid === user && !capable(await readFile(join(base, 'status'), 'latin1')); }
+  catch (error) { if (gone(error)) return false; throw error; }
+};
+
+// Enumerate process handles straight from /proc, the source lsof reads, without
+// walking the review tree. Never open /proc/PID/fdinfo (lsof does, for every
+// descriptor). Reading an epoll descriptor's fdinfo takes that epoll instance's
+// mutex. io_uring then punts the owning Node process's batched epoll_ctl to a
+// worker, and libuv aborts on the late completion (SIGABRT in
+// uv__epoll_ctl_flush; docs/libuv-abort.md).
+// Following a descriptor's link and stat-ing its target take no such lock.
+// One process's handles: its cwd, root and exe links, its descriptors and its
+// mappings, judged against whether the invoking user may inspect it.
+async function observeProcess(base, pid, user, handle, mapped) {
+  const own = inspectable(base, user);
+  let descriptors = [];
+  try { descriptors = await readdir(join(base, 'fd')); }
+  catch (error) { if (await unobservable(error, own)) descriptors = []; }
+  await Promise.all([...['cwd', 'root', 'exe'].map(name => handle(pid, join(base, name), own)),
+    ...descriptors.map(fd => handle(pid, join(base, 'fd', fd), own)), mapped(pid, own)]);
+}
+
+export async function linuxOpenFiles(path, device, openInodes, { proc = '/proc', controller = process.pid, user = process.getuid() } = {}) {
+  const wanted = Buffer.from(path), below = Buffer.from(`${path}${sep}`), deleted = Buffer.from(`${path} (deleted)`);
+  const named = name => name.equals(wanted) || name.equals(deleted) || (name.length > below.length && name.subarray(0, below.length).equals(below));
+  const note = (dev, ino) => { if (dev === device) openInodes.add(ino); };
+  let open = false, sawControllerCwd = false;
+  const handle = async (pid, link, own) => {
+    let name;
+    try { name = await readlink(link, { encoding: 'buffer' }); }
+    catch (error) { if (await unobservable(error, own)) return; }
+    if (named(name)) open = true;
+    // A target the user cannot stat lies outside the user's own scratch.
+    try { const target = await stat(link, { bigint: true }); note(target.dev, target.ino); }
+    catch (error) { if (!gone(error) && !denied(error)) throw error; }
+    if (pid === String(controller) && link.endsWith('/cwd')) sawControllerCwd = true;
+  };
+  const mapped = async (pid, own) => {
+    let maps;
+    try { maps = await readFile(join(proc, pid, 'maps')); }
+    catch (error) { if (await unobservable(error, own)) return; }
+    for (const line of maps.toString('latin1').split('\n')) {
+      // address perms offset major:minor inode pathname
+      const fields = /^\S+ \S+ \S+ ([0-9a-f]+):([0-9a-f]+) (\d+) +(.*)$/u.exec(line);
+      if (!fields || fields[3] === '0') continue;
+      note(makedev(BigInt(`0x${fields[1]}`), BigInt(`0x${fields[2]}`)), BigInt(fields[3]));
+      if (named(Buffer.from(fields[4], 'latin1'))) open = true;
     }
+  };
+  const processes = (await readdir(proc)).filter(name => /^\d+$/u.test(name));
+  for (let index = 0; index < processes.length && !open; index += 16) {
+    await Promise.all(processes.slice(index, index + 16).map(pid => observeProcess(join(proc, pid), pid, user, handle, mapped)));
   }
+  if (open) return true;
   // Like recursive lsof, the inventory covers handles the operating system
   // exposes to the invoking user. Require evidence that its own process is
   // inspectable and leave registered process/group checks independent.
@@ -280,10 +332,7 @@ async function linuxOpenFiles(path, device, openInodes) {
 }
 
 async function openFiles(path, device, openInodes) {
-  // For paths lsof may escape in the C locale, keep inode-based selection.
-  if (process.platform === 'linux' && /^[\x20-\x7e]+$/u.test(path) && !path.includes('\\')) {
-    return linuxOpenFiles(path, device, openInodes);
-  }
+  if (process.platform === 'linux') return linuxOpenFiles(path, device, openInodes);
   try {
     const { stdout, stderr } = await execute('lsof', ['-t', '+D', path], { timeout: 30000, maxBuffer: 1024 * 1024 });
     if (stdout.trim()) return true;

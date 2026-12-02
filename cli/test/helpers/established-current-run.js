@@ -3,6 +3,7 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git } from '../../../plugin-src/shared/resources/protocol/current/evidence.js';
+import { CODE_HEALTH_OPT_OUT } from './lightweight-fixture.js';
 
 export async function establishCurrentRun(core, { refresh = false } = {}) {
   const request = (operation, input = {}, operationId) => core.execute({ operation, input, operationId });
@@ -17,7 +18,7 @@ export async function establishCurrentRun(core, { refresh = false } = {}) {
     await writeFile(join(home, 'tracker.md'), '# Tracker\n## Rubric Status\n| R1 | AC1 | NOT YET | pending |\n## Review Log\n');
     // candidate.prepare requires the decisions log (spec AC13); keep a caller's own.
     await writeFile(join(home, 'decisions.md'), '# Decisions\nNo changes.\n', { flag: 'wx' }).catch(error => { if (error.code !== 'EEXIST') throw error; });
-    await request('run.start', { runId: 'desktop-established', implementers: ['fixture-implementer'], sliceDelivery: 'hosted' }, 'start');
+    await request('run.start', { runId: 'desktop-established', implementers: ['fixture-implementer'], codeHealth: CODE_HEALTH_OPT_OUT, sliceDelivery: 'hosted' }, 'start');
     const design = await core.store.capture('design.md');
     await request('human.decide', { kind: 'approve-design', subject: design.hash, authority, reason: 'Fixture', consequences: 'Validate fixture' }, 'design');
   }

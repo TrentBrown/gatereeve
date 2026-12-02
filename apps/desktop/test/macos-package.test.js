@@ -58,7 +58,7 @@ test('macOS identity and universal packager options are permanent', () => {
   assert.equal(options.name, 'GateReeve');
   assert.equal(options.appBundleId, 'com.trentbrown.gatereeve.desktop');
   assert.equal(options.arch, 'universal');
-  assert.deepEqual(options.asar, { unpack: '{**/node_modules/node-pty/prebuilds/**/*,**/main/providers/**/*,**/resources/scripts/**/*}' });
+  assert.deepEqual(options.asar, { unpack: '{**/node_modules/node-pty/prebuilds/**/*,**/main/providers/**/*,**/resources/scripts/**/*,**/resources/code-health/**/*}' });
   assert.deepEqual(options.osxUniversal, {
     mergeASARs: true,
     singleArchFiles: 'node_modules/node-pty/prebuilds/darwin-*/**/*',
@@ -101,8 +101,12 @@ test('runtime package allowlist admits scoped parents but rejects unstaged sibli
 
 test('Python runtime allowlist admits the current validation closure and excludes development code', async () => {
   const { readdir } = await import('node:fs/promises');
-  const scripts = resolve(import.meta.dirname, '../resources/scripts');
-  const paths = (await readdir(scripts, { recursive: true })).filter(path => path.endsWith('.py')).map(path => `/resources/scripts/${path}`).sort();
+  const paths = [];
+  for (const tree of ['scripts', 'code-health']) {
+    const root = resolve(import.meta.dirname, '../resources', tree);
+    paths.push(...(await readdir(root, { recursive: true })).filter(path => path.endsWith('.py')).map(path => `/resources/${tree}/${path}`));
+  }
+  paths.sort();
   assert.deepEqual(paths, [...STAGED_PYTHON_RUNTIME_PATHS].sort());
   for (const path of STAGED_PYTHON_RUNTIME_PATHS) {
     assert.equal(isApprovedPythonRuntimePath(path), true);
@@ -134,9 +138,14 @@ test('ASAR packaging unpacks native PTY files and installed observation provider
     await mkdir(resolve(sourceRoot, 'resources/scripts/pattern'), { recursive: true });
     await writeFile(resolve(sourceRoot, 'resources/scripts/pattern_tool.py'), 'print(42)');
     await writeFile(resolve(sourceRoot, 'resources/scripts/pattern/rules.py'), 'rules = []');
+    await mkdir(resolve(sourceRoot, 'resources/code-health/preset/sensors'), { recursive: true });
+    await writeFile(resolve(sourceRoot, 'resources/code-health/cli.js'), '');
+    await writeFile(resolve(sourceRoot, 'resources/code-health/preset/sensors/sensor.py'), 'pass');
     await createPackageWithOptions(sourceRoot, asarPath, options.asar);
     await access(resolve(`${asarPath}.unpacked`, 'resources/scripts/pattern_tool.py'));
     await access(resolve(`${asarPath}.unpacked`, 'resources/scripts/pattern/rules.py'));
+    await access(resolve(`${asarPath}.unpacked`, 'resources/code-health/cli.js'));
+    await access(resolve(`${asarPath}.unpacked`, 'resources/code-health/preset/sensors/sensor.py'));
     await access(resolve(`${asarPath}.unpacked`, 'node_modules/node-pty/prebuilds/darwin-arm64/pty.node'));
     await access(resolve(`${asarPath}.unpacked`, 'node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper'));
     await access(resolve(`${asarPath}.unpacked`, 'main/providers/provider.json'));

@@ -10,7 +10,7 @@ export const DIALS = Object.freeze({ rigor: Object.freeze(['full', 'light']), au
 export const LEGACY_AUTONOMY = Object.freeze({ autonomous: 'mandated' });
 export const autonomyAlias = value => Object.hasOwn(LEGACY_AUTONOMY, value) ? LEGACY_AUTONOMY[value] : value;
 // Normalize a recorded dial value (STARTED choice or DIAL_SET) on replay.
-export const DECISION_KINDS = Object.freeze(['approve-design', 'authorize-implementation', 'accept', 'waive', 'amend', 'policy-amend', 'authorize-merge', 'authorize-standing', 'revoke-standing', 'stay-light', 'review-rounds']);
+export const DECISION_KINDS = Object.freeze(['approve-design', 'authorize-implementation', 'accept', 'waive', 'amend', 'policy-amend', 'authorize-merge', 'authorize-standing', 'revoke-standing', 'stay-light', 'review-rounds', 'approve-code-health-config', 'opt-out-code-health']);
 // Spec AC2: a decision question is recorded when it is presented, so the
 // human's wait until the answer is measurable. It carries no authority.
 export function decisionQuestion(input) {
@@ -77,6 +77,8 @@ export const GATES = Object.freeze([
   { id: 'reconcile', supplemental: true, label: 'Record reconciliation', rule: 'Assess complete feature-level requirement-to-implementation-and-evidence coverage using the retained planning documents. Supporting tasks need not each map to a rubric row. Presentation-only differences are not defects. Missing or ambiguous requirements and uncovered selected criteria prevent PASS.', role: 'independent', at: 'acceptance', waivable: false },
   { id: 'review', label: 'Independent acceptance assessment', role: 'independent', at: 'acceptance', waivable: true, rule: 'Independently examine code defects and interactions, every approved criterion, actual validation sufficiency and CI scope, scope/decision contradictions, relevant project rules and findings/fixes. Give explicit evidence-backed conclusions for code, requirements, evidence, scope and findings. This is one of two required complete boundary assessments from different model providers. Each fresh context must independently cover every responsibility; initial assessments do not inherit the peer report. Do not inherit implementation conversation or treat claims as proof.' },
   { id: 'verification', label: 'Build, test and runtime verification', role: 'runner', at: 'acceptance', waivable: true },
+  // Default-on for runs started under code-health/1; a human opt-out removes it.
+  { id: 'code-health', label: 'Code-health regression check', role: 'runner', at: 'acceptance', waivable: true, optional: true },
   // `introduced`: required only for runs whose STARTED records it in
   // introducedGates, so a run started before the gate existed gains no blocker.
   { id: 'dependency-scan', label: 'Dependency vulnerability scan', role: 'runner', at: 'acceptance', waivable: true, introduced: 'dependency-scan/1' },

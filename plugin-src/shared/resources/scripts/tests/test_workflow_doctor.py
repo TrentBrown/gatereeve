@@ -16,6 +16,8 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 
 from workflow_doctor import REQUIRED_SKILLS, run_doctor  # noqa: E402
+import workflow_doctor  # noqa: E402
+import code_health_doctor  # noqa: E402
 from workflow_setup import configure  # noqa: E402
 
 
@@ -208,6 +210,66 @@ class WorkflowDoctorTests(unittest.TestCase):
         duplicate.mkdir(parents=True)
         result = self._run()
         self.assertIn("duplicate-legacy-skills", self._failed_ids(result))
+
+
+class CodeHealthDoctorTest(unittest.TestCase):
+    """Spec AC7 / R10: code-health readiness through the bundled wrapper."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.plugin_root = self.root / "plugin"
+        (self.plugin_root / "resources" / "code-health").mkdir(parents=True)
+        (self.plugin_root / "resources" / "code-health" / "cli.js").write_text("// wrapper\n")
+        self.repository = self.root / "repo"
+        self.repository.mkdir()
+        self.calls: list[list[str]] = []
+
+    def _checks(self, entries, *, node="/fixture/node"):
+        def runner(command, environment):
+            self.calls.append(command)
+            return entries if isinstance(entries, str) else json.dumps(entries)
+        return code_health_doctor.code_health_checks(
+            plugin_root=self.plugin_root, repository=self.repository, node_executable=node,
+            environment={}, runner=runner,
+        )
+
+    def test_entries_from_the_wrapper_become_doctor_checks(self) -> None:
+        checks = self._checks([
+            {"id": "code-health-habit-sensors", "status": "fail", "message": "habit-sensors is not installed", "remedy": "pip install habit-hooks"},
+            {"id": "code-health-thresholds", "status": "info", "message": "Effective thresholds: ESLint functionLines=40"},
+        ])
+        self.assertEqual([item["id"] for item in checks], ["code-health-habit-sensors", "code-health-thresholds"])
+        self.assertEqual(checks[0]["remedy"], "pip install habit-hooks")
+        self.assertEqual(checks[1]["status"], "info")
+        self.assertEqual(self.calls[0][2:], ["doctor", "--cwd", str(self.repository), "--json"])
+        self.assertTrue(self.calls[0][1].endswith("resources/code-health/cli.js"))
+
+    def test_missing_node_wrapper_or_bad_output_fails_without_installing(self) -> None:
+        self.assertEqual(self._checks([], node=None)[0]["status"], "fail")
+        self.assertEqual(self._checks("not json")[0]["status"], "fail")
+        self.assertEqual(self._checks({"not": "a list"})[0]["status"], "fail")
+        (self.plugin_root / "resources" / "code-health" / "cli.js").unlink()
+        self.assertEqual(self._checks([])[0]["status"], "fail")
+
+    def test_run_doctor_includes_code_health_only_with_a_repository(self) -> None:
+        captured = []
+        def runner(command, environment):
+            captured.append(command)
+            return json.dumps([{"id": "code-health-config", "status": "fail", "message": "Code health is not set up"}])
+        kwargs = dict(plugin_root=self.plugin_root, home=self.root, activation_observed=True, environment={},
+                      executable_lookup=lambda name: shutil.which(name) if name == "git" else f"/fixture/{name}", gh_auth_check=lambda executable, environment: True,
+                      node_version_check=lambda executable, environment: (22, 13, "22.13.0"), code_health_runner=runner)
+        without = workflow_doctor.run_doctor(repository=None, **kwargs)
+        self.assertFalse(any(item["id"].startswith("code-health") for item in without["checks"]))
+        with_repo = workflow_doctor.run_doctor(repository=self.repository, **kwargs)
+        self.assertIn("code-health-config", {item["id"] for item in with_repo["checks"] if item["status"] == "fail"})
+        self.assertFalse(with_repo["ready"])
+        captured.clear()
+        opted = workflow_doctor.run_doctor(repository=self.repository, code_health_opted_out=True, **kwargs)
+        self.assertFalse(any(item["id"] == "code-health-config" for item in opted["checks"]))
+        self.assertIn("code-health", {item["id"] for item in opted["checks"] if item["status"] == "info"})
+        self.assertEqual(captured, [], "an opted-out run is not inspected")
 
 
 if __name__ == "__main__":

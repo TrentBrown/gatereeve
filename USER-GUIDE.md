@@ -470,6 +470,94 @@ it across sessions, use the native plugin enable/disable controls described in
 [`INSTALL.md`](INSTALL.md#1-pause-or-resume-the-workflow-at-any-time). Your
 profile and branch-prefix configuration remain intact.
 
+## Code health
+
+Runs started on this version require a **code-health check** at every PR-boundary
+review round, in full and light runs. GateReeve compares Habit Hooks findings on
+the changed files at the merge base and at the head, using the head's
+configuration with inline suppressions neutralized on both sides. A round fails
+only when the branch adds enforced smells: more issues of one rule in one file
+than the merge base had. Existing smells stay advisory, and the agent receives
+Habit Hooks coaching for what it introduced. Runs that were already in progress
+when you upgraded keep their old rules.
+
+### Set it up
+
+1. Run `gatereeve code-health init --preset moderate` in the repository. It writes
+   `.habit-hooks/` (including the vendored GateReeve plugin that enforces
+   floating and misused Promises and swallowed exceptions), plus ESLint,
+   `tsconfig.json` and Ruff configs with moderate limits: 40-line functions,
+   5 parameters, complexity 15, depth 4 and 500-line files. Existing files are
+   never overwritten; `init` says what to add to them by hand.
+2. Install the tools it lists, for example
+   `npm install --save-dev eslint typescript typescript-eslint …` and
+   `pip install habit-hooks habit-hooks-typescript habit-hooks-python ruff deptry`.
+3. Check the setup with `workflow-doctor --repository <path>` or
+   `gatereeve code-health doctor`. Both report every missing piece with its install
+   command and the effective thresholds. Nothing is installed for you.
+4. Commit the files. They are governed configuration (step below), so the first
+   run reports an approval subject.
+
+Agents run the check during implementation with
+`gatereeve code-health --base <integration branch>`. At the boundary, they add a
+Verification check with `purpose: "code-health"`. The core runs the wrapper itself
+and ignores the command an agent supplies for it. The final `ci` Verification
+re-runs it on the exact head, because hosted CI does not.
+
+### Approve configuration changes
+
+Changes to `.habit-hooks/**`, ESLint, tsconfig, Ruff or knip config, the lint
+tables of `pyproject.toml`, and any paths listed in `.habit-hooks/gatereeve.json`
+make the check UNAVAILABLE until you approve that exact change. Loosened
+thresholds, snoozes and narrower scope all need your approval. The check names
+the subject; record it with:
+
+```bash
+gatereeve decide approve-code-health-config --subject <sha256:…> \
+  --instruction "Approve this code-health configuration change." --context "…" --reason "…" --consequences "…"
+```
+
+A later edit to any governed file needs a new approval. Agents cannot record it.
+
+### Opt a run out
+
+If a repository should not use the check for a run, record the opt-out yourself:
+`gatereeve decide opt-out-code-health --subject <status codeHealth.optOutSubject> --instruction … --context … --reason … --consequences …`,
+or start the run with `codeHealth: {optOut: true, authority}`. An opt-out lasts
+for that run only. Agents cannot opt a run out. A flag in `.agentic-workflow.json`
+has no effect. The PR review summary states every opt-out. For a single candidate,
+a scoped human `waive` of the `code-health` gate accepts a FAIL and keeps the
+original outcome on record.
+
+### Judging the rollout
+
+Three counts show whether the default-on check is working for you. All three
+come from records GateReeve already keeps:
+
+- **Opt-outs:** `opt-out-code-health` decisions per run, visible in
+  `gatereeve status` (`codeHealth.optOut`) and in each feature's run journal.
+- **Configuration approvals:** `approve-code-health-config` decisions
+  (`gatereeve status` `codeHealth.approvals`). Frequent approvals mean the limits
+  or the governed set are too tight.
+- **Check outcomes and cost:** the `code-health` receipt in each Verification.
+  Its `startedAt` and `completedAt` give the duration, and its JSON output
+  (`verdict`, `groups`, `counts`) gives the outcome and the new smells.
+  `gatereeve status` shows the code-health outcome at acceptance. To list every
+  receipt of a feature's run, from its checkout. The run store is outside the
+  checkout (see [Where run data lives](#where-run-data-lives)); `gatereeve status`
+  names it, whether it has moved yet or not:
+
+  ```bash
+  store="$(gatereeve status --json | jq -r '.data.runStore.directory')/objects"
+  for result in $(gatereeve read events --json | jq -r '.data.data.events[] | select(.type=="JOB_FINISHED") | .payload.results[].hash'); do
+    runner=$(gatereeve read result "$result" --json | jq -r '.data.data.result | select(.gate=="verification") | .runner.hash // empty')
+    [ -n "$runner" ] && jq -c '.receipts[] | select(.purpose=="code-health") | {outcome, startedAt, completedAt, output: .stdout.hash}' "$store/${runner#sha256:}"
+  done
+  ```
+
+  Each line is one receipt. Its `output` is the wrapper's JSON record, read with
+  `jq '{verdict, counts}' "$store/<output hash without sha256:>"`.
+
 ## Gates and your authority
 
 The most important boundaries are:

@@ -17,6 +17,7 @@ import { digest } from '../../plugin-src/shared/resources/protocol/current/contr
 import { preToolUse } from '../../plugin-src/shared/resources/protocol/current/pre-tool-use.js';
 import { branchFeatureMatch, excludeConfiguration, workspaceInstruction } from '../../plugin-src/shared/resources/protocol/current/workspace.js';
 import { human, BRIEF, writeFullDocuments, reviewConfig, evaluator } from './helpers/lightweight-fixture.js';
+import { CODE_HEALTH_OPT_OUT } from './helpers/lightweight-fixture.js';
 
 const test = isolatedTests(import.meta.url);
 const CONFIG = '.agentic-workflow.json';
@@ -77,7 +78,7 @@ function github(runtime) {
   };
   return host;
 }
-const start = (f, input = {}, operationId = 'start') => f.request('run.start', { runId: 'run-one', implementers: ['implementer-one'], sliceDelivery: 'hosted', ...input }, operationId);
+const start = (f, input = {}, operationId = 'start') => f.request('run.start', { runId: 'run-one', implementers: ['implementer-one'], codeHealth: CODE_HEALTH_OPT_OUT, sliceDelivery: 'hosted', ...input }, operationId);
 const lightStart = (f, input = {}, operationId) => start(f, { rigor: { value: 'light', authority: instruction('Light for this one.'), reason: 'Small change' }, ...input }, operationId);
 async function excludes(f) {
   const common = (await git(f.root, ['rev-parse', '--git-common-dir'])).trim();

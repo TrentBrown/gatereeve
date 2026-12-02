@@ -10,6 +10,7 @@ import { fixtureEvaluator } from './helpers/established-current-run.js';
 import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { sha256Digest } from '../../plugin-src/shared/resources/protocol/agent-workflow.js';
 import { reviewSchema, validateFormatRepair } from '../../plugin-src/shared/resources/protocol/current/execution.js';
+import { CODE_HEALTH_OPT_OUT } from './helpers/lightweight-fixture.js';
 
 async function ready(t) {
   const f = await currentFixture(t);
@@ -17,7 +18,7 @@ async function ready(t) {
   for (const name of ['scratchpad.md', 'decisions.md', 'tracker.md']) await writeFile(join(f.home, name), '# No material scope changes\n');
   await mkdir(join(f.root, '.pattern-review')); await writeFile(join(f.root, '.pattern-review/rules.yaml'), '[]\n');
   const authority = { kind: 'human-confirmed', instruction: 'Fixture only', context: 'Isolated regression' };
-  await f.request('run.start', { runId: 'delivery-test', implementers: ['test-implementer'], sliceDelivery: 'hosted' });
+  await f.request('run.start', { runId: 'delivery-test', implementers: ['test-implementer'], codeHealth: CODE_HEALTH_OPT_OUT, sliceDelivery: 'hosted' });
   const design = await f.core.store.capture('design.md');
   await f.request('human.decide', { kind: 'approve-design', subject: design.hash, authority, reason: 'Fixture', consequences: 'Plan' });
   await f.request('spec.validate');

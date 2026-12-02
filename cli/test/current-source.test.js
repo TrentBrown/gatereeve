@@ -163,7 +163,7 @@ test('cleanup leaves live view sessions intact', async t => {
 });
 
 test('sealed review cleanup preserves a live cwd and reconciles an exact retry', async t => {
-  if (spawnSync('lsof', ['-v']).error) return t.skip('lsof is required for the real handle check');
+  if (process.platform !== 'linux' && spawnSync('lsof', ['-v']).error) return t.skip('lsof is required for the real handle check');
   const f = await currentFixture(t);
   const durable = await f.core.store.put('retained evidence');
   const view = await newView(f.core.store);

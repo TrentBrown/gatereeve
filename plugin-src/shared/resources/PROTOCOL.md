@@ -24,7 +24,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `status`, `snapshot`, `next` | Current phase, commitment hashes, obligations, applicability, exceptions and milestone blockers |
 | `read` | Top-level `kind` = artifact/events/model/result/activity; artifact/result `id` must come from status. `activity` takes a review record hash (a review result, a planning review, or a failed planning review attempt linked by an `artifact` observation) and rebuilds that review from the run store alone (see Review progress and retained activity) |
 | `review.progress` | Optional `job` (a review job or planning review operation ID). Read-only: one row per review attempt with provider, model, elapsed time, files read, current activity, tokens and state (see Review progress and retained activity) |
-| `run.start` | `implementers`: actual implementing context IDs; optional `runId`, `sliceDelivery: local|hosted` (new run default local, retained runs preserve policy), `optionalGates: ["whiteboard"]`, `rigor`/`autonomy` choices `{value, authority?, reason?}` (defaults `full`/`supervised`; every explicit choice needs `authority` or `reason`, and a non-default value needs an observed human `authority`; `delegated` and `autonomous` also need the protected release branch; autonomous additionally needs a fixed human mandate); optional `workspace: {confirmFeature, authority}` or `{replace: true, authority}` (see Workspace configuration). In a repository with a GitHub remote and no workspace configuration it writes a minimal one and records it in `STARTED.workspace` |
+| `run.start` | `implementers`: actual implementing context IDs; optional `runId`, `sliceDelivery: local|hosted` (new run default local, retained runs preserve policy), `optionalGates: ["whiteboard"]`, `rigor`/`autonomy` choices `{value, authority?, reason?}` (defaults `full`/`supervised`; every explicit choice needs `authority` or `reason`, and a non-default value needs an observed human `authority`; `delegated` and `autonomous` also need the protected release branch; autonomous additionally needs a fixed human mandate); optional `codeHealth: {optOut: true, authority}` (a human opt-out of the default-on code-health check; see Code health); optional `workspace: {confirmFeature, authority}` or `{replace: true, authority}` (see Workspace configuration). In a repository with a GitHub remote and no workspace configuration it writes a minimal one and records it in `STARTED.workspace` |
 | `workspace.configure` | Optional `{confirmFeature, authority}` or `{replace: true, authority}`. For an existing run without a workspace configuration, write it under the run-start rules and record `WORKSPACE_CONFIGURED`; reports `written: false` when the configuration already names the feature |
 | `run.set-dial` | `dial: rigor|autonomy`, `value`, `actor: human|agent`, `reason`, `authority` (required for `human`, forbidden for `agent`). Raising rigor or returning to supervised is open to either actor. Rigor never falls within a run: to work light, start a new light run on a new topic branch; this run and its evidence stay retained. Asking for `light` on a light run reports that it is already light Delegating (`autonomy: delegated`) is human-only, must name the run (`runId`) and needs the release branch observed as protected (see Delegated autonomy) |
 | `planning.review` | `artifact: design|spec|brief`, `configuration: {provider, model, reasoningEffort?}`; an independent fresh-context review of the planning artifact, recorded as `PLANNING_REVIEWED` with its exact subject. A delegated planning decision cites a PASS |
@@ -175,7 +175,7 @@ captured design, `reason`, `consequences` and:
 Available message/conversation IDs are optional. This is a cooperative record,
 not authentication. Kinds: `approve-design`, `authorize-implementation`, `accept`,
 `waive`, `amend`, `policy-amend`, `authorize-merge`, `authorize-standing`,
-`revoke-standing`, `stay-light` (see Tripwires).
+`revoke-standing`, `stay-light` (see Tripwires), `review-rounds`, `approve-code-health-config`, `opt-out-code-health` (see Code health).
 
 Authority kinds: `human-confirmed` (an observed human instruction), `policy-default`
 (follow-up default decisions only; see Follow-up records),
@@ -310,6 +310,49 @@ counts: implementation, candidates and gates stop until the human records
 `authorize-implementation` (a full run may re-authorize its unchanged validated
 commitments in place). `status` shows a `hand-back` blocker until a human decision
 is observed. Only a human can delegate again.
+
+## Code health
+
+Runs started under `code-health/1` carry the optional `code-health` gate by
+default, in both rigors. `status` reports `codeHealth: {policy, required, optOut,
+optOutSubject, approvals}`; runs started earlier report `required: false`.
+
+- **Check.** Add a Verification check with `purpose: "code-health"`. The core
+  ignores its command, arguments and `ciCheck` and runs the bundled wrapper
+  (`resources/code-health/cli.js run --base <candidate target> --json`, plus
+  `--approved <subject>` for each recorded config approval) on the pinned head.
+  The wrapper compares Habit Hooks findings at the merge base and the head and
+  exits 0 PASS, 1 FAIL or 2 UNAVAILABLE. Its receipt does not change the
+  Verification outcome of the other checks. Receipts are recognized by that
+  command shape, not by one installation's wrapper path, so the CLI, plugin
+  and desktop app accept each other's receipts. A Verification whose
+  code-health receipt did not pass is never reused: re-requesting it re-runs
+  the check, for example after installing a missing tool.
+- **Rounds.** A review round qualifies only when its consumed Verification has
+  a PASS `code-health` receipt for every candidate repository (one check per
+  repository alias), or a scoped human `waive` with `gates: ["code-health"]`
+  covers the candidate. Acceptance reports the `code-health` outcome from the
+  accepted Verification, per repository; a waiver keeps the original outcome.
+- **CI coverage.** Local SLICE checkpoints still require qualifying
+  code-health receipts when the run enables the gate; CI is deferred, not
+  code health. Hosted CI does not run the wrapper. For hosted SLICE and final
+  FEATURE, re-run the `code-health` check in the final `ci` Verification on the identical tree; a
+  passing receipt for the same repository covers each consumed code-health
+  receipt, whatever approvals its command carried. The human code-health waiver
+  that let a round qualify also excuses its receipt's coverage, and a run
+  opted out of code health owes none. Code-health receipts are not historical
+  command-coverage obligations for later candidates; each candidate proves its
+  own code health.
+- **Config approval.** A change to governed configuration (`.habit-hooks/**`,
+  ESLint, tsconfig, Ruff and knip config, the lint tables of `pyproject.toml`,
+  and paths listed in `.habit-hooks/gatereeve.json`) is UNAVAILABLE until a
+  human records `human.decide` kind `approve-code-health-config` with the
+  subject the wrapper reports. A later governed edit needs a new approval.
+- **Opt-out.** Only a human opts a run out: `human.decide` kind
+  `opt-out-code-health` with `status.codeHealth.optOutSubject`, or `codeHealth:
+  {optOut: true, authority}` at `run.start`. The workspace configuration has no
+  code-health setting. The published PR review summary states an opt-out.
+- Both code-health decision kinds refuse delegated and autonomous authority.
 
 ## Execution and evidence
 

@@ -247,7 +247,8 @@
       "workflow_doctor.py",
       "workflow_setup.py",
       "tests/test_workflow_doctor.py",
-      "tests/test_workflow_setup.py"
+      "tests/test_workflow_setup.py",
+      "code_health_doctor.py"
     ],
     "protocol": [
       "DEFINITION-OF-DONE.md",
@@ -310,7 +311,8 @@
       "package.json",
       "plugin-adapter.js",
       "python-guards.js",
-      "result.js"
+      "result.js",
+      "current/code-health.js"
     ],
     "release": [
       "release-conductor-artifact.js",

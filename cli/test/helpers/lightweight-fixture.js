@@ -21,7 +21,7 @@ export async function writeFullDocuments(home) {
 }
 
 export async function fixture(t, { rigor = 'light', integration = 'feature-int', release = 'main', protection = { [release]: true },
-  autonomy = undefined, authorize = true, files = {}, sliceDelivery = 'hosted' } = {}) {
+  autonomy = undefined, authorize = true, files = {}, codeHealth = false, sliceDelivery = 'hosted' } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gatereeve-s5-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const repo = join(root, 'app'), home = join(root, 'docs/issues/feature');
@@ -50,7 +50,7 @@ export async function fixture(t, { rigor = 'light', integration = 'feature-int',
   f.gh = github(f, protection);
   await request('run.start', { runId: 'run-one', implementers: ['implementer-one'], ...(sliceDelivery ? { sliceDelivery } : {}),
     ...(rigor === 'light' ? { rigor: { value: 'light', authority: { ...human, instruction: 'Light for this one.' }, reason: 'Small change' } } : {}),
-    ...(autonomy ? { autonomy } : {}) }, 'start');
+    ...(autonomy ? { autonomy } : {}), ...(codeHealth ? {} : { codeHealth: CODE_HEALTH_OPT_OUT }) }, 'start');
   if (authorize && rigor === 'light') await authorizeBrief(f);
   else if (authorize) await authorizeFull(f);
   return f;
@@ -157,3 +157,8 @@ export const delegate = (f, operationId = 'delegate', extra = {}) => f.request('
 export function assertDial(change, expected) {
   for (const [key, value] of Object.entries(expected)) assert.deepEqual(change[key], value, key);
 }
+
+// Runs started under code-health/1 require a code-health receipt by default.
+// Fixtures for behaviour that predates that policy opt out with a recorded
+// human instruction; code-health tests pass `codeHealth: true`.
+export const CODE_HEALTH_OPT_OUT = Object.freeze({ optOut: true, authority: { kind: 'human-confirmed', instruction: 'This fixture predates the code-health check; opt it out.', context: 'test fixture' } });

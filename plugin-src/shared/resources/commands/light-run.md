@@ -100,6 +100,10 @@ Light acceptance requires the same gates as full: `context`, `review`,
 - Prepare the candidate with `criteria: ["brief"]` (no rubric IDs).
 - Run `verification` with real checks. Record provenance honestly: agent-run
   receipts, hosted CI on the exact head, or none. "No CI checks" is never green CI.
+  When the recorded run requires code health, include a `purpose: "code-health"`
+  check in each round's Verification, for local and hosted slices; for hosted
+  SLICE or final FEATURE include it in the final `ci` Verification as well.
+  Follow PROTOCOL.md (Code health); no new exception is implied by local delivery.
 - Select two different providers with `review.select` and run `review.execute` in two fresh, independent contexts in parallel. It assesses code defects and
   interactions, verification sufficiency and scope against the brief's goal and
   scope. `spec`, `judge`, `reconcile` and `triage` are refused for a brief-based

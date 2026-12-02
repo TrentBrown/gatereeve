@@ -21,6 +21,7 @@ from workflow_common import (
     read_configuration,
     validate_branch_prefix,
 )
+from code_health_doctor import code_health_checks
 
 
 PLUGIN_ID = "agentic-development-workflow"
@@ -224,6 +225,8 @@ def run_doctor(
     node_version_check: Callable[
         [str, Mapping[str, str]], tuple[int, int, str]
     ] = _default_node_version,
+    code_health_opted_out: bool = False,
+    code_health_runner: Callable[[list[str], Mapping[str, str]], str] | None = None,
 ) -> dict[str, object]:
     plugin_root = plugin_root.resolve()
     home = home.resolve()
@@ -375,6 +378,16 @@ def run_doctor(
     message = "Present: " + ", ".join(optional_present) if optional_present else "No optional specialist integrations detected"
     checks.append(check("optional-integrations", "info", message))
 
+    # Code health (tb-code-health-step, spec AC7): for a repository that is not
+    # opted out, report what the default-on check needs. Nothing is installed.
+    if repository is not None and code_health_opted_out:
+        checks.append(check("code-health", "info", "Code health: this run is opted out by a human decision; not checked"))
+    elif repository is not None:
+        checks.extend(code_health_checks(
+            plugin_root=plugin_root, repository=repository, node_executable=node_executable,
+            environment=runtime_environment, runner=code_health_runner,
+        ))
+
     # Storage is advisory, never a readiness gate. Quick inspection reads only
     # owned metadata; it creates no root and performs no deletion or size walk.
     storage = None
@@ -431,6 +444,7 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--home", type=Path, default=Path.home())
     command.add_argument("--repository", type=Path)
     command.add_argument("--activation-observed", action="store_true")
+    command.add_argument("--code-health-opted-out", action="store_true", help="The run is opted out of code health by a recorded human decision")
     command.add_argument("--json", action="store_true")
     return command
 
@@ -442,6 +456,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         home=arguments.home,
         repository=arguments.repository,
         activation_observed=arguments.activation_observed,
+        code_health_opted_out=arguments.code_health_opted_out,
     )
     if arguments.json:
         print(json.dumps(result, indent=2))

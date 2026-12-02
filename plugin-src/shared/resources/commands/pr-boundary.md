@@ -24,7 +24,12 @@ receipts on the candidate tree for the focused tests of every changed area and
 every affected suite. Follow the round policy (PROTOCOL.md): from round 4 only
 high findings and medium regressions of the previous fix block, and at round 6
 stop for the human (continue, amend, waive or split; a goal run records
-`goal.park`). For a `SLICE` under recorded `sliceDelivery: local` (the default
+`goal.park`). Include a `purpose: "code-health"` check in each round's
+Verification for either delivery mode when the recorded run requires it; the
+core runs the wrapper (PROTOCOL.md, Code health). FAIL or UNAVAILABLE keeps
+the round from qualifying until fixed, approved or waived by the authorized
+human. For hosted SLICE or final FEATURE, also include it in the final `ci`
+Verification. For a `SLICE` under recorded `sliceDelivery: local` (the default
 for new runs), independently assess local verification and then record the
 exact accepted checkpoint with `slice.integrate`. Do not create an intermediate
 PR or assert hosted CI. Use `slice.read` for the retained receipt; optionally
