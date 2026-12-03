@@ -1,7 +1,7 @@
 // Trusted host-side coordinator for a single admitted whole-workflow run.
 // This module is intentionally not a generic Warren job scheduler.
 import { lstat,realpath,open,unlink } from 'node:fs/promises';
-import { join,resolve } from 'node:path';
+import { join,resolve,dirname } from 'node:path';
 import { identity,requireThat,identifier } from './contracts.js';
 import { githubRepository,githubIssueTracker } from './github-issues.js';
 import { buildWorkloadRequest,matchingWarrenRuns,reconcileReservedRun,requireGovernedDeliveryCapability } from './warren-api.js';
@@ -20,7 +20,7 @@ const shell=path=>{requireThat(safePath(path),'Managed bootstrap paths must be a
 export function managedWarrenBootstrap({nodePath,packageRoot,leaseDirectory}){
   const cli=shell(join(packageRoot,'bin/workflow.js')),node=shell(nodePath),
     cp=shell(join(leaseDirectory,'checkpoint.json')),review=shell(join(leaseDirectory,'review.json'));
-  const env='env TMPDIR="$HOME" GATEREEVE_RUN_STORE_ROOT="$HOME/.local/share/gatereeve/warren-store" '
+  const env='env PATH='+shell(dirname(nodePath))+':"$PATH" TMPDIR="$HOME" GATEREEVE_RUN_STORE_ROOT="$HOME/.local/share/gatereeve/warren-store" '
     +'GATEREEVE_WARREN_CHECKPOINT_LEASE='+cp+' GATEREEVE_WARREN_REVIEW_LEASE='+review;
   const g=env+' '+node+' '+cli;
   return [
@@ -29,6 +29,9 @@ export function managedWarrenBootstrap({nodePath,packageRoot,leaseDirectory}){
     'Wait for the two private lease files to exist (up to 120 seconds); never read or print their contents.',
     'Initialize using: '+g+' warren bootstrap --cwd /workspace --lease-file '+cp+' --review-lease-file '+review+' --run-store-root "$HOME/.local/share/gatereeve/warren-store"',
     'For all GateReeve commands use the same prefix: '+g,
+    'Read the installed workflow guidance at '+shell(join(packageRoot,'resources/policy/WORKFLOW.md'))
+      +' and '+shell(join(packageRoot,'resources/PROTOCOL.md'))+'; use the CLI --help for exact command syntax.',
+    'Use the admitted Node toolchain '+node+' for local test commands, including any invoked through GateReeve runners.',
     'Follow the approved workflow, including plans, tests, local slice checkpoints, independent paired review, remediation and evidence.',
     'Do not directly push or open, update, or merge PRs. The host owns Git delivery. Do not alter the package, leases, credentials or other repos.',
     'When full local FEATURE convergence is qualified, call '+g+' warren handoff --cwd /workspace',
