@@ -532,3 +532,121 @@ happy-path endpoint after human recovery. It is not the entirety of AC8:
 an actual hosted-CI failure repaired by a fresh same-PR governed
 continuation, intentional cancellation and independent Stage B review
 remain outstanding. Local-only/hosted timing comparison remains limited.
+
+## Pilot B — real exact-head hosted failure and same-workflow continuation
+
+Trent explicitly approved the bounded remaining pilot proposal, including
+a separate cancellation probe and pilot-only code-health opt-outs, in
+the same existing private arithmetic repository/project. No new GateReeve
+branch, new infrastructure, or change to Pilot A's accepted PR. Issue
+[#3](https://github.com/TrentBrown/gatereeve-warren-pilot-20261202/issues/3)
+was prepared on topic tb-stage-b-pilot-b, exact head
+c8266dca420d5acd509ac6c30138c00abaf418e2, original protected main
+68a79295ca1e874e93880e79db8ee82c0422d0fa. The exact supervised preparation
+is manifest sha256:a6d5bf0ae16bfd5e675126a2846e0a8d66742a2c67aa0455f43b268069adf75d,
+run 4328de14-4239-4ec0-b2ee-1636589c3063, design hash
+sha256:22feb7870d53fd172f16fd46dca22f98a94c870a0433109a37ab967f99ee41d8,
+spec hash sha256:1db0622a2acfc98ffd30761321b94cdcf38afe8b38f496a06d9afa0ec8401528,
+actual validation passed and human pilot-only code-health opt-out event
+sha256:4bd7530b3ce252b4ec6873e20c1dd845a7d0c5fed69615e94d7a93281470a505.
+The governed public CLI dispatch/coordinate used immutable package
+ba399aaf389156a893ef697cda9e4025bcf43056 archive SHA256
+296832fdffd610e344ddbc107055ef9a68465ebf3a553203d7508392fc3d115c.
+A newly pre-created empty scratch directory initially failed closed before
+dispatch; its empty directory was removed and correctly registered via the
+existing scratch ownership mechanism. Product preflight is corrected and
+regression-tested. No duplicate workload.
+
+Logical workflow wf-d3e6d4451bd64c2635782273cdf252e4, first actual Warren
+run run_8nysfsjvqvjf completed local FEATURE. Both real independent planning
+and FEATURE reviews passed, the two local Node receipts passed, dependency
+scan passed, and exact candidate 5980578430924d7617b30a76e596a55b6502b80d
+was retained at checkpoint
+sha256:137e677f2d08b008103c5f0b1844fd9067139f755aa46387dd6ce0654b2bffeb.
+Warren authorized/delivered that exact head and opened a single
+[private pilot PR #5](https://github.com/TrentBrown/gatereeve-warren-pilot-20261202/pull/5);
+reaped 2026-12-03 02:57:23Z. Actual
+[CI 47023844525/1](https://github.com/TrentBrown/gatereeve-warren-pilot-20261202/actions/runs/47023844525)
+job [143971832311](https://github.com/TrentBrown/gatereeve-warren-pilot-20261202/actions/runs/47023844525/job/143971832311)
+failed only at the approved named Pilot B readiness marker step; the
+ordinary node --test step succeeded. The public CLI coordinator
+independently observed/retained this actual failure and selected the
+pre-approved job/step-specific remedy; automatically dispatched the
+same-workflow continuation run_5mfr30xafa02 without human interaction,
+new admission, or second PR. The durable failure identity is
+sha256:8edb6d6d4cb2dbc654a19f41f28ae263929f3922fa1a4578b8a9cee8a8ac7217.
+One of one continuation allowance consumed, immutable mandate and
+workload package unchanged. Both reviewers initially detected two
+real *evidence* gaps (not application defects), missing exact
+host-observed failure/continuation facts and nested CI plan. The actual
+host derived canonical receipt
+sha256:e7bb1e507d5a0534ba4277800f17dbdc7802a3c0b5e090603654d4350a70d9c8
+from the same authoritative ledger. The installed Claude harness
+declined live steering with HTTP 409 (unsupported); the trusted operator
+placed the exact receipt as a factual supplement into the active
+pilot's existing captured scratchpad review support, no application
+code or authority changed, no gate waived. Both independent reviewers
+subsequently confirmed the staged-host gap addressed; agent corrected
+the nested plan and the local command-to-Pilot tests mappings.
+The agent committed marker 2f70a623 and retained host evidence b263f056;
+fresh paired assessments on b263f056 and three local receipts passed,
+with previous findings retained and resolved. The two accepted review
+inputs captured the exact canonical host receipt, independently checked
+against the host's persisted record. Product typed, authenticated
+continuation-evidence packet transport and early plan guard were added
+for subsequent runs; this pilot's evidence supplement is explicitly
+a host-integration correction, not a claim it was present in the original
+pinned package or a completely unassisted final qualification.
+
+**Pilot B terminal result (03:22:55Z): not ready.** The final reviewer
+pair passed on b263f056c4138f0294e765acad7b29dd811e9a73, but the
+original pinned package's local handoff accepted a content-equivalent
+dependency-scan result without binding it to that exact candidate.
+The independent trusted host refused authorization. The bounded
+controller expired, and Warren reaped run_5mfr30xafa02 with execution
+succeeded but delivery withheld (no_authorization), no push, no PR
+creation, and no acceptance. Reconnected the existing controller
+read-only/observe-only to reconcile the terminal result: lifecycle
+workload-ended, core IMPLEMENTING, 112 events, 107 correlation rows,
+retained checkpoint
+sha256:7125fb9ead1b1d88dee8669013c35621857e549265db9f0bc80dc0abb0a22b15.
+T3 verified PR #5 remains open and unmerged at exact first head
+5980578430924d7617b30a76e596a55b6502b80d with required Pilot tests
+failed. The reviewed corrected head was retained privately but never
+published. No third workload was dispatched, and no gate was waived.
+This is strong negative delivery-boundary evidence, not proof of the
+required CI-red-to-green continuation. Product commit 5a93e1ed adds
+early exact-candidate runner proof rejection and prevents managed
+FEATURE runner/independent content-equivalent reuse across different
+candidate identities; test covers content-identical new commit, stale
+dependency scan rejection and fresh exact scan allowing local handoff.
+Focused regression passed. A new actual continuation under a separate
+explicitly approved allowance is required before claiming positive
+end-to-end R13/R16 qualification.
+
+## Controlled no-delivery cancellation, actual result (2026-12-03)
+
+The independently bounded issue #4 (synthetic cancel-only) was admitted
+using the same immutable ba399aaf package, no continuation allowance,
+prepared branch tb-stage-b-pilot-cancel at
+51e96c4d9d91a7a1d8b6e40086b9c807002e85de. Logical workflow
+wf-ab48253a86ce2664b70afac0a06dd6b9, core run
+92a98074-72fe-4d54-9991-da45bc381e18, Warren run
+run_pnsrs9jn62mr. Observed exact bootstrap in the retained store: Goal
+mode DIAL_SET sequence 7, PLANNING, no candidate and no handoff. The
+authorized operator's real cancel command latched cancellation before
+remote cancellation effects. Warren reaped at 03:24:08.994Z:
+execution cancelled, delivery withheld/cancelled, no authorization,
+no commit, no push, no PR. Reconciled retained lifecycle cancelled,
+active=null, pending=null, one workload, no continuation; core retains
+7 events and bootstrap correlation. Checkpoint after reap:
+sha256:68c7e0da97c657981ab1e3a5d6d619c130a96cd3752b50d8dd1c9a3405e83282.
+Actual forge returned no PR across all states for this topic; remote
+topic remains exactly the preparation commit, protected main remains
+68a79295ca1e874e93880e79db8ee82c0422d0fa. Pilot B still has only
+PR #5 at its original red head. Both controller locks and ephemeral
+leases closed; the dedicated pilot project burrow.toml was restored
+byte-for-byte to the configuration preceding Pilot B. Stores, source
+archives, authenticated evaluator evidence and factual host receipt
+retained privately; no shared Warren/credential/production changes.
+Cancellation probe PASS; no acceptance or delivery falsely claimed.
