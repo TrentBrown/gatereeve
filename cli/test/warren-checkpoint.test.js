@@ -8,7 +8,9 @@ import { currentFixture } from './helpers/current-fixture.js';
 import { CurrentStore } from '../../plugin-src/shared/resources/protocol/current/store.js';
 import { exportWorkflowCheckpoint, restoreWorkflowCheckpoint, retainWarrenCheckpoint } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint.js';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
-import { CurrentCore } from '../../plugin-src/shared/resources/protocol/current/core.js';
+import { CurrentCore,project } from '../../plugin-src/shared/resources/protocol/current/core.js';
+import { recordWarrenCodeHealthOptOut } from '../../plugin-src/shared/resources/protocol/current/warren-controller.js';
+import { workflowAdmission } from '../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
 import { restoreWarrenWorkload, withWarrenCheckpointRuntime } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-runtime.js';
 import { openCheckpointTransport, checkpointTransportClient } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-transport.js';
 import { WarrenLifecycle } from '../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
@@ -17,7 +19,7 @@ import { git } from '../../plugin-src/shared/resources/protocol/current/evidence
 const human={kind:'human-confirmed',instruction:'Fixture design approved',context:'Test only'};
 async function setup(t,{github=false}={}) {
   const f=await currentFixture(t);
-  if(github)await git(f.repo,['remote','add','origin','https://github.com/example/project']);
+  if(github)await git(f.repo,['remote','add','origin','https://github.com/'+(typeof github==='string'?github:'example/project')]);
   const started=await f.request('run.start',{implementers:['fixture']},'checkpoint-start');
   assert.equal(started.ok,true,started.error?.message);
   await f.reopen();
@@ -120,6 +122,41 @@ test('host ledger publishes only verified generations for the active writer and 
   await assert.rejects(afterRestart.publish(next.operationId,next.prior,checkpoint),/HTTP 409/);
   await assert.rejects(retainWarrenCheckpoint({...next,ledger}),/not the active/);
 });
+test('trusted host records exact human decision on retained generation before continuation leases, without rewriting history',async t=>{
+  const {f,store,root,options}=await setup(t,{github:'example/policy-fixture'});
+  const stable={tracker:'github',host:'github.com',repositoryId:'repo-id',issueId:'issue-policy',number:1};
+  const snapshot={stable,repository:'example/policy-fixture',title:'Fixture',body:null,state:'open',updatedAt:'2026-12-02T00:00:00Z'};
+  const prepared={schemaVersion:1,kind:'gatereeve-issue-preparation',featureId:'feature',repository:'example/policy-fixture',
+    issue:{schemaVersion:1,stable,snapshot,snapshotId:identity(snapshot)},
+    source:{branch:'feature',target:'main',head:'a'.repeat(40),base:'b'.repeat(40)},
+    artifacts:Object.fromEntries(['design.md','spec.md','issue-preparation.json'].map(name=>[name,{hash:identity(name),bytes:1,path:name}])),
+    authority:{runId:options.runId,store:{storeId:options.storeId,storeKey:options.storeKey},approvals:{design:identity('design'),spec:identity('spec'),validation:{hash:identity('validation')}}}};
+  const ledger=new WarrenLifecycle(join(root,'ledger'));t.after(()=>ledger.close());
+  const admission={preparation:{...prepared,preparationId:identity(prepared)},warren:{instanceId:'fixture',projectId:'prj_fixture'},
+    package:{version:'0.1.0',digest:identity('package')},mandate:{goal:'Fixture only',constraints:[]},authority:human,continuationAllowance:0};
+  const {workflowId,admissionId,preparation}=workflowAdmission(admission);
+  ledger.registerVerified(admission,{schemaVersion:1,kind:'warren-admission-proof',admissionId,preparationId:preparation.preparationId});
+  const seeded=await retainWarrenCheckpoint({ledger,root,workflowId,operationId:'seed',checkpoint:await exportWorkflowCheckpoint(store.area,options)});
+  ledger.reserve(workflowId,'first');ledger.observe(workflowId,'seen-first','first',{instanceId:'fixture',projectId:'prj_fixture',runId:'run_first'});
+  ledger.ended(workflowId,'ended','run_first','succeeded');
+  const decisionAuthority={kind:'human-confirmed',instruction:'Pilot only opt-out and one continuation',context:'Fixture approval'};
+  ledger.extendContinuationAllowance(workflowId,'grant',{previousAllowance:0,newAllowance:1,checkpointId:seeded.state.checkpoint.checkpointId,authority:decisionAuthority,codeHealthOptOut:true});
+  ledger.reserve(workflowId,'retry',{failure:identity('code health'),progress:identity('progress'),remedy:'explicit decision',remediable:true});
+  ledger.observe(workflowId,'seen-retry','retry',{instanceId:'fixture',projectId:'prj_fixture',runId:'run_retry'});
+  const writer={runId:'run_retry',requestId:'retry'};
+  const args={ledger,workflowId,writer,checkpointRoot:root,context:f.core.sourceContext,operationId:'opt-out',decisionAuthority};
+  await assert.rejects(recordWarrenCodeHealthOptOut({...args,decisionAuthority:human}),/exact operator grant/);
+  const recorded=await recordWarrenCodeHealthOptOut(args);
+  assert.equal(recorded.event.type,'DECIDED');assert.equal(recorded.event.payload.authority.instruction,decisionAuthority.instruction);
+  const before=await new CurrentStore(seeded.state.checkpoint.directory,seeded.state.checkpoint.directory).events(options.runId);
+  const after=await new CurrentStore(recorded.state.checkpoint.directory,recorded.state.checkpoint.directory).events(options.runId);
+  assert.deepEqual(after.slice(0,-1),before);
+  assert.equal(project(after).optionalGates.includes('code-health'),false);
+  assert.equal(project(before).optionalGates.includes('code-health'),true);
+  assert.equal((await recordWarrenCodeHealthOptOut(args)).replayed,true);
+  assert.equal(ledger.status(workflowId).correlation.at(-1).eventId,recorded.event.hash);
+});
+
 test('identity, digest, object closure and prior provenance fail closed',async t=>{
   const {f,store,root,options}=await setup(t);await approved(f,store);
   const checkpoint=await exportWorkflowCheckpoint(store.area,options);

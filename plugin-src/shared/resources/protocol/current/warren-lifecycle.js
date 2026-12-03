@@ -142,6 +142,27 @@ export class WarrenLifecycle {
       return { state: lifecycle, replayed: false };
     });
   }
+  // Host-only explicit human grant. Preserve the immutable original admission
+  // and workload count; replay cannot grant additional work. An exhausted
+  // workflow may be reopened, but cancellation and other blockers still stand.
+  extendContinuationAllowance(workflowId,operationId,grant) {
+    requireThat((exact(grant,['previousAllowance','newAllowance','checkpointId','authority'])
+      || exact(grant,['previousAllowance','newAllowance','checkpointId','authority','codeHealthOptOut'])&&grant.codeHealthOptOut===true)
+      &&integer(grant.previousAllowance)&&integer(grant.newAllowance)
+      &&grant.newAllowance>grant.previousAllowance&&HASH.test(grant.checkpointId),
+    'Continuation extension needs an exact prior and greater finite allowance and checkpoint');
+    authority(grant.authority);
+    return this.change(workflowId,operationId,{kind:'extend-continuation-allowance',grant},state=>{
+      requireThat(!state.cancelled&&!state.active&&!state.pending&&state.workloads.length>0
+        &&(state.phase==='workload-ended'||state.phase==='parked'&&state.blocker==='continuation allowance exhausted'),
+      'Continuation extension requires a reconciled ended workflow, not active, cancelled or otherwise blocked work');
+      requireThat(state.checkpoint?.checkpointId===grant.checkpointId&&state.allowance===grant.previousAllowance,
+        'Continuation extension does not bind the current retained allowance and checkpoint');
+      state.allowance=grant.newAllowance;
+      state.continuationGrants=[...(state.continuationGrants??[]),structuredClone(grant)];
+      state.phase='workload-ended';state.blocker=null;
+    });
+  }
   // Record the intent before external POST. An unresolved intention is never
   // automatically retried under a fresh request ID (Warren dedupe is ephemeral).
   reserve(workflowId, operationId, continuation = null) {

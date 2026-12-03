@@ -529,3 +529,17 @@ continuations. The exact candidate bundle, review evidence and terminal
 receipts survived reap with zero accepted slices. The final hosted-CI
 qualification and publication path and remaining required pilot cases
 are still open.
+
+### B19 — Human reauthorization extends the same retained workflow
+AC5/D13 explicitly allow a new observed human grant to extend the finite
+continuation allowance. Trent authorized one additional continuation of
+Pilot A and a pilot-only code-health opt-out, not another pilot. The host
+ledger retains the immutable original admission and append-only explicit
+grant, bound to the exact existing allowance and checkpoint. No active,
+ambiguous, cancelled, differently blocked or stale grant can reopen work;
+operation replay cannot add capacity. Before exposing workload leases the
+trusted host records the authorized code-health decision through the
+existing core against a verified copy of the retained store and atomically
+publishes the extended journal through the current writer/generation CAS.
+No agent impersonates the human; every other gate and original mandate
+remain in force. The immutable original workload package remains pinned.

@@ -70,6 +70,30 @@ test('continuation allowance counts only observed distinct workload once, parks 
   const parked=ledger.reserve(id,'continue-2',remedy('next','new'));
   assert.equal(parked.state.phase,'parked');assert.match(parked.state.blocker,/exhausted/);assert.equal(parked.state.pending,null);
 });
+test('only a new explicit human grant extends an exhausted workflow, without replacing admission or double-counting',async t=>{
+  const root=await fixture(t),a=admission(0),ledger=new WarrenLifecycle(root);t.after(()=>ledger.close());
+  const {workflowId:id}=ledger.registerVerified(a),{storeId,storeKey}=a.preparation.authority.store,runId=a.preparation.authority.runId;
+  const generation={storeId,storeKey,runId,checkpointId:hash('initial'),transferId:hash('transfer'),directory:root,histories:{[runId]:[hash('start')]}};
+  ledger.seedCheckpoint(id,'seed',generation);
+  ledger.reserve(id,'initial');ledger.observe(id,'observe','initial',observe('run_1'));
+  const grant={previousAllowance:0,newAllowance:1,checkpointId:generation.checkpointId,authority:human};
+  assert.throws(()=>ledger.extendContinuationAllowance(id,'active',grant),/reconciled ended/);
+  ledger.ended(id,'ended','run_1','failed');
+  assert.equal(ledger.reserve(id,'exhausted',remedy()).state.phase,'parked');
+  assert.throws(()=>ledger.extendContinuationAllowance(id,'agent',{...grant,authority:{...human,kind:'autonomous'}}),/human instruction/);
+  assert.throws(()=>ledger.extendContinuationAllowance(id,'wrong-generation',{...grant,checkpointId:hash('stale')}),/current retained/);
+  assert.throws(()=>ledger.extendContinuationAllowance(id,'invalid',{...grant,newAllowance:Infinity}),/finite/);
+  const extended=ledger.extendContinuationAllowance(id,'grant',grant);
+  assert.equal(extended.state.allowance,1);assert.equal(extended.state.phase,'workload-ended');
+  assert.equal(ledger.status(id).admission.continuationAllowance,0);
+  assert.equal(ledger.extendContinuationAllowance(id,'grant',grant).replayed,true);
+  assert.throws(()=>ledger.extendContinuationAllowance(id,'second-grant',grant),/current retained/);
+  ledger.reserve(id,'retry',remedy());ledger.observe(id,'retry-observed','retry',observe('run_2'));
+  assert.equal(ledger.status(id).lifecycle.continuations,1);
+  ledger.ended(id,'retry-ended','run_2','failed');ledger.cancel(id,'cancel',human);
+  assert.throws(()=>ledger.extendContinuationAllowance(id,'after-cancel',{...grant,previousAllowance:1,newAllowance:2}),/reconciled ended/);
+  assert.equal(ledger.status(id).lifecycle.continuationGrants.length,1);
+});
 test('non-remediable and no-progress failures park despite remaining allowance',async t=>{
   const root=await fixture(t);const ledger=new WarrenLifecycle(root);t.after(()=>ledger.close());
   const {workflowId:id}=ledger.registerVerified(admission(5));
