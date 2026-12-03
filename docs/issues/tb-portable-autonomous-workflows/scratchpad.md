@@ -795,3 +795,30 @@ The four actual protected-main dev-tooling findings remain unchanged,
 waiver event `sha256:90c693051c432d93fd108352349bb7c4f6786ec4853d94b9d4e2bdf634161271`
 on that candidate; all other independent review, verification and hosted
 CI requirements remain mandatory.
+
+### Stage B fourth independent review — precise automatic-CI recovery
+
+Review pair on `0356e017`: Claude PASS; Codex FAIL (R13, R14), event
+`sha256:28dd42a57edbed5e270d2e3da32e66d9eb2c26d8e03041a54595a8a55140c0c0`.
+Both confirmed the preceding allowance-extension, coverage and runtime
+findings resolved. Actual gaps: a partial match of several failing jobs or
+steps could trigger the narrow pre-approved automatic remedy, and a later
+stale/unavailable CI observation could escape without durable handback.
+Require one exactly matching failed job and one failed step, no other
+unapproved failed job/step/check/status, exact check-run ID (not name),
+and revalidate the complete current failure policy before automatic reserve.
+If the inventory changes, reobserve within the bounded window; if unavailable,
+retain exact blocker and previous authorized PR draft. A lost dispatch
+response names the actual pending request and does not redispatch (also fixes
+Claude's low pending-status observation for CI and target paths).
+Direct real-ledger regression tests exercise the multiple failed jobs/steps,
+same-name different ID, new unrelated late failure, rerun-to-green,
+late observation outage, and ambiguous CI/target POST cases. The two
+additional adjacent UI/hosted-check suites also passed: 64 total focused
+tests PASS. No new Warren workloads.
+
+Prior exact full Verification `sha256:62704d1d19cd2744e9c8a90c48e8224b3a163c9a62c7097554686d53651e8ec4`
+was 14/14 receipts PASS (699 CLI, 14 desktop package, 15 Linux process tests,
+zero failures). Same unchanged-main four-finding waiver retained on the
+prior head `sha256:d7f896460bf5c2dea652d58a153fee1c410d4b0b139640320a35bd311605f530`.
+No change to dependencies or review policy.

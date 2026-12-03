@@ -407,3 +407,36 @@ test('delivered coordinator finalizes only a complete qualified hosted set and d
   const ready=await f.run({discover:async()=>green,finalize:async()=>{finalized++;return {ready:true,head:f.proof.commit}}});
   assert.deepEqual(ready,{ready:true,head:f.proof.commit});assert.equal(finalized,1);assert.equal(f.calls.length,0);
 });
+
+test('automatic CI remedy refuses a partial match among failed jobs or steps in the same run',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});
+  const red=await f.io.discover({host:f.host,workflowId:f.id}),individual=await f.io.observeAttempt();
+  const job=individual.observed.jobs[0],other={...job,id:12,name:'Other required tests'};
+  const multiple={...red,rows:[{...red.rows[0],jobs:[job,other]}],checks:{checks:[...red.checks.checks,{id:12,name:other.name,conclusion:'failure'}],statuses:[]}};
+  const denied=await f.run({discover:async()=>multiple,observeAttempt:async()=>({...individual,observed:{...individual.observed,jobs:[job,other]}})});
+  assert.equal(denied.phase,'blocked-ci');assert.equal(f.calls.length,0);assert.equal(f.requests.length,0);
+  const extraStep={...job,steps:[...job.steps,{name:'Unrelated failed step',status:'completed',conclusion:'failure'}]};
+  const steps=await f.run({discover:async()=>({...red,rows:[{...red.rows[0],jobs:[extraStep]}]}),observeAttempt:async()=>({...individual,observed:{...individual.observed,jobs:[extraStep]}})});
+  assert.equal(steps.phase,'blocked-ci');assert.equal(f.calls.length,0);assert.equal(f.ledger.status(f.id).lifecycle.continuations,0);
+});
+
+test('automatic CI reobserves a stale later attempt and durably hands back an unavailable later observation',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});
+  const red=await f.io.discover({host:f.host,workflowId:f.id});
+  const unavailable=await f.run({observeAttempt:async()=>{throw Error('Later forge observation unavailable')}});
+  assert.equal(unavailable.phase,'blocked-ci-unavailable');assert.equal(unavailable.handback.runId,f.proof.runId);
+  assert.equal(unavailable.blockedDraft.head,f.proof.commit);assert.equal(f.calls.length,0);
+  const green={...red,blocker:null,failed:[],rows:[{run:'1',attempt:'2',jobs:[{id:11,name:'Pilot tests',status:'completed',conclusion:'success'}]}],
+    checks:{checks:[{id:11,name:'Pilot tests',conclusion:'success'}],statuses:[]},outcome:'observed-passing',scope:null};
+  let reads=0,attempts=0;
+  const ready=await f.run({discover:async()=>++reads===1?red:green,continueCi:async()=>{attempts++;throw Error('Requested CI failure is not current on the complete exact-head inventory; reobserve before continuing')},wait:async()=>{},finalize:async()=>({ready:true})});
+  assert.equal(ready.ready,true);assert.equal(reads,2);assert.equal(attempts,1);assert.equal(f.calls.length,0);
+});
+
+for(const scenario of ['ci','target'])test('ambiguous automatic '+scenario+' dispatch names its exact pending request and never redispatches',async t=>{
+  const f=await deliveredOperatorFixture(t,scenario);f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});
+  const dispatch=f.host.client.dispatch;f.host.client.dispatch=async request=>{await dispatch(request);throw Error('Fixture response lost')};
+  const pending=await f.run();assert.equal(pending.phase,'dispatch-pending');assert.equal(pending.pendingRequestId,f.requests[0]);
+  assert.equal(f.calls.length,1);assert.equal(f.ledger.status(f.id).lifecycle.continuations,0);
+  const again=await f.run();assert.equal(again.pendingRequestId,pending.pendingRequestId);assert.equal(f.calls.length,1);
+});

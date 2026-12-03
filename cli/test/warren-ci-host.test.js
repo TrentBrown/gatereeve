@@ -46,12 +46,17 @@ test('only the exact pre-approved failed job and step can trigger a governed con
   const {matchesWarrenCiRemedy}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
   const policy={workflowId:'wf-fixture',failedJob:'Pilot tests',failedStep:'Readiness marker',remedy:'Add fixture marker'};
   const failure={outcome:'not-qualified',observed:{status:'completed',conclusion:'failure',jobs:[
-    {name:'Pilot tests',conclusion:'failure',steps:[{name:'Readiness marker',conclusion:'failure'}]}]}};
+    {name:'Pilot tests',status:'completed',conclusion:'failure',steps:[{name:'Readiness marker',status:'completed',conclusion:'failure'}]}]}};
   assert.equal(matchesWarrenCiRemedy(failure,policy,'wf-fixture'),true);
   assert.equal(matchesWarrenCiRemedy(failure,policy,'other'),false);
   assert.equal(matchesWarrenCiRemedy(failure,{...policy,failedStep:'Other'},'wf-fixture'),false);
   assert.equal(matchesWarrenCiRemedy({...failure,observed:{...failure.observed,status:'in_progress'}},policy,'wf-fixture'),false);
   assert.equal(matchesWarrenCiRemedy({...failure,observed:{...failure.observed,conclusion:'cancelled'}},policy,'wf-fixture'),false);
+  const job=failure.observed.jobs[0];
+  assert.equal(matchesWarrenCiRemedy({...failure,observed:{...failure.observed,jobs:[job,{...job,name:'Other tests'}]}},policy,'wf-fixture'),false);
+  assert.equal(matchesWarrenCiRemedy({...failure,observed:{...failure.observed,jobs:[{...job,steps:[...job.steps,{name:'Other step',status:'completed',conclusion:'failure'}]}]}},policy,'wf-fixture'),false);
+  assert.equal(matchesWarrenCiRemedy({...failure,observed:{...failure.observed,jobs:[job,{name:'Optional job',status:'completed',conclusion:'skipped',steps:[]}]}},policy,'wf-fixture'),true);
+
 });
 
 test('finalizer permits only same-repository deduplicated follow-up listing and creation',async()=>{
@@ -225,4 +230,16 @@ test('hosted-set discovery reads the actual reviewed plan and refuses an invento
   changed=false;reads=0;
   await assert.rejects(observeWarrenHostedSet(options,{observeDelivery:async()=>({...before,lifecycle:{revision:revision++}})}),/source changed during full hosted check observation/);
   await assert.rejects(observeWarrenBlockedDelivery({workflowId:'wf-fixture',ledger:{status:()=>({admission:{preparation:{},admissionId:'admit'},lifecycle:{verification:{admissionId:'admit'},workloads:[],active:null,pending:null}})},client:{run:()=>assert.fail('No observed delivery may be queried')}}),/No retained authorized delivered PR/);
+});
+
+test('automatic continuation rechecks the complete current failure policy before retaining or reserving',async()=>{
+  const {continueWarrenAfterCi}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
+  const workflowId='wf-fixture',warren={instanceId:'fixture',projectId:'fixture'},pkg={version:'fixture'};
+  const host={config:{...warren,package:pkg},ledger:{status:()=>({admission:{warren,package:pkg},lifecycle:{}}),recordHostedCi:()=>assert.fail('Unknown late failure must not be retained or dispatched')}};
+  const job={id:9,name:'Pilot tests',status:'completed',conclusion:'failure',steps:[{name:'Marker step',status:'completed',conclusion:'failure'}]};
+  const observation={commit:head,outcome:'not-qualified',blocker:'failed',observed:{status:'completed',conclusion:'failure',jobs:[job]}};
+  const policy={workflowId,failedJob:job.name,failedStep:job.steps[0].name,remedy:'Add marker'};
+  const current={commit:head,pending:false,failed:[{run:'1',attempt:'1'}],rows:[{run:'1',attempt:'1',jobs:[job]}],checks:{checks:[{id:9,name:job.name,conclusion:'failure'},{id:10,name:job.name,conclusion:'failure'}],statuses:[]}};
+  await assert.rejects(continueWarrenAfterCi({host,workflowId,requestId:'continue',run:1,attempt:1,remedy:policy.remedy,policy},
+    {observeAttempt:async()=>observation,observeSet:async()=>current}),/not current on the complete exact-head inventory/);
 });

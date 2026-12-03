@@ -273,7 +273,7 @@ export async function continueWarrenAfterTargetDrift({host,workflowId,requestId,
       '. Restore the exact prior delivered topic and incorporate only the newly pinned release target, preserve original feature base and mandate, revalidate and independently review a new FEATURE head before exact delivery to the same PR. Never merge a development sink or directly push.'};
   return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation,tracker});
 }
-export async function continueWarrenAfterCi({host,workflowId,requestId,run,attempt,remedy},
+export async function continueWarrenAfterCi({host,workflowId,requestId,run,attempt,remedy,policy=null},
   {observeAttempt=observeWarrenHostedCi,observeSet=observeWarrenHostedSet,progress=retainedProgress}={}){
   const {lifecycle}=bindOperator(host,workflowId);
   requireThat(typeof remedy==='string'&&remedy.trim().length>0&&remedy.length<=4000,'A concrete in-mandate changed remedy is required');
@@ -292,6 +292,12 @@ export async function continueWarrenAfterCi({host,workflowId,requestId,run,attem
   const current=await observeSet({...host,workflowId});
   requireThat(current.commit===observation.commit&&!current.pending&&current.failed.some(row=>row.run===String(run)&&row.attempt===String(attempt)),
     'Requested CI failure is not current on the complete exact-head inventory; reobserve before continuing');
+  if(policy){
+    const currentFailure=knownWarrenCiFailure(current);
+    requireThat(currentFailure?.run===String(run)&&currentFailure.attempt===String(attempt)
+      &&matchesWarrenCiRemedy(observation,policy,workflowId)&&same(currentFailure.jobs,observation.observed.jobs),
+      'Requested CI failure is not current on the complete exact-head inventory; reobserve before continuing');
+  }
   const {state}=host.ledger.recordHostedCi(workflowId,'ci-observe-'+identity({head:observation.commit,run,attempt}).slice(7),observation);
   const retained=state.hostedCi.findLast(row=>row.commit===observation.commit&&row.run===String(run)&&row.attempt===String(attempt));
   const failureClass=identity(retained.observed.jobs.filter(job=>job.conclusion==='failure').map(job=>({name:job.name,steps:job.steps.filter(step=>step.conclusion==='failure').map(step=>step.name).sort()})).sort((a,b)=>a.name.localeCompare(b.name)));
@@ -315,10 +321,26 @@ export async function readWarrenCiRemedy(path){
   authority(value.authority);return value;
 }
 export function matchesWarrenCiRemedy(observation,policy,workflowId){
-  return Boolean(policy&&policy.workflowId===workflowId&&observation.observed?.status==='completed'
-    &&observation.observed.conclusion==='failure'&&observation.outcome==='not-qualified'
-    &&observation.observed.jobs.some(job=>job.name===policy.failedJob&&job.conclusion==='failure'
-      &&job.steps.some(step=>step.name===policy.failedStep&&step.conclusion==='failure')));
+  if(!(policy&&policy.workflowId===workflowId&&observation.observed?.status==='completed'
+    &&observation.observed.conclusion==='failure'&&observation.outcome==='not-qualified'))return false;
+  // An approved remedy binds one exact failure, not merely a matching
+  // subset of an otherwise unrelated red run. Unknown/cancelled jobs or
+  // other failed steps require operator triage.
+  const jobs=observation.observed.jobs;if(!Array.isArray(jobs))return false;
+  const failed=jobs.filter(job=>job.conclusion==='failure');
+  if(failed.length!==1||failed[0].name!==policy.failedJob
+    ||jobs.some(job=>job.status!=='completed'||!['success','skipped','failure'].includes(job.conclusion)))return false;
+  const steps=failed[0].steps;if(!Array.isArray(steps))return false;
+  const failedSteps=steps.filter(step=>step.conclusion==='failure');
+  return failedSteps.length===1&&failedSteps[0].name===policy.failedStep
+    &&steps.every(step=>step.status==='completed'&&['success','skipped','failure'].includes(step.conclusion));
+}
+// The latest complete observed set must have no unrelated failed check or
+// commit status. Check-run identity is exact, not a matching display name.
+function knownWarrenCiFailure(ci){
+  const failed=ci.failed.length===1?ci.rows.find(row=>row.run===ci.failed[0].run&&row.attempt===ci.failed[0].attempt):null;
+  return failed&&ci.checks.statuses.every(row=>row.state==='success')&&ci.checks.checks.every(row=>
+    ['success','skipped','neutral'].includes(row.conclusion)||failed.jobs.some(job=>job.conclusion==='failure'&&job.id===row.id))?failed:null;
 }
 // Discover the independently planned CI attempt. Multiple qualifying CI
 // runs are ambiguous, not permission to choose whichever is green.
@@ -354,6 +376,8 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
   // Bound production effects above; controlled tests substitute the host/forge
   // observers, not the ledger, reserve, or protected workflow decisions.
   const handback=(result,blockers)=>blockedHandback(host,workflowId,result,blockers,publishBlocked);
+  const unresolved=pending=>({ready:false,phase:'dispatch-pending',pendingRequestId:pending.requestId,
+    blocker:'Exact dispatch response remains unresolved; reconcile the original request before any further dispatch'});
   const deadline=Date.now()+timeoutSeconds*1000;
   requireThat(Number.isSafeInteger(timeoutSeconds)&&timeoutSeconds>0&&timeoutSeconds<=3600,'Coordinator wait must be bounded');
   if(policy)requireThat(policy.workflowId===workflowId,'CI remedy policy belongs to another workflow');
@@ -361,6 +385,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
   while(Date.now()<deadline){
     const {lifecycle}=bindOperator(host,workflowId);
     if(lifecycle.cancelled)return {ready:false,phase:lifecycle.phase,blocker:lifecycle.blocker};
+    if(lifecycle.pending)return unresolved(lifecycle.pending);
     if(lifecycle.blocker)return handback({ready:false,phase:lifecycle.phase,blocker:lifecycle.blocker},[lifecycle.blocker]);
     if(lifecycle.active){
       await serve({host,workflowId,recoverController,timeoutSeconds:Math.max(1,Math.ceil((deadline-Date.now())/1000)),onObserved});
@@ -381,6 +406,8 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
         return handback({ready:false,phase:result.state?.phase,blocker:result.state?.blocker},
           [result.state?.blocker??'Release target refresh could not be admitted']);
       }catch(error){
+        const latest=bindOperator(host,workflowId).lifecycle;
+        if(latest.pending)return unresolved(latest.pending);
         return handback({ready:false,phase:'blocked-target',blocker:String(error.message).slice(0,500)},
           ['Release target drift requires qualified forward refresh; exact prior head cannot be accepted']);
       }
@@ -406,16 +433,27 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
         :[result.reason??'Final acceptance/publication is not qualified'];
       return handback(result,blockers);
     }
-    const failed=ci.failed.length===1?ci.rows.find(row=>row.run===ci.failed[0].run&&row.attempt===ci.failed[0].attempt):null;
-    const knownFailure=failed&&ci.checks.statuses.every(row=>row.state==='success')&&ci.checks.checks.every(row=>
-      ['success','skipped','neutral'].includes(row.conclusion)||failed.jobs.some(job=>job.conclusion==='failure'&&(job.id===row.id||job.name===row.name)));
-    const individual=knownFailure?await observeAttempt({...host,workflowId,run:failed.run,attempt:failed.attempt}):null;
-    if(!individual||!matchesWarrenCiRemedy(individual,policy,workflowId))
-      return handback({ready:false,phase:'blocked-ci',observation:ci},
-        [ci.blocker??'Hosted CI does not cover every reviewed local receipt',...ci.uncovered.map(row=>'Uncovered receipt: '+row.purpose)].slice(0,20));
-    const requestId='ci-'+identity({head:ci.commit,run:failed.run,attempt:failed.attempt,allowance:lifecycle.allowance}).slice(7);
-    const result=await continueCi({host,workflowId,requestId,run:failed.run,attempt:failed.attempt,remedy:policy.remedy});
-    if(!result.state?.active)return handback({ready:false,phase:result.state?.phase,blocker:result.state?.blocker,observation:ci},[result.state?.blocker??'Continuation could not be admitted',ci.blocker??'Hosted CI is not qualified']);
+    try{
+      const failed=knownWarrenCiFailure(ci);
+      const individual=failed?await observeAttempt({...host,workflowId,run:failed.run,attempt:failed.attempt}):null;
+      if(!individual||!matchesWarrenCiRemedy(individual,policy,workflowId))
+        return handback({ready:false,phase:'blocked-ci',observation:ci},
+          [ci.blocker??'Hosted CI does not cover every reviewed local receipt',...ci.uncovered.map(row=>'Uncovered receipt: '+row.purpose)].slice(0,20));
+      const requestId='ci-'+identity({head:ci.commit,run:failed.run,attempt:failed.attempt,allowance:lifecycle.allowance}).slice(7);
+      const result=await continueCi({host,workflowId,requestId,run:failed.run,attempt:failed.attempt,remedy:policy.remedy,policy});
+      if(!result.state?.active)return handback({ready:false,phase:result.state?.phase,blocker:result.state?.blocker,observation:ci},[result.state?.blocker??'Continuation could not be admitted',ci.blocker??'Hosted CI is not qualified']);
+    }catch(error){
+      const latest=bindOperator(host,workflowId).lifecycle;
+      if(latest.pending)return unresolved(latest.pending);
+      const message=String(error.message);
+      // A new rerun or inventory race invalidates the old failure. Reobserve
+      // within the existing deadline; never reserve against stale evidence.
+      if(message.includes('inventory changed during observation')||message.includes('not current on the complete exact-head inventory')){
+        await wait(3000);continue;
+      }
+      return handback({ready:false,phase:'blocked-ci-unavailable',blocker:message.slice(0,500)},
+        ['Later exact-head CI observation or governed continuation could not be reconciled; review the retained failure before dispatch']);
+    }
   }
   return handback({ready:false,phase:'observation-timeout',blocker:'Exact workload or CI unresolved; retain and observe, never redispatch blindly'},
     ['No complete qualifying exact-head hosted CI within the bounded observation window']);

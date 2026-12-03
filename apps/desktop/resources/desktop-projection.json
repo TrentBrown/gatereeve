@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:09e7a3cad0f6a9d8413f593f2877f7cf450b2c9beb63bbb2bffd283a15a01543",
+  "protocolHash": "sha256:e005c158a0597059da85483dc6f9d54475407f2ffae41070564850324943f9cb",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -337,8 +337,8 @@
     },
     {
       "path": "current/warren-operator.js",
-      "size": 33719,
-      "sha256": "ad18fe6e0cb8d0837c682bab59f3611b5e735519c2374a998bd847bdf80e09e0"
+      "size": 36167,
+      "sha256": "228f3af6383187e1c03031a92ba1f8d3e0dbf947ee622c05c02d3a19097a5aa7"
     },
     {
       "path": "current/warren-review-host.js",
