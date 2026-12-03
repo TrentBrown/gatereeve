@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { resolveWorkflowContext } from '../../plugin-src/shared/resources/protocol/context.js';
 import { CurrentCore } from '../../plugin-src/shared/resources/protocol/current/core.js';
+import { optOutSubject } from '../../plugin-src/shared/resources/protocol/current/code-health.js';
 import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { identity,digest } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { inspectIssuePreparation } from '../../plugin-src/shared/resources/protocol/current/issue-preparation.js';
@@ -95,6 +96,15 @@ test('host qualifies live approved preparation, target, project, package, native
   observedIssue={...issue,snapshotId:identity('changed')};await assert.rejects(admitPreparedWarrenWorkflow(input,host),/Issue changed/);observedIssue=issue;
   assert.equal(ledger.db.prepare('SELECT COUNT(*) AS count FROM workflows').get().count,0);
   await assert.rejects(admitPreparedWarrenWorkflow(input,{...host,client:{...client,instance:async()=>({version:'0.19.3'})}}),/affirmatively advertise/);
+  await assert.rejects(admitPreparedWarrenWorkflow(input,host),/Required code-health setup missing at the prepared commit/);
+  await mkdir(join(repo,'.habit-hooks/gatereeve'),{recursive:true});
+  await writeFile(join(repo,'.habit-hooks/config.toml'),'# local only');
+  await writeFile(join(repo,'.habit-hooks/gatereeve/config.toml'),'# local only');
+  await assert.rejects(admitPreparedWarrenWorkflow(input,host),/Required code-health setup missing at the prepared commit/);
+  await rm(join(repo,'.habit-hooks'),{recursive:true});
+  assert.equal(ledger.db.prepare('SELECT COUNT(*) AS count FROM workflows').get().count,0);
+  await core.execute({operation:'human.decide',operationId:'code-health-opt-out',input:{kind:'opt-out-code-health',
+    subject:optOutSubject((await core.state()).state),authority:human,reason:'Fixture has no code-health config',consequences:'Retain the other required gates'}});
   const accepted=await admitPreparedWarrenWorkflow(input,host);
   assert.equal(accepted.state.phase,'admitted');
   assert.equal(accepted.state.verification.preparationId,preparation.preparationId);
@@ -126,6 +136,8 @@ test('host qualifies live approved preparation, target, project, package, native
   const retained=new CurrentStore(ledger.status(workflowId).lifecycle.checkpoint.directory,ledger.status(workflowId).lifecycle.checkpoint.directory);
   const state=project(await retained.events(preparation.authority.runId));
   assert.equal(state.dials.autonomy.value,'goal');
+  assert.equal(state.codeHealth.optOut.authority.kind,'human-confirmed');
+  assert.equal(state.optionalGates.includes('code-health'),false);
   assert.deepEqual(state.dials.autonomy.mandate,input.mandate);
   assert.equal((await core.state()).state.dials.autonomy.value,'supervised','Original prepared store has not been mutated');
 });

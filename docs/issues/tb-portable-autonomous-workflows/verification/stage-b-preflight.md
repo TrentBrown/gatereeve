@@ -403,3 +403,49 @@ were disclosed. Actual continued workload `run_5garxxaejhyn` was dispatched
 on the exact approved topic/base under the same workflow; admission and
 bootstrap retained and replayed the original Goal history. One continuation
 is consumed; there is no permission for a third workload.
+
+### Pilot A continuation terminal (actual; not accepted)
+
+Warren `run_5garxxaejhyn` (2026-12-03 00:45:37Z–00:50:42Z) recovered
+the exact approved workflow and plan text, then passed both actual native
+planning reviews (events 10 and 12); Goal implementation authorization
+was recorded at event 13. The agent independently implemented only
+subtract in commit `a436e65fc3a9e16696d1bc9d7c33384bec088ee6`, with
+five passing Node tests, preserving add. The candidate reference is
+`sha256:fa7ae3f6590c5f788ebc0f4363589d2176f067990f70a3ed6654d5affd1db587`.
+Both actual independent slice review results reported PASS (events 28 and
+30), but the required code-health receipt was UNAVAILABLE: the prepared
+repository had no committed .habit-hooks/config.toml and the tools were
+not installed. The acceptance milestone therefore did not qualify the
+paired review overall, and dependency scan also had no result. No slice
+checkpoint, FEATURE candidate, handoff, delivery authorization, multiply
+implementation or hosted CI was reached. The agent respected the human
+code-health policy and did not fabricate a waiver, expand scope or push.
+
+After reap: Warren execution succeeded, distinct delivery outcome
+withheld/no_authorization, no PR. The exact remote topic remained
+f89fda49e4c90a3454c8e52432632a1e9e515af0; protected main remained
+68a79295ca1e874e93880e79db8ee82c0422d0fa. Actual GitHub PR inventory was
+empty. Host retention was inspected after the workspace was destroyed:
+31 authoritative events, phase IMPLEMENTING, zero accepted local slices,
+checkpoint `sha256:a1b6f0ad98849c3848fb2cf5c44aae347bf228109ea772784bbc89a03e296bd2`,
+including both actual review results and exact candidate source archive.
+The source bundle (7039 bytes) manifest names the three original ref pins;
+verified SHA-256
+`eb92f02930e949a9ac2f998f903b831e67477628f60105d362c0592b4d2d6c6a`,
+including the actual subtract commit. Normalized run events and filtered
+terminal receipt are retained privately as continuation-events.ndjson
+and continuation-terminal.json in pilot-a-state. Scoped driver stopped,
+both leases removed and only the original pilot project configuration
+restored. The sole permitted continuation is exhausted; no third
+dispatch, no acceptance, no claim that AC8 is qualified.
+
+The admission path now checks committed code-health configuration and
+vendored plugin presence at the pinned prepared SHA when the existing
+authoritative run requires the gate, before calling independent native
+qualification. Local uncommitted config cannot satisfy it; an existing
+recorded human opt-out is respected. This deliberately does not claim
+that configuration presence qualifies all tools or future verification.
+Focused admission regression passed, including no dispatch/ledger creation
+on missing setup, rejection of worktree-only files, and acceptance only
+after the explicit fixture human decision.

@@ -512,3 +512,20 @@ For subsequent product dispatches, derive public descriptors from the
 verified native admission receipts; include the retained continuation
 remedy in the fixed host bootstrap. Do not reveal review lease tokens or
 license credential material. Both model identities remain required.
+
+### B18 — Admission must identify known human-only code-health blockers
+
+Pilot A's sole continuation passed independent planning and raw paired
+slice review and implemented subtraction, but existing code-health
+policy correctly blocked slice integration, and no delivery occurred.
+A missing committed code-health configuration/required vendored plugin
+is detectable from the immutable preparation commit before dispatch.
+Reject it during admission if the authoritative run requires code health;
+respect only the existing recorded human opt-out, never an issue field or
+agent waiver. This is a necessary prerequisite, not proof of sensor/tool
+availability or future code-health success. Do not turn a pilot preflight
+failure into a blanket production opt-out or silently grant extra
+continuations. The exact candidate bundle, review evidence and terminal
+receipts survived reap with zero accepted slices. The final hosted-CI
+qualification and publication path and remaining required pilot cases
+are still open.

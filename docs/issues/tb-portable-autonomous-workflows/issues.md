@@ -75,11 +75,11 @@ Controlled isolated pilot created and read-only pinned package executes. D20 sam
 
 CLI and tracker seam, pinned issue/artifact/approval provenance, optional plan/issues, exact prepared commit, no dispatch.
 
-Initial implementation and focused tests passed; no independent Stage B acceptance or dispatch yet.
+Initial implementation and focused tests passed. Actual issue preparation and supervised approval provenance were exercised in Pilot A; independent Stage B acceptance remains pending.
 
 ## I-7 - Admit explicit Warren dispatch and bootstrap governed run
 
-- **Status:** open
+- **Status:** in-progress
 - **Estimate:** unknown
 - **Plan steps:** P7
 - **Rubric criteria:** R6, R7, R8, R9, R15
@@ -90,7 +90,7 @@ Fixed grant and finite continuation allowance binding, preflight, version pin an
 
 ## I-8 - Preserve authoritative state and lifecycle recovery
 
-- **Status:** open
+- **Status:** in-progress
 - **Estimate:** unknown
 - **Plan steps:** P8
 - **Rubric criteria:** R10, R11, R14, R15
@@ -101,7 +101,7 @@ Workflow-scoped persistence, source retention, single writer, correlated events,
 
 ## I-9 - Reconcile exact-host delivery and final CI continuation
 
-- **Status:** open
+- **Status:** in-progress
 - **Estimate:** unknown
 - **Plan steps:** P9
 - **Rubric criteria:** R8, R9, R11, R12, R13, R14, R15
@@ -112,7 +112,7 @@ Host push/PR, exact-head CI, scoped issue follow-ups, same-PR remediable continu
 
 ## I-10 - Demonstrate staged pilot and final qualification
 
-- **Status:** open
+- **Status:** in-progress
 - **Estimate:** unknown
 - **Plan steps:** P10
 - **Rubric criteria:** R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16
@@ -120,3 +120,5 @@ Host push/PR, exact-head CI, scoped issue follow-ups, same-PR remediable continu
 - **PR:** -
 
 Package and regression validation; after requisite authorization, real protected repository happy path, CI-failure continuation, retained state across reap/restart and cancellation; whole-feature acceptance packet.
+
+Actual Pilot A stopped without delivery after its one allowed continuation: both native planning and slice reviews ran, but required code-health was unavailable and no slice was accepted. The retained candidate and journal survived reap. See [preflight evidence](verification/stage-b-preflight.md). Final delivery/hosted CI, further required pilot cases and independent Stage B acceptance remain open.
