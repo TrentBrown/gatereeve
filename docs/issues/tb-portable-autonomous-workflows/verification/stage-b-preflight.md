@@ -650,3 +650,14 @@ byte-for-byte to the configuration preceding Pilot B. Stores, source
 archives, authenticated evaluator evidence and factual host receipt
 retained privately; no shared Warren/credential/production changes.
 Cancellation probe PASS; no acceptance or delivery falsely claimed.
+
+Post-correction local verification: 70/70 focused tests passed (no
+failures, skips or cancellations; 124.54 seconds), covering admission,
+API, checkpoint, CI host, lifecycle, operator, relocated source,
+native review transport, GitHub issue preparation, local slices,
+CI-after-convergence, portability and test sharding. The private Git
+fixture configuration isolated synthetic commits from the user's global
+commit hook. Plugin validation, native validation and lint also
+passed. Full local CLI qualification is not yet established; the
+separate full-suite run has reported timeouts and idle-inhibitor
+fixture failures. No claim of whole-feature acceptance is made.
