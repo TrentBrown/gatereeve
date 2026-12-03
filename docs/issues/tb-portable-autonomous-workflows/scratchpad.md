@@ -822,3 +822,29 @@ was 14/14 receipts PASS (699 CLI, 14 desktop package, 15 Linux process tests,
 zero failures). Same unchanged-main four-finding waiver retained on the
 prior head `sha256:d7f896460bf5c2dea652d58a153fee1c410d4b0b139640320a35bd311605f530`.
 No change to dependencies or review policy.
+
+### Stage B round-six cancellation remediation
+
+Trent authorized round six following independent review event
+`sha256:901540dfa37566e4ea2bd00d3b8c7f3b3c74ddf55aab42062fda3704178b81d0`.
+The real operator/API now durably distinguishes an explicitly unsent
+reservation from the one submission claimed immediately before POST.
+Cancellation clears only an explicitly unsent reservation; claimed or
+legacy ambiguous submissions remain for exact reconciliation. Concurrent
+same-request reservation replay does not send another POST. A response
+associated after the cancellation latch triggers immediate revocation and
+cancellation; coordinate also reconciles a cancelled pending/active
+identity rather than just returning cancelled. Exact ledger/API regressions
+cover cancellation during capability observation, reserve-before-POST,
+response-after-cancellation and concurrent same-request dispatch.
+48 focused tests PASS, zero failures. No actual Warren workload dispatched.
+
+The other high finding (required code-health finalization) remains open.
+Existing code-health design calls for a same-tree wrapper rerun in final
+Verification. The host finalizer currently admits only safe file checks;
+arbitrary project sensor execution on the credentialed operator host is not
+authorized. An exact independently reviewed retained code-health receipt
+would require an explicit narrow policy decision to reuse it across the
+Warren delivery/CI boundary, rather than falsely label it a rerun. A true
+isolated post-reap rerun needs a qualified executor/toolchain. Do not bypass
+or opt out of code health, and do not run another Warren workload.

@@ -111,6 +111,7 @@ test('cancellation wins pending dispatch race; no competing writer or resumed wo
   const root=await fixture(t);const ledger=new WarrenLifecycle(root);t.after(()=>ledger.close());
   const {workflowId:id}=ledger.registerVerified(admission());
   ledger.reserve(id,'initial');
+  ledger.beginDispatch(id,'submit','initial');
   ledger.cancel(id,'cancel',human);
   assert.throws(()=>ledger.reserve(id,'later'),/cancelled/);
   assert.throws(()=>ledger.resume(id,'resume-too-soon',human),/Reconcile/);
@@ -282,7 +283,7 @@ test('verified whole-workflow dispatch uses fixed bootstrap and reconciles a dro
   const client={instance:async()=>({capabilities:{governedDelivery:true}}),
     project:async()=>({project:{id:a.warren.projectId,gitUrl:'https://github.com/example/project.git',defaultBranch:'main'}}),
     runs:async()=>row?[row]:[],run:async()=>({run:row}),
-    dispatch:async request=>{
+    dispatch:async (request,_key,beforePost)=>{beforePost();
       count++;
       assert.ok(request.prompt.includes('"model":"sonnet"'));assert.ok(request.prompt.includes('"model":"gpt-6.2-sol"'));
       row={id:'run_fixture' ,projectId:request.project,prompt:request.prompt,ref:request.ref,baseCommit:request.baseCommit,
@@ -350,7 +351,7 @@ async function deliveredOperatorFixture(t, scenario){
   const calls=[],rows=[old];
   const client={instance:async()=>({capabilities:{governedDelivery:true}}),project:async()=>({project:{id:a.warren.projectId,gitUrl:'https://github.com/example/project.git',defaultBranch:'main'}}),
     runs:async()=>rows,run:async runId=>({run:rows.find(row=>row.id===runId)}),
-    dispatch:async request=>{calls.push(request);const row={id:'run_continued',projectId:request.project,branch:proof.branch,ref:request.ref,baseCommit:request.baseCommit,prompt:request.prompt,state:'running',deliveryMode:'governed'};rows.push(row);return {run:row}}};
+    dispatch:async (request,_key,beforePost)=>{beforePost();calls.push(request);const row={id:'run_continued',projectId:request.project,branch:proof.branch,ref:request.ref,baseCommit:request.baseCommit,prompt:request.prompt,state:'running',deliveryMode:'governed'};rows.push(row);return {run:row}}};
   const host={ledger,config:{...a.warren,package:a.package},client,tracker,bootstrapConfig:{nodePath:'/opt/node/bin/node',packageRoot:'/opt/gatereeve/package',leaseDirectory:'/opt/gatereeve/lease'}};
   const observeBlocked=async()=>({admission:ledger.status(id).admission,lifecycle:ledger.status(id).lifecycle,proof,pr,currentTarget:target});
   const observeSet=async()=>set,observeAttempt=async()=>individual,progress=async()=>hash('retained-source-progress');
@@ -435,8 +436,61 @@ test('automatic CI reobserves a stale later attempt and durably hands back an un
 
 for(const scenario of ['ci','target'])test('ambiguous automatic '+scenario+' dispatch names its exact pending request and never redispatches',async t=>{
   const f=await deliveredOperatorFixture(t,scenario);f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});
-  const dispatch=f.host.client.dispatch;f.host.client.dispatch=async request=>{await dispatch(request);throw Error('Fixture response lost')};
+  const dispatch=f.host.client.dispatch;f.host.client.dispatch=async (...args)=>{await dispatch(...args);throw Error('Fixture response lost')};
   const pending=await f.run();assert.equal(pending.phase,'dispatch-pending');assert.equal(pending.pendingRequestId,f.requests[0]);
   assert.equal(f.calls.length,1);assert.equal(f.ledger.status(f.id).lifecycle.continuations,0);
   const again=await f.run();assert.equal(again.pendingRequestId,pending.pendingRequestId);assert.equal(f.calls.length,1);
+});
+
+test('cancel wins the durable reserve-to-POST gap without sending or spending allowance',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');
+  f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});
+  const dispatch=f.host.client.dispatch;
+  f.host.client.dispatch=async (...args)=>{
+    assert.equal(f.ledger.status(f.id).lifecycle.pending.submission,'reserved');
+    f.ledger.cancel(f.id,'cancel-before-post',human);
+    return dispatch(...args);
+  };
+  const stopped=await f.run();
+  const state=f.ledger.status(f.id).lifecycle;
+  assert.equal(stopped.phase,'cancelled');assert.equal(state.cancelled,true);
+  assert.equal(state.pending,null);assert.equal(state.active,null);
+  assert.equal(f.calls.length,0);assert.equal(state.continuations,0);
+});
+
+test('a claimed submission observed after cancellation is immediately revoked and cancelled',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');
+  f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});
+  const dispatch=f.host.client.dispatch,actions=[];
+  f.host.client.dispatch=async (...args)=>{
+    const response=await dispatch(...args);
+    assert.equal(f.ledger.status(f.id).lifecycle.pending.submission,'submitted');
+    f.ledger.cancel(f.id,'cancel-in-flight',human);
+    return response;
+  };
+  f.host.client.revokeDeliveryAuthorization=async id=>{actions.push(['revoke',id]);};
+  f.host.client.cancel=async id=>{actions.push(['cancel',id]);};
+  const stopped=await f.run();
+  assert.equal(stopped.phase,'cancelled');assert.equal(stopped.active,'run_continued');
+  assert.equal(f.calls.length,1);
+  assert(actions.some(a=>a[0]==='revoke'&&a[1]==='run_continued'));
+  assert(actions.some(a=>a[0]==='cancel'&&a[1]==='run_continued'));
+  assert.equal(f.ledger.status(f.id).lifecycle.cancelled,true);
+  assert.equal(f.ledger.status(f.id).lifecycle.pending,null);
+});
+
+test('concurrent same-request continuation callers submit at most one POST',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');
+  f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});
+  let arrivals=0,release;const barrier=new Promise(resolve=>{release=resolve});
+  const inventory=f.host.client.runs;
+  f.host.client.runs=async (...args)=>{
+    const snapshot=await inventory(...args);
+    if(++arrivals<=2){if(arrivals===2)release();await barrier;}
+    return snapshot;
+  };
+  const request={host:f.host,workflowId:f.id,requestId:'same-request',run:'1',attempt:'1',remedy:'Add readiness marker'};
+  const results=await Promise.allSettled([f.io.continueCi(request),f.io.continueCi(request)]);
+  assert.equal(f.calls.length,1);assert.equal(f.ledger.status(f.id).lifecycle.continuations,1);
+  assert(results.some(r=>r.status==='fulfilled'));
 });

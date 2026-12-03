@@ -97,3 +97,19 @@ test('no substantive dispatch on missing or false capability, even for a matchin
     new Response(JSON.stringify(url.pathname==='/instance'?{capabilities:{governedDelivery:true}}:{run:{deliveryMode:'standard'}}),{status:200})});
   await assert.rejects(badResponse.dispatch(build(),requestId),/reconcile the reserved run/);
 });
+
+test('a cancellation during the capability read refuses the HTTP POST at its final synchronous guard',async()=>{
+  const calls=[];let release,observedCapability;
+  const pending=new Promise(resolve=>{release=resolve});
+  const reached=new Promise(resolve=>{observedCapability=resolve});
+  const api=warrenHostClient({baseUrl:'http://127.0.0.1:8090',token:'fixture-only',fetcher:async(url,opts)=>{
+    calls.push([url.pathname,opts.method]);
+    if(url.pathname==='/instance'){observedCapability();await pending;}
+    return new Response(JSON.stringify({capabilities:{governedDelivery:true}}),{status:200});
+  }});
+  let cancelled=false;
+  const result=api.dispatch(build(),requestId,()=>{if(cancelled)throw Error('durably cancelled');});
+  await reached;cancelled=true;release();
+  await assert.rejects(result,/durably cancelled/);
+  assert.deepEqual(calls,[['/instance','GET']]);
+});

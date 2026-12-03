@@ -183,8 +183,13 @@ export async function serveWarrenOperator({host,workflowId,timeoutSeconds=1800,o
 // is reconciled by exact deterministic prompt/run association, never resent.
 export async function cancelWarrenOperator({host,workflowId,operationId,human}){
   authority(human);bindOperator(host,workflowId);
-  let {state}=host.ledger.cancel(workflowId,operationId,human);
-  const {admission}=host.ledger.status(workflowId);
+  host.ledger.cancel(workflowId,operationId,human);
+  return reconcileCancelledWarrenOperator({host,workflowId});
+}
+async function reconcileCancelledWarrenOperator({host,workflowId}){
+  const {admission,lifecycle}=host.ledger.status(workflowId);
+  requireThat(lifecycle.cancelled,'Cancellation reconciliation requires durable cancellation');
+  let state=lifecycle;
   if(state.pending&&!state.active){
     const pending=state.pending,baseCommit=state.workloads.findLast(work=>work.delivery?.result?.outcome==='delivered')?.delivery.result.commit??admission.preparation.source.head;
     const bootstrap=managedWarrenBootstrap({...host.bootstrapConfig,reviewCapabilities:admittedReviewCapabilities(state.verification),
@@ -194,7 +199,7 @@ export async function cancelWarrenOperator({host,workflowId,operationId,human}){
     if(rows.length!==1)return {state,unresolved:'Cancelled dispatch intent remains ambiguous; no second POST'};
     const {run}=await host.client.run(rows[0].id);
     requireThat(matchingWarrenRuns([run],request).length===1&&run.deliveryMode==='governed','Cancelled pending run identity changed');
-    state=host.ledger.observe(workflowId,'cancel-observe-'+identity(pending.requestId).slice(7),pending.requestId,
+    state=host.ledger.observe(workflowId,'observe-'+identity(pending.requestId).slice(7),pending.requestId,
       {instanceId:admission.warren.instanceId,projectId:admission.warren.projectId,runId:run.id}).state;
   }
   if(state.active){
@@ -384,7 +389,11 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
   if(recoverController&&!bindOperator(host,workflowId).lifecycle.active)await serve({host,workflowId,recoverController:true,timeoutSeconds});
   while(Date.now()<deadline){
     const {lifecycle}=bindOperator(host,workflowId);
-    if(lifecycle.cancelled)return {ready:false,phase:lifecycle.phase,blocker:lifecycle.blocker};
+    if(lifecycle.cancelled){
+      const result=await reconcileCancelledWarrenOperator({host,workflowId});
+      return {ready:false,phase:result.state.phase,blocker:result.state.blocker,...(result.unresolved?{unresolved:result.unresolved}:{}),
+        ...(result.state.active?{active:result.state.active}:{})};
+    }
     if(lifecycle.pending)return unresolved(lifecycle.pending);
     if(lifecycle.blocker)return handback({ready:false,phase:lifecycle.phase,blocker:lifecycle.blocker},[lifecycle.blocker]);
     if(lifecycle.active){

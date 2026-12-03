@@ -98,9 +98,17 @@ export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client
   const reserved=ledger.reserve(workflowId,requestId,continuation);
   if(!reserved.state.pending)return reserved;
   lifecycle=reserved.state;
+  requireThat(lifecycle.pending.requestId===requestId&&identity(lifecycle.pending.continuation)===identity(continuation),'Reservation replay differs from the exact pending request');
   const request=buildWorkloadRequest({admission,lifecycle,bootstrap,baseCommit,branchName:p.source.branch});
+  if(reserved.replayed)return reconcileReservedRun(client,ledger,workflowId,request,'observe-'+identity(requestId).slice(7));
   let result;
-  try{result=await client.dispatch(request,requestId)}catch(error){
+  const beforePost=()=>{
+    const claim=ledger.beginDispatch(workflowId,'submit-'+identity(requestId).slice(7),requestId);
+    requireThat(!claim.replayed,'Dispatch submission already claimed; reconcile without a second POST');
+  };
+  try{result=await client.dispatch(request,requestId,beforePost)}catch(error){
+    if(ledger.status(workflowId).lifecycle.cancelled&&!ledger.status(workflowId).lifecycle.pending)
+      return {state:ledger.status(workflowId).lifecycle};
     // Governed Warren validates HTTP 400 before inserting a run. Confirm
     // exact absence independently; every uncertain outcome stays pending.
     if(error.status===400&&error.method==='POST'){
@@ -112,7 +120,10 @@ export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client
   }
   requireThat(matchingWarrenRuns([result.run],request).length===1&&result.run.deliveryMode==='governed',
     'Warren dispatch response differs from exact reserved workload; reconcile without retry');
-  return ledger.observe(workflowId,'observe-'+identity(requestId).slice(7),requestId,{instanceId:admission.warren.instanceId,projectId:request.project,runId:result.run.id});
+  const observed=ledger.observe(workflowId,'observe-'+identity(requestId).slice(7),requestId,{instanceId:admission.warren.instanceId,projectId:request.project,runId:result.run.id});
+  if(observed.state.cancelled&&observed.state.active)
+    await reconcileWarrenDelivery({ledger,workflowId,client,writer:{runId:result.run.id,requestId}});
+  return { ...observed,state:ledger.status(workflowId).lifecycle };
 }
 async function privateDir(path){
   const info=await lstat(path);

@@ -39,10 +39,12 @@ export function warrenHostClient({baseUrl,token,fetcher=fetch,timeoutMs=30000}={
     project:id=>call('/projects/'+bounded(id,'project')),
     run:id=>call('/runs/'+bounded(id,'run')),
     cancel:id=>call('/runs/'+bounded(id,'run')+'/cancel',{method:'POST',body:{}}),
-    async dispatch(body,key){
+    async dispatch(body,key,beforePost=()=>{}){
       requireThat(body?.delivery?.mode==='governed'&&exact(body.delivery,['mode'])&&!body.existingBranch,
         'GateReeve requires explicit governed Warren dispatch');
       requireGovernedDeliveryCapability(await call('/instance'));
+      // No await between the durable submit guard and starting the HTTP call.
+      beforePost();
       const result=await call('/runs',{method:'POST',body,key:bounded(key,'dispatch request')});
       requireThat(result.run?.deliveryMode==='governed',
         'Warren dispatch response did not confirm governed delivery; reconcile the reserved run, never retry automatically');

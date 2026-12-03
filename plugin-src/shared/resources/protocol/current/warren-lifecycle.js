@@ -190,8 +190,17 @@ export class WarrenLifecycle {
         if (blocker) { state.phase='parked'; state.blocker=blocker; return; }
         requireThat(state.phase === 'workload-ended','Continuation must follow an observed workload end');
       }
-      state.pending={requestId:operationId,continuation:structuredClone(continuation)};
+      state.pending={requestId:operationId,continuation:structuredClone(continuation),submission:'reserved'};
       state.phase='dispatch-pending'; state.blocker=null;state.handback=null;
+    });
+  }
+  // Linearize the one permitted external submission against cancellation.
+  // A legacy pending intent without this marker stays ambiguous, never sent again.
+  beginDispatch(workflowId,operationId,requestId){
+    return this.change(workflowId,operationId,{kind:'begin-dispatch',requestId},state=>{
+      requireThat(!state.cancelled&&!state.active&&state.pending?.requestId===requestId
+        &&state.pending.submission==='reserved','Dispatch submission is cancelled, missing or already claimed');
+      state.pending.submission='submitted';
     });
   }
   rejectDispatch(workflowId,operationId,requestId,receipt){
@@ -309,7 +318,9 @@ export class WarrenLifecycle {
     authority(human);
     return this.change(workflowId,operationId,{kind:'cancel',human},state => {
       state.cancelled=true;state.phase='cancelled';state.blocker='human cancellation';
-      // Keep pending/active identity so the host can reconcile and cancel it.
+      // An explicitly unsent reservation is safe to discard. A claimed or
+      // legacy ambiguous submission must remain for reconciliation.
+      if(state.pending?.submission==='reserved')state.pending=null;
     });
   }
   resume(workflowId, operationId, human) {

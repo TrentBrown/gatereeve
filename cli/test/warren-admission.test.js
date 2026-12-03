@@ -160,7 +160,7 @@ for(const preGoal of [false,true])test('host qualifies approved preparation and 
   let posted=0,observedRecovery=null;
   const recoveryHost={...host,config:{instanceId:input.warren.instanceId,projectId,package:input.package},bootstrapConfig:{packageRoot,nodePath:process.execPath,leaseDirectory:root},
     tracker:{...tracker,observeProtection:async()=>({name:'main',protected:true,sha:base})},
-    client:{...client,run:async id=>({run:id==='run_recovered'?observedRecovery:ended}),runs:async()=>observedRecovery?[ended,observedRecovery]:[ended],dispatch:async request=>{
+    client:{...client,run:async id=>({run:id==='run_recovered'?observedRecovery:ended}),runs:async()=>observedRecovery?[ended,observedRecovery]:[ended],dispatch:async (request,_key,beforePost)=>{beforePost();
       posted++;observedRecovery={id:'run_recovered',projectId:request.project,prompt:request.prompt,ref:request.ref,baseCommit:request.baseCommit,branch:request.targetBranch,deliveryMode:'governed',state:'running'};
       throw new Error('ambiguous fixture response');
     }}};
