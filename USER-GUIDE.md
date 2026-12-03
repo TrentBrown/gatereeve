@@ -600,8 +600,14 @@ when you upgraded keep their old rules.
 Agents run the check during implementation with
 `gatereeve code-health --base <integration branch>`. At the boundary, they add a
 Verification check with `purpose: "code-health"`. The core runs the wrapper itself
-and ignores the command an agent supplies for it. The final `ci` Verification
-re-runs it on the exact head, because hosted CI does not.
+and ignores the command an agent supplies for it. Ordinary final `ci` Verification
+re-runs it on the exact head, because hosted CI does not. A Warren-managed
+FEATURE after sandbox reap instead retains the original passing code-health
+receipt from the exact delivered candidate, baseline and approvals, consumed
+by both qualified native reviews. The final Verification explicitly references
+that prior execution; it does not rerun project sensors on the credentialed
+host or treat a hosted job name as code-health proof. Missing, changed or
+failed retained evidence blocks readiness; exact-head hosted CI remains required.
 
 ### Approve configuration changes
 

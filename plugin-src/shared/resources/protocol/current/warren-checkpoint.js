@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CurrentStore, readSafe } from './store.js';
 import { project } from './core.js';
-import { HOST_RECEIPT_PATH,safeWarrenFileReceipt } from './warren-host-receipts.js';
+import { HOST_RECEIPT_PATH,safeWarrenFileReceipt,retainedWarrenCodeHealth } from './warren-host-receipts.js';
 import { checkIdentity } from './coverage.js';
 import { DATABASE_NAME, database } from './workflow-database.js';
 import { digest, identity, requireThat } from './contracts.js';
@@ -343,6 +343,7 @@ export async function retainWarrenHostFinalCheckpoint({ledger,root,workflowId,op
         for(const receipt of (await store.json(result.runner)).receipts??[])consumed.add(checkIdentity(receipt));
     }
   }
+  const retainedHealth=await retainedWarrenCodeHealth(store,handoff,state,candidate);
   // No new candidate, requirements, authority, local gate decisions or
   // implementation may be fabricated by the post-delivery host.
   for(const event of suffix){
@@ -357,6 +358,18 @@ export async function retainWarrenHostFinalCheckpoint({ledger,root,workflowId,op
         })&&(input.configuration.checks.length===0||equal(input.configuration.environment,{publicValues:{PATH:HOST_RECEIPT_PATH}}))
         &&equal(input.candidate,proof.candidate),
         'Host finalization may only observe hosted CI and replay qualified safe file receipts for the delivered candidate');
+    }
+    if(['JOB_OUTCOME_READY','JOB_FINISHED'].includes(event.type)){
+      for(const ref of event.payload.results){
+        const result=await store.json(ref);
+        requireThat(result.gate==='verification','Host finalization may only retain Verification results');
+        if(result.outcome==='PASS'){
+          const runner=await store.json(result.runner);
+          requireThat(runner.validation?.kind==='ci'
+            &&equal(runner.retainedCodeHealth??null,retainedHealth),
+            'Host final Verification must retain exactly the qualified original code-health reference');
+        }
+      }
     }
     if(event.type==='FOLLOW_UP_DECIDED')requireThat(event.payload.authority?.kind==='policy-default'
       &&Number.isSafeInteger(event.payload.pr)&&event.payload.pr>0,'Only existing scoped follow-up defaults may be recorded during host finalization');

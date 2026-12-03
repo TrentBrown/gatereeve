@@ -148,7 +148,7 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
   const observation=await observeWarrenHostedSet(options);
   if(run!==undefined)requireThat(observation.rows.some(row=>row.run===String(run)&&row.attempt===String(attempt)),'Explicit CI attempt differs from current exact-head inventory');
   if(observation.blocker||observation.uncovered.some(row=>!row.safeSameTreeCheck))return {ready:false,observation};
-  ledger.recordHostedSet(workflowId,'ci-set-'+identity({head:observation.commit,rows:observation.rows,checks:observation.checks}).slice(7),observation);
+  ledger.recordHostedSet(workflowId,'ci-set-'+identity({head:observation.commit,rows:observation.rows,checks:observation.checks,...(observation.retainedCodeHealth?{retainedCodeHealth:observation.retainedCodeHealth}:{})}).slice(7),observation);
   const checks=[...new Map(observation.uncovered.map(row=>[identity(row.safeSameTreeCheck),row.safeSameTreeCheck])).values()];
   const exact=await observeWarrenFinalDelivery(options),{admission,lifecycle,store,state,handoff,candidate,proof,pr}=exact;
   requireThat(pr.head===observation.commit&&proof.checkpointId===observation.checkpointId,'Final CI observation no longer binds the delivered source');
@@ -185,10 +185,10 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
     const restored=await restoreWorkflowCheckpoint(snapshot,join(scratch,'store'),{runId:p.authority.runId,...p.authority.store});
     const runtime={gh:warrenPublicationGithub(p.repository,pr.number),...(fetchRun?{fetchValidationRun:fetchRun}:{}),
       [WARREN_FINAL_SOURCE]:{repositoryPath:path,originalPath:original.path,repositoryKey:'github.com/'+p.repository,
-        sourceBindings,candidates,runnerProofs:await frozenWarrenRunnerProofs(store,handoff,reviewRoot?{state,candidate,
+        sourceBindings,candidates,...(observation.retainedCodeHealth?{retainedCodeHealth:observation.retainedCodeHealth}:{}),runnerProofs:await frozenWarrenRunnerProofs(store,handoff,reviewRoot?{state,candidate,
           qualify:(resultRef,candidateRef)=>qualifyHistoricalWarrenReview({ledger,workflowId,reviewRoot,resultRef,candidateRef})}:null)}};
     const core=new CurrentCore(context,new CurrentStore(context.featureHome,restored.directory),runtime);
-    const op='host-ci-'+identity({candidate:proof.candidate.hash,runs:observation.requests,...(checks.length?{checks}:{})}).slice(7);
+    const op='host-ci-'+identity({candidate:proof.candidate.hash,runs:observation.requests,...(observation.retainedCodeHealth?{retainedCodeHealth:observation.retainedCodeHealth}:{}),...(checks.length?{checks}:{})}).slice(7);
     let prior=lifecycle.checkpoint.checkpointId,retainedCount=state.eventCount;
     const flush=async id=>{
       const current=(await core.state()).state;
@@ -219,7 +219,7 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
     const reobserve=async()=>{
       const current=await observeWarrenHostedSet(options);
       requireThat(!current.blocker&&!current.uncovered.some(row=>!row.safeSameTreeCheck)
-        &&identity(current.requests)===identity(observation.requests),'Full exact-head hosted check inventory no longer qualifies');
+        &&identity(current.requests)===identity(observation.requests)&&identity(current.retainedCodeHealth??null)===identity(observation.retainedCodeHealth??null),'Full exact-head hosted check inventory no longer qualifies');
     };
     await reobserve();
     await core.execute({operation:'milestone.pass',operationId:op+'-acceptance',input:{name:'acceptance'}});

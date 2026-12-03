@@ -69,7 +69,7 @@ The core accepts it only when all of these hold:
 - its merge base matches the candidate's integration base;
 - its tree equals the candidate tree.
 
-A FAIL blocks the round. A scoped human waiver can accept it, and the original FAIL is kept. Under the existing CI-coverage rule, a re-run of the wrapper in the final Verification on the exact head covers the receipt (D7). No CI job is required.
+A FAIL blocks the round. A scoped human waiver can accept it, and the original FAIL is kept. Under the existing CI-coverage rule, a re-run of the wrapper in the final Verification on the exact head covers the receipt (D7). No CI job is required. For the subsequently authorized Warren-only post-reap FEATURE finalizer, the final Verification can instead reference the original exact passing independently reviewed code-health receipt, subject to the stricter candidate, baseline, approvals and delivery binding in amended AC5. Ordinary workflows still rerun; final hosted CI is mandatory for Warren.
 
 ### 5. Governed config and approvals (D5, D16)
 

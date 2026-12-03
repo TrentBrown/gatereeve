@@ -6,7 +6,7 @@ import { identity,requireThat } from './contracts.js';
 import { githubIssueTracker } from './github-issues.js';
 import { observeGovernedDelivery } from './warren-api.js';
 import { fetchValidationRun,validationScope } from './validation-scope.js';
-import { safeWarrenFileReceipt } from './warren-host-receipts.js';
+import { safeWarrenFileReceipt,retainedWarrenCodeHealth } from './warren-host-receipts.js';
 import { gh } from './actions.js';
 
 const same=(a,b)=>identity(a)===identity(b);
@@ -121,7 +121,7 @@ export async function assessWarrenCiSet({repository,alias,candidate,branch,runs,
     catch(error){blocker=error.message}
   }
   const mapped=scope&&!blocker?new Set(requiredChecks):new Set();
-  const uncovered=receipts.filter(receipt=>receipt.repository!==alias||!mapped.has(receipt.ciCheck??receipt.purpose))
+  const uncovered=receipts.filter(receipt=>receipt.purpose==='code-health'||receipt.repository!==alias||!mapped.has(receipt.ciCheck??receipt.purpose))
     .map(receipt=>({repository:receipt.repository,purpose:receipt.purpose,ciCheck:receipt.ciCheck??null,
       ...(safeWarrenFileReceipt(receipt,candidate)?{safeSameTreeCheck:safeWarrenFileReceipt(receipt,candidate)}:{})}));
   return {scope,requests,uncovered,blocker,pending,failed:failed.map(row=>({run:String(row.run),attempt:String(row.attempt)}))};
@@ -134,6 +134,8 @@ export async function observeWarrenHostedSet({tracker=githubIssueTracker(),fetch
   const rows=await tracker.observeActionsRuns(repository,pr.head),checks=await tracker.observeCommitChecks(repository,pr.head);
   const runs=await Promise.all(rows.map(async row=>({...row,observed:await fetchRun(repository,row.run,row.attempt)})));
   const assessment=await assessWarrenCiSet({repository,alias,candidate,branch:before.proof.branch,runs,requiredChecks,receipts,checks});
+  const retained=await retainedWarrenCodeHealth(store,handoff,before.state,candidate);
+  if(retained)assessment.uncovered=assessment.uncovered.filter(row=>row.purpose!=='code-health'||!retained.receipts.some(r=>r.repository===row.repository));
   const after=await observeDelivery({...options,tracker});
   requireThat(before.lifecycle.revision===after.lifecycle.revision&&same(before.pr,after.pr)&&same(before.proof,after.proof),
     'Delivered source changed during full hosted check observation');
@@ -145,7 +147,7 @@ export async function observeWarrenHostedSet({tracker=githubIssueTracker(),fetch
     rows:runs.map(row=>({run:String(row.run),attempt:String(row.attempt),status:row.observed.status,conclusion:row.observed.conclusion??null,
       jobs:row.observed.jobs.map(job=>({id:job.id,name:job.name,status:job.status,conclusion:job.conclusion??null,
         steps:(job.steps??[]).map(step=>({name:step.name,status:step.status,conclusion:step.conclusion??null}))}))})),
-    ...assessment,outcome:assessment.blocker?'not-qualified':assessment.uncovered.length?'coverage-pending':'observed-passing',ready:false};
+    ...assessment,...(retained?{retainedCodeHealth:retained}:{}),outcome:assessment.blocker?'not-qualified':assessment.uncovered.length?'coverage-pending':'observed-passing',ready:false};
 }
 
 // Internal observation helper. Actual attempts enter through the host's
@@ -163,7 +165,7 @@ export async function assessWarrenCiAttempt({repository,alias,candidate,run,atte
       'At least one observed hosted CI job did not succeed');
   }catch(error){blocker=error.message}
   const mapped=scope&&!blocker?new Set(requiredChecks):new Set();
-  const uncovered=receipts.filter(receipt=>receipt.repository!==alias||!mapped.has(receipt.ciCheck??receipt.purpose))
+  const uncovered=receipts.filter(receipt=>receipt.purpose==='code-health'||receipt.repository!==alias||!mapped.has(receipt.ciCheck??receipt.purpose))
     .map(receipt=>({repository:receipt.repository,purpose:receipt.purpose,ciCheck:receipt.ciCheck??null,
       ...(safeWarrenFileReceipt(receipt,candidate)?{safeSameTreeCheck:safeWarrenFileReceipt(receipt,candidate)}:{})}));
   return {scope,uncovered,blocker};

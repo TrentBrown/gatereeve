@@ -848,3 +848,29 @@ would require an explicit narrow policy decision to reuse it across the
 Warren delivery/CI boundary, rather than falsely label it a rerun. A true
 isolated post-reap rerun needs a qualified executor/toolchain. Do not bypass
 or opt out of code health, and do not run another Warren workload.
+
+### Stage B round-six default code-health remediation (approved)
+
+Trent explicitly approved the proposed narrow policy amendment: "Yes, I
+approve. Let's proceed with that approach." The decision is recorded in
+decisions.md, the earlier code-health AC5 documentation is amended narrowly,
+and ordinary same-tree rerun semantics stay intact.
+
+The Warren host finalizer now derives a retained-code-health descriptor only
+from the exact qualified local FEATURE handoff and both reviews' identical
+consumption of the original PASS Verification. It checks the actual wrapper
+receipt, exact evaluated source, baseline, approval list and PASS stdout.
+The final hosted Verification carries an explicit reference to that retained
+proof, not a copied or synthesized execution receipt; core currentResult,
+CI qualification, authoritative final checkpoint closure and provenance
+bind the original execution. No project code runs on the host. Unmapped
+untrusted checks remain refused; no CI mapping based on a code-health job
+name. All hosted CI checks remain mandatory. The controlled positive fixture
+runs the real wrapper with fixture sensors, paired controlled reviewers and
+actual core final Verification; verifies no final host commands and outcome
+PASS for code health plus CI qualification. It also refuses changed candidate,
+changed approvals, failed handoff, and mismatched host reference. No new
+Warren workload, provider or shared host change.
+
+Both high findings from the fifth-round extended review are now addressed
+in source, pending full exact-candidate verification and independent review.

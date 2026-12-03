@@ -20,7 +20,7 @@ import { agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { newView } from './source-views.js';
 import { incorporatedDocuments, afterMergeCriteria } from './review-packet.js';
 import { localPath } from './store.js';
-import { assertSourceIsolation, checkCandidate, checkSource, contentIdentity, git, assertClean, briefBased } from './evidence.js';
+import { assertSourceIsolation, checkCandidate, checkSource, contentIdentity, git, assertClean, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
 import { ROUND_POLICY, boundaryScope, scheduledRound, assertRoundOpen, countReviewRound, scopeEpoch, band as roundBand } from './round-policy.js';
 import { createCodexAgentAdapter, createClaudeCodeAgentAdapter, promptCharacters, MAX_PROMPT_CHARACTERS_LIMIT } from '../local-agent-adapters.js';
 import { fitHistory, writeHistoryIndex, HISTORY_PRIORITY } from './review-history.js';
@@ -1430,6 +1430,14 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
         throw error;
       }
       ran.provenance = verificationProvenance(ran.receipts, ran.validation);
+      // Only the host finalizer supplies this in-process capability. Record
+      // a reference to actual prior execution, never a synthetic receipt.
+      const retained=core.runtime[WARREN_FINAL_SOURCE]?.retainedCodeHealth;
+      if(retained&&input.gates[0]==='verification'&&ran.validation?.kind==='ci'){
+        ran.retainedCodeHealth=retained;
+        ran.provenance.retainedCodeHealth=retained;
+        ran.provenance.summary+='; Warren retained independently reviewed same-head code-health (not rerun)';
+      }
       for (const receipt of ran.receipts) artifacts.push(receipt.stdout, receipt.stderr);
       const failures = ran.receipts.filter(item => item.termination).map(item => item.termination.reason);
       try {

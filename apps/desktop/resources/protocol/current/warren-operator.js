@@ -429,7 +429,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
     }
     if(!ci||ci.pending){await wait(3000);continue}
     onObserved({phase:'ci-observed',commit:ci.commit,runs:ci.rows.map(row=>[row.run,row.attempt]),outcome:ci.outcome});
-    host.ledger.recordHostedSet(workflowId,'ci-set-'+identity({head:ci.commit,rows:ci.rows,checks:ci.checks}).slice(7),ci);
+    host.ledger.recordHostedSet(workflowId,'ci-set-'+identity({head:ci.commit,rows:ci.rows,checks:ci.checks,...(ci.retainedCodeHealth?{retainedCodeHealth:ci.retainedCodeHealth}:{})}).slice(7),ci);
     if(!ci.blocker&&ci.uncovered.every(row=>row.safeSameTreeCheck)){
       let result;
       try{result=await finalize({host,workflowId})}catch(error){

@@ -315,3 +315,60 @@ test('a Verification whose code-health receipt did not pass is never reused (CH-
 });
 
 test.after(async () => { const { rmSync } = await import('node:fs'); rmSync(tools.directory, { recursive: true, force: true }); });
+
+test('Warren final CI retains the exact independently reviewed code-health receipt without host execution', async t => {
+  const {candidate:prepare}=await import('./helpers/lightweight-fixture.js');
+  const {WARREN_FINAL_SOURCE}=await import('../../plugin-src/shared/resources/protocol/current/evidence.js');
+  const {identity}=await import('../../plugin-src/shared/resources/protocol/current/contracts.js');
+  const {retainedWarrenCodeHealth}=await import('../../plugin-src/shared/resources/protocol/current/warren-host-receipts.js');
+  const {frozenWarrenRunnerProofs}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  const f=await started(t);
+  const head=await revise(f,{'src/a.js':'SMELL:oversized-function:eslint:x\n// touched\n'},'managed-health',[focusedCheck('Unit tests',{ciCheck:'test'}),healthCheck()]);
+  await prepare(f,'FEATURE',head,'feature-health');
+  await localVerification(f,'feature-health-checks',[focusedCheck('Unit tests',{ciCheck:'test'}),healthCheck()]);
+  await f.request('review.select',selection(),'select-health');reviewers(f);
+  await f.request('review.execute',{},'review-health');
+  const {state}=await f.core.state(),candidate=await f.core.store.json(state.candidate);
+  const pair=await boundaryReviews(f.core,state,candidate);
+  assert.equal(pair.outcome,'PASS');
+  const reviews=pair.members.map(m=>m.ref);
+  const reviewInput=await f.core.store.json((await f.core.store.json(reviews[0])).input);
+  const verification=reviewInput.consumed[0];
+  const handoff={outcomes:[
+    {id:'verification',outcome:'PASS',satisfied:true,result:verification},
+    {id:'code-health',required:true,outcome:'PASS',satisfied:true,result:verification},
+    {id:'review',outcome:'PASS',satisfied:true,reviews}
+  ]};
+  const retained=await retainedWarrenCodeHealth(f.core.store,handoff,state,candidate);
+  assert.equal(retained.verification.hash,verification.hash);
+  assert.equal(retained.receipts[0].head,head);
+  await assert.rejects(retainedWarrenCodeHealth(f.core.store,handoff,state,{...candidate,repositories:[{...candidate.repositories[0],head:'f'.repeat(40)}]}),/exact delivered candidate/);
+  await assert.rejects(retainedWarrenCodeHealth(f.core.store,handoff,{...state,codeHealth:{...state.codeHealth,approvals:['sha256:'+'a'.repeat(64)]}},candidate),/candidate and approvals/);
+  const badHandoff={outcomes:handoff.outcomes.map(r=>r.id==='code-health'?{...r,outcome:'FAIL'}:r)};
+  await assert.rejects(retainedWarrenCodeHealth(f.core.store,badHandoff,state,candidate),/passing independently reviewed/);
+  // Exercise the actual full hosted inventory path before finalization.
+  const {observeWarrenHostedSet}=await import('../../plugin-src/shared/resources/protocol/current/warren-ci-host.js');
+  const pr={number:1,head,target:'main',state:'open'},proof={branch:'topic',checkpointId:'checkpoint'};
+  const observedJob={id:1,name:'test',status:'completed',conclusion:'success',started_at:'2026-11-24T00:00:00Z',completed_at:'2026-11-24T00:01:00Z',html_url:'https://github.com/fixture/project/actions/runs/7/job/1'};
+  const tracker={observeActionsRuns:async()=>[{run:'7',attempt:'1'}],observeCommitChecks:async()=>({checks:[],statuses:[]})};
+  const observed=await observeWarrenHostedSet({workflowId:'wf-fixture',tracker,fetchRun:async()=>({id:7,run_attempt:1,head_sha:head,head_branch:'topic',status:'completed',conclusion:'success',jobs:[observedJob]})},
+    {observeDelivery:async()=>({admission:{preparation:{repository:'fixture/project'}},store:f.core.store,handoff,candidate,pr,proof,state,lifecycle:{revision:1}})});
+  assert.equal(observed.blocker,null);assert.deepEqual(observed.uncovered,[]);assert.deepEqual(observed.retainedCodeHealth,retained);
+  const cap={repositoryPath:f.repo,originalPath:f.repo,repositoryKey:'github.com/fixture/project',sourceBindings:[],
+    candidates:new Set([identity(candidate)]),runnerProofs:await frozenWarrenRunnerProofs(f.core.store,handoff),retainedCodeHealth:retained};
+  f.core.runtime[WARREN_FINAL_SOURCE]=cap;
+  const treeId=(await git(f.repo,['rev-parse',head+'^{tree}'])).trim();
+  f.core.runtime.fetchValidationRun=async()=>({head_sha:head,status:'completed',head_commit:{id:head,tree_id:treeId},
+    jobs:[{id:1,name:'test',status:'completed',conclusion:'success',started_at:'2026-11-24T00:00:00Z',completed_at:'2026-11-24T00:01:00Z',html_url:'https://github.com/fixture/project/actions/runs/7/job/1'}]});
+  const final=await f.request('gate.execute',{gates:['verification'],configuration:{checks:[],validation:{kind:'ci',runs:[{alias:'app',repository:'fixture/project',run:7,attempt:1,requiredChecks:['test']}]}}},'final-warren-ci');
+  const finalRef=final.event.payload.results[0],report=await f.core.store.json(finalRef),runner=await f.core.store.json(report.runner);
+  assert.equal(report.outcome,'PASS');assert.deepEqual(runner.receipts,[]);assert.deepEqual(runner.retainedCodeHealth,retained);
+  const check=await f.request('milestone.check',{name:'acceptance'});
+  const outcome=check.outcomes.find(r=>r.id==='verification');
+  assert.equal(outcome.ciQualification?.outcome,'PASS',JSON.stringify(check.missing));
+  assert.ok(outcome.ciQualification.covered.some(r=>r.by==='warren-retained-same-tree-receipt'));
+  assert.equal(check.outcomes.find(r=>r.id==='code-health').outcome,'PASS');
+  const current=(await f.core.state()).state;
+  f.core.runtime[WARREN_FINAL_SOURCE]={...cap,retainedCodeHealth:{...retained,receipts:[{...retained.receipts[0],head:'f'.repeat(40)}]}};
+  await assert.rejects(f.core.currentResult(finalRef,candidate,current),/exact trusted Warren/);
+});

@@ -842,6 +842,7 @@ export class CurrentCore {
     // identity and execution timestamps are irrelevant to this exact equivalence.
     return identity({ policy: 'runner-equivalence/1', gate: result.gate, source: contentIdentity(candidate),
       configuration: input.configuration, environment: input.environment,
+      ...(runner.retainedCodeHealth?{retainedCodeHealth:runner.retainedCodeHealth}:{}),
       receipts: runner.receipts.map(({ startedAt, completedAt, ...check }) => check) });
   }
   async currentResult(ref, candidate, state, seen = new Set(), memo = new Map(), requireCoverage = true, historicalAncestry = false) {
@@ -974,6 +975,17 @@ export class CurrentCore {
           && identity({ repository: item.repository, command: item.command, args: item.args })
             === identity({ repository: inputs.configuration.checks[index].repository, command: inputs.configuration.checks[index].command, args: inputs.configuration.checks[index].args })),
         'Passing runner proof requires every declared check and actual successful receipts');
+      const retained=this.runtime[WARREN_FINAL_SOURCE]?.retainedCodeHealth;
+      if(runner.retainedCodeHealth||retained&&runner.validation?.kind==='ci'){
+        requireThat(retained&&runner.validation?.kind==='ci'&&result.gate==='verification'
+          &&identity(runner.retainedCodeHealth)===identity(retained)
+          &&identity(retained.candidate)===identity(state.candidate),
+          'Retained code-health requires the exact trusted Warren finalization capability');
+        const local=await this.currentResult(retained.verification,candidate,state,new Set(seen),memo,requireCoverage);
+        requireThat(local.gate==='verification'&&local.outcome==='PASS'
+          &&this.frozenWarrenRunner(retained.verification,await this.store.json(local.input)),
+          'Retained code-health is not a qualified frozen local Verification');
+      }
     }
     // Historical command coverage is qualified at the milestone, after the
     // independent review can assess replacements without a circular dependency.
@@ -1212,7 +1224,14 @@ export class CurrentCore {
       // Spec AC3/AC5: the code-health outcome is the receipt in the accepted Verification.
       if (candidate && definition.id === CODE_HEALTH) {
         const verification = outcomes.find(item => item.id === 'verification');
-        const health = await consumedCodeHealth(this.store, verification?.result ? [verification.result] : [], candidate.repositories.map(repo => repo.alias));
+        const references=verification?.result?[verification.result]:[];
+        // The selected current Verification has already qualified its
+        // exact frozen reference above. Ordinary runs still need a rerun.
+        if(verification?.outcome==='PASS'&&verification.result){
+          const report=await this.store.json(verification.result),runner=await this.store.json(report.runner);
+          if(runner.retainedCodeHealth)references.push(runner.retainedCodeHealth.verification);
+        }
+        const health = await consumedCodeHealth(this.store,references,candidate.repositories.map(repo => repo.alias));
         accepted = { outcome: health.outcome, summary: health.summary };
         acceptedRef = verification?.result ?? null;
         error = null;
