@@ -1314,6 +1314,13 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
       // Only the latest verdict may be reused. Its own qualified closures change
       // derived history, but are not new review inputs. A later result always wins.
       examined.add(result.gate);
+      // Managed FEATURE delivery binds runner and independent native receipts
+      // to the exact candidate, even when ordinary qualification permits
+      // content-equivalent reuse. A fresh request must actually refresh proof.
+      if (core.runtime.warrenReview && candidate.scope==='FEATURE' && ['runner','independent'].includes(gate(result.gate).role)
+        && identity(previous.candidate)!==identity(state.candidate)) {
+        await record({category:'reuse',startedAt:Date.now(),durationMs:0,outcome:'REJECTED',reason:'managed-candidate-changed'}); continue;
+      }
       if (identity(previous.configuration) !== identity(configuration) || identity(previous.coverageClaims ?? []) !== identity(replacements)
         || previous.reviewContract !== value.reviewContract || identity(previous.claims) !== identity(value.claims)
         // A dropped stale claim is a correction to record, so the request is

@@ -1296,6 +1296,21 @@ export class CurrentCore {
       if(!currentContract||!reviewPair?.members.every(member=>member.ref))missing.push('Warren delivery requires the current independent paired boundary review');
       if(outcomes.some(item=>item.required!==false&&!allowedRunOutcome(state,item)))missing.push('Warren delivery requires qualified mandatory gate evidence, not a waiver of missing or failing evidence');
       if(!verified)missing.push('Warren delivery requires actual local Verification assessed by the paired review');
+      // Ordinary milestone qualification can reuse content-equivalent runner
+      // evidence. The managed host independently requires exact candidate
+      // bindings; surface that constraint before emitting a handoff or waiting.
+      for(const outcome of outcomes.filter(item=>item.required&&item.satisfied)){
+        const definition=GATES.find(item=>item.id===outcome.id);
+        if(definition?.role!=='runner')continue;
+        try{
+          const result=await this.store.json(outcome.result),input=await this.store.json(result.input);
+          requireThat(result.outcome==='PASS'&&identity(input.candidate)===identity(state.candidate)
+            &&result.gate===(definition.id===CODE_HEALTH?'verification':definition.id),
+          'runner proof does not bind the exact candidate');
+        }catch(error){
+          missing.push('Warren delivery requires fresh exact-candidate '+definition.id+' proof: '+error.message);
+        }
+      }
       if(verified&&hostedCi){
         if(await isCiVerification(this,verified.result))missing.push('Initial Warren delivery must bind the assessed local Verification, not hosted CI');
         else{

@@ -238,7 +238,7 @@ test('managed full-feature handoff permits exact local convergence only; hosted 
   head=await change(f,'export const answer = 42;\n');
   await prepare(f,f.base,head,'handoff','FEATURE');
   await gates(f,'-planned',{ciRequiredChecks:['test']});
-  f.core.runtime.warrenCheckpoint={flush:async()=>{}};f.core.runtime.warrenReview={};
+  f.core.runtime.warrenCheckpoint={flush:async()=>{}};f.core.runtime.warrenReview={retainBoundary:async()=>null}; // Local policy fixture only.
   const ordinary=await f.request('milestone.check',{name:'acceptance'});
   assert.equal(ordinary.allowed,false);
   assert.match(ordinary.missing.join('; '),/hosted CI.*exact candidate head/);
@@ -252,6 +252,16 @@ test('managed full-feature handoff permits exact local convergence only; hosted 
   const acceptance=await f.request('milestone.check',{name:'acceptance'});
   assert.equal(acceptance.allowed,false);
   assert.equal(f.gh.calls.length,0,'handoff never publishes or merges');
+  // A content-identical new commit can ordinarily reuse dependency proof,
+  // but the managed host requires an exact candidate runner result.
+  await git(f.repo,['commit','--allow-empty','-m','New candidate identity']);
+  const sameTreeHead=(await git(f.repo,['rev-parse','HEAD'])).trim();
+  await prepare(f,f.base,sameTreeHead,'same-tree','FEATURE');
+  await gates(f,'-same-tree',{ciRequiredChecks:['test'],skipDependencyScan:true});
+  await assert.rejects(f.request('warren.handoff',{},'stale-scan'),
+    error=>error.details?.missing.some(text=>text.includes('fresh exact-candidate dependency-scan')));
+  await f.request('gate.execute',{gates:['dependency-scan']},'fresh-scan');
+  assert.equal((await f.request('warren.handoff',{},'fresh-handoff')).event.payload.commit,sameTreeHead);
   // A new candidate invalidates the old exact handoff even if its operation ID is reused.
   const next=await change(f,'export const answer = 42; // changed after handoff\n');
   await prepare(f,f.base,next,'new','FEATURE');

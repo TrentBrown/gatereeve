@@ -137,7 +137,7 @@ export function evaluator(f, { outcome = 'PASS', planning = 'PASS', contextId = 
   return runs;
 }
 // Readiness plus every required acceptance gate, all PASS.
-export async function gates(f, suffix = '', {ciRequiredChecks} = {}) {
+export async function gates(f, suffix = '', {ciRequiredChecks,skipDependencyScan=false} = {}) {
   await f.request('candidate.ready', {}, `ready${suffix}`);
   const refs = [...(await f.request('gate.execute', { gates: ['verification'], configuration: { validation: { kind: 'alternative', reason: ciRequiredChecks?'Fixture local evidence':'Fixture has no hosted CI', scope: 'The approved criterion', ...(ciRequiredChecks?{ciRequiredChecks}:{}) },
     checks: [{ repository: 'app', command: process.execPath, args: ['-e', 'process.exit(0)'], purpose: 'Fixture verification' }] } }, `verify${suffix}`)).event.payload.results];
@@ -145,8 +145,10 @@ export async function gates(f, suffix = '', {ciRequiredChecks} = {}) {
   if (!(await f.core.state()).state.reviewerSelection) await f.request('review.select', selection(), `select${suffix}`);
   pairedAdapters(f);
   refs.push(...await passingReviewRefs(f, `review${suffix}`));
-  refs.push(...(await f.request('gate.execute', { gates: ['context'] }, `context${suffix}`)).event.payload.results);
-  await f.request('gate.execute', { gates: ['dependency-scan'] }, `packet${suffix}-dependency-scan`); await f.request('gate.execute', { gates: ['packet'], consumed: refs }, `packet${suffix}`);
+  const context=await f.request('gate.execute', { gates: ['context'] }, `context${suffix}`);
+  refs.push(...(context.event?.payload.results??context.results));
+  if(!skipDependencyScan)await f.request('gate.execute', { gates: ['dependency-scan'] }, `packet${suffix}-dependency-scan`);
+  await f.request('gate.execute', { gates: ['packet'], consumed: refs }, `packet${suffix}`);
   return refs;
 }
 export async function acceptanceMissing(f) {

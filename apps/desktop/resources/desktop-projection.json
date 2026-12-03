@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:b660f801fdbf5ed9ad734af3349683d62984070e06bddf46742e53c2b1d6b294",
+  "protocolHash": "sha256:5e7ca58a5c7af759482ef54b18e43bd68be780167a6b3161bebe48aee58ee1b2",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -67,8 +67,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 133172,
-      "sha256": "60c1665f4927fea73735e4a993a158d48ce4429ad0b96732859beb6ec854b140"
+      "size": 134124,
+      "sha256": "0b45606e5d20b13649689b01024971222fae4cac20e2bfc827af42bb3105b9eb"
     },
     {
       "path": "current/coverage.js",
@@ -112,8 +112,8 @@
     },
     {
       "path": "current/execution.js",
-      "size": 137818,
-      "sha256": "cfe9e49405a27ff6ae5e2fc8099ec531738a384d08a22efd3321a12e88dac8a1"
+      "size": 138398,
+      "sha256": "9bc471674e94f22bbee861cb2fb9cf51994740e83f1321c29f99b72cd82d4d00"
     },
     {
       "path": "current/final-handoff.js",
@@ -307,8 +307,8 @@
     },
     {
       "path": "current/warren-controller.js",
-      "size": 17042,
-      "sha256": "6165fea403a83142c883eab80e6dbc1448f0c7525d49504431605728c9ec9feb"
+      "size": 17317,
+      "sha256": "79fd3cc69ad9e2f37e165709c0984c186f82c05c9c69e11ca67a14ed8cce4fa4"
     },
     {
       "path": "current/warren-delivery-host.js",

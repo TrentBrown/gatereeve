@@ -54,6 +54,7 @@ export function managedWarrenBootstrap({nodePath,packageRoot,leaseDirectory,revi
     ...(continuationRemedy?['Authorized continuation remedy; preserve the same fixed mandate and all independent gates: '+continuationRemedy]:[]),
     'Follow the approved workflow, including plans, tests, local slice checkpoints, independent paired review, remediation and evidence.',
     'Do not directly push or open, update, or merge PRs. The host owns Git delivery. Do not alter the package, leases, credentials or other repos.',
+    'After every candidate replacement, rerun each required runner gate (including dependency-scan) on the exact new candidate; content-equivalent earlier runner evidence is not sufficient for host delivery. Assess the final local Verification in both independent reviews.',
     'When full local FEATURE convergence is qualified, call '+g+' warren handoff --cwd /workspace',
     'Wait for the exact host acknowledgement using '+g+' warren await-delivery --lease-file '+cp+' --event <event returned by handoff> --commit <exact commit returned by handoff>',
     'End the agent only after that acknowledgement; if blocked, report the blocker truthfully and end without claiming delivery or acceptance.'
