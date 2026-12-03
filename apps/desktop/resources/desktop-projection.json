@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:90c323e3fbd1b47f05f8ea1e7fb42640b735b27dbeb8de7bc6472f27bfb8f613",
+  "protocolHash": "sha256:3eda087bb0614c5e21bda719b80a2359e1684bb7efec021808edfd396a642a62",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -297,8 +297,8 @@
     },
     {
       "path": "current/warren-ci-host.js",
-      "size": 20889,
-      "sha256": "a0b03d501279032f93d65ca4cd5ec8dbae58b791634beaa2b6fa823859cbf59f"
+      "size": 20910,
+      "sha256": "d0217dde9a0bfeefddf5ef04aa9b138189c48f000c8e428967d27d60c2906e82"
     },
     {
       "path": "current/warren-continuation-evidence.js",
@@ -337,8 +337,8 @@
     },
     {
       "path": "current/warren-operator.js",
-      "size": 31001,
-      "sha256": "5f5ead2bc7f1c7ebed801433af2bad34e91362ceb578ba23ae6fe810b7333e6b"
+      "size": 32007,
+      "sha256": "dfd17e5a7ac643fd6fd0e049c3405f68d1f97b47e82e35cc93ad80d17a45e060"
     },
     {
       "path": "current/warren-review-host.js",
@@ -362,8 +362,8 @@
     },
     {
       "path": "current/workflow-database.js",
-      "size": 8962,
-      "sha256": "d44c1a2492a4a41687b4f167c9333c5b278cdb286b0ab7d1973d021eb1dc8c6c"
+      "size": 9546,
+      "sha256": "e254ff2f807881ef140f4d9f8d1eeb3bf935bd974c29ed7f8711c63f76ea0de1"
     },
     {
       "path": "current/workspace.js",

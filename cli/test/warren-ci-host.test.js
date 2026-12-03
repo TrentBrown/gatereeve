@@ -175,6 +175,9 @@ test('full exact-head CI union qualifies multiple workflows only when all jobs a
   const params={...args,runs:[first,second],requiredChecks:['tests','lint'],receipts:[...args.receipts,{repository:'app',purpose:'lint',ciCheck:'lint'}],checks:{checks:[],statuses:[]}};
   const pass=await assessWarrenCiSet(params);
   assert.equal(pass.blocker,null);assert.equal(pass.scope.runs.length,2);assert.equal(pass.uncovered.length,0);
+  const skipped={run:'3',attempt:'1',observed:{...observed,id:3,run_attempt:1,conclusion:'skipped',jobs:[{...passed,id:13,name:'optional',conclusion:'skipped'}]}};
+  assert.equal((await assessWarrenCiSet({...params,runs:[first,second,skipped]})).blocker,null);
+
   const fail={...second,observed:{...second.observed,conclusion:'failure',jobs:[{...passed,id:12,name:'lint',conclusion:'failure'}]}};
   const blocked=await assessWarrenCiSet({...params,runs:[first,fail],requiredChecks:['tests']});
   assert.match(blocked.blocker,/failed/);assert.deepEqual(blocked.failed,[{run:'2',attempt:'1'}]);

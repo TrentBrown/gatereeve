@@ -105,7 +105,7 @@ export async function assessWarrenCiSet({repository,alias,candidate,branch,runs,
     'Hosted run inventory differs from the exact delivered head and branch');
   const pending=runs.some(row=>row.observed.status!=='completed')||checks.checks.some(row=>row.status!=='completed')
     ||checks.statuses.some(row=>row.state==='pending');
-  const failed=runs.filter(row=>row.observed.status==='completed'&&(row.observed.conclusion!=='success'
+  const failed=runs.filter(row=>row.observed.status==='completed'&&(!['success','skipped'].includes(row.observed.conclusion)
     ||row.observed.jobs.some(job=>job.status!=='completed'||!['success','skipped'].includes(job.conclusion))));
   const failedExternal=checks.checks.filter(row=>row.status==='completed'&&!['success','skipped','neutral'].includes(row.conclusion));
   const failedStatuses=checks.statuses.filter(row=>!['success','pending'].includes(row.state));

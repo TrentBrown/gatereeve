@@ -29,6 +29,19 @@ PRAGMA user_version = 1;`;
 // `directory` is the run store (issue #173). It is never created here: a write
 // to a missing store fails, so a write that races a removal can't create an
 // empty, unattributed store.
+// SQLite can unlink the WAL or SHM while another connection is closing.
+// On a concurrent lstat some filesystems expose the just-unlinked regular
+// inode with zero links. Re-observe the named sidecar, never open that stale
+// inode. A symlink, non-file or multiple links still fails immediately.
+export async function checkDatabaseSidecar(path, stat=lstat){
+  for(let attempt=0;attempt<4;attempt++){
+    let info;
+    try{info=await stat(path)}catch(error){if(error.code==='ENOENT')return;throw error}
+    requireThat(info.isFile()&&!info.isSymbolicLink()&&(info.nlink===0||info.nlink===1),'Unsafe workflow database sidecar');
+    if(info.nlink===1)return;
+  }
+  requireThat(false,'Concurrent update: workflow database sidecar is changing; retry the current operation');
+}
 export async function database(directory, write, fn) {
   if (!directory) {
     requireThat(!write, 'No run store exists for this feature; start a run first (run.start)');
@@ -50,10 +63,7 @@ export async function database(directory, write, fn) {
     const info = await lstat(path);
     requireThat(info.isFile() && !info.isSymbolicLink() && info.nlink === 1, 'Unsafe workflow database file');
   }
-  for (const suffix of ['-wal', '-shm']) {
-    try { const info = await lstat(path + suffix); requireThat(info.isFile() && !info.isSymbolicLink() && info.nlink === 1, 'Unsafe workflow database sidecar'); }
-    catch (error) { if (error.code !== 'ENOENT') throw error; }
-  }
+  for (const suffix of ['-wal', '-shm']) await checkDatabaseSidecar(path+suffix);
   const opened = await lstat(path);
   const db = new DatabaseSync(path, { readOnly: !write, enableForeignKeyConstraints: true });
   try {

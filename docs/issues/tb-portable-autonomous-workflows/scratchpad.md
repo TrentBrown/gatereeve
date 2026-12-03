@@ -725,3 +725,16 @@ across distinct workload scopes, not a controlled causal speedup claim.
 The private exact receipt checks emit these times, CI counts, runtime
 mount events and digests separately from human elapsed time. No new
 live workload or credential mutation.
+
+### B28 — Concurrent SQLite sidecar disappearance, no relaxation of safety
+
+The expanded actual 62-suite verification observed 594 passing tests, 14
+platform skips and one failing concurrent linked-worktree store case:
+"Unsafe workflow database sidecar". The exact case passed immediately
+in isolation. SQLite may remove a just-closed WAL/SHM concurrently with
+lstat on this host. The zero-link regular inode case now requires bounded
+re-observation of the named sidecar (gone or safe new regular single-link
+file); never opens a stale inode. Symlinks, nonfiles and multiple links still
+refuse; repeated disappearance reports a retryable concurrent update and
+writes nothing. This directly addresses the R10 concurrent durability test,
+not a waiver or unrelated dependency policy change.

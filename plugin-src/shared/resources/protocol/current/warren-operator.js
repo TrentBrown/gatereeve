@@ -137,7 +137,16 @@ export async function acquireWarrenControllerLock({leaseDirectory,workflowId,wri
 export async function serveWarrenOperator({host,workflowId,timeoutSeconds=1800,onObserved=()=>{},recoverController=false}){
   requireThat(Number.isSafeInteger(timeoutSeconds)&&timeoutSeconds>0&&timeoutSeconds<=3600,'Host service wait must be bounded');
   const {lifecycle}=bindOperator(host,workflowId);
-  if(!lifecycle.active)return lifecycle;
+  if(!lifecycle.active){
+    if(recoverController&&lifecycle.workloads.length){
+      const previous=lifecycle.workloads.at(-1),writer={runId:previous.runId,requestId:previous.requestId};
+      const {lockPath,lock}=await acquireWarrenControllerLock({leaseDirectory:host.leaseDirectory,workflowId,writer,recover:true});
+      try{await lock.writeFile(String(process.pid));await lock.sync();
+        requireThat((await readdir(host.leaseDirectory)).length===0,'Unowned stale leases require operator reconciliation');
+      }finally{await lock.close();await unlink(lockPath)}
+    }
+    return lifecycle;
+  }
   const writer={runId:lifecycle.active,requestId:lifecycle.workloads.at(-1).requestId};
   const {lockPath,lock}=await acquireWarrenControllerLock({leaseDirectory:host.leaseDirectory,workflowId,writer,recover:recoverController});
   let connected=null;
@@ -305,7 +314,7 @@ export async function discoverWarrenHostedCi({host,workflowId,tracker=githubIssu
 // With no exact current delivery, no new Git or PR effect is authorized.
 async function blockedHandback(host,workflowId,result,blockers){
   const {lifecycle}=bindOperator(host,workflowId);
-  if(lifecycle.cancelled||lifecycle.active||lifecycle.pending||!lifecycle.checkpoint)return result;
+  if(lifecycle.cancelled||lifecycle.active||lifecycle.pending||!lifecycle.checkpoint||!lifecycle.workloads.length)return result;
   const handback={runId:lifecycle.workloads.at(-1)?.runId,checkpointId:lifecycle.checkpoint.checkpointId,blockers};
   host.ledger.recordHandback(workflowId,'handback-'+identity(handback).slice(7),handback);
   if(!lifecycle.workloads.some(w=>w.delivery?.result?.outcome==='delivered'))return {...result,handback};
@@ -322,6 +331,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
   const deadline=Date.now()+timeoutSeconds*1000;
   requireThat(Number.isSafeInteger(timeoutSeconds)&&timeoutSeconds>0&&timeoutSeconds<=3600,'Coordinator wait must be bounded');
   if(policy)requireThat(policy.workflowId===workflowId,'CI remedy policy belongs to another workflow');
+  if(recoverController&&!bindOperator(host,workflowId).lifecycle.active)await serveWarrenOperator({host,workflowId,recoverController:true,timeoutSeconds});
   while(Date.now()<deadline){
     const {lifecycle}=bindOperator(host,workflowId);
     if(lifecycle.cancelled)return {ready:false,phase:lifecycle.phase,blocker:lifecycle.blocker};
@@ -372,7 +382,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
     }
     const failed=ci.failed.length===1?ci.rows.find(row=>row.run===ci.failed[0].run&&row.attempt===ci.failed[0].attempt):null;
     const knownFailure=failed&&ci.checks.statuses.every(row=>row.state==='success')&&ci.checks.checks.every(row=>
-      ['success','skipped','neutral'].includes(row.conclusion)||failed.jobs.some(job=>job.id===row.id||job.name===row.name&&job.conclusion==='failure'));
+      ['success','skipped','neutral'].includes(row.conclusion)||failed.jobs.some(job=>job.conclusion==='failure'&&(job.id===row.id||job.name===row.name)));
     const individual=knownFailure?await observeWarrenHostedCi({...host,workflowId,run:failed.run,attempt:failed.attempt}):null;
     if(!individual||!matchesWarrenCiRemedy(individual,policy,workflowId))
       return blockedHandback(host,workflowId,{ready:false,phase:'blocked-ci',observation:ci},
@@ -393,7 +403,7 @@ export async function warrenRecordedStatus(ledger,workflowId){
     candidate:state.candidate??null,localSlices:state.localSlices.length,recordedReadiness:state.goalReady??null,
     latestHostedCi:ci?{run:ci.run,attempt:ci.attempt,commit:ci.commit,outcome:ci.outcome,blocker:ci.blocker}:null,
     latestHostedSet:record.lifecycle.hostedSets?.findLast(row=>row.commit===latest?.commit)??null,
-    pullRequest:record.lifecycle.pullRequest??record.lifecycle.hostedCi?.at(-1)?.pullRequest??null,handback:record.lifecycle.handback??null,
+    pullRequest:record.lifecycle.pullRequest??record.lifecycle.hostedCi?.at(-1)?.pullRequest??(state.goalReady?{number:state.goalReady.number,url:'https://github.com/'+record.admission.preparation.repository+'/pull/'+state.goalReady.number,head:state.goalReady.head,target:record.admission.preparation.source.target,state:'historically-recorded'}:null),handback:record.lifecycle.handback??null,
     // A prior GOAL_READY is a durable record, not a fresh forge qualification.
     status:record.lifecycle.cancelled?'cancelled':record.lifecycle.active?'running':record.lifecycle.handback?'parked':state.goalReady?'recorded-ready-pr':
       (record.lifecycle.blocker||record.lifecycle.handback||record.lifecycle.blockedDraft&&record.lifecycle.blockedDraft.head===latest?.commit)?'parked':ci?.outcome==='not-qualified'?'blocked-ci':latest?.outcome==='delivered'?'awaiting-ci':'not-ready'}};
