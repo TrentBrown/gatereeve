@@ -661,3 +661,21 @@ commit hook. Plugin validation, native validation and lint also
 passed. Full local CLI qualification is not yet established; the
 separate full-suite run has reported timeouts and idle-inhibitor
 fixture failures. No claim of whole-feature acceptance is made.
+
+### Explicit final corrective continuation, 2026-12-03
+
+Trent approved extending the exact existing Pilot B allowance from one
+to two, no third continuation, with the same pinned ba399aaf workload
+package, fixed substantive feature scope, existing private project
+and PR #5. Host retained the human extension against exact checkpoint
+sha256:7125fb9ead1b1d88dee8669013c35621857e549265db9f0bc80dc0abb0a22b15.
+The observed previous withheld delivery has identity
+sha256:3823b61ebebcc733768dca565cc3ac2fa57b731f6bb0899f2a700dbe3ee68e23.
+One corrective workload run_pywydbhaz0dk admitted (third workload,
+second and final continuation), no competing issue or PR. Recovery
+uses the previously archived corrected exact source, rescan of the
+actual FEATURE candidate and fresh local verification and paired
+native review under the new writer before host authorization. This
+extension changes only the earlier logistical allowance; original
+admission/package and substantive mandate are retained. Outcome
+pending.
