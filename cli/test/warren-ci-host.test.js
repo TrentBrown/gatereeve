@@ -164,9 +164,13 @@ test('blocked handback updates only the exact existing PR, preserves human body 
   const failDraft=async(root,args)=>{if(args[0]==='pr')throw Error('draft conversion failed');return run(root,args)};
   await assert.rejects(publishWarrenBlockedDraft(options,{...deps,run:failDraft}),/draft conversion failed/);
   assert.match(row.body,/not accepted/);assert.equal(row.draft,false);
+  live.lifecycle.handback=null; // a successful continuation reservation superseded it
+  live.lifecycle.revision++;
+  const nextHead='d'.repeat(40);live.pr.head=nextHead;live.proof.commit=nextHead;row.head.sha=nextHead;
   const {clearWarrenBlockedPresentation}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
-  assert.equal(await clearWarrenBlockedPresentation(options,live.lifecycle,opts=>clearWarrenBlockedDraft(opts,deps)),true);
+  assert.equal(await clearWarrenBlockedPresentation(options,opts=>clearWarrenBlockedDraft(opts,deps)),true);
   assert.equal(row.body.trim(),'Original human description');assert.equal(row.draft,false);
+  const before=effects.length;assert.equal(await clearWarrenBlockedPresentation(options,opts=>clearWarrenBlockedDraft(opts,deps)),false);assert.equal(effects.length,before);
   assert.throws(()=>warrenBlockedBody('<!-- gatereeve-warren-blocked:'+workflowId+' -->',workflowId,'x'),/Ambiguous/);
 });
 
@@ -260,4 +264,19 @@ test('automatic continuation rechecks the complete current failure policy before
   const current={commit:head,pending:false,failed:[{run:'1',attempt:'1'}],rows:[{run:'1',attempt:'1',jobs:[job]}],checks:{checks:[{id:9,name:job.name,conclusion:'failure'},{id:10,name:job.name,conclusion:'failure'}],statuses:[]}};
   await assert.rejects(continueWarrenAfterCi({host,workflowId,requestId:'continue',run:1,attempt:1,remedy:policy.remedy,policy},
     {observeAttempt:async()=>observation,observeSet:async()=>current}),/not current on the complete exact-head inventory/);
+});
+
+test('host final Verification retries only a completed nonpassing operation, never a passing or unresolved one',async()=>{
+  const {warrenFinalVerificationOperation}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  const base='host-ci-'+'a'.repeat(64),events=[],objects={};
+  const store={json:async ref=>objects[ref.hash]};
+  const finish=(op,outcome)=>{const hash='sha256:'+(events.length+1).toString().repeat(64);objects[hash]={gate:'verification',outcome};
+    events.push({type:'JOB_FINISHED',hash,operation:{id:op},payload:{results:[{hash}]}})};
+  assert.equal(await warrenFinalVerificationOperation(store,events,base),base);
+  finish(base,'UNAVAILABLE');const second=await warrenFinalVerificationOperation(store,events,base);
+  assert.notEqual(second,base);
+  assert.equal(await warrenFinalVerificationOperation(store,events,base),second);
+  finish(second,'FAIL');const third=await warrenFinalVerificationOperation(store,events,base);
+  assert.notEqual(third,second);assert.notEqual(third,base);
+  finish(third,'PASS');assert.equal(await warrenFinalVerificationOperation(store,events,base),third);
 });

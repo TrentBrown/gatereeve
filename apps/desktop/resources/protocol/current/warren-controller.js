@@ -84,6 +84,15 @@ export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client
     &&(target.sha===p.source.base||lifecycle.workloads.length>0&&!/^development(?:-|$)/u.test(p.source.target))
     &&await tracker.observeBranch(p.repository,p.source.branch)===baseCommit,
   'Release protection or exact remote source lease changed before dispatch');
+  // Reconciliation is read-only regardless of subsequent target drift.
+  // Before a fresh or known-unsent delivered continuation, however, the
+  // observed protected target must be the one its retained trigger names.
+  const priorDelivered=lifecycle.workloads.at(-1)?.delivery;
+  if(continuation&&priorDelivered?.result?.outcome==='delivered'&&(!lifecycle.pending||lifecycle.pending.submission==='reserved')){
+    const drift=lifecycle.targetDrifts?.find(row=>identity(row)===continuation.failure);
+    requireThat(target.sha===(drift?.newTarget??priorDelivered.proof.target),
+      'Protected release target changed after the continuation trigger observation');
+  }
   const bootstrap=managedWarrenBootstrap({...bootstrapConfig,reviewCapabilities:admittedReviewCapabilities(lifecycle.verification),continuationRemedy:continuation?.remedy??null});
   if(lifecycle.pending){
     requireThat(lifecycle.pending.requestId===requestId&&identity(lifecycle.pending.continuation)===identity(continuation),

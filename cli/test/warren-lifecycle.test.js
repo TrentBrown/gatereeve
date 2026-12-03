@@ -360,7 +360,7 @@ async function deliveredOperatorFixture(t, scenario){
   const io={observeBlocked,observeAttempt,observeSet,
     discover:options=>discoverWarrenHostedCi({...options,tracker},{observeDelivery:observeBlocked,observeSet}),
     continueTarget:options=>{requests.push(options.requestId);return continueWarrenAfterTargetDrift({...options,tracker},{observeBlocked,progress})},
-    continueCi:options=>{requests.push(options.requestId);return continueWarrenAfterCi(options,{observeAttempt,observeSet,progress})},
+    continueCi:options=>{requests.push(options.requestId);return continueWarrenAfterCi(options,{observeAttempt,observeSet,observeBlocked,progress})},
     serve:async()=>{const state=ledger.status(id).lifecycle,run=rows.at(-1);assert.equal(state.active,run.id);
       Object.assign(run,{state:'failed',reapedAt:now,deliveryAuthorization:null,deliveryResult:{outcome:'withheld',reason:'run_failed',commit:null,branch:proof.branch,at:now}});
       ledger.observeDelivery(id,'continuation-withheld',run.id,run);ledger.ended(id,'continuation-ended',run.id,'failed')},
@@ -550,7 +550,7 @@ for(const explicit of [false,true])test('known-unsent CI intent is discarded whe
   f.host.client.dispatch=send;
   if(explicit){
     const {continueWarrenAfterCi}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
-    await continueWarrenAfterCi({host:f.host,workflowId:f.id,requestId:pending.requestId,run:'1',attempt:'1',remedy:'Add readiness marker'},{observeSet});
+    await continueWarrenAfterCi({host:f.host,workflowId:f.id,requestId:pending.requestId,run:'1',attempt:'1',remedy:'Add readiness marker'},{observeSet,observeBlocked:f.observeBlocked});
   }else{
     const result=await f.run({observeSet,discover:async()=>green,finalize:async()=>({ready:true})});
     assert.equal(result.ready,true);
@@ -600,4 +600,72 @@ test('known-unsent reservation stays unsent while fresh CI is pending',async t=>
   assert.equal(result.phase,'dispatch-pending');
   assert.deepEqual(f.ledger.status(f.id).lifecycle.pending,pending);
   assert.equal(f.calls.length,0);
+});
+
+test('reserved known-unsent CI is superseded by a changed protected release target',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');
+  f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});
+  const send=f.host.client.dispatch;f.host.client.dispatch=async()=>{throw Error('Unavailable before claim')};
+  await f.run();const pending=f.ledger.status(f.id).lifecycle.pending;
+  f.host.client.dispatch=send;
+  const {continueWarrenAfterCi}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
+  await continueWarrenAfterCi({host:f.host,workflowId:f.id,requestId:pending.requestId,run:'1',attempt:'1',remedy:'Add readiness marker'},{
+    observeBlocked:async options=>{assert.equal(options.allowKnownUnsent,pending.requestId);return {...await f.observeBlocked(),currentTarget:'d'.repeat(40)}},
+    observeSet:async()=>assert.fail('Old-target CI cannot be reobserved')});
+  const state=f.ledger.status(f.id).lifecycle;
+  assert.equal(state.pending,null);assert.equal(state.continuations,0);assert.equal(f.calls.length,0);
+});
+
+for(const explicit of [true,false])test('current multi-run failure keeps explicit unsent intent, not an automatic one ('+explicit+')',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');
+  f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});
+  const send=f.host.client.dispatch;f.host.client.dispatch=async()=>{throw Error('Unavailable before claim')};
+  const red=await f.io.observeSet(),other={run:'2',attempt:'1',jobs:[{...red.rows[0].jobs[0],id:12,name:'Other job'}]};
+  const multiple={...red,failed:[...red.failed,{run:'2',attempt:'1'}],rows:[...red.rows,other],checks:{checks:[...red.checks.checks,{id:12,name:'Other job',conclusion:'failure'}],statuses:[]}};
+  const {continueWarrenAfterCi}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
+  const manual={host:f.host,workflowId:f.id,requestId:'manual-retry',run:'1',attempt:'1',remedy:'Add readiness marker'};
+  const deps={observeAttempt:f.io.observeAttempt,observeSet:async()=>multiple,observeBlocked:f.observeBlocked,progress:async()=>hash('manual-progress')};
+  if(explicit)await assert.rejects(continueWarrenAfterCi(manual,deps),/Unavailable before claim/);
+  else await f.run();
+  const pending=f.ledger.status(f.id).lifecycle.pending;assert.equal(pending.submission,'reserved');
+  assert.equal(pending.continuation.ciTrigger,explicit?'explicit':'automatic');
+  f.host.client.dispatch=send;
+  // For an automatic intent, even entering the explicit resume route cannot
+  // weaken the original stricter policy.
+  await continueWarrenAfterCi({...manual,requestId:pending.requestId},deps);
+  const state=f.ledger.status(f.id).lifecycle;
+  assert.equal(state.pending,null);assert.equal(state.continuations,explicit?1:0);
+  assert.equal(f.calls.length,explicit?1:0);
+});
+
+test('green exact CI finalizes an exhausted parked workflow without a new allowance or stale blocker',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');
+  const blocked=await f.run();assert.equal(blocked.blocker,'continuation allowance exhausted');
+  const red=await f.io.observeSet();
+  const green={...red,blocker:null,failed:[],rows:[{run:'1',attempt:'2',jobs:[{id:12,name:'Pilot tests',status:'completed',conclusion:'success'}]}],
+    checks:{checks:[{id:12,name:'Pilot tests',conclusion:'success'}],statuses:[]},outcome:'observed-passing'};
+  const {clearWarrenReadyHandback}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  const result=await f.run({discover:async()=>green,finalize:async()=>{
+    clearWarrenReadyHandback(f.ledger,f.id,f.ledger.status(f.id).lifecycle,hash('ready-event'),f.checkpoint.checkpointId,f.proof.commit);
+    return {ready:true};
+  }});
+  assert.equal(result.ready,true);
+  const state=f.ledger.status(f.id).lifecycle;
+  assert.equal(state.phase,'workload-ended');assert.equal(state.blocker,null);assert.equal(state.handback,null);assert.equal(state.blockedDraft,null);
+  assert.equal(state.allowance,0);assert.equal(f.calls.length,0);
+  assert.equal((await f.run({discover:async()=>green,finalize:async()=>({ready:true})})).ready,true);
+});
+
+test('a protected target change between CI revalidation and dispatch blocks the unsent POST',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');
+  f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});
+  const send=f.host.client.dispatch;f.host.client.dispatch=async()=>{throw Error('Unavailable before claim')};
+  await f.run();const pending=f.ledger.status(f.id).lifecycle.pending;
+  f.host.client.dispatch=send;
+  const result=await f.run({observeSet:async()=>{
+    f.host.tracker.observeProtection=async()=>({name:'main',protected:true,sha:'d'.repeat(40)});
+    return f.io.observeSet();
+  }});
+  assert.equal(result.phase,'dispatch-pending');assert.match(result.blocker,/target changed/);
+  assert.equal(f.ledger.status(f.id).lifecycle.pending.requestId,pending.requestId);assert.equal(f.calls.length,0);
 });

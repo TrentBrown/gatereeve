@@ -924,3 +924,38 @@ not just the historical core readiness event. Recurring handbacks clear
 independently, and a stale clear cannot erase a newer generation. No hosted
 PR or Warren pilot was modified in these regressions; controlled fixtures
 exercise the real lifecycle ledger and scoped PR editor.
+
+### Stage B round-eight review: cross-trigger and finalization recovery
+
+The actual independent round-eight pair on 2e5bdce3
+(`sha256:cc34a7713d7eef3216da58b27adb448b86c2016ee192fbbad48600a5d41a8ec9`)
+confirmed the three preceding fixes, with both reviewers FAIL on two medium
+cross-path gaps and Codex three other medium findings. Trent authorized the
+current remediation then requested a pause after **the next paired review**
+if blocking findings remain, for a human disposition decision; do not start
+another remediation round automatically in that case.
+
+- Known-unsent CI recovery first observes the exact delivered PR and protected
+  target. Advance supersedes the obsolete CI trigger, without consuming an
+  allowance. The normal target refresh path independently requalifies the
+  newly observed trigger. Controller checks the target again before sending.
+- Persist explicit versus automatic trigger mode on new CI reservations.
+  Explicit selections retain their original named failed attempt even with
+  unrelated red inventory; automatic and legacy unknown modes remain strict.
+  A later explicit retry cannot downgrade the automatic mode.
+- Finalization always checks the exact scoped PR marker; an absent marker
+  results in no write. This covers a partial previous body update followed by
+  a continuation that cleared the old handback.
+- Parked delivered work still reobserves CI; qualified green CI needs no
+  allowance or external dispatch. Only existing core-ready finalization
+  clears the exact current park latch, blocked-draft and handback.
+- The same exact completed nonpassing final Verification operation can be
+  retried under a new identity bound to its retained outcome event. A passing
+  or unresolved operation keeps its original identity. The controlled actual
+  core fixture now retains a genuine UNAVAILABLE hosted Verification in an
+  immutable host checkpoint, recovers the selected retry identity from that
+  checkpoint, observes CI successfully and publishes the genuine PASS in a
+  later checkpoint without erasing the UNAVAILABLE result.
+
+No live workloads, external pilot changes or merge. Full exact-candidate
+verification and the next native pair remain required.

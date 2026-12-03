@@ -462,7 +462,9 @@ An interrupted dispatch with a durable explicitly unsent reservation may
 retry the exact original request after recovery. For delivered continuations,
 the full current CI inventory or protected target must still establish the
 original trigger; a superseded unsent intent is discarded without spending
-allowance and the coordinator reobserves. Only one atomic submission
+allowance and the coordinator reobserves, including when the release target
+advances. Explicit operator-selected CI failures and automatic single-failure
+policies retain their original distinct criteria on retry. Only one atomic submission
 claim can send its POST. A claimed or legacy ambiguous dispatch must be
 reconciled, never reposted or submitted under a fresh identity. Cancellation
 discards only a known-unsent reservation; an explicit resume starts a new

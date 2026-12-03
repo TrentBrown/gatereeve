@@ -17,17 +17,34 @@ import { gh } from './actions.js';
 import { HOST_RECEIPT_PATH } from './warren-host-receipts.js';
 import { qualifyHistoricalWarrenReview } from './warren-review-host.js';
 
-// A body update can succeed before draft conversion or readback fails. The
-// durable handback alone is sufficient to clear our scoped blocked marker.
-export async function clearWarrenBlockedPresentation(options,lifecycle,clear=clearWarrenBlockedDraft){
-  return lifecycle.handback||lifecycle.blockedDraft?clear(options):false;
+// The scoped marker may predate the current ledger handback (e.g. a
+// partial body patch before a continuation). Inspect the exact current PR
+// even when there is no retained draft receipt; an absent marker is a no-op.
+export async function clearWarrenBlockedPresentation(options,clear=clearWarrenBlockedDraft){
+  return clear(options);
 }
-// Bind the clear to the precise current handback generation, not just the
-// historical core GOAL_READY event (which may legitimately be reused).
+// Bind the clear to the precise current ledger generation. A verified
+// ready result also supersedes any prior park latch or draft presentation.
 export function clearWarrenReadyHandback(ledger,workflowId,lifecycle,readyEvent,checkpointId,head){
-  if(!lifecycle.handback)return null;
-  const receipt={checkpointId,head,readyEvent,handback:lifecycle.handback,revision:lifecycle.revision};
+  if(!lifecycle.handback&&!lifecycle.blocker&&!lifecycle.blockedDraft)return null;
+  const receipt={checkpointId,head,readyEvent,handback:lifecycle.handback??null,blocker:lifecycle.blocker??null,
+    blockedDraft:lifecycle.blockedDraft??null,revision:lifecycle.revision};
   return ledger.clearHandback(workflowId,'clear-handback-'+identity(receipt).slice(7),receipt);
+}
+// An interrupted/in-flight attempt is reconciled under its original ID.
+// Only a genuinely completed nonpassing result permits a new execution;
+// every prior result remains in the source journal.
+export async function warrenFinalVerificationOperation(store,events,base){
+  let op=base;
+  for(;;){
+    const event=events.find(row=>row.type==='JOB_FINISHED'&&row.operation.id===op);
+    if(!event)return op;
+    requireThat(event.payload.results.length===1,'Unexpected hosted Verification result count');
+    const result=await store.json(event.payload.results[0]);
+    requireThat(result.gate==='verification','Unexpected hosted Verification result');
+    if(result.outcome==='PASS')return op;
+    op=base+'-'+identity(event.hash).slice(7,27);
+  }
 }
 
 // Traverse only results the host already qualified as part of the frozen
@@ -201,7 +218,8 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
         sourceBindings,candidates,...(observation.retainedCodeHealth?{retainedCodeHealth:observation.retainedCodeHealth}:{}),runnerProofs:await frozenWarrenRunnerProofs(store,handoff,reviewRoot?{state,candidate,
           qualify:(resultRef,candidateRef)=>qualifyHistoricalWarrenReview({ledger,workflowId,reviewRoot,resultRef,candidateRef})}:null)}};
     const core=new CurrentCore(context,new CurrentStore(context.featureHome,restored.directory),runtime);
-    const op='host-ci-'+identity({candidate:proof.candidate.hash,runs:observation.requests,...(observation.retainedCodeHealth?{retainedCodeHealth:observation.retainedCodeHealth}:{}),...(checks.length?{checks}:{})}).slice(7);
+    const baseOp='host-ci-'+identity({candidate:proof.candidate.hash,runs:observation.requests,...(observation.retainedCodeHealth?{retainedCodeHealth:observation.retainedCodeHealth}:{}),...(checks.length?{checks}:{})}).slice(7);
+    const op=await warrenFinalVerificationOperation(store,events,baseOp);
     let prior=lifecycle.checkpoint.checkpointId,retainedCount=state.eventCount;
     const flush=async id=>{
       const current=(await core.state()).state;
@@ -237,9 +255,9 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
     await reobserve();
     await core.execute({operation:'milestone.pass',operationId:op+'-acceptance',input:{name:'acceptance'}});
     await flush(op+'-accepted');
-    // Clear only an actually retained prior blocked handback. Ordinary
-    // clean finalization performs no additional description mutation.
-    await clearWarrenBlockedPresentation(options,lifecycle);
+    // Inspect the scoped marker even across a continuation or partially
+    // published handback. Clean finalization performs no description write.
+    await clearWarrenBlockedPresentation(options);
     await reobserve();
     const publish=await core.execute({operation:'review.publish',operationId:op+'-publish',input:{repository:configured.alias,number:pr.number}});
     await flush(op+'-published');

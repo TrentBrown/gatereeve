@@ -271,16 +271,28 @@ async function retryKnownUnsent({host,workflowId,policy=null,tracker=host.tracke
     const ci=lifecycle.hostedCi?.find(row=>identity(row)===continuation.failure);
     const drift=lifecycle.targetDrifts?.find(row=>identity(row)===continuation.failure);
     requireThat(Boolean(ci)!==Boolean(drift),'Known-unsent continuation has no unique retained trigger');
+    // Exact CI cannot be observed against an advanced release target. First
+    // observe the prior delivered PR and protected target, then discard the
+    // obsolete CI intent so the normal target-refresh policy can decide.
+    const prior=await observeBlocked({...host,workflowId,tracker,allowKnownUnsent:requestId});
     if(ci){
+      requireThat(prior.proof.commit===ci.commit,'Retained CI source changed');
+      if(prior.currentTarget!==prior.proof.target)
+        return discard({kind:'target',head:ci.commit,currentTarget:prior.currentTarget});
       const current=await observeSet({...host,workflowId,allowKnownUnsent:requestId});
       requireThat(current.commit===ci.commit&&!current.pending,'Exact hosted CI is still pending or unavailable; retain unsent intent');
-      const failed=knownWarrenCiFailure(current);
+      // An explicit operator decision can select one genuine failed run even
+      // when other failures exist; an automatic (or unknown legacy) intent
+      // must retain its stricter complete-inventory match.
+      const manual=continuation.ciTrigger==='explicit';
+      const failed=manual?current.failed.some(row=>row.run===ci.run&&row.attempt===ci.attempt)
+        &&current.rows.find(row=>row.run===ci.run&&row.attempt===ci.attempt):knownWarrenCiFailure(current);
       if(!failed||failed.run!==ci.run||failed.attempt!==ci.attempt||!same(failed.jobs,ci.observed.jobs))
         return discard({kind:'ci',current:{commit:current.commit,rows:current.rows,checks:current.checks}});
-      if(policy)requireThat(matchesWarrenCiRemedy(ci,policy,workflowId)&&continuation.remedy===ciRemedy(ci,policy.remedy),
+      if(policy&&!manual)requireThat(matchesWarrenCiRemedy(ci,policy,workflowId)&&continuation.remedy===ciRemedy(ci,policy.remedy),
         'Original exact CI remedy policy differs; reconcile with the original policy');
     }else{
-      const current=await observeBlocked({...host,workflowId,tracker,allowKnownUnsent:requestId});
+      const current=prior;
       requireThat(current.proof.commit===drift.head&&current.proof.target===drift.oldTarget,'Retained target drift source changed');
       if(current.currentTarget!==drift.newTarget)return discard({kind:'target',head:drift.head,currentTarget:current.currentTarget});
       const ancestry=await tracker.observeFastForward(current.admission.preparation.repository,drift.oldTarget,drift.newTarget);
@@ -315,7 +327,7 @@ export async function continueWarrenAfterTargetDrift({host,workflowId,requestId,
   return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation,tracker});
 }
 export async function continueWarrenAfterCi({host,workflowId,requestId,run,attempt,remedy,policy=null},
-  {observeAttempt=observeWarrenHostedCi,observeSet=observeWarrenHostedSet,progress=retainedProgress}={}){
+  {observeAttempt=observeWarrenHostedCi,observeSet=observeWarrenHostedSet,observeBlocked=observeWarrenBlockedDelivery,progress=retainedProgress}={}){
   const {lifecycle}=bindOperator(host,workflowId);
   requireThat(typeof remedy==='string'&&remedy.trim().length>0&&remedy.length<=4000,'A concrete in-mandate changed remedy is required');
   if(lifecycle.pending){
@@ -323,7 +335,7 @@ export async function continueWarrenAfterCi({host,workflowId,requestId,run,attem
       &&identity(row)===lifecycle.pending.continuation?.failure);
     requireThat(lifecycle.pending.requestId===requestId&&retained&&lifecycle.pending.continuation.remedy===ciRemedy(retained,remedy),
       'Pending dispatch must be reconciled using its exact original CI attempt and remedy');
-    if(lifecycle.pending.submission==='reserved')return retryKnownUnsent({host,workflowId,policy,observeSet});
+    if(lifecycle.pending.submission==='reserved')return retryKnownUnsent({host,workflowId,policy,observeSet,observeBlocked});
     return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation:lifecycle.pending.continuation});
   }
   const observation=await observeAttempt({...host,workflowId,run,attempt});
@@ -344,7 +356,7 @@ export async function continueWarrenAfterCi({host,workflowId,requestId,run,attem
   const retained=state.hostedCi.findLast(row=>row.commit===observation.commit&&row.run===String(run)&&row.attempt===String(attempt));
   const failureClass=identity(retained.observed.jobs.filter(job=>job.conclusion==='failure').map(job=>({name:job.name,steps:job.steps.filter(step=>step.conclusion==='failure').map(step=>step.name).sort()})).sort((a,b)=>a.name.localeCompare(b.name)));
   const continuation={failure:identity(retained),failureClass,checkpointId:state.checkpoint.checkpointId,progress:await progress(host,workflowId),
-    remedy:ciRemedy(retained,remedy),remediable:true};
+    remedy:ciRemedy(retained,remedy),remediable:true,ciTrigger:policy?'automatic':'explicit'};
   return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation});
 }
 export async function finalizeWarrenOperator(options){
@@ -447,7 +459,8 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
         throw error;
       }
     }
-    if(lifecycle.blocker)return handback({ready:false,phase:lifecycle.phase,blocker:lifecycle.blocker},[lifecycle.blocker]);
+    const parked=()=>handback({ready:false,phase:lifecycle.phase,blocker:lifecycle.blocker},[lifecycle.blocker]);
+    if(lifecycle.blocker&&lifecycle.workloads.at(-1)?.delivery?.result?.outcome!=='delivered')return parked();
     if(lifecycle.active){
       await serve({host,workflowId,recoverController,timeoutSeconds:Math.max(1,Math.ceil((deadline-Date.now())/1000)),onObserved});
       continue;
@@ -460,6 +473,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
         ['Exact delivered PR, source or protected target unavailable; current readiness not qualified']);
     }
     if(prior.currentTarget!==prior.proof.target){
+      if(lifecycle.blocker)return parked();
       try{
         const requestId='target-'+identity({old:prior.proof.target,new:prior.currentTarget,head:prior.proof.commit,allowance:lifecycle.allowance,...(lifecycle.resumeEpoch?{resumeEpoch:lifecycle.resumeEpoch}:{})}).slice(7);
         const result=await continueTarget({host,workflowId,requestId});
@@ -494,6 +508,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
         :[result.reason??'Final acceptance/publication is not qualified'];
       return handback(result,blockers);
     }
+    if(lifecycle.blocker)return parked();
     try{
       const failed=knownWarrenCiFailure(ci);
       const individual=failed?await observeAttempt({...host,workflowId,run:failed.run,attempt:failed.attempt}):null;

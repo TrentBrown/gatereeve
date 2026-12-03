@@ -170,13 +170,19 @@ export class WarrenLifecycle {
       requireThat(!state.cancelled && !state.active && !state.pending,'Workflow is cancelled or already has an active or ambiguous workload');
       if (state.workloads.length === 0) requireThat(continuation === null && state.phase === 'admitted','Initial workload must be reserved first');
       else {
-        requireThat((exact(continuation,['failure','progress','remedy','remediable'])||exact(continuation,['failure','failureClass','progress','remedy','remediable'])&&HASH.test(continuation.failureClass)||exact(continuation,['failure','failureClass','progress','remedy','remediable','checkpointId'])&&HASH.test(continuation.failureClass)&&continuation.checkpointId===state.checkpoint?.checkpointId) && HASH.test(continuation.failure)
-          && HASH.test(continuation.progress) && nonempty(continuation.remedy) && typeof continuation.remediable === 'boolean',
+        const minimal=['failure','progress','remedy','remediable'],classified=[...minimal,'failureClass'];
+        const pinned=[...classified,'checkpointId'];
+        const pinnedMode=exact(continuation,[...pinned,'ciTrigger'])&&['explicit','automatic'].includes(continuation.ciTrigger);
+        requireThat((exact(continuation,minimal)||exact(continuation,classified)&&HASH.test(continuation.failureClass)
+          ||(exact(continuation,pinned)||pinnedMode)&&HASH.test(continuation.failureClass)&&continuation.checkpointId===state.checkpoint?.checkpointId)
+          &&HASH.test(continuation.failure)&&HASH.test(continuation.progress)&&nonempty(continuation.remedy)&&typeof continuation.remediable==='boolean',
         'Continuation requires a retained failure and substantive progress pin, remedy, and feasibility');
         const priorWork=state.workloads.at(-1);
+        requireThat(continuation.ciTrigger===undefined||priorWork.delivery?.result?.outcome==='delivered','CI trigger mode requires a delivered workflow');
         if(priorWork.delivery?.result?.outcome==='delivered'){
           const ci=(state.hostedCi??[]).find(row=>row.commit===priorWork.delivery.result.commit&&identity(row)===continuation.failure);
           const drift=(state.targetDrifts??[]).find(row=>row.head===priorWork.delivery.result.commit&&identity(row)===continuation.failure);
+          requireThat(continuation.ciTrigger===undefined||ci,'CI trigger mode requires an exact retained CI failure');
           requireThat(ci?.observed?.status==='completed'&&ci.observed.conclusion==='failure'
             &&ci.observed.jobs.some(job=>job.status==='completed'&&job.conclusion==='failure')
             &&ci.outcome==='not-qualified'&&ci.blocker||drift?.ancestry?.ancestor===true,
@@ -464,9 +470,10 @@ export class WarrenLifecycle {
     return this.change(workflowId,operationId,{kind:'clear-handback-after-core-ready',receipt},state=>{
       requireThat(!state.active&&!state.pending&&!state.cancelled&&state.checkpoint?.checkpointId===receipt?.checkpointId
         &&state.workloads.at(-1)?.delivery?.result?.commit===receipt.head&&HASH.test(receipt.readyEvent)
-        &&state.handback&&identity(state.handback)===identity(receipt.handback)&&state.revision===receipt.revision,
+        &&(state.handback||state.blocker||state.blockedDraft)&&identity(state.handback??null)===identity(receipt.handback)
+        &&(state.blocker??null)===receipt.blocker&&identity(state.blockedDraft??null)===identity(receipt.blockedDraft)&&state.revision===receipt.revision,
       'Clearing a handback requires the current exact core-ready generation');
-      state.handback=null;
+      state.handback=null;state.blocker=null;state.blockedDraft=null;state.phase='workload-ended';
     });
   }
   recordBlockedDraft(workflowId,operationId,receipt){

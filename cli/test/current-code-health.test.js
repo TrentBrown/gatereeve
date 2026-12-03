@@ -321,7 +321,7 @@ test('Warren final CI retains the exact independently reviewed code-health recei
   const {WARREN_FINAL_SOURCE}=await import('../../plugin-src/shared/resources/protocol/current/evidence.js');
   const {identity}=await import('../../plugin-src/shared/resources/protocol/current/contracts.js');
   const {retainedWarrenCodeHealth}=await import('../../plugin-src/shared/resources/protocol/current/warren-host-receipts.js');
-  const {frozenWarrenRunnerProofs}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  const {frozenWarrenRunnerProofs,warrenFinalVerificationOperation}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
   const f=await started(t,{canonicalRemote:true});
   const {join:fixtureJoin}=await import('node:path');
   await git(f.repo,['config',`url.${fixtureJoin(f.root,'host.git')}.insteadOf`,'https://github.com/fixture/project.git']);
@@ -396,16 +396,29 @@ test('Warren final CI retains the exact independently reviewed code-health recei
     candidates:new Set([identity(candidate)]),runnerProofs:await frozenWarrenRunnerProofs(f.core.store,handoff),retainedCodeHealth:retained};
   f.core.runtime[WARREN_FINAL_SOURCE]=cap;
   const treeId=(await git(f.repo,['rev-parse',head+'^{tree}'])).trim();
+  const finalInput={gates:['verification'],configuration:{checks:[],validation:{kind:'ci',runs:[{alias:'app',repository:'fixture/project',run:7,attempt:1,requiredChecks:['test']}]}}};
+  const baseOp='host-ci-'+identity({head,run:7,attempt:1}).slice(7);
+  f.core.runtime.fetchValidationRun=async()=>{throw Error('Transient fixture CI observation unavailable')};
+  const interrupted=await f.request('gate.execute',finalInput,baseOp);
+  const nonpassing=await f.core.store.json(interrupted.event.payload.results[0]);
+  assert.equal(nonpassing.outcome,'UNAVAILABLE');
+  const failedCheckpoint=await retainWarrenHostFinalCheckpoint({ledger,root,workflowId,operationId:'host-ci-unavailable',
+    prior:proofPin.checkpointId,proof:proofPin,checkpoint:await exportWorkflowCheckpoint(f.core.store.area,opts)});
+  const failedStore=new CurrentStore(failedCheckpoint.state.checkpoint.directory,failedCheckpoint.state.checkpoint.directory);
+  const retryOp=await warrenFinalVerificationOperation(failedStore,await failedStore.events(opts.runId),baseOp);
+  assert.notEqual(retryOp,baseOp);
   f.core.runtime.fetchValidationRun=async()=>({head_sha:head,status:'completed',head_commit:{id:head,tree_id:treeId},
     jobs:[{id:1,name:'test',status:'completed',conclusion:'success',started_at:'2026-11-24T00:00:00Z',completed_at:'2026-11-24T00:01:00Z',html_url:'https://github.com/fixture/project/actions/runs/7/job/1'}]});
-  const final=await f.request('gate.execute',{gates:['verification'],configuration:{checks:[],validation:{kind:'ci',runs:[{alias:'app',repository:'fixture/project',run:7,attempt:1,requiredChecks:['test']}]}}},'final-warren-ci');
+  const final=await f.request('gate.execute',finalInput,retryOp);
   const finalRef=final.event.payload.results[0],report=await f.core.store.json(finalRef),runner=await f.core.store.json(report.runner);
   assert.equal(report.outcome,'PASS');assert.deepEqual(runner.receipts,[]);assert.deepEqual(runner.retainedCodeHealth,retained);
   const published=await retainWarrenHostFinalCheckpoint({ledger,root,workflowId,operationId:'host-ci-publish',
-    prior:proofPin.checkpointId,proof:proofPin,checkpoint:await exportWorkflowCheckpoint(f.core.store.area,opts)});
+    prior:failedCheckpoint.state.checkpoint.checkpointId,proof:proofPin,checkpoint:await exportWorkflowCheckpoint(f.core.store.area,opts)});
   assert.equal(published.state.hostFinalization.commit,head);
   const retainedStore=new CurrentStore(published.state.checkpoint.directory,published.state.checkpoint.directory);
   assert.deepEqual((await retainedStore.json((await retainedStore.json(finalRef)).runner)).retainedCodeHealth,retained);
+  assert.equal(await warrenFinalVerificationOperation(retainedStore,await retainedStore.events(opts.runId),baseOp),retryOp);
+  assert.equal((await retainedStore.json(interrupted.event.payload.results[0])).outcome,'UNAVAILABLE');
   assert(published.state.checkpoint.histories[opts.runId].length>locked.state.checkpoint.histories[opts.runId].length);
 
   const check=await f.request('milestone.check',{name:'acceptance'});
