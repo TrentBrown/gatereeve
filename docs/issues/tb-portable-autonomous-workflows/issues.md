@@ -122,3 +122,5 @@ Host push/PR, exact-head CI, scoped issue follow-ups, same-PR remediable continu
 Package and regression validation; after requisite authorization, real protected repository happy path, CI-failure continuation, retained state across reap/restart and cancellation; whole-feature acceptance packet.
 
 Actual Pilot A stopped without delivery after its one allowed continuation: both native planning and slice reviews ran, but required code-health was unavailable and no slice was accepted. The retained candidate and journal survived reap. See [preflight evidence](verification/stage-b-preflight.md). Final delivery/hosted CI, further required pilot cases and independent Stage B acceptance remain open.
+
+Pilot A subsequently reached actual ready-pr through the explicitly extended same logical workflow. Both local slices, paired FEATURE reviews, exact host delivery, one hosted CI, acceptance and publication passed. Stage B final CI failure/recovery, cancellation, operator surface and independent qualification remain in progress. See [actual evidence](verification/stage-b-preflight.md).

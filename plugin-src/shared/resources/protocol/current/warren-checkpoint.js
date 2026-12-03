@@ -8,6 +8,7 @@ import { mkdtemp, mkdir, readFile, lstat, realpath, readdir, open, rm } from 'no
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CurrentStore, readSafe } from './store.js';
+import { project } from './core.js';
 import { DATABASE_NAME, database } from './workflow-database.js';
 import { digest, identity, requireThat } from './contracts.js';
 import { readOrigin, validateOrigin, objectNames } from '../../storage/run-stores.js';
@@ -311,4 +312,42 @@ export async function retainWarrenCheckpoint({ledger,root,workflowId,operationId
   // advancing authority. The ledger's expected generation CAS is durable.
   return writer===null?ledger.seedCheckpoint(workflowId,operationId,verified)
     :ledger.publishCheckpoint(workflowId,operationId,writer,prior,verified,await checkpointCorrelations(verified,current,writer));
+}
+
+// Only the host finalizer uses this path, after exact live PR/CI observation.
+// Immutable checkpoint suffixes are validated before publishing authority.
+export async function retainWarrenHostFinalCheckpoint({ledger,root,workflowId,operationId,prior,proof,checkpoint,limit=DEFAULT_LIMIT}){
+  const {admission,lifecycle}=ledger.status(workflowId),current=lifecycle.checkpoint,work=lifecycle.workloads.at(-1);
+  requireThat(!lifecycle.active&&!lifecycle.pending&&!lifecycle.cancelled&&current.checkpointId===prior
+    &&work?.delivery?.result?.outcome==='delivered'&&equal(work.delivery.proof,proof),
+    'Host checkpoint requires exact terminal delivered authority');
+  const base=await privateDirectory(root),workspace=join(base,workflowId);
+  requireThat(((await lstat(base)).mode&0o077)===0&&/^wf-[0-9a-f]{32}$/u.test(workflowId),'Invalid host finalization checkpoint root');
+  await privateDirectory(workspace);
+  const target=join(workspace,'generation-'+randomUUID()),p=admission.preparation;
+  const verified=await restoreWorkflowCheckpoint(checkpoint,target,{storeId:p.authority.store.storeId,storeKey:p.authority.store.storeKey,
+    runId:p.authority.runId,limit,priorDirectory:current.directory,priorHistories:current.histories,
+    priorOrigin:await readOrigin(current.directory),priorObjects:await objectNames(current.directory)});
+  const store=new CurrentStore(verified.directory,verified.directory),events=await store.events(verified.runId);
+  const state=project(events),suffix=events.slice(current.histories[verified.runId].length);
+  // No new candidate, requirements, authority, local gate decisions or
+  // implementation may be fabricated by the post-delivery host.
+  for(const event of suffix){
+    requireThat(['JOB_STARTED','JOB_OUTCOME_READY','JOB_FINISHED','MILESTONE','GOAL_READY'].includes(event.type),
+      'Unapproved host finalization event: '+event.type);
+    if(event.type==='JOB_STARTED'){
+      const input=await store.json(event.payload.input);
+      requireThat(input.gates?.length===1&&input.gates[0]==='verification'&&input.configuration?.validation?.kind==='ci'
+        &&input.configuration.checks?.length===0&&equal(input.candidate,proof.candidate),
+        'Host finalization may only observe hosted CI for the delivered candidate');
+    }
+    if(event.type==='MILESTONE')requireThat(event.payload.name==='acceptance'&&equal(event.payload.candidate,proof.candidate),
+      'Host finalization may not pass a different milestone or candidate');
+    if(event.type==='GOAL_READY')requireThat(event.payload.candidate===proof.candidate.hash&&event.payload.head===proof.commit,
+      'Host readiness must bind the exact delivered candidate');
+  }
+  requireThat(equal(state.candidate,proof.candidate),'Host finalization changed candidate');
+  verified.sourceArchives=current.sourceArchives??{};
+  return ledger.publishHostFinalCheckpoint(workflowId,operationId,prior,proof,verified,
+    await checkpointCorrelations(verified,current,{runId:work.runId,requestId:work.requestId}));
 }

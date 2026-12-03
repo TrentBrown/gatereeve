@@ -104,6 +104,16 @@ async function manifest(store, repository, revision, format, retained = null) {
   });
   return { files, classifications };
 }
+// A trusted host-only capability for a reaped, exact delivered candidate.
+// It is never serialized as part of a workload or accepted in a request.
+export const WARREN_FINAL_SOURCE=Symbol('warren-final-source');
+function repositoryMatches(context,configured,repo){
+  if(!configured)return false;
+  const relocation=context[WARREN_FINAL_SOURCE];
+  if(!relocation)return identity(repositoryIdentity(configured))===identity(repo.identity);
+  return configured.path===relocation.repositoryPath&&repo.identity.path===relocation.originalPath
+    &&identity({...repositoryIdentity(configured),path:relocation.originalPath})===identity(repo.identity);
+}
 export async function checkSource(store, context, candidate) {
   requireThat(candidate.contract === CONTRACT && candidate.sourceStorage === 'git-manifest', 'Source proof requires the current Git manifest contract');
   for (const repo of candidate.repositories) {
@@ -111,10 +121,19 @@ export async function checkSource(store, context, candidate) {
     requireThat(configured, 'Source repository is not configured');
     await assertRepositoryRoot(configured);
   }
+  const relocation=context[WARREN_FINAL_SOURCE];
+  if(relocation){
+    const repo=candidate.repositories[0],configured=context.repositories[0];
+    requireThat(candidate.repositories.length===1&&relocation.candidates.has(identity(candidate))
+      &&repositoryMatches(context,configured,repo),'Historical source is not an archived candidate of this exact host delivery');
+    await checkRelocatedSource(candidate,configured,{repositoryKey:relocation.repositoryKey,featureId:context.featureId,
+      sourceBindings:relocation.sourceBindings});
+    return;
+  }
   await checkPins(context, candidate.sourceRetention);
   for (const repo of candidate.repositories) {
     const configured = context.repositories.find(item => item.alias === repo.alias);
-    requireThat(configured && identity(repositoryIdentity(configured)) === identity(repo.identity), 'Candidate repository or policy changed');
+    requireThat(repositoryMatches(context,configured,repo), 'Candidate repository or policy changed');
     await assertRepositoryRoot(configured);
     requireThat((await sourceGit(configured, ['rev-parse', '--show-object-format'])).trim() === repo.objectFormat, 'Git object format changed');
     const checked = new Map();
@@ -282,7 +301,8 @@ export function assertSourceIsolation(candidate, featureHome) {
 export async function checkCandidate(store, context, ref, { live = true, memo = new Map() } = {}) {
   const candidate = await store.json(ref);
   requireThat(candidate.contract === CONTRACT && candidate.kind === 'candidate' && candidate.featureId === context.featureId, 'Candidate belongs to another contract or feature');
-  assertSourceIsolation(candidate, store.home);
+  const relocation=context[WARREN_FINAL_SOURCE];
+  assertSourceIsolation(candidate, relocation ? join(relocation.originalPath,'docs','issues',context.featureId) : store.home);
   const sourceKey = `source:${ref.hash}`;
   if (!memo.has(sourceKey)) memo.set(sourceKey, checkSource(store, context, candidate));
   await memo.get(sourceKey);
@@ -291,7 +311,7 @@ export async function checkCandidate(store, context, ref, { live = true, memo = 
   }
   for (const repo of candidate.repositories) {
     const configured = context.repositories.find(item => item.alias === repo.alias);
-    requireThat(configured && identity(repositoryIdentity(configured)) === identity(repo.identity), 'Candidate repository or policy changed');
+    requireThat(repositoryMatches(context,configured,repo), 'Candidate repository or policy changed');
     await assertRepositoryRoot(configured);
     if (candidate.scope === 'FEATURE') requireThat(configured.featureBaseSha && repo.base === configured.featureBaseSha, `Feature review must use configured original featureBaseSha: ${repo.alias}`);
 

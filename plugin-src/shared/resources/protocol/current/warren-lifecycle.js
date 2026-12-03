@@ -347,6 +347,32 @@ export class WarrenLifecycle {
       state.checkpoint={...verified,writer:structuredClone(writer)};
     });
   }
+  // Trusted host only, after actual delivered terminal outcome. No live
+  // workload owns this writer; the frozen proof stays in the delivery record.
+  publishHostFinalCheckpoint(workflowId,operationId,prior,proof,verified,correlations=[]){
+    return this.change(workflowId,operationId,{kind:'publish-host-final-checkpoint',prior,proof,verified,correlations},(state,admission)=>{
+      const work=state.workloads.at(-1),delivery=work?.delivery;
+      requireThat(!state.cancelled&&!state.active&&!state.pending&&work?.execution==='succeeded'
+        &&delivery?.state==='terminal'&&delivery.result?.outcome==='delivered'
+        &&identity(delivery.proof)===identity(proof)&&proof.commit===delivery.result.commit
+        &&(state.checkpoint?.checkpointId===proof.checkpointId||state.hostFinalization?.handoff===proof.eventId),
+      'Host final publication requires the current exact reaped delivered handoff');
+      requireThat(state.checkpoint?.checkpointId===prior,'Host checkpoint generation changed concurrently');
+      verifyGeneration(admission,verified);
+      requireThat(identity(verified.sourceArchives??{})===identity(state.checkpoint.sourceArchives??{}),'Host finalization changed the retained source archive');
+      const history=state.checkpoint.histories,run=admission.preparation.authority.runId;
+      for(const [id,rows] of Object.entries(history))requireThat(
+        id===run?verified.histories[id]?.length>=rows.length&&rows.every((hash,i)=>verified.histories[id][i]===hash)
+          :identity(verified.histories[id])===identity(rows),'Host finalization rewrites authoritative history');
+      requireThat(Object.keys(history).length===Object.keys(verified.histories).length,'Host finalization adds another workflow');
+      const suffix=verified.histories[run].slice(history[run].length);
+      requireThat(suffix.length>0&&correlations.length===suffix.length&&correlations.every((row,i)=>row.eventId===suffix[i]&&row.warrenRunId===work.runId),
+        'Host finalization correlation does not cover the exact new authoritative events');
+      for(const row of correlations)this.insertCorrelation(workflowId,state,admission,row);
+      state.hostFinalization={handoff:proof.eventId,commit:proof.commit,runId:work.runId};
+      state.checkpoint={...verified,writer:state.checkpoint.writer};
+    });
+  }
   seedCheckpoint(workflowId,operationId,verified) {
     return this.change(workflowId,operationId,{kind:'seed-checkpoint',verified},(state,admission)=>{
       requireThat(state.phase==='admitted'&&!state.cancelled&&!state.active&&!state.pending&&!state.checkpoint&&!state.workloads.length,

@@ -543,3 +543,24 @@ existing core against a verified copy of the retained store and atomically
 publishes the extended journal through the current writer/generation CAS.
 No agent impersonates the human; every other gate and original mandate
 remain in force. The immutable original workload package remains pinned.
+
+### B20 — Final qualification after reap uses the existing core
+
+Warren delivery freezes the local qualified FEATURE candidate, not final
+acceptance. On the actual Pilot A, the trusted host verified reaped delivery,
+exact open PR, protected target and observed hosted attempt; mapped the
+independently assessed CI plan. It reconstructed exact source from retained
+bundles under a private host pathname. A host-only nonserialized relocation
+capability accepts only those exact archived candidates and preserves
+repository policy; only runner inputs transitively consumed by the frozen
+qualified local handoff keep the original workload environment observation.
+Fresh CI verification still checks its own current host environment
+and the existing core's CI coverage/receipt contract. Host checkpoint
+publication is CAS-guarded, terminal-delivery-bound, immutable-prefix
+retention of CI/acceptance/ready events, not a new workflow or authority
+from telemetry. The real core recorded acceptance and published the
+current review summary; the installed old gh failed on retired Projects
+classic, so the host uses only a narrow exact-PR REST body patch through
+the existing publication/readback contract. No broader GitHub write or
+merge authority. Pilot A reached actual ready-pr; failed-CI remediation
+and cancellation cases remain.

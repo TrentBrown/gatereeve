@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { join } from 'node:path';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { currentFixture } from './helpers/current-fixture.js';
-import { git, checkRelocatedSource, checkSource } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
+import { git, checkRelocatedSource, checkSource, WARREN_FINAL_SOURCE } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 
 const human={kind:'human-confirmed',instruction:'Fixture design/spec approved',context:'Test only'};
 test('host verifies actual same-common-directory source closure without changing the original candidate path identity',async t=>{
@@ -48,6 +48,12 @@ test('host verifies actual same-common-directory source closure without changing
   const bindings=await restoreWarrenSourceBundle({...archiveOptions,repository:replayRepo,expected:retained});
   await assert.rejects(checkRelocatedSource(candidate,replayRepo,{repositoryKey:archiveOptions.repositoryKey,featureId:'feature'}),/not owned/);
   await checkRelocatedSource(candidate,replayRepo,{repositoryKey:archiveOptions.repositoryKey,featureId:'feature',sourceBindings:bindings});
+  const finalContext={...f.core.context,repositories:[{...f.core.context.repositories[0],path:restored}],
+    [WARREN_FINAL_SOURCE]:{repositoryPath:restored,originalPath:candidate.repositories[0].identity.path,
+      repositoryKey:archiveOptions.repositoryKey,sourceBindings:bindings,candidates:new Set([state.candidate.hash])}};
+  await checkSource(f.core.store,finalContext,candidate);
+  await assert.rejects(checkSource(f.core.store,{...finalContext,[WARREN_FINAL_SOURCE]:{...finalContext[WARREN_FINAL_SOURCE],candidates:new Set()}},candidate),/not an archived candidate/);
+  await assert.rejects(checkSource(f.core.store,{...finalContext,repositories:[{...finalContext.repositories[0],releaseBranch:'wrong'}]},candidate),/not an archived candidate/);
   const {checkPins,WARREN_SOURCE_BINDINGS}=await import('../../plugin-src/shared/resources/protocol/current/source-retention.js');
   // The workload path remains /workspace on each continuation; simulate the
   // same local path identity while changing the underlying common Gitdir.

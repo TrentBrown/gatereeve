@@ -15,7 +15,7 @@ import { processIdentity } from '../../storage/scratch.js';
 import { ID, CONTRACT, PHASES, GATES, MILESTONES, ENFORCEMENT, DIALS, LOWERING_REFUSED, DELEGATED_AUTHORITY, AUTONOMOUS_AUTHORITY, startDial, dialChange, automaticDial, requireThat, identity, digest,
   identifier, text, decision, gate, authority, decisionHas, waiverFor, waiverPolicyAllows, latestImplementation, currentAuthorityDecisions, currentDesignApproval, unattendedValue, normalizedDial, autonomyAlias, decisionQuestion } from './contracts.js';
 import { CurrentStore } from './store.js';
-import { requirements, sourceCandidate, assertSourceIsolation, checkCandidate, checkSource, contentIdentity, briefBased } from './evidence.js';
+import { requirements, sourceCandidate, assertSourceIsolation, checkCandidate, checkSource, contentIdentity, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
 import { validatePlanning, assertPlanningProof, planningBinding, grandfatheredSpecification } from './planning.js';
 import { executeGates, reviewContract, coreEvidence, retainedContractQualifies } from './execution.js';
 import { prepareMerge, merge, observeIntegration } from './actions.js';
@@ -267,6 +267,7 @@ export class CurrentCore {
     // contexts never carry it (issue #173).
     return { ...this.sourceContext, [RUN_STORE_DIRECTORY]: this.store.area,
       ...(this.runtime.warrenCheckpoint?{[WARREN_SOURCE_BINDINGS]:this.runtime.warrenCheckpoint.sourceBindings??[]}:{}),
+      ...(this.runtime[WARREN_FINAL_SOURCE]?{[WARREN_FINAL_SOURCE]:this.runtime[WARREN_FINAL_SOURCE]}:{}),
       repositories: this.sourceContext.repositories.map(repository => ({
       ...repository, gitExecutable: this.runtime.gitExecutable ?? repository.gitExecutable ?? 'git',
     })) };
@@ -942,8 +943,13 @@ export class CurrentCore {
     for (const ref of inputs.support ?? []) await this.store.currentBytes(ref);
     const environmentKey = identity({ configuration: inputs.configuration, source: contentIdentity(candidate), runner: definition.role === 'runner' });
     // Qualification may share the operation's observation; guards re-observe.
-    if (!memo.has(environmentKey)) memo.set(environmentKey, executionEnvironment(this.context, candidate, inputs.configuration, definition.role === 'runner', process.env));
-    assertEnvironmentCurrent(inputs.environment, await memo.get(environmentKey));
+    // The exact locally qualified report was executed inside a now-reaped
+    // workload. Only a host-qualified frozen handoff may retain that original
+    // environment observation; every new hosted CI result uses the live host.
+    if(!this.frozenWarrenRunner(ref,inputs)){
+      if (!memo.has(environmentKey)) memo.set(environmentKey, executionEnvironment(this.context, candidate, inputs.configuration, definition.role === 'runner', process.env));
+      assertEnvironmentCurrent(inputs.environment, await memo.get(environmentKey));
+    }
     if (gate(result.gate).at === 'completion') requireThat(identity(inputs.integrations) === identity(state.integrations), 'Integration source changed');
     if (inputs.validUntil) requireThat(Date.now() <= Date.parse(inputs.validUntil), 'External evidence validity expired');
     if (result.gate === 'release' && result.outcome === 'PASS') await this.refreshRelease(result, candidate, state);
@@ -1042,6 +1048,10 @@ export class CurrentCore {
     }
     return identity({ findings, execution: await scope(id, inputs), ...(id === 'review' ? { selection: state.reviewerSelection?.event ?? null, reviews } : {}) });
   }
+  frozenWarrenRunner(ref,inputs){
+    const final=this.runtime[WARREN_FINAL_SOURCE];
+    return final?.runnerProofs.get(ref.hash)===identity({candidate:inputs.candidate,environment:inputs.environment});
+  }
   async assertLiveInputs(state, name, liveInputs) {
     const admission = admissions.get(liveInputs);
     requireThat(admission, 'Missing in-process milestone input qualification');
@@ -1058,9 +1068,11 @@ export class CurrentCore {
       if (result.gate === 'release') await this.refreshRelease(result, candidate, state);
       for (const support of inputs.support ?? []) await this.store.currentBytes(support);
       const environmentKey = identity({ configuration: inputs.configuration, source: contentIdentity(candidate), runner: definition.role === 'runner' });
-      if (!environments.has(environmentKey)) environments.set(environmentKey,
-        await executionEnvironment(this.context, candidate, inputs.configuration, definition.role === 'runner', process.env));
+      if(!this.frozenWarrenRunner(ref,inputs)){
+        if (!environments.has(environmentKey)) environments.set(environmentKey,
+          await executionEnvironment(this.context, candidate, inputs.configuration, definition.role === 'runner', process.env));
         assertEnvironmentCurrent(inputs.environment, environments.get(environmentKey), 'Execution environment changed during milestone validation');
+      }
       if (inputs.pattern) {
         const key = contentIdentity(candidate);
         if (!patterns.has(key)) patterns.set(key, await patternInputs(this.store, this.context, candidate, { ...this.runtime.pythonGuardOptions, capture: false }));

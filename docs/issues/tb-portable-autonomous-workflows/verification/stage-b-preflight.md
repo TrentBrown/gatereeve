@@ -449,3 +449,86 @@ that configuration presence qualifies all tools or future verification.
 Focused admission regression passed, including no dispatch/ledger creation
 on missing setup, rejection of worktree-only files, and acceptance only
 after the explicit fixture human decision.
+
+## Pilot A — explicit human continuation and ready PR (actual)
+
+Trent approved a run-specific code-health opt-out and exactly one additional
+continuation of the same workflow (AC5/D13); no new issue, original approval,
+store, or mandate was substituted. Ledger host operation
+grant-pilot-a-human-recovery-20261203 moved allowance 1 -> 2 at the exact
+prior retained checkpoint. Original admission remains immutable. The trusted
+host restored a copy of the store and recorded the actual human DECIDED
+event sha256:23303fa7dc52808909065c40872293d8cede535e2b89c067bdd9c057dc0b8afb
+(event 32) before exposing leases. Host controller only was updated; the
+workload used the same pinned package archive (ffc6ef11). A module-private
+context guard initially refused the host's mixed-package context; we
+reconnected the same already-observed live run using the matching resolver,
+without redispatch or consuming an additional allowance. The human decision
+advanced the checkpoint to
+sha256:c125caee0668e3db0288daeaee0936056613212829c3cdfce4478752d46e0a6b.
+
+Actual continuation run_787cxhgvv60c (dispatch 2026-12-03 01:51:09Z)
+restored exact archived subtraction commit
+a436e65fc3a9e16696d1bc9d7c33384bec088ee6 by fast-forwarding in the private
+workspace, not reconstructing it. The 5 local tests passed on restored
+source, required code-health policy was explicitly opted out only for this
+run, and the remaining proof qualified. The first local slice integrated
+(event 36, ID sha256:c8b4794b4561bbad862ae100f1de842e79d73c2116e7a83a28587c04a79d3a47).
+The independent second slice was implemented, verified, reviewed and
+integrated (ID sha256:2765ead3f720dabcda52ccfbc8ba86bfd17e7c2c4c61960241c91e19de4dcbc5).
+No intermediate GitHub PR or CI invocation. Final FEATURE candidate
+sha256:db903cf3d0945f90221a6f1a843b461a2397b3bc8403f03958862831d1a49d09
+pins head 60c8983656067eb8c250352b88b6ce18d7d932fb,
+original base 68a79295ca1e874e93880e79db8ee82c0422d0fa, and original
+approved requirements. Full local verification passed; both actual
+independent native reviewers (Claude Code Sonnet/high, Codex gpt-6.2-sol/high)
+passed with no supported blocking findings; dependency scan PASS (no
+dependency manifest change), no follow-ups. Final local handoff event 80
+sha256:e1209511e917b29e4e662fa493b7febbbb6f00fb614714134cabb53e027b69bd
+was retained at checkpoint
+sha256:29551ba93407607c546c71aad11965c230ed215a2f563d544aaac61de29f0734.
+
+Host observed live protection, topic lease, exact source archive and
+independent receipts, then authorized Warren for that exact
+commit while agent live. Actual reap (01:58:43Z) was execution succeeded,
+delivery delivered, commit and headAtFinalize both 60c89836, tree
+30aa37a8827a0f9a7aa07244344baf5d2a6c86b4. Warren opened exactly one PR,
+[private pilot PR #2](https://github.com/TrentBrown/gatereeve-warren-pilot-20261202/pull/2).
+Original protected main remained unchanged; no merge or auto-merge. Original
+pilot project configuration restored, leases removed, no active controller.
+Actual one hosted CI invocation [run 47015965214 attempt 1](https://github.com/TrentBrown/gatereeve-warren-pilot-20261202/actions/runs/47015965214),
+required job Pilot tests [143945410023](https://github.com/TrentBrown/gatereeve-warren-pilot-20261202/actions/runs/47015965214/job/143945410023)
+passed 01:58:57Z at exact reviewed head; mapped all local reviewed test
+receipts. No middle-slice hosted CI. Actual continuation elapsed ~7m35s to
+delivery and ~7m48s to green CI; final reviewed readiness at 02:02:33Z
+(~11m24s; includes host finalization development and compatibility
+remediation, not an uncontaminated speed benchmark).
+
+The host restored the exact archived source into a private proof
+context, ran the existing core's CI Verification on the exact hosted run
+(events 81–83), and recorded acceptance (event 84). Every mandatory
+acceptance gate (context, paired review, verification incl. CI qualification,
+dependency scan, packet) PASS; human code-health opt-out remains visible.
+The first PR publication attempt failed due to installed gh's retired
+Projects classic GraphQL query; acceptance remained durably retained.
+The host retried ONLY publication using a narrow exact-PR body REST effect
+through the existing core publication/readback path. GOAL_READY event 85
+sha256:5e3702b0175c8a2c982728ad52135b084a2d340ea24230eadf257fa776e054a9
+and final checkpoint
+sha256:b823073dc261e59ec10061ddafd815765cda72c6ec5121ca9d0bec36b2f71f9e
+were retained. The actual core returned terminal ready-pr, not a
+synthetic Warren status. Fresh PR observation: open, mergeable, 2 passing
+checks (one required actual CI job, one optional review service skip),
+zero pending/failed, autoMergeEnabled false, exact head and current
+GateReeve review-summary markers. No merge. Actual normalized scoped
+events, terminal receipt and host finalization result are privately
+retained. After reap and host restart/reopen, authoritative journal holds
+85 events, 81 actual event correlations, 3 source archives, 2 local slices,
+3 associated workloads; original admission allowance 1, explicit new
+allowance 2, continuations 2 consumed. No additional workload authorized.
+
+This qualifies the actual reviewed green unmerged multi-slice Pilot A
+happy-path endpoint after human recovery. It is not the entirety of AC8:
+an actual hosted-CI failure repaired by a fresh same-PR governed
+continuation, intentional cancellation and independent Stage B review
+remain outstanding. Local-only/hosted timing comparison remains limited.
