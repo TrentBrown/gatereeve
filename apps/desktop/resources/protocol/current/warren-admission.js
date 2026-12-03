@@ -11,6 +11,8 @@ import { readSafe } from './store.js';
 import { identity, digest, requireThat } from './contracts.js';
 import { inspectIssuePreparation } from './issue-preparation.js';
 import { CurrentCore } from './core.js';
+import { codeHealthRequired, optOutSubject } from './code-health.js';
+import { CONFIG_PATH, readCommitted } from '../../code-health/scope.js';
 import { requireProtection } from './delegation.js';
 import { githubIssueTracker, githubRepository } from './github-issues.js';
 import { workflowAdmission } from './warren-lifecycle.js';
@@ -114,6 +116,18 @@ export async function qualifyWarrenAdmission(input,{context,client,tracker=githu
     && githubRepository(project.gitUrl,context.workspaceRoot)===p.repository&&project.defaultBranch===p.source.target,
   'Observed Warren project does not match the pinned repository and target');
   const installed=await observeWarrenPackage({...installation,pin:admission.package});
+  // Missing committed code-health configuration is a known human-policy
+  // blocker, not a remediable implementation failure in an isolated run.
+  // Check the immutable prepared source, never an ignored local file; this
+  // is only a necessary prerequisite, not a sensor/tool qualification.
+  const {state:preparedState}=await core.state();
+  if(codeHealthRequired(preparedState)){
+    for(const path of [CONFIG_PATH,'.habit-hooks/gatereeve/config.toml']){
+      requireThat(await readCommitted(context.workspaceRoot,p.source.head,path)!==null,
+        'Required code-health setup missing at the prepared commit: '+path
+        +'; complete approved setup before dispatch or record a human opt-out (subject '+optOutSubject(preparedState)+')');
+    }
+  }
   const native=await qualifyWarrenNativePair(adapters,{packageDigest:installed.digest,instanceId:observedInstanceId,projectId:project.id});
   // The generated workspace config is local/excluded, not part of the
   // prepared Git tree. Retain its actual single-repository policy for

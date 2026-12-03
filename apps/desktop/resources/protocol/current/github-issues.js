@@ -61,6 +61,18 @@ export function githubIssueTracker({ api = async path => JSON.parse((await run('
         return {number:row.number,url:row.html_url,head:row.head.sha,target:row.base.ref,state:row.state};
       });
     },
+    async observeActionsRuns(repository,head){
+      requireThat(REPOSITORY.test(repository)&&/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(head),'Invalid exact CI head');
+      const query=new URLSearchParams({head_sha:head,per_page:'100'});
+      const rows=await api(`repos/${repository}/actions/runs?${query}`);
+      requireThat(Array.isArray(rows?.workflow_runs)&&rows.workflow_runs.length<100
+        &&rows.total_count===rows.workflow_runs.length,'Exact-head CI inventory is incomplete');
+      return rows.workflow_runs.map(row=>{
+        requireThat(row.head_sha===head&&Number.isSafeInteger(row.id)&&row.id>0
+          &&Number.isSafeInteger(row.run_attempt)&&row.run_attempt>0,'GitHub CI inventory returned an invalid head or attempt');
+        return {run:String(row.id),attempt:String(row.run_attempt),status:row.status,conclusion:row.conclusion??null,head:row.head_sha};
+      });
+    },
     async retrieve(reference, repository) {
       const selected = parseGitHubIssue(reference, repository);
       const repo = await api(`repos/${selected.repository}`);

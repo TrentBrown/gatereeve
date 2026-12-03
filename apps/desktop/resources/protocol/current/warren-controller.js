@@ -1,6 +1,6 @@
 // Trusted host-side coordinator for a single admitted whole-workflow run.
 // This module is intentionally not a generic Warren job scheduler.
-import { lstat,realpath,open,unlink } from 'node:fs/promises';
+import { lstat,realpath,open,unlink,mkdtemp,rm } from 'node:fs/promises';
 import { join,resolve,dirname } from 'node:path';
 import { identity,requireThat,identifier } from './contracts.js';
 import { githubRepository,githubIssueTracker } from './github-issues.js';
@@ -11,7 +11,10 @@ import { openWarrenReviewTransport } from './warren-review-transport.js';
 import { retainWarrenSourceBundle,restoreWarrenWorkflowSources } from './warren-source-archive.js';
 import { authorizeWarrenHandoff,reconcileWarrenDelivery } from './warren-delivery-host.js';
 import { CurrentStore } from './store.js';
-import { project } from './core.js';
+import { CurrentCore,project } from './core.js';
+import { codeHealthRequired,optOutSubject } from './code-health.js';
+import { exportWorkflowCheckpoint,restoreWorkflowCheckpoint,retainWarrenCheckpoint } from './warren-checkpoint.js';
+import { git } from './evidence.js';
 
 const SHA=/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 const terminal=new Set(['succeeded','failed','cancelled','interrupted']);
@@ -45,6 +48,8 @@ export function managedWarrenBootstrap({nodePath,packageRoot,leaseDirectory,revi
     'Read the installed workflow guidance at '+shell(join(packageRoot,'resources/policy/WORKFLOW.md'))
       +' and '+shell(join(packageRoot,'resources/PROTOCOL.md'))+'; use the CLI --help for exact command syntax.',
     'Use the admitted Node toolchain '+node+' for local test commands, including any invoked through GateReeve runners.',
+    'Before preparing a candidate, verify the current protected release target. If it advanced by ordinary fast-forward, retain the original feature base and original mandate, incorporate the exact new target into the topic only (never merge a development sink into another branch), record the refresh and revalidate affected proof. If the source is unavailable, non-ancestor or scope-changing, report the blocker.',
+    'Prepare an assessed hosted CI plan in the exact gate configuration: configuration.validation={kind:"alternative",reason:"local verification before delivery",scope:"actual tests",ciRequiredChecks:["actual job name"]}. Set checks[i].ciCheck to the actual equivalent hosted job when it covers that receipt. Never invent coverage; if a local check has no equivalent hosted job, report the need for an isolated same-tree receipt before final readiness.',
     ...(reviewCapabilities?['Qualified host-native reviewer capabilities (non-secret; use these exact provider/model/reasoning triples through GateReeve; no local reviewer executable is needed): '+JSON.stringify(reviewCapabilities)]:[]),
     ...(continuationRemedy?['Authorized continuation remedy; preserve the same fixed mandate and all independent gates: '+continuationRemedy]:[]),
     'Follow the approved workflow, including plans, tests, local slice checkpoints, independent paired review, remediation and evidence.',
@@ -74,7 +79,8 @@ export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client
   requireThat(project.id===admission.warren.projectId&&githubRepository(project.gitUrl)===p.repository
     &&project.defaultBranch===p.source.target,'Observed Warren project differs from admitted repository');
   const target=await tracker.observeProtection(p.repository,p.source.target);
-  requireThat(target.name===p.source.target&&target.protected&&target.sha===p.source.base
+  requireThat(target.name===p.source.target&&target.protected&&SHA.test(target.sha)
+    &&(target.sha===p.source.base||lifecycle.workloads.length>0&&!/^development(?:-|$)/u.test(p.source.target))
     &&await tracker.observeBranch(p.repository,p.source.branch)===baseCommit,
   'Release protection or exact remote source lease changed before dispatch');
   const bootstrap=managedWarrenBootstrap({...bootstrapConfig,reviewCapabilities:admittedReviewCapabilities(lifecycle.verification),continuationRemedy:continuation?.remedy??null});
@@ -107,6 +113,49 @@ async function leaseFile(path,value){
   const file=await open(path,'wx',0o600);
   try{await file.writeFile(JSON.stringify(value)+'\n');await file.sync()}finally{await file.close()}
 }
+// Trusted operator-side recovery before exposing any workload leases. A
+// human-only policy decision is recorded with the existing core, on a copy
+// of the retained store, then published by the existing generation CAS.
+// The active continuation is the associated writer; no agent is asked to
+// impersonate the human, and no original generation is edited in place.
+export async function recordWarrenCodeHealthOptOut({ledger,workflowId,writer,checkpointRoot,context,operationId,decisionAuthority}){
+  identifier(operationId,'human decision operation');
+  const {admission,lifecycle}=verified(ledger,workflowId),p=admission.preparation,prior=lifecycle.checkpoint;
+  const work=lifecycle.workloads.at(-1),grant=lifecycle.continuationGrants?.at(-1);
+  requireThat(!lifecycle.cancelled&&lifecycle.active===writer.runId&&work?.requestId===writer.requestId
+    &&work.continuation&&grant?.codeHealthOptOut===true&&identity(decisionAuthority)===identity(grant.authority),
+    'Human code-health decision requires the authorized active recovery and exact operator grant');
+  const repo=context.repositories[0];
+  requireThat(context.featureId===p.featureId&&context.repositories.length===1
+    &&githubRepository((await git(repo.path,['config','--get','remote.'+repo.remote+'.url'])).trim())===p.repository,
+    'Human recovery context differs from admitted repository and feature');
+  const retained=new CurrentStore(prior.directory,prior.directory);
+  const events=await retained.events(p.authority.runId),state=project(events);
+  const input={kind:'opt-out-code-health',subject:optOutSubject(state),authority:decisionAuthority,
+    reason:'Explicit human opt-out for this isolated workflow only',consequences:'Every other required verification, review and acceptance gate remains in force'};
+  const operation={id:operationId,hash:identity({operation:'human.decide',input})};
+  const existing=events.find(event=>event.operation.id===operationId);
+  if(existing){
+    requireThat(existing.operation.hash===operation.hash&&existing.type==='DECIDED'
+      &&existing.payload.kind===input.kind,'Human recovery decision replay conflicts with retained event');
+    return {state:lifecycle,replayed:true,event:existing};
+  }
+  requireThat(prior.checkpointId===grant.checkpointId&&codeHealthRequired(state),
+    'Human recovery must bind the exact retained pre-decision checkpoint and required gate');
+  const scratch=await mkdtemp(join(await realpath(checkpointRoot),'human-decision-'));
+  try{
+    const snapshot=await exportWorkflowCheckpoint(prior.directory,{runId:p.authority.runId});
+    const restored=await restoreWorkflowCheckpoint(snapshot,join(scratch,'store'),{runId:p.authority.runId,...p.authority.store});
+    const core=new CurrentCore(context,new CurrentStore(context.featureHome,restored.directory));
+    const decided=await core.decide(input,operation);
+    requireThat(decided.event.type==='DECIDED'&&!codeHealthRequired(decided.state),'Human decision did not opt out the required gate');
+    const checkpoint=await exportWorkflowCheckpoint(restored.directory,{runId:p.authority.runId});
+    const result=await retainWarrenCheckpoint({ledger,root:checkpointRoot,workflowId,operationId:'host-'+operationId,writer,
+      prior:prior.checkpointId,checkpoint});
+    return {...result,event:decided.event};
+  }finally{await rm(scratch,{recursive:true,force:true})}
+}
+
 // Create only the two scoped mounted leases after actual run identity is
 // observed. The caller has already provisioned the dedicated private mount.
 export async function connectWarrenWorkflow({ledger,workflowId,writer,client,dataRoot,checkpointRoot,sourceRoot,reviewRoot,leaseDirectory,adapters,
@@ -152,13 +201,14 @@ export async function connectWarrenWorkflow({ledger,workflowId,writer,client,dat
 // remains separate.
 export async function advanceWarrenWorkflow(options){
   const {ledger,workflowId,writer,client}=options;
-  const {admission,lifecycle}=verified(ledger,workflowId);
+  const {admission,lifecycle,correlation}=verified(ledger,workflowId);
   const {run}=await client.run(writer.runId);
   if(terminal.has(run.state)&&run.reapedAt||lifecycle.cancelled||lifecycle.workloads.at(-1)?.delivery)
     return reconcileWarrenDelivery(options);
   if(lifecycle.active!==writer.runId||!lifecycle.checkpoint)return {state:'not-active'};
   const store=new CurrentStore(lifecycle.checkpoint.directory,lifecycle.checkpoint.directory);
   const state=project(await store.events(admission.preparation.authority.runId));
-  if(state.warrenHandoff)return authorizeWarrenHandoff(options);
+  if(state.warrenHandoff&&correlation.some(row=>row.eventId===state.warrenHandoff.event&&row.warrenRunId===writer.runId))
+    return authorizeWarrenHandoff(options);
   return {state:run.state};
 }

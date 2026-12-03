@@ -47,7 +47,7 @@ export async function qualifyWarrenHandoff({ledger,workflowId,writer,reviewRoot,
   requireThat(candidate.contract===CONTRACT&&candidate.kind==='candidate'&&candidate.scope==='FEATURE'
     && candidate.featureId===p.featureId&&candidate.repositories.length===1
     && repo.head===proof.commit&&repo.base===proof.base&&repo.base===p.source.base
-    && repo.target===proof.target&&repo.target===p.source.base
+    && repo.target===proof.target&&/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(repo.target)
     && repo.identity.releaseBranch===proof.targetBranch&&proof.targetBranch===p.source.target
     && repo.identity.featureBaseSha===p.source.base&&p.source.branch!==p.source.target
     && proof.hostedCiPending===repo.files.some(file=>file.path.startsWith('.github/workflows/')),
@@ -115,6 +115,20 @@ export async function qualifyWarrenHandoff({ledger,workflowId,writer,reviewRoot,
 }
 
 
+// The independently reviewed candidate must include the actual current
+// protected target, not merely declare it. A refresh is allowed only in
+// the existing approved direction and must preserve original/prior ancestry.
+export async function qualifyWarrenTargetRefresh({repository,originalBase,priorTarget,target,branch,head}){
+  const sha=/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
+  requireThat([originalBase,priorTarget,target,head].every(value=>sha.test(value)),'Invalid target refresh source pins');
+  await sourceGit(repository,['merge-base','--is-ancestor',target,head]);
+  if(target===originalBase&&priorTarget===originalBase)return null;
+  requireThat(!/^development(?:-|$)/u.test(branch),'Development sink cannot be refreshed into a topic');
+  await sourceGit(repository,['merge-base','--is-ancestor',originalBase,target]);
+  await sourceGit(repository,['merge-base','--is-ancestor',priorTarget,target]);
+  return {schemaVersion:1,kind:'warren-target-refresh',branch,originalBase,priorTarget,target,head};
+}
+
 // Independently observe live GitHub and Warren facts before the coordinator
 // reserves the immutable delivery intent. No network write is made here.
 export async function qualifyLiveWarrenDelivery({ledger,workflowId,writer,reviewRoot,sourceRoot,dataRoot,client,tracker=githubIssueTracker()}){
@@ -138,9 +152,13 @@ export async function qualifyLiveWarrenDelivery({ledger,workflowId,writer,review
     &&githubRepository(project.gitUrl,repository.path)===p.repository,'Live Warren project differs from admitted GitHub target');
   const previous=lifecycle.workloads.slice(0,-1).findLast(row=>row.delivery?.result?.outcome==='delivered');
   const expectedRemoteSha=previous?.delivery.result.commit??p.source.head;
+  requireThat(!previous||proof.commit!==expectedRemoteSha,'CI continuation must deliver a changed independently qualified head');
   const protection=await tracker.observeProtection(p.repository,p.source.target);
   requireThat(protection.name===proof.targetBranch&&protection.protected===true&&protection.sha===proof.target,
     'Protected release branch changed; park rather than deliver stale proof');
+  const refresh=await qualifyWarrenTargetRefresh({repository,originalBase:p.source.base,priorTarget:previous?.delivery.proof.target??p.source.base,
+    target:proof.target,branch:p.source.target,head:proof.commit});
+  if(refresh)proof.targetRefresh=refresh;
   requireThat(await tracker.observeBranch(p.repository,proof.branch)===expectedRemoteSha,
     'Remote topic moved beyond the exact prepared or last-delivered lease');
   await sourceGit(repository,['merge-base','--is-ancestor',expectedRemoteSha,proof.commit]);

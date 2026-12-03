@@ -142,6 +142,27 @@ export class WarrenLifecycle {
       return { state: lifecycle, replayed: false };
     });
   }
+  // Host-only explicit human grant. Preserve the immutable original admission
+  // and workload count; replay cannot grant additional work. An exhausted
+  // workflow may be reopened, but cancellation and other blockers still stand.
+  extendContinuationAllowance(workflowId,operationId,grant) {
+    requireThat((exact(grant,['previousAllowance','newAllowance','checkpointId','authority'])
+      || exact(grant,['previousAllowance','newAllowance','checkpointId','authority','codeHealthOptOut'])&&grant.codeHealthOptOut===true)
+      &&integer(grant.previousAllowance)&&integer(grant.newAllowance)
+      &&grant.newAllowance>grant.previousAllowance&&HASH.test(grant.checkpointId),
+    'Continuation extension needs an exact prior and greater finite allowance and checkpoint');
+    authority(grant.authority);
+    return this.change(workflowId,operationId,{kind:'extend-continuation-allowance',grant},state=>{
+      requireThat(!state.cancelled&&!state.active&&!state.pending&&state.workloads.length>0
+        &&(state.phase==='workload-ended'||state.phase==='parked'&&state.blocker==='continuation allowance exhausted'),
+      'Continuation extension requires a reconciled ended workflow, not active, cancelled or otherwise blocked work');
+      requireThat(state.checkpoint?.checkpointId===grant.checkpointId&&state.allowance===grant.previousAllowance,
+        'Continuation extension does not bind the current retained allowance and checkpoint');
+      state.allowance=grant.newAllowance;
+      state.continuationGrants=[...(state.continuationGrants??[]),structuredClone(grant)];
+      state.phase='workload-ended';state.blocker=null;
+    });
+  }
   // Record the intent before external POST. An unresolved intention is never
   // automatically retried under a fresh request ID (Warren dedupe is ephemeral).
   reserve(workflowId, operationId, continuation = null) {
@@ -152,7 +173,15 @@ export class WarrenLifecycle {
         requireThat(exact(continuation,['failure','progress','remedy','remediable']) && HASH.test(continuation.failure)
           && HASH.test(continuation.progress) && nonempty(continuation.remedy) && typeof continuation.remediable === 'boolean',
         'Continuation requires a retained failure and substantive progress pin, remedy, and feasibility');
-        const previous = state.workloads.at(-1).continuation;
+        const priorWork=state.workloads.at(-1);
+        if(priorWork.delivery?.result?.outcome==='delivered'){
+          const ci=(state.hostedCi??[]).find(row=>row.commit===priorWork.delivery.result.commit&&identity(row)===continuation.failure);
+          requireThat(ci?.observed?.status==='completed'&&ci.observed.conclusion==='failure'
+            &&ci.observed.jobs.some(job=>job.status==='completed'&&job.conclusion==='failure')
+            &&ci.outcome==='not-qualified'&&ci.blocker,
+          'Continuation of a delivered PR requires a retained completed failing exact-head CI observation');
+        }
+        const previous = priorWork.continuation;
         const blocker = state.continuations >= state.allowance ? 'continuation allowance exhausted'
           : !continuation.remediable ? 'non-remediable failure'
           : previous?.failure === continuation.failure && previous?.progress === continuation.progress ? 'repeated failure without retained progress'
@@ -190,9 +219,15 @@ export class WarrenLifecycle {
         && proof.workflowId===workflowId&&proof.runId===writer.runId&&proof.checkpointId===checkpoint.checkpointId
         && checkpoint.histories[p.authority.runId].at(-1)===proof.eventId
         && proof.commit===authorization.commit&&proof.branch===authorization.branch
-        && proof.branch===p.source.branch&&proof.targetBranch===p.source.target&&proof.target===p.source.base,
+        && proof.branch===p.source.branch&&proof.targetBranch===p.source.target&&SHA.test(proof.target),
       'Delivery intent does not bind the exact qualified retained handoff');
       const previous=state.workloads.slice(0,-1).findLast(row=>row.delivery?.result?.outcome==='delivered');
+      const priorTarget=previous?.delivery.proof.target??p.source.base;
+      const expectedRefresh={schemaVersion:1,kind:'warren-target-refresh',branch:p.source.target,originalBase:p.source.base,priorTarget,target:proof.target,head:proof.commit};
+      requireThat(proof.target===p.source.base&&priorTarget===p.source.base?!proof.targetRefresh
+        :!/^development(?:-|$)/u.test(p.source.target)&&proof.targetRefresh&&identity(proof.targetRefresh)===identity(expectedRefresh),
+        'Refreshed target requires trusted original/prior ancestry and exact candidate pin qualification');
+      requireThat(!previous||proof.commit!==previous.delivery.result.commit,'CI continuation must deliver a changed independently qualified head');
       requireThat(authorization.expectedRemoteSha===(previous?.delivery.result.commit??p.source.head)
         && (!previous||authorization.openPr===false),
       'Delivery lease must match the prepared or last successfully delivered head; never open a second PR');
@@ -324,6 +359,55 @@ export class WarrenLifecycle {
         'Host correlation does not cover the exact newly retained workflow events');
       for(const row of correlations)this.insertCorrelation(workflowId,state,admission,row);
       state.checkpoint={...verified,writer:structuredClone(writer)};
+    });
+  }
+  // Host-only observation, never acceptance: retain concrete exact-head CI
+  // facts before dispatching any resulting continuation.
+  recordHostedCi(workflowId,operationId,observation){
+    observation=structuredClone(observation);
+    for(const run of observation.scope?.runs??[])delete run.observedAt;
+    return this.change(workflowId,operationId,{kind:'record-hosted-ci',observation},(state,admission)=>{
+      const work=state.workloads.at(-1),proof=work?.delivery?.proof;
+      requireThat(!state.active&&!state.pending&&!state.cancelled&&work?.delivery?.result?.outcome==='delivered'
+        &&observation?.kind==='warren-hosted-ci-observation'&&observation.workflowId===workflowId
+        &&observation.checkpointId===proof.checkpointId&&observation.commit===proof.commit
+        &&identity(observation.candidate)===identity(proof.candidate)&&observation.ready===false
+        &&observation.pullRequest?.head===proof.commit&&observation.pullRequest.target===admission.preparation.source.target
+        &&observation.pullRequest.state==='open'&&/^\d+$/u.test(observation.run)&&/^\d+$/u.test(observation.attempt),
+      'Hosted CI observation does not bind the latest exact delivered candidate and PR');
+      const rows=state.hostedCi??[];
+      const prior=rows.find(item=>item.run===observation.run&&item.attempt===observation.attempt&&item.commit===observation.commit);
+      // A completed attempt is immutable. Pending observations are not
+      // recorded here, and cannot be used as a failure/remediation trigger.
+      requireThat(observation.observed?.status==='completed','Retain only completed CI attempts');
+      requireThat(!prior||identity(prior)===identity(observation),'Completed CI attempt changed after retention');
+      if(!prior)state.hostedCi=[...rows,structuredClone(observation)];
+    });
+  }
+  // Trusted host only, after actual delivered terminal outcome. No live
+  // workload owns this writer; the frozen proof stays in the delivery record.
+  publishHostFinalCheckpoint(workflowId,operationId,prior,proof,verified,correlations=[]){
+    return this.change(workflowId,operationId,{kind:'publish-host-final-checkpoint',prior,proof,verified,correlations},(state,admission)=>{
+      const work=state.workloads.at(-1),delivery=work?.delivery;
+      requireThat(!state.cancelled&&!state.active&&!state.pending&&work?.execution==='succeeded'
+        &&delivery?.state==='terminal'&&delivery.result?.outcome==='delivered'
+        &&identity(delivery.proof)===identity(proof)&&proof.commit===delivery.result.commit
+        &&(state.checkpoint?.checkpointId===proof.checkpointId||state.hostFinalization?.handoff===proof.eventId),
+      'Host final publication requires the current exact reaped delivered handoff');
+      requireThat(state.checkpoint?.checkpointId===prior,'Host checkpoint generation changed concurrently');
+      verifyGeneration(admission,verified);
+      requireThat(identity(verified.sourceArchives??{})===identity(state.checkpoint.sourceArchives??{}),'Host finalization changed the retained source archive');
+      const history=state.checkpoint.histories,run=admission.preparation.authority.runId;
+      for(const [id,rows] of Object.entries(history))requireThat(
+        id===run?verified.histories[id]?.length>=rows.length&&rows.every((hash,i)=>verified.histories[id][i]===hash)
+          :identity(verified.histories[id])===identity(rows),'Host finalization rewrites authoritative history');
+      requireThat(Object.keys(history).length===Object.keys(verified.histories).length,'Host finalization adds another workflow');
+      const suffix=verified.histories[run].slice(history[run].length);
+      requireThat(suffix.length>0&&correlations.length===suffix.length&&correlations.every((row,i)=>row.eventId===suffix[i]&&row.warrenRunId===work.runId),
+        'Host finalization correlation does not cover the exact new authoritative events');
+      for(const row of correlations)this.insertCorrelation(workflowId,state,admission,row);
+      state.hostFinalization={handoff:proof.eventId,commit:proof.commit,runId:work.runId};
+      state.checkpoint={...verified,writer:state.checkpoint.writer};
     });
   }
   seedCheckpoint(workflowId,operationId,verified) {

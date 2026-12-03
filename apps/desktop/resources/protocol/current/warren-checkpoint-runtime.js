@@ -121,6 +121,6 @@ export async function withWarrenCheckpointRuntime({leasePath,reviewLeasePath,roo
       'Managed workload may only observe its admitted release protection through this host capability');
       return JSON.stringify(await client.protection());
     });
-    return fn({...runtime,gh,runStoreRoot:root,warrenCheckpoint:{flush,sourceBindings},...(review?{warrenReview:review,evaluators:review.adapters}:{} )});
+    return fn({...runtime,gh,runStoreRoot:root,warrenCheckpoint:{flush,sourceBindings,continuationEvidence:()=>client.continuationEvidence()},...(review?{warrenReview:review,evaluators:review.adapters}:{} )});
   });
 }

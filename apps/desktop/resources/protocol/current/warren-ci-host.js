@@ -1,0 +1,113 @@
+// Host-only observation of a reaped governed delivery. These facts qualify
+// neither implementation nor final readiness; the core still owns acceptance.
+import { CurrentStore } from './store.js';
+import { project } from './core.js';
+import { identity,requireThat } from './contracts.js';
+import { githubIssueTracker } from './github-issues.js';
+import { observeGovernedDelivery } from './warren-api.js';
+import { fetchValidationRun,validationScope } from './validation-scope.js';
+import { safeWarrenFileReceipt } from './warren-host-receipts.js';
+
+const same=(a,b)=>identity(a)===identity(b);
+
+export async function observeWarrenFinalDelivery({ledger,workflowId,client,tracker=githubIssueTracker()}){
+  const {admission,lifecycle}=ledger.status(workflowId),p=admission.preparation;
+  const work=lifecycle.workloads.at(-1),delivery=work?.delivery,proof=delivery?.proof;
+  requireThat(lifecycle.verification?.admissionId===admission.admissionId&&!lifecycle.cancelled
+    &&!lifecycle.active&&!lifecycle.pending&&work?.execution==='succeeded'
+    &&delivery?.result?.outcome==='delivered'&&delivery.state==='terminal'
+    &&proof?.workflowId===workflowId&&proof.runId===work.runId
+    &&(proof.checkpointId===lifecycle.checkpoint?.checkpointId||lifecycle.hostFinalization?.handoff===proof.eventId
+      &&lifecycle.hostFinalization?.commit===proof.commit&&lifecycle.hostFinalization?.runId===work.runId),
+    'No current exact governed terminal delivery to qualify');
+  const {run}=await client.run(work.runId);
+  requireThat(run?.id===work.runId&&run.projectId===admission.warren.projectId&&run.state==='succeeded'&&run.reapedAt
+    &&same(observeGovernedDelivery(run,delivery.authorization),delivery.result),
+    'Live Warren terminal delivery differs from retained authorization and result');
+  const store=new CurrentStore(lifecycle.checkpoint.directory,lifecycle.checkpoint.directory);
+  const events=await store.events(p.authority.runId),state=project(events);
+  const handoffEvent=events.find(event=>event.hash===proof.eventId&&event.type==='WARREN_DELIVERY_READY');
+  const handoff=handoffEvent?{...handoffEvent.payload,event:handoffEvent.hash}:null;
+  requireThat(handoff?.event===proof.eventId&&same(state.candidate,proof.candidate)
+    &&handoff.commit===delivery.result.commit&&proof.commit===handoff.commit,
+    'Retained handoff is not the exact delivered candidate');
+  const candidate=await store.json(state.candidate),repo=candidate.repositories?.[0];
+  requireThat(candidate.scope==='FEATURE'&&candidate.repositories.length===1&&repo.head===proof.commit
+    &&repo.target===proof.target&&(proof.target===p.source.base||proof.targetRefresh?.target===proof.target
+      &&proof.targetRefresh.originalBase===p.source.base&&proof.targetRefresh.head===proof.commit)&&proof.branch===p.source.branch
+    &&proof.targetBranch===p.source.target,'Delivered candidate differs from admitted feature or target');
+  await store.closure(handoff);
+  const target=await tracker.observeProtection(p.repository,proof.targetBranch);
+  requireThat(target.name===proof.targetBranch&&target.protected&&target.sha===proof.target
+    &&await tracker.observeBranch(p.repository,proof.branch)===proof.commit,
+    'Delivered source or protected release target changed');
+  const prs=await tracker.observeTopicPullRequests(p.repository,proof.branch);
+  requireThat(prs.length===1&&prs[0].state==='open'&&prs[0].head===proof.commit&&prs[0].target===proof.targetBranch,
+    'Expected one open unmerged exact-head PR');
+  requireThat(ledger.status(workflowId).lifecycle.revision===lifecycle.revision,'Lifecycle changed during terminal observation');
+  return {admission,lifecycle,store,state,handoff,candidate,pr:prs[0],proof,delivery:delivery.result};
+}
+
+// Reuse the exact-head CI backstop's observation/validation. Unlike final
+// core qualification, this never assumes a green run covers earlier local
+// receipts: unmapped receipts are explicitly reported and must be reconciled
+// by the final core before any readiness claim.
+export async function observeWarrenHostedCi({run,attempt,fetchRun=fetchValidationRun,...options}){
+  const before=await observeWarrenFinalDelivery(options),{admission,store,handoff,candidate,pr}=before;
+  const repository=admission.preparation.repository,alias=candidate.repositories[0].alias;
+  const pair=handoff.outcomes.find(row=>row.id==='review');
+  const verification=handoff.outcomes.find(row=>row.id==='verification');
+  requireThat(pair?.reviews?.length===2&&verification?.result,'Local handoff lacks exact paired reviews and verification');
+  const consumed=new Map();
+  for(const ref of pair.reviews){
+    const report=await store.json(ref),input=await store.json(report.input);
+    for(const dependency of input.consumed??[])consumed.set(dependency.hash,dependency);
+  }
+  requireThat(consumed.has(verification.result.hash),'Pair did not assess the local handoff verification');
+  const planned=new Set(),receipts=[];
+  for(const ref of consumed.values()){
+    const report=await store.json(ref);
+    if(report.gate!=='verification'||!report.runner)continue;
+    const runner=await store.json(report.runner),input=await store.json(report.input);
+    const checkPlan=runner.validation?.ciRequiredChecks??input.configuration?.validation?.ciRequiredChecks;
+    for(const name of Array.isArray(checkPlan)?checkPlan:checkPlan?.[alias]??[])
+      if(typeof name==='string'&&name.trim())planned.add(name);
+    receipts.push(...(runner.receipts??[]));
+  }
+  requireThat(planned.size>0,'Independent local reviews assessed no required hosted CI jobs');
+  const observed=await fetchRun(repository,run,attempt);
+  const requiredChecks=[...planned];
+  const {scope,uncovered,blocker}=await assessWarrenCiAttempt({repository,alias,candidate,run,attempt,branch:before.proof.branch,
+    observed,requiredChecks,receipts});
+  const after=await observeWarrenFinalDelivery(options);
+  requireThat(before.lifecycle.revision===after.lifecycle.revision&&same(before.pr,after.pr)
+    &&same(before.proof,after.proof),'Delivered candidate changed during hosted CI observation');
+  return {schemaVersion:1,kind:'warren-hosted-ci-observation',workflowId:options.workflowId,
+    checkpointId:before.proof.checkpointId,candidate:before.state.candidate,commit:pr.head,pullRequest:pr,
+    run:String(run),attempt:String(attempt),requiredChecks,scope,uncovered,blocker,
+    observed:{status:observed.status,conclusion:observed.conclusion??null,jobs:(observed.jobs??[]).map(job=>({id:job.id,name:job.name,status:job.status,conclusion:job.conclusion??null,
+      steps:(job.steps??[]).map(step=>({name:step.name,status:step.status,conclusion:step.conclusion??null}))}))},
+    outcome:blocker?'not-qualified':uncovered.length?'coverage-pending':'observed-passing',ready:false};
+}
+
+
+// Internal observation helper. Actual attempts enter through the host's
+// fetchValidationRun adapter above; the check is independently testable.
+export async function assessWarrenCiAttempt({repository,alias,candidate,run,attempt,branch,observed,requiredChecks,receipts}){
+  requireThat(observed.head_sha===candidate.repositories[0].head&&String(observed.id)===String(run)
+    &&String(observed.run_attempt)===String(attempt)&&observed.head_branch===branch,
+    'CI attempt differs from the exact delivered head or branch');
+  let scope=null,blocker=null;
+  if(observed.status!=='completed')blocker='Exact-head hosted CI is not complete';
+  else try{
+    scope=await validationScope({validation:{kind:'ci',runs:[{alias,repository,run:String(run),attempt:String(attempt),requiredChecks}]}},
+      candidate,async()=>observed);
+    requireThat(scope.runs[0].jobs.every(job=>job.status==='completed'&&['success','skipped'].includes(job.conclusion)),
+      'At least one observed hosted CI job did not succeed');
+  }catch(error){blocker=error.message}
+  const mapped=scope&&!blocker?new Set(requiredChecks):new Set();
+  const uncovered=receipts.filter(receipt=>receipt.repository!==alias||!mapped.has(receipt.ciCheck??receipt.purpose))
+    .map(receipt=>({repository:receipt.repository,purpose:receipt.purpose,ciCheck:receipt.ciCheck??null,
+      ...(safeWarrenFileReceipt(receipt,candidate)?{safeSameTreeCheck:safeWarrenFileReceipt(receipt,candidate)}:{})}));
+  return {scope,uncovered,blocker};
+}
