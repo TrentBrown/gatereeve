@@ -12,7 +12,7 @@ import { restoreWarrenSourceBundle } from './warren-source-archive.js';
 import { exportWorkflowCheckpoint,restoreWorkflowCheckpoint,retainWarrenHostFinalCheckpoint } from './warren-checkpoint.js';
 import { observeWarrenFinalDelivery,observeWarrenHostedCi } from './warren-ci-host.js';
 import { agentDecisions,goalStatus } from './goal.js';
-import { followUpRecords,followUpSummary } from './follow-ups.js';
+import { defaultDecision,followUpRecords,followUpSummary } from './follow-ups.js';
 import { gh } from './actions.js';
 
 // Traverse only results the host already qualified as part of the frozen
@@ -52,6 +52,24 @@ export function warrenPublicationGithub(repository,number,run=gh){
         &&typeof args[6]==='string','Host publication is restricted to the exact delivered PR body');
       try{return await run(root,['api','--method','PATCH','repos/'+repository+'/pulls/'+number,'-f','body='+args[6]])}
       catch{throw Error('GitHub refused the scoped PR-body publication')}
+    }
+    // Core followup.decide is the only caller of the issue transport.
+    // Restrict listing/creation to the admitted repo and dedup marker.
+    if(args[0]==='issue'){
+      requireThat(args[2]==='--repo'&&args[3].toLowerCase()===repository.toLowerCase(),
+        'Follow-up issue operation differs from the admitted repository');
+      if(args[1]==='create'){
+        requireThat(args.length===8&&args[4]==='--title'&&args[6]==='--body'
+          &&typeof args[5]==='string'&&typeof args[7]==='string'&&/<!-- gatereeve-follow-up:[a-f0-9]{64} -->/u.test(args[7]),
+          'Only the existing deduplicated follow-up issue write is allowed');
+        return run(root,args);
+      }
+      requireThat(args[1]==='list'&&args[4]==='--state'&&args[5]==='open'
+        &&args.at(-2)==='--json'&&args.at(-1)==='number,url,body'
+        &&(args.length===10&&args[6]==='--limit'&&args[7]==='100'||args.length===12&&args[6]==='--search'
+          &&/^"gatereeve-follow-up:[a-f0-9]{64}" in:body$/u.test(args[7])&&args[8]==='--limit'&&args[9]==='20'),
+        'Host follow-up observation must use the exact deduplicated search');
+      return run(root,args);
     }
     requireThat(args[0]==='api'&&!args.slice(1).some(arg=>['--method','-X','--input','-f','--raw-field','-F','--field'].some(flag=>arg===flag||arg.startsWith(flag+'=')))
       ||args[0]==='pr'&&args[1]==='view','Host finalization is restricted to read-only GitHub observations and exact PR publication');
@@ -117,7 +135,15 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
     await flush(op+'-verification');
     const check=await core.check('acceptance');
     if(!check.allowed)return {ready:false,observation,missing:check.missing};
-    const followUps=followUpSummary(await followUpRecords(core));
+    let followUps=followUpSummary(await followUpRecords(core));
+    const defaults=followUps.records.filter(record=>record.status==='undecided'&&defaultDecision(record));
+    if(!followUps.unavailable.length&&defaults.length){
+      await core.execute({operation:'followup.decide',operationId:op+'-followup-defaults',input:{
+        followUps:defaults.map(record=>record.id),defaults:true,authority:{kind:'policy-default'},
+        reason:'Existing GateReeve default follow-up policy for this exact reviewed FEATURE',pr:pr.number,prRepository:configured.alias}});
+      await flush(op+'-followup-decided');
+      followUps=followUpSummary(await followUpRecords(core));
+    }
     if(followUps.openHigh.length||followUps.undecided.length||followUps.unavailable.length)
       return {ready:false,observation,followUps};
     await core.execute({operation:'milestone.pass',operationId:op+'-acceptance',input:{name:'acceptance'}});

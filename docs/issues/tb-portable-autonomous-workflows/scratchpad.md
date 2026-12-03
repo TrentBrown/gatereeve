@@ -583,3 +583,15 @@ readiness separately from fresh live acceptance. Pilot A's qualified PR
 is preserved as evidence; another synthetic issue/topic in the same test
 repository and existing Warren project exercises the separate failure
 condition without creating another GateReeve branch or environment.
+
+### B22 — Host default follow-ups preserve existing policy
+
+The post-delivery host now invokes the existing followup.decide operation
+for applicable policy defaults, using a same-repository issue transport
+that accepts only the existing deduplication marker and exact issue
+search/create shape. It records the original policy-default decision in
+the same retained journal and PR backlink. High findings without a
+default or unavailable evidence remain blockers. Scoped fixture tests
+prove duplicate retry reuse and rejection of other-repository or
+unmarked issue effects. No arbitrary issue or merge access is granted
+to a workload.

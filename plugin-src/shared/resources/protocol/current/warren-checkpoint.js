@@ -333,7 +333,7 @@ export async function retainWarrenHostFinalCheckpoint({ledger,root,workflowId,op
   // No new candidate, requirements, authority, local gate decisions or
   // implementation may be fabricated by the post-delivery host.
   for(const event of suffix){
-    requireThat(['JOB_STARTED','JOB_OUTCOME_READY','JOB_FINISHED','MILESTONE','GOAL_READY'].includes(event.type),
+    requireThat(['JOB_STARTED','JOB_OUTCOME_READY','JOB_FINISHED','FOLLOW_UP_DECIDED','MILESTONE','GOAL_READY'].includes(event.type),
       'Unapproved host finalization event: '+event.type);
     if(event.type==='JOB_STARTED'){
       const input=await store.json(event.payload.input);
@@ -341,6 +341,8 @@ export async function retainWarrenHostFinalCheckpoint({ledger,root,workflowId,op
         &&input.configuration.checks?.length===0&&equal(input.candidate,proof.candidate),
         'Host finalization may only observe hosted CI for the delivered candidate');
     }
+    if(event.type==='FOLLOW_UP_DECIDED')requireThat(event.payload.authority?.kind==='policy-default'
+      &&Number.isSafeInteger(event.payload.pr)&&event.payload.pr>0,'Only existing scoped follow-up defaults may be recorded during host finalization');
     if(event.type==='MILESTONE')requireThat(event.payload.name==='acceptance'&&equal(event.payload.candidate,proof.candidate),
       'Host finalization may not pass a different milestone or candidate');
     if(event.type==='GOAL_READY')requireThat(event.payload.candidate===proof.candidate.hash&&event.payload.head===proof.commit,

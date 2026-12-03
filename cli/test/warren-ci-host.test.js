@@ -52,3 +52,19 @@ test('only the exact pre-approved failed job and step can trigger a governed con
   assert.equal(matchesWarrenCiRemedy({...failure,observed:{...failure.observed,status:'in_progress'}},policy,'wf-fixture'),false);
   assert.equal(matchesWarrenCiRemedy({...failure,observed:{...failure.observed,conclusion:'cancelled'}},policy,'wf-fixture'),false);
 });
+
+test('finalizer permits only same-repository deduplicated follow-up listing and creation',async()=>{
+  const {warrenPublicationGithub}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  const {githubIssueTracker}=await import('../../plugin-src/shared/resources/protocol/current/github-issues.js');
+  const marker='gatereeve-follow-up:'+'a'.repeat(64),body='Follow-up from PR #2\n<!-- '+marker+' -->';
+  const calls=[];let created=false;
+  const run=async(root,args)=>{calls.push(args);if(args[1]==='list')return JSON.stringify(created?[{number:7,url:'https://github.com/example/project/issues/7',body}]:[]);
+    created=true;return 'https://github.com/example/project/issues/7'};
+  const scoped=warrenPublicationGithub('example/project',2,run);
+  const tracker=githubIssueTracker({hostCommand:args=>scoped('/repo',args)});
+  assert.equal((await tracker.fileFollowUp({repository:'example/project',marker,title:'Fixture follow-up',body})).reused,false);
+  assert.equal((await tracker.fileFollowUp({repository:'example/project',marker,title:'Fixture follow-up',body})).reused,true);
+  assert.equal(calls.filter(args=>args[1]==='create').length,1);
+  await assert.rejects(tracker.fileFollowUp({repository:'example/other',marker,title:'Wrong',body}),/admitted repository/);
+  await assert.rejects(scoped('/repo',['issue','create','--repo','example/project','--title','Bad','--body','No marker']),/deduplicated/);
+});
