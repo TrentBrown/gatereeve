@@ -126,14 +126,15 @@ export async function assessWarrenCiSet({repository,alias,candidate,branch,runs,
       ...(safeWarrenFileReceipt(receipt,candidate)?{safeSameTreeCheck:safeWarrenFileReceipt(receipt,candidate)}:{})}));
   return {scope,requests,uncovered,blocker,pending,failed:failed.map(row=>({run:String(row.run),attempt:String(row.attempt)}))};
 }
-export async function observeWarrenHostedSet({tracker=githubIssueTracker(),fetchRun=fetchValidationRun,...options}){
-  const before=await observeWarrenFinalDelivery({...options,tracker}),{admission,store,handoff,candidate,pr}=before;
+export async function observeWarrenHostedSet({tracker=githubIssueTracker(),fetchRun=fetchValidationRun,...options},
+  {observeDelivery=observeWarrenFinalDelivery}={}){
+  const before=await observeDelivery({...options,tracker}),{admission,store,handoff,candidate,pr}=before;
   const repository=admission.preparation.repository,alias=candidate.repositories[0].alias;
   const {planned,receipts}=await plannedWarrenEvidence(store,handoff,alias),requiredChecks=[...planned];
   const rows=await tracker.observeActionsRuns(repository,pr.head),checks=await tracker.observeCommitChecks(repository,pr.head);
   const runs=await Promise.all(rows.map(async row=>({...row,observed:await fetchRun(repository,row.run,row.attempt)})));
   const assessment=await assessWarrenCiSet({repository,alias,candidate,branch:before.proof.branch,runs,requiredChecks,receipts,checks});
-  const after=await observeWarrenFinalDelivery({...options,tracker});
+  const after=await observeDelivery({...options,tracker});
   requireThat(before.lifecycle.revision===after.lifecycle.revision&&same(before.pr,after.pr)&&same(before.proof,after.proof),
     'Delivered source changed during full hosted check observation');
   // Refuse an inventory change between the first and closing observation.

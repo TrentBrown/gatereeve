@@ -250,7 +250,8 @@ export async function extendWarrenOperator({host,workflowId,operationId,grantPat
   bindOperator(host,workflowId);const grant=await privateFile(grantPath);
   return host.ledger.extendContinuationAllowance(workflowId,operationId,grant);
 }
-export async function continueWarrenAfterTargetDrift({host,workflowId,requestId,tracker=githubIssueTracker()}){
+export async function continueWarrenAfterTargetDrift({host,workflowId,requestId,tracker=githubIssueTracker()},
+  {observeBlocked=observeWarrenBlockedDelivery,progress=retainedProgress}={}){
   const {lifecycle}=bindOperator(host,workflowId);
   if(lifecycle.pending){
     requireThat(lifecycle.pending.requestId===requestId&&lifecycle.pending.continuation
@@ -258,7 +259,7 @@ export async function continueWarrenAfterTargetDrift({host,workflowId,requestId,
       'Pending dispatch must be reconciled using its exact original target-drift request identity');
     return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation:lifecycle.pending.continuation,tracker});
   }
-  const prior=await observeWarrenBlockedDelivery({...host,workflowId,tracker}),{proof,admission,currentTarget}=prior;
+  const prior=await observeBlocked({...host,workflowId,tracker}),{proof,admission,currentTarget}=prior;
   requireThat(prior.lifecycle.workloads.at(-1).runId===proof.runId&&currentTarget!==proof.target
     &&!/^development(?:-|$)/u.test(proof.targetBranch),'No supported exact forward release-target drift');
   const ancestry=await tracker.observeFastForward(admission.preparation.repository,proof.target,currentTarget);
@@ -267,13 +268,13 @@ export async function continueWarrenAfterTargetDrift({host,workflowId,requestId,
     head:proof.commit,oldTarget:proof.target,newTarget:currentTarget,branch:proof.targetBranch,ancestry};
   host.ledger.recordTargetDrift(workflowId,'target-drift-'+identity(receipt).slice(7),receipt);
   const continuation={failure:identity(receipt),failureClass:identity({kind:'target-drift',branch:proof.targetBranch}),
-    checkpointId:lifecycle.checkpoint.checkpointId,progress:await retainedProgress(host,workflowId),remediable:true,
+    checkpointId:lifecycle.checkpoint.checkpointId,progress:await progress(host,workflowId),remediable:true,
     remedy:'Observed protected release target '+proof.targetBranch+' advanced by ordinary fast-forward from '+proof.target+' to '+currentTarget+
       '. Restore the exact prior delivered topic and incorporate only the newly pinned release target, preserve original feature base and mandate, revalidate and independently review a new FEATURE head before exact delivery to the same PR. Never merge a development sink or directly push.'};
   return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation,tracker});
 }
 export async function continueWarrenAfterCi({host,workflowId,requestId,run,attempt,remedy},
-  {observeAttempt=observeWarrenHostedCi,observeSet=observeWarrenHostedSet}={}){
+  {observeAttempt=observeWarrenHostedCi,observeSet=observeWarrenHostedSet,progress=retainedProgress}={}){
   const {lifecycle}=bindOperator(host,workflowId);
   requireThat(typeof remedy==='string'&&remedy.trim().length>0&&remedy.length<=4000,'A concrete in-mandate changed remedy is required');
   if(lifecycle.pending){
@@ -294,7 +295,7 @@ export async function continueWarrenAfterCi({host,workflowId,requestId,run,attem
   const {state}=host.ledger.recordHostedCi(workflowId,'ci-observe-'+identity({head:observation.commit,run,attempt}).slice(7),observation);
   const retained=state.hostedCi.findLast(row=>row.commit===observation.commit&&row.run===String(run)&&row.attempt===String(attempt));
   const failureClass=identity(retained.observed.jobs.filter(job=>job.conclusion==='failure').map(job=>({name:job.name,steps:job.steps.filter(step=>step.conclusion==='failure').map(step=>step.name).sort()})).sort((a,b)=>a.name.localeCompare(b.name)));
-  const continuation={failure:identity(retained),failureClass,checkpointId:state.checkpoint.checkpointId,progress:await retainedProgress(host,workflowId),
+  const continuation={failure:identity(retained),failureClass,checkpointId:state.checkpoint.checkpointId,progress:await progress(host,workflowId),
     remedy:ciRemedy(retained,remedy),remediable:true};
   return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation});
 }
@@ -321,95 +322,102 @@ export function matchesWarrenCiRemedy(observation,policy,workflowId){
 }
 // Discover the independently planned CI attempt. Multiple qualifying CI
 // runs are ambiguous, not permission to choose whichever is green.
-export async function discoverWarrenHostedCi({host,workflowId,tracker=githubIssueTracker()}){
-  const delivered=await observeWarrenFinalDelivery({...host,workflowId,tracker});
+export async function discoverWarrenHostedCi({host,workflowId,tracker=githubIssueTracker()},
+  {observeDelivery=observeWarrenFinalDelivery,observeSet=observeWarrenHostedSet}={}){
+  const delivered=await observeDelivery({...host,workflowId,tracker});
   const pr={...delivered.pr};
   host.ledger.recordPullRequest(workflowId,'pr-observed-'+identity({run:delivered.proof.runId,pr}).slice(7),delivered.proof.runId,pr);
-  const result=await observeWarrenHostedSet({...host,workflowId,tracker});
+  const result=await observeSet({...host,workflowId,tracker});
   return result.rows.length?result:null;
 }
 // A terminal delivery/CI blocker is a handback, not a ready result.
 // With no exact current delivery, no new Git or PR effect is authorized.
-async function blockedHandback(host,workflowId,result,blockers){
+async function blockedHandback(host,workflowId,result,blockers,publish=publishWarrenBlockedDraft){
   const {lifecycle}=bindOperator(host,workflowId);
   if(lifecycle.cancelled||lifecycle.active||lifecycle.pending||!lifecycle.checkpoint||!lifecycle.workloads.length)return result;
   const handback={runId:lifecycle.workloads.at(-1)?.runId,checkpointId:lifecycle.checkpoint.checkpointId,blockers};
   host.ledger.recordHandback(workflowId,'handback-'+identity(handback).slice(7),handback);
   if(!lifecycle.workloads.some(w=>w.delivery?.result?.outcome==='delivered'))return {...result,handback};
   try{
-    const receipt=await publishWarrenBlockedDraft({...host,workflowId,blockers});
+    const receipt=await publish({...host,workflowId,blockers});
     host.ledger.recordBlockedDraft(workflowId,'blocked-draft-'+identity(receipt).slice(7),receipt);
-    return {...result,blockedDraft:receipt};
-  }catch(error){return {...result,blockedDraftUnavailable:String(error.message).slice(0,500)}}
+    return {...result,handback,blockedDraft:receipt};
+  }catch(error){return {...result,handback,blockedDraftUnavailable:String(error.message).slice(0,500)}}
 }
 // Automatic whole-workflow lifecycle: the host only coordinates the single
 // managed run and its genuine delivery/CI. A pre-approved exact failure
 // policy may trigger a bounded continuation; unknown failures park.
-export async function coordinateWarrenOperator({host,workflowId,policy=null,timeoutSeconds=1800,onObserved=()=>{},recoverController=false}){
+export async function coordinateWarrenOperator({host,workflowId,policy=null,timeoutSeconds=1800,onObserved=()=>{},recoverController=false},
+  {serve=serveWarrenOperator,observeBlocked=observeWarrenBlockedDelivery,discover=discoverWarrenHostedCi,
+    observeAttempt=observeWarrenHostedCi,continueTarget=continueWarrenAfterTargetDrift,continueCi=continueWarrenAfterCi,
+    finalize=finalizeWarrenOperator,publishBlocked=publishWarrenBlockedDraft,wait=delay}={}){
+  // Bound production effects above; controlled tests substitute the host/forge
+  // observers, not the ledger, reserve, or protected workflow decisions.
+  const handback=(result,blockers)=>blockedHandback(host,workflowId,result,blockers,publishBlocked);
   const deadline=Date.now()+timeoutSeconds*1000;
   requireThat(Number.isSafeInteger(timeoutSeconds)&&timeoutSeconds>0&&timeoutSeconds<=3600,'Coordinator wait must be bounded');
   if(policy)requireThat(policy.workflowId===workflowId,'CI remedy policy belongs to another workflow');
-  if(recoverController&&!bindOperator(host,workflowId).lifecycle.active)await serveWarrenOperator({host,workflowId,recoverController:true,timeoutSeconds});
+  if(recoverController&&!bindOperator(host,workflowId).lifecycle.active)await serve({host,workflowId,recoverController:true,timeoutSeconds});
   while(Date.now()<deadline){
     const {lifecycle}=bindOperator(host,workflowId);
     if(lifecycle.cancelled)return {ready:false,phase:lifecycle.phase,blocker:lifecycle.blocker};
-    if(lifecycle.blocker)return blockedHandback(host,workflowId,{ready:false,phase:lifecycle.phase,blocker:lifecycle.blocker},[lifecycle.blocker]);
+    if(lifecycle.blocker)return handback({ready:false,phase:lifecycle.phase,blocker:lifecycle.blocker},[lifecycle.blocker]);
     if(lifecycle.active){
-      await serveWarrenOperator({host,workflowId,recoverController,timeoutSeconds:Math.max(1,Math.ceil((deadline-Date.now())/1000)),onObserved});
+      await serve({host,workflowId,recoverController,timeoutSeconds:Math.max(1,Math.ceil((deadline-Date.now())/1000)),onObserved});
       continue;
     }
     if(lifecycle.workloads.at(-1)?.delivery?.result?.outcome!=='delivered')
-      return blockedHandback(host,workflowId,{ready:false,phase:lifecycle.phase,blocker:'No exact governed delivery'},['No exact governed delivery']);
+      return handback({ready:false,phase:lifecycle.phase,blocker:'No exact governed delivery'},['No exact governed delivery']);
     let prior;
-    try{prior=await observeWarrenBlockedDelivery({...host,workflowId})}catch(error){
-      return blockedHandback(host,workflowId,{ready:false,phase:'blocked-delivery',blocker:String(error.message).slice(0,500)},
+    try{prior=await observeBlocked({...host,workflowId})}catch(error){
+      return handback({ready:false,phase:'blocked-delivery',blocker:String(error.message).slice(0,500)},
         ['Exact delivered PR, source or protected target unavailable; current readiness not qualified']);
     }
     if(prior.currentTarget!==prior.proof.target){
       try{
-        const requestId='target-'+identity({old:prior.proof.target,new:prior.currentTarget,head:prior.proof.commit}).slice(7);
-        const result=await continueWarrenAfterTargetDrift({host,workflowId,requestId});
+        const requestId='target-'+identity({old:prior.proof.target,new:prior.currentTarget,head:prior.proof.commit,allowance:lifecycle.allowance}).slice(7);
+        const result=await continueTarget({host,workflowId,requestId});
         if(result.state?.active)continue;
-        return blockedHandback(host,workflowId,{ready:false,phase:result.state?.phase,blocker:result.state?.blocker},
+        return handback({ready:false,phase:result.state?.phase,blocker:result.state?.blocker},
           [result.state?.blocker??'Release target refresh could not be admitted']);
       }catch(error){
-        return blockedHandback(host,workflowId,{ready:false,phase:'blocked-target',blocker:String(error.message).slice(0,500)},
+        return handback({ready:false,phase:'blocked-target',blocker:String(error.message).slice(0,500)},
           ['Release target drift requires qualified forward refresh; exact prior head cannot be accepted']);
       }
     }
     let ci;
-    try{ci=await discoverWarrenHostedCi({host,workflowId})}catch(error){
-      if(String(error.message).includes('inventory changed during observation')){await delay(3000);continue}
-      return blockedHandback(host,workflowId,{ready:false,phase:'blocked-ci-unavailable',blocker:String(error.message).slice(0,500)},
+    try{ci=await discover({host,workflowId})}catch(error){
+      if(String(error.message).includes('inventory changed during observation')){await wait(3000);continue}
+      return handback({ready:false,phase:'blocked-ci-unavailable',blocker:String(error.message).slice(0,500)},
         ['Exact-head hosted CI/check inventory unavailable or delivery identity changed']);
     }
-    if(!ci||ci.pending){await delay(3000);continue}
+    if(!ci||ci.pending){await wait(3000);continue}
     onObserved({phase:'ci-observed',commit:ci.commit,runs:ci.rows.map(row=>[row.run,row.attempt]),outcome:ci.outcome});
     host.ledger.recordHostedSet(workflowId,'ci-set-'+identity({head:ci.commit,rows:ci.rows,checks:ci.checks}).slice(7),ci);
     if(!ci.blocker&&ci.uncovered.every(row=>row.safeSameTreeCheck)){
       let result;
-      try{result=await finalizeWarrenOperator({host,workflowId})}catch(error){
-        return blockedHandback(host,workflowId,{ready:false,phase:'blocked-finalization',blocker:String(error.message).slice(0,500)},
+      try{result=await finalize({host,workflowId})}catch(error){
+        return handback({ready:false,phase:'blocked-finalization',blocker:String(error.message).slice(0,500)},
           ['Exact final verification or publication execution failed; consult retained host diagnostics']);
       }
       if(result.ready)return result;
       const blockers=result.missing?.length?result.missing:result.followUps
         ?['Required follow-up decisions remain unresolved: '+[...(result.followUps.openHigh??[]),...(result.followUps.undecided??[]),...(result.followUps.unavailable??[])].join(', ')]
         :[result.reason??'Final acceptance/publication is not qualified'];
-      return blockedHandback(host,workflowId,result,blockers);
+      return handback(result,blockers);
     }
     const failed=ci.failed.length===1?ci.rows.find(row=>row.run===ci.failed[0].run&&row.attempt===ci.failed[0].attempt):null;
     const knownFailure=failed&&ci.checks.statuses.every(row=>row.state==='success')&&ci.checks.checks.every(row=>
       ['success','skipped','neutral'].includes(row.conclusion)||failed.jobs.some(job=>job.conclusion==='failure'&&(job.id===row.id||job.name===row.name)));
-    const individual=knownFailure?await observeWarrenHostedCi({...host,workflowId,run:failed.run,attempt:failed.attempt}):null;
+    const individual=knownFailure?await observeAttempt({...host,workflowId,run:failed.run,attempt:failed.attempt}):null;
     if(!individual||!matchesWarrenCiRemedy(individual,policy,workflowId))
-      return blockedHandback(host,workflowId,{ready:false,phase:'blocked-ci',observation:ci},
+      return handback({ready:false,phase:'blocked-ci',observation:ci},
         [ci.blocker??'Hosted CI does not cover every reviewed local receipt',...ci.uncovered.map(row=>'Uncovered receipt: '+row.purpose)].slice(0,20));
-    const requestId='ci-'+identity({head:ci.commit,run:failed.run,attempt:failed.attempt}).slice(7);
-    const result=await continueWarrenAfterCi({host,workflowId,requestId,run:failed.run,attempt:failed.attempt,remedy:policy.remedy});
-    if(!result.state?.active)return blockedHandback(host,workflowId,{ready:false,phase:result.state?.phase,blocker:result.state?.blocker,observation:ci},[result.state?.blocker??'Continuation could not be admitted',ci.blocker??'Hosted CI is not qualified']);
+    const requestId='ci-'+identity({head:ci.commit,run:failed.run,attempt:failed.attempt,allowance:lifecycle.allowance}).slice(7);
+    const result=await continueCi({host,workflowId,requestId,run:failed.run,attempt:failed.attempt,remedy:policy.remedy});
+    if(!result.state?.active)return handback({ready:false,phase:result.state?.phase,blocker:result.state?.blocker,observation:ci},[result.state?.blocker??'Continuation could not be admitted',ci.blocker??'Hosted CI is not qualified']);
   }
-  return blockedHandback(host,workflowId,{ready:false,phase:'observation-timeout',blocker:'Exact workload or CI unresolved; retain and observe, never redispatch blindly'},
+  return handback({ready:false,phase:'observation-timeout',blocker:'Exact workload or CI unresolved; retain and observe, never redispatch blindly'},
     ['No complete qualifying exact-head hosted CI within the bounded observation window']);
 }
 export async function warrenRecordedStatus(ledger,workflowId){

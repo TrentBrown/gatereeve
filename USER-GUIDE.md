@@ -456,6 +456,7 @@ failures stop. No automatic extra allowance or merge.
       --request-id issue-123-repair --ci-run 123 --ci-attempt 1 --remedy "Concrete approved remedy"
     gatereeve warren finalize wf-... --host-config host.json --ci-run 123 --ci-attempt 1
     gatereeve warren cancel wf-... --host-config host.json --operation-id cancel-123 --authority authority.json
+    gatereeve warren resume wf-... --host-config host.json --operation-id resume-123 --authority resume-authority.json
 
 An interrupted or ambiguous dispatch must be reconciled, never submitted
 under a fresh identity. Only a definitive validation rejection confirmed
@@ -467,14 +468,18 @@ checkpoint/native review. A live/reused/unverifiable owner or foreign lease
 blocks recovery. A lost native attempt remains uncertain and is not replayed
 as new work. A stopped undelivered workload can continue explicitly under
 the same retained mandate and allowance; extend records an exact current
-checkpoint and human-authorized finite increase without dispatching.
+checkpoint and human-authorized finite increase without dispatching. A new
+allowance grant permits a fresh automatic reservation for the same genuine
+failure without replaying an earlier exhausted reservation.
 Ordinary verified protected target drift is incorporated in a bounded
 continuation, never a development sink. All current exact-head Actions runs,
 check runs and commit statuses must qualify; the reviewed required job names
 can span workflows. A stopped blocker is retained; when a previously
 delivered exact PR still exists, it becomes a visible draft listing unmet
 gates, not an accepted or newly delivered head. An intentional cancellation is retained before
-requesting remote cancellation. Status distinguishes the retained workflow
+requesting remote cancellation. Explicit resume clears a reconciled
+cancellation; it neither dispatches work nor increases the allowance.
+Status distinguishes the retained workflow
 and execution/delivery records; recorded-ready-pr is historical until live
 qualification is refreshed. The final PR is unmerged.
 

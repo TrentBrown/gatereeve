@@ -764,3 +764,34 @@ attestation preflight on the existing isolated pilot project ("I authorize
 another pre-flight. Proceed when ready."). No new feature, PR, continuation,
 provider credential or shared infrastructure is authorized. Prior pilot
 workflows and source pins must remain intact.
+
+### Stage B third independent review and focused remediation
+
+Paired review on `26d4e5c1` returned FAIL, event
+`sha256:4f26f873bcaa3502ed365ead2f3945fead961a143cca71157e0602876c436b9c`.
+Both confirmed earlier fixes and live runtime proof. The coordinator reused
+a previously exhausted reservation ID when the human later extended the
+allowance. Bind automatic target and CI reservation identity to the finite
+current allowance (unchanged for ambiguous replay, distinct after an exact
+human grant). Real lifecycle-ledger tests exercise both positive dispatch
+paths after an extension, exact prior PR draft/handback after a withheld
+continuation, blocked unavailable/pending CI, an unrelated failure, full
+inventory re-observation and finalization only on qualifying CI. They use
+controlled external adapters, not mocked ledger transitions. Focused 32/32
+tests passed; clean-checkout/hierarchical help and small-fixes 9/9 passed.
+The previously macOS-incompatible native process-runner suite was run in
+the local Linux Docker container (image `sha256:01248b15f11c3dd5fc71a4385a2891401ecf74ea960dd61fa39e801c5ea863dc`,
+network none, read-only checkout, no credentials): 15 passed, four live
+systemd-inhibitor cases skipped because the container has no real system
+lock, zero failed. Full hosted Linux coverage is still required.
+No new Warren workload/host change; live runtime attestation at
+`d6c0f2de` exercises the unchanged runtime measurement mechanism, while
+the later changes are only host orchestration, tests and documentation.
+
+Current exact preceding Verification 13/13 PASS
+`sha256:b22a6c521905f6276c64339ca3feb71843f7832dbf7b3d3492d7104b92283841`
+(685 CLI passed / 14 skipped, macOS package 14 passed).
+The four actual protected-main dev-tooling findings remain unchanged,
+waiver event `sha256:90c693051c432d93fd108352349bb7c4f6786ec4853d94b9d4e2bdf634161271`
+on that candidate; all other independent review, verification and hosted
+CI requirements remain mandatory.

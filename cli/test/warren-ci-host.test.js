@@ -203,3 +203,26 @@ test('explicit CI continuation rejects a stale failed attempt or incomplete inve
     {commit:'b'.repeat(40),pending:false,failed:[{run:'1',attempt:'1'}]}
   ])await assert.rejects(continueWarrenAfterCi(input,{observeAttempt:async()=>old,observeSet:async()=>current}),/not current on the complete exact-head inventory/);
 });
+
+test('hosted-set discovery reads the actual reviewed plan and refuses an inventory change during observation',async()=>{
+  const {observeWarrenHostedSet,observeWarrenBlockedDelivery}=await import('../../plugin-src/shared/resources/protocol/current/warren-ci-host.js');
+  const refs={review1:{hash:'r1'},review2:{hash:'r2'},verification:{hash:'v'},runner:{hash:'runner'},input:{hash:'input'}};
+  const records={r1:{input:refs.input},r2:{input:refs.input},input:{consumed:[refs.verification]},
+    v:{gate:'verification',runner:refs.runner,input:refs.input},runner:{validation:{ciRequiredChecks:['tests']},receipts:[{repository:'app',purpose:'Unit tests',ciCheck:'tests'}]}};
+  const proof={branch:'topic',checkpointId:'checkpoint',runId:'run-fixture'};
+  const pr={number:1,head,target:'main',state:'open'};
+  const before={admission:{preparation:{repository:'example/project'}},store:{json:async ref=>records[ref.hash]},
+    handoff:{outcomes:[{id:'review',reviews:[refs.review1,refs.review2]},{id:'verification',result:refs.verification}]},
+    candidate,pr,proof,state:{candidate:{hash:'candidate'}},lifecycle:{revision:1}};
+  let reads=0,changed=false,revision=1;
+  const tracker={observeActionsRuns:async()=>{reads++;return [{run:'1',attempt:changed&&reads>1?'3':'2'}]},observeCommitChecks:async()=>({checks:[],statuses:[]})};
+  const options={workflowId:'wf-fixture',tracker,fetchRun:async()=>({...observed,conclusion:'success'})};
+  const observeDelivery=async()=>({...before,lifecycle:{revision}});
+  const result=await observeWarrenHostedSet(options,{observeDelivery});
+  assert.equal(result.blocker,null);assert.equal(result.rows.length,1);assert.equal(result.rows[0].attempt,'2');assert.equal(result.pullRequest.head,head);
+  changed=true;reads=0;
+  await assert.rejects(observeWarrenHostedSet(options,{observeDelivery}),/inventory changed during observation/);
+  changed=false;reads=0;
+  await assert.rejects(observeWarrenHostedSet(options,{observeDelivery:async()=>({...before,lifecycle:{revision:revision++}})}),/source changed during full hosted check observation/);
+  await assert.rejects(observeWarrenBlockedDelivery({workflowId:'wf-fixture',ledger:{status:()=>({admission:{preparation:{},admissionId:'admit'},lifecycle:{verification:{admissionId:'admit'},workloads:[],active:null,pending:null}})},client:{run:()=>assert.fail('No observed delivery may be queried')}}),/No retained authorized delivered PR/);
+});
