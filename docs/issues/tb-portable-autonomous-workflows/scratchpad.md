@@ -628,3 +628,51 @@ rewrites, unintegrated target, or unavailable source remain blockers.
 Initial admission still refuses pre-dispatch target drift. Review and
 final hosted CI bind the refreshed exact candidate; original feature
 identity and mandate remain unchanged.
+
+### B25 — Actual pilot qualification and preserved historical coverage
+
+The last expressly authorized Pilot B continuation reused the same immutable
+old package and protected topic/PR #5. Actual CI 47023844525/1 failed at the
+staged readiness marker on 59805784; the first automatic continuation was
+withheld (exact-candidate stale dependency scan) despite paired PASS. The
+one additional human-approved workload run_pywydbhaz0dk restored archived
+b263f056, fresh exact verification and dependency scan, and independently
+qualified a new Codex + Claude Code pair. Host delivery updated that same PR
+and actual CI 47142992989/1 passed. The finalizer initially refused uncovered
+prior behavior; the former pair had actually assessed the same exact-head
+absolute Node command. Product host-only correction authenticates both
+historical native verdicts against the host record, requires identical
+head/target/content and common consumed passing Verification, and preserves
+only that old runner environment for ordinary core qualification. No proof
+waiver or new workload. Actual GOAL_READY b86f7937, final checkpoint 37bf616a,
+137 core events, 132 correlation rows, 4 source archives. Pilot A actual
+ready-pr #2 (two accepted local slices, both reviewers, CI 47015965214/1);
+actual cancel run_pnsrs9jn62mr left protected target and topic unchanged, no PR.
+All private pilot runs ended, no merge, pilot-only project configuration
+restored. Retained actual audit export (private, no raw provider trace in
+product PR), digest sha256:4bd9f547931e65576daf8cce61c90e743c12195fb31cd961a837d688e82455af;
+local Verification independently checks canonical event chain, retained
+object SHA/length, native receipts and output digests, reviewed exact-head
+handoff, hosted CI qualification, workflow acceptance, same-PR identity and
+cancellation. No external evaluator or acceptance authority created by export.
+See verification/stage-b-preflight.md for full chronology, corrections/caveats.
+
+### B26 — Blocked draft handback and exact verification fixture
+
+If a meaningful and already authorized exact delivery is blocked, the trusted
+coordinator may mark only that exact PR as draft and insert a bounded marked
+blocker section, preserving unrelated description, verifying current source
+and lifecycle before/after, and retaining an observation receipt. No new PR,
+push, ready or merge. If there is no current exact authorized delivery,
+report failure without fabricating another PR. Clear the old marked section
+only during actual qualified final acceptance. The real private pilot withheld
+the unqualified head, and the draft path's controlled tests cover scope,
+idempotence and mismatch refusal. Local exact Stage B tests, native protocol
+resource projections, Python and plugin checks passed. One combined verification
+run exposed a fixture deadline during cancellation replay under concurrent
+source checkpoint/reconstruction; the fixture now allows 30s rather than 5s
+to reach its deliberately blocked evaluator. No runtime deadline/policy changed.
+Full laptop CLI/desktop suites showed pre-existing platform limitations in
+Linux-only process-descendant fixture and macOS watcher timing; hosted
+Linux/container and Desktop contract/runtime/package checks are planned and
+mandatory before feature acceptance.

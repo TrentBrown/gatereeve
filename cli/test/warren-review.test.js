@@ -178,7 +178,11 @@ test('retained boundary and planning intents rebuild exactly on the host; native
   waiting=new Promise(resolve=>{entered=resolve});
   const unfinished=call('gate.execute',{gates:['code'],configuration:{provider:'codex',model:'fixture',timeoutSeconds:500}},'native-in-flight');
   unfinished.catch(()=>{});
-  await Promise.race([waiting,new Promise((_,reject)=>{const timeout=setTimeout(()=>reject(Error('Host evaluator did not launch')),5000);timeout.unref()})]);
+  // This real scoped transport also checkpoints and reconstructs the
+  // full retained source before calling the deliberately blocked fixture
+  // evaluator. Under the normal concurrent acceptance suite, a loaded
+  // filesystem can take longer than five seconds before the launch.
+  await Promise.race([waiting,new Promise((_,reject)=>{const timeout=setTimeout(()=>reject(Error('Host evaluator did not launch')),30000);timeout.unref()})]);
   await assert.rejects(qualifyWarrenHandoff(hostHandoff),/No current local FEATURE handoff/);
   ledger.cancel(workflowId,'cancel',human);
   await assert.rejects(unfinished,/HTTP 409/);
