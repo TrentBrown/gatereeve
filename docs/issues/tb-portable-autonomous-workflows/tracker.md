@@ -37,3 +37,12 @@ Pilot A then resumed under the explicit human allowance extension and pilot-only
 Pilot B exercised exact first delivery to [pilot PR #5](https://github.com/TrentBrown/gatereeve-warren-pilot-20261202/pull/5), actual hosted CI red, one automatically dispatched same-workflow continuation, native paired review and exact delivery fail-closed. Its corrected head passed the pair but a stale-candidate dependency receipt prevented delivery; PR #5 remains red/unmerged. No additional allowance was used. The new local exact-candidate proof guard and reuse prevention regression passed. R13/R16 positive end-to-end proof remains blocked pending explicit additional allowance and a successful red-to-green continuation. The separate approved actual no-delivery cancellation probe passed (one cancelled workload, exact topic unchanged, no PR, retained store/correlation). Stage B rubric is not independently accepted. See [preflight evidence](verification/stage-b-preflight.md).
 
 The explicitly extended final Pilot B corrective run now reached ready-pr on the same private PR #5 (exact head b263f056; hosted CI 47142992989/1 green); the earlier withheld delivery remains in the record. The actual existing core acceptance and review publication were recorded after authenticating the prior independently reviewed same-source runner coverage across reap. This satisfies the missing real staged red-to-green pilot observation, with host-integration corrections disclosed, not a claim the original pinned version ran fully unassisted. Separate cancellation remains PASS. The full GateReeve Stage B FEATURE itself is still pending actual independent review/hosted CI.
+
+Second independent FEATURE pair returned FAIL and identified actionable
+recovery/replay, current-CI and coverage gaps. Local fixes at `d6c0f2de`,
+expanded affected tests, and explicitly authorized actual live runtime
+attestation `run_0bbdpbp0tf8h` are retained in the Stage B verification
+record. No additional delivery. Final independent acceptance remains
+pending; all Stage B rubric rows remain NOT YET. Separate existing
+protected-main dependency findings and the narrowly scoped human waiver
+are recorded in [dependency remediation](verification/stage-b-dependency-remediation.md).

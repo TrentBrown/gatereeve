@@ -755,3 +755,52 @@ creates another PR or marks acceptance. Without authorized current
 delivery no PR effect is attempted. The actual historical pilot withheld
 head illustrates the latter, and controlled tests cover draft path,
 idempotence, mismatch refusal and clearing stale blocker section.
+
+## Explicitly approved additional non-delivering runtime attestation — 2026-12-03
+
+The second independent FEATURE review correctly distinguished an original
+pilot's saved mount/command observation from a live measurement of the current
+runtime's actual packed files. Trent explicitly authorized a minimal additional
+preflight. The host packaged source commit
+`d6c0f2de94a70e2eaa8d24f3d9f1ad5b3940dc01` and independently checked every
+member of the immutable archive against the installed package before dispatch.
+The isolated read-only probe invoked the actual
+`observeMountedWarrenRuntime` from that package inside Warren, checked the
+exact workspace source/branch and clean Git status before and after, and
+returned an actual Bash tool result, not an agent's summary.
+
+| Observation | Actual receipt |
+|---|---|
+| Warren run / project | `run_0bbdpbp0tf8h` / `prj_fmssckryfvjv` |
+| Workspace source | `68a79295ca1e874e93880e79db8ee82c0422d0fa` |
+| Package version | `0.1.0` |
+| Archive SHA-256 | `2cc375a81c412fcf26919de7cfff76ea05e0a9af8f4c5c248698d15c70d1bca3` |
+| Actual packed files measured | 288 |
+| Inventory digest, host and inside workload | `sha256:06bf13766a2f4ce644fb67f613789ad2bfce6582303143d818eea3ce4d9582d6` |
+| Actual tool result | Warren event sequence 4, stdout, no tool error |
+| Lifecycle | succeeded, reaped; 9.206s active |
+| Governed delivery | authorization null, withheld/no_authorization; no remote topic or PR |
+| Protected main | exact original SHA unchanged |
+| Pilot-only mount configuration | restored byte-for-byte, SHA-256 `21004cb895b46cf7ede0251b451decd7e7ef4f2d6ccfd044853cd78a36ba6203` |
+
+Private retained evidence (not included in product source; checker consumes
+actual immutable bytes): `observed-runtime-attestation.json` SHA-256
+`2800e7f6a5f33b0673a20c6a632d6450bc77ef0f2c91c48d861b7f575d38bc8b`;
+`observed-runtime-attestation-events.ndjson` SHA-256
+`3708bae7518bcf366b56a38da8ca0dc78dc9064fe9fbdd33f4a3c47b622998a8`.
+This complements the earlier actual two-provider receipts and controlled
+runtime-pin transport tests. It does not retrofit the new attestation into
+older workload records or claim a third implementation pilot.
+
+The remediated operator also actually re-observed Pilot B's existing exact
+open PR #5, Warren terminal delivery and complete hosted CI inventory
+`47142992989/1` (success, no blocker). Discovery and durable status agreed
+on `b263f056c4138f0294e765acad7b29dd811e9a73`, recorded-ready-pr; explicit
+target refresh without actual drift was refused. The ledger used was an
+offline private copy and all forge/Warren reads were read-only. No live
+continuation or original ledger mutation. Retained private
+`observed-retained-operator.json` SHA-256
+`70bc30df09081372294a39cd8f300832b863b957bd856fd5ee11eb7be42b05b2`.
+
+No further pilot dispatch, credential changes or delivery was authorized or
+performed.
