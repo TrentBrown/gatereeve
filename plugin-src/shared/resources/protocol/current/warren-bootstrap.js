@@ -50,7 +50,7 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
   const head=(await git(cwd,['rev-parse','HEAD'])).trim();
   const branch=(await git(cwd,['symbolic-ref','--short','HEAD'])).trim();
   requireThat(head===scope.baseCommit&&branch===scope.branch,'Actual workspace does not match the exact observed Warren branch/base');
-  if(scope.kind==='initial'){
+  if(scope.kind==='initial'||head===p.source.head){
     requireThat(head===p.source.head,'Initial workload must start from the approved preparation commit');
     for(const artifact of Object.values(p.artifacts)){
       const [bytes,tree]=await Promise.all([readSafe(cwd,artifact.path),git(cwd,['ls-tree',head,'--',artifact.path])]);
@@ -101,7 +101,11 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
       await runtime.warrenCheckpoint.flush(core);
       return {workflowId:admission.workflowId,runId:state.runId,phase:state.phase,autonomy:'goal',replayed:true};
     }
-    requireThat(scope.kind==='initial'&&state.dials.autonomy.value==='supervised','Continuation must retain the original Goal authority');
+    // A first workload may be interrupted before publishing the Goal dial.
+    // Only the exact original prepared source and the unchanged, independently
+    // validated human preparation can activate that same admission on recovery.
+    requireThat(head===p.source.head&&state.dials.autonomy.value==='supervised',
+      'Continuation must retain the original Goal authority or recover the original approved preparation');
     const proof=await approvedPreparation(core);
     requireThat(identity(proof.store)===identity(p.authority.store)&&identity(proof.approvals)===identity(p.authority.approvals),
       'Restored preparation approval provenance differs from admission');

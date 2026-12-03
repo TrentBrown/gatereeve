@@ -44,10 +44,10 @@ test('admission native challenge binds actual read of an unpredictable isolated 
   await assert.rejects(qualifyWarrenNativePair({codex:adapters().codex},pin),/Both independent/);
 });
 
-test('host qualifies live approved preparation, target, project, package, native pair before any durable admission',async t=>{
+for(const preGoal of [false,true])test('host qualifies approved preparation and recovers '+(preGoal?'before':'after')+' first Goal bootstrap',async t=>{
   const root=await realpath(await mkdtemp(join(tmpdir(),'warren-admit-')));
   t.after(()=>rm(root,{recursive:true,force:true}));
-  const repo=join(root,'repo'),featureId='tb-prepared',home=join(repo,'docs/issues',featureId);
+  const repo=join(root,'repo'),featureId=preGoal?'tb-prepared-before-goal':'tb-prepared',home=join(repo,'docs/issues',featureId);
   await mkdir(home,{recursive:true});await git(repo,['init','-b',featureId]);
   await git(repo,['config','user.name','Fixture']);await git(repo,['config','user.email','fixture@example.test']);
   await git(repo,['config','commit.gpgsign','false']);await git(repo,['remote','add','origin','https://github.com/example/project']);
@@ -118,7 +118,8 @@ test('host qualifies live approved preparation, target, project, package, native
     observeProtection:async()=>({name:'main',protected:protectedBranch})});
   const reviewRoot=join(root,'reviews');await mkdir(reviewRoot,{mode:0o700});
   const review=await openWarrenReviewTransport({ledger,root:reviewRoot,workflowId,writer,repository:{alias:'app',path:repo,remote:'origin'},adapters:adapters(),workloadRoot:repo});
-  t.after(async()=>{await review.close();await cp.close()});
+  let initialClosed=false;
+  t.after(async()=>{if(!initialClosed){await review.close();await cp.close()}});
   const leasePath=join(root,'checkpoint.json'),reviewLeasePath=join(root,'review.json'),localRoot=join(root,'workload-store');
   await writeFile(leasePath,JSON.stringify({lease:cp.lease,options:{runId:preparation.authority.runId,...preparation.authority.store}}),{mode:0o600});
   await writeFile(reviewLeasePath,JSON.stringify(review.lease),{mode:0o600});
@@ -133,33 +134,66 @@ test('host qualifies live approved preparation, target, project, package, native
   protectedBranch=false;
   await assert.rejects(bootstrapWarrenWorkload(bootstrap),/not observed as protected/);
   protectedBranch=true;
-  const result=await bootstrapWarrenWorkload(bootstrap);
-  assert.deepEqual(JSON.parse(await readFile(join(repo,'.agentic-workflow.json'),'utf8')),accepted.state.verification.workspace);
-  assert.equal(result.autonomy,'goal');assert.equal(result.replayed,false);
-  assert.equal(ledger.status(workflowId).lifecycle.workloads.at(-1).runtimePin.inventoryDigest,accepted.state.verification.package.inventoryDigest);
-  assert.equal((await bootstrapWarrenWorkload(bootstrap)).replayed,true);
-  const retained=new CurrentStore(ledger.status(workflowId).lifecycle.checkpoint.directory,ledger.status(workflowId).lifecycle.checkpoint.directory);
-  const state=project(await retained.events(preparation.authority.runId));
-  assert.equal(state.dials.autonomy.value,'goal');
-  assert.equal(state.codeHealth.optOut.authority.kind,'human-confirmed');
-  assert.equal(state.optionalGates.includes('code-health'),false);
-  assert.deepEqual(state.dials.autonomy.mandate,input.mandate);
-  assert.equal((await core.state()).state.dials.autonomy.value,'supervised','Original prepared store has not been mutated');
+  if(!preGoal){
+    const result=await bootstrapWarrenWorkload(bootstrap);
+    assert.deepEqual(JSON.parse(await readFile(join(repo,'.agentic-workflow.json'),'utf8')),accepted.state.verification.workspace);
+    assert.equal(result.autonomy,'goal');assert.equal(result.replayed,false);
+    assert.equal(ledger.status(workflowId).lifecycle.workloads.at(-1).runtimePin.inventoryDigest,accepted.state.verification.package.inventoryDigest);
+    assert.equal((await bootstrapWarrenWorkload(bootstrap)).replayed,true);
+    const retained=new CurrentStore(ledger.status(workflowId).lifecycle.checkpoint.directory,ledger.status(workflowId).lifecycle.checkpoint.directory);
+    const state=project(await retained.events(preparation.authority.runId));
+    assert.equal(state.dials.autonomy.value,'goal');
+    assert.equal(state.codeHealth.optOut.authority.kind,'human-confirmed');
+    assert.equal(state.optionalGates.includes('code-health'),false);
+    assert.deepEqual(state.dials.autonomy.mandate,input.mandate);
+    assert.equal((await core.state()).state.dials.autonomy.value,'supervised','Original prepared store has not been mutated');
+  }else{
+    const retained=new CurrentStore(ledger.status(workflowId).lifecycle.checkpoint.directory,ledger.status(workflowId).lifecycle.checkpoint.directory);
+    assert.equal(project(await retained.events(preparation.authority.runId)).dials.autonomy.value,'supervised');
+  }
   // Simulated Warren terminal observation, real durable original Goal/store
   // and public non-delivery recovery operator. Never a second issue/admission.
   const ended={id:writer.runId,projectId,deliveryMode:'governed',branch:featureId,state:'failed',reapedAt:'2026-12-03T00:00:00Z',
     failureReason:'fixture interrupted',deliveryAuthorization:null,deliveryResult:{outcome:'withheld',reason:'run_failed',commit:null,branch:featureId,at:'2026-12-03T00:00:00Z'}};
   ledger.observeDelivery(workflowId,'terminal-delivery',writer.runId,ended);ledger.ended(workflowId,'terminal-run',writer.runId,'failed');
-  const {continueWarrenAfterEnd}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
-  let posted=0;
+  const {continueWarrenAfterEnd,coordinateWarrenOperator,warrenRecordedStatus}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
+  let posted=0,observedRecovery=null;
   const recoveryHost={...host,config:{instanceId:input.warren.instanceId,projectId,package:input.package},bootstrapConfig:{packageRoot,nodePath:process.execPath,leaseDirectory:root},
     tracker:{...tracker,observeProtection:async()=>({name:'main',protected:true,sha:base})},
-    client:{...client,run:async()=>({run:ended}),runs:async()=>[ended],dispatch:async request=>{
-      posted++;return {run:{id:'run_recovered',projectId:request.project,prompt:request.prompt,ref:request.ref,baseCommit:request.baseCommit,branch:request.targetBranch,deliveryMode:'governed',state:'running'}};
+    client:{...client,run:async id=>({run:id==='run_recovered'?observedRecovery:ended}),runs:async()=>observedRecovery?[ended,observedRecovery]:[ended],dispatch:async request=>{
+      posted++;observedRecovery={id:'run_recovered',projectId:request.project,prompt:request.prompt,ref:request.ref,baseCommit:request.baseCommit,branch:request.targetBranch,deliveryMode:'governed',state:'running'};
+      throw new Error('ambiguous fixture response');
     }}};
-  const recovered=await continueWarrenAfterEnd({host:recoveryHost,workflowId,requestId:'recover',remedy:'Resume from the retained Goal store after the observed fixture interruption'});
+  const handback=await coordinateWarrenOperator({host:recoveryHost,workflowId,timeoutSeconds:1});
+  assert.equal(handback.ready,false);assert.equal(handback.handback.runId,writer.runId);
+  const record=await warrenRecordedStatus(ledger,workflowId);
+  assert.equal(record.workflow.status,'parked');assert.deepEqual(record.workflow.handback,handback.handback);
+  const request={host:recoveryHost,workflowId,requestId:'recover',remedy:'Resume from the retained store after the observed fixture interruption'};
+  await assert.rejects(continueWarrenAfterEnd(request),/ambiguous fixture response/);
+  await assert.rejects(continueWarrenAfterEnd({...request,remedy:'Different remedy'}),/exact original request identity and remedy/);
+  const recovered=await continueWarrenAfterEnd(request);
+  assert.equal(recovered.state.handback,null);
   assert.equal(recovered.state.active,'run_recovered');assert.equal(recovered.state.continuations,1);assert.equal(posted,1);
   assert.equal(ledger.status(workflowId).admission.admissionId,workflowAdmission(input).admissionId);
   await assert.rejects(continueWarrenAfterEnd({host:recoveryHost,workflowId,requestId:'duplicate',remedy:'No second active'}),/stopped/);
+  // The continuation uses a fresh sandbox/store, including when the first
+  // agent died before the Goal dial was ever established.
+  await review.close();await cp.close();initialClosed=true;
+  const nextWriter={runId:'run_recovered',requestId:'recover'};
+  const cp2=await openCheckpointTransport({ledger,root:checkpointRoot,workflowId,writer:nextWriter,
+    bootstrapScope:{kind:'continuation',baseCommit:head,branch:featureId,configuration:accepted.state.verification.workspace,
+      runtime:{...accepted.state.verification.package,packageRoot,nodePath:process.execPath}},observeProtection:async()=>({name:'main',protected:true})});
+  const review2=await openWarrenReviewTransport({ledger,root:reviewRoot,workflowId,writer:nextWriter,
+    repository:{alias:'app',path:repo,remote:'origin'},adapters:adapters(),workloadRoot:repo});
+  t.after(async()=>{await review2.close();await cp2.close()});
+  await writeFile(leasePath,JSON.stringify({lease:cp2.lease,options:{runId:preparation.authority.runId,...preparation.authority.store}}));
+  await writeFile(reviewLeasePath,JSON.stringify(review2.lease));
+  const restored=await bootstrapWarrenWorkload({...bootstrap,root:join(root,'recovered-store')});
+  assert.equal(restored.autonomy,'goal');assert.equal(restored.replayed,!preGoal);
+  const finalStore=new CurrentStore(ledger.status(workflowId).lifecycle.checkpoint.directory,ledger.status(workflowId).lifecycle.checkpoint.directory);
+  const finalState=project(await finalStore.events(preparation.authority.runId));
+  assert.deepEqual(finalState.dials.autonomy.mandate,input.mandate);
+  assert.equal((await core.state()).state.dials.autonomy.value,'supervised');
+
 
 });

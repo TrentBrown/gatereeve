@@ -216,18 +216,26 @@ async function retainedProgress(host,workflowId){
   const candidate=state.candidate?await store.json(state.candidate):null;
   return identity({candidate:candidate?contentIdentity(candidate):null,phase:state.phase,localSlices:state.localSlices.map(row=>row.repositories.map(repo=>({alias:repo.alias,head:repo.head})))});
 }
+function endedRemedy(work,delivery,remedy){
+  return 'Observed terminal workload '+work.runId+' ('+work.execution+', delivery '+delivery.outcome+'). Bounded remedy: '+remedy+
+    '. Restore the same authoritative workflow/source; independently reverify/review, no direct Git writes or merge.';
+}
+function ciRemedy(observed,remedy){
+  return 'Observed exact hosted CI attempt '+observed.run+'/'+observed.attempt+' failed: '+observed.observed.jobs.filter(job=>job.conclusion==='failure').map(job=>job.name).join(', ')+
+    '. Substantive bounded remedy: '+remedy+'. Reverify, independently review and update the same PR; never merge.';
+}
 export async function continueWarrenAfterEnd({host,workflowId,requestId,remedy}){
   const {admission,lifecycle}=bindOperator(host,workflowId);
   requireThat(typeof remedy==='string'&&remedy.trim().length>0&&remedy.length<=4000
     &&!lifecycle.active&&!lifecycle.cancelled,'A stopped, reconciled workflow and concrete in-mandate remedy are required');
-  if(lifecycle.pending){
-    requireThat(lifecycle.pending.requestId===requestId&&lifecycle.pending.continuation,
-      'Pending dispatch must be reconciled using its exact original request identity');
-    return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation:lifecycle.pending.continuation});
-  }
   const work=lifecycle.workloads.at(-1),delivery=work?.delivery?.result??work?.withheldDelivery;
   requireThat(work&&terminal.has(work.execution)&&['withheld','failed'].includes(delivery?.outcome),
     'Use hosted CI continuation or target refresh for an already delivered workload');
+  if(lifecycle.pending){
+    requireThat(lifecycle.pending.requestId===requestId&&lifecycle.pending.continuation?.remedy===endedRemedy(work,delivery,remedy),
+      'Pending dispatch must be reconciled using its exact original request identity and remedy');
+    return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation:lifecycle.pending.continuation});
+  }
   const {run}=await host.client.run(work.runId);
   requireThat(run.id===work.runId&&run.projectId===admission.warren.projectId&&run.deliveryMode==='governed'
     &&run.state===work.execution&&run.reapedAt&&same(run.deliveryResult,delivery),
@@ -235,8 +243,7 @@ export async function continueWarrenAfterEnd({host,workflowId,requestId,remedy})
   const failureClass=identity({execution:work.execution,reason:run.failureReason??delivery.reason??delivery.outcome});
   const continuation={failure:identity({runId:work.runId,execution:work.execution,delivery,reason:run.failureReason??null}),
     failureClass,checkpointId:lifecycle.checkpoint.checkpointId,progress:await retainedProgress(host,workflowId),
-    remedy:'Observed terminal workload '+work.runId+' ('+work.execution+', delivery '+delivery.outcome+'). Bounded remedy: '+remedy+
-      '. Restore the same authoritative workflow/source; independently reverify/review, no direct Git writes or merge.',remediable:true};
+    remedy:endedRemedy(work,delivery,remedy),remediable:true};
   return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation});
 }
 export async function extendWarrenOperator({host,workflowId,operationId,grantPath}){
@@ -246,8 +253,9 @@ export async function extendWarrenOperator({host,workflowId,operationId,grantPat
 export async function continueWarrenAfterTargetDrift({host,workflowId,requestId,tracker=githubIssueTracker()}){
   const {lifecycle}=bindOperator(host,workflowId);
   if(lifecycle.pending){
-    requireThat(lifecycle.pending.requestId===requestId&&lifecycle.pending.continuation,
-      'Pending dispatch must be reconciled using its exact original request identity');
+    requireThat(lifecycle.pending.requestId===requestId&&lifecycle.pending.continuation
+      &&lifecycle.targetDrifts?.some(row=>identity(row)===lifecycle.pending.continuation.failure),
+      'Pending dispatch must be reconciled using its exact original target-drift request identity');
     return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation:lifecycle.pending.continuation,tracker});
   }
   const prior=await observeWarrenBlockedDelivery({...host,workflowId,tracker}),{proof,admission,currentTarget}=prior;
@@ -264,20 +272,30 @@ export async function continueWarrenAfterTargetDrift({host,workflowId,requestId,
       '. Restore the exact prior delivered topic and incorporate only the newly pinned release target, preserve original feature base and mandate, revalidate and independently review a new FEATURE head before exact delivery to the same PR. Never merge a development sink or directly push.'};
   return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation,tracker});
 }
-export async function continueWarrenAfterCi({host,workflowId,requestId,run,attempt,remedy}){
-  bindOperator(host,workflowId);
+export async function continueWarrenAfterCi({host,workflowId,requestId,run,attempt,remedy},
+  {observeAttempt=observeWarrenHostedCi,observeSet=observeWarrenHostedSet}={}){
+  const {lifecycle}=bindOperator(host,workflowId);
   requireThat(typeof remedy==='string'&&remedy.trim().length>0&&remedy.length<=4000,'A concrete in-mandate changed remedy is required');
-  const observation=await observeWarrenHostedCi({...host,workflowId,run,attempt});
+  if(lifecycle.pending){
+    const retained=lifecycle.hostedCi?.find(row=>row.run===String(run)&&row.attempt===String(attempt)
+      &&identity(row)===lifecycle.pending.continuation?.failure);
+    requireThat(lifecycle.pending.requestId===requestId&&retained&&lifecycle.pending.continuation.remedy===ciRemedy(retained,remedy),
+      'Pending dispatch must be reconciled using its exact original CI attempt and remedy');
+    return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation:lifecycle.pending.continuation});
+  }
+  const observation=await observeAttempt({...host,workflowId,run,attempt});
   requireThat(observation.observed.status==='completed'&&observation.observed.conclusion==='failure'
     &&observation.observed.jobs.some(job=>job.status==='completed'&&job.conclusion==='failure')
     &&observation.outcome==='not-qualified'&&observation.blocker,
     'Only a genuine completed failed exact-head hosted CI attempt may trigger continuation');
+  const current=await observeSet({...host,workflowId});
+  requireThat(current.commit===observation.commit&&!current.pending&&current.failed.some(row=>row.run===String(run)&&row.attempt===String(attempt)),
+    'Requested CI failure is not current on the complete exact-head inventory; reobserve before continuing');
   const {state}=host.ledger.recordHostedCi(workflowId,'ci-observe-'+identity({head:observation.commit,run,attempt}).slice(7),observation);
   const retained=state.hostedCi.findLast(row=>row.commit===observation.commit&&row.run===String(run)&&row.attempt===String(attempt));
   const failureClass=identity(retained.observed.jobs.filter(job=>job.conclusion==='failure').map(job=>({name:job.name,steps:job.steps.filter(step=>step.conclusion==='failure').map(step=>step.name).sort()})).sort((a,b)=>a.name.localeCompare(b.name)));
   const continuation={failure:identity(retained),failureClass,checkpointId:state.checkpoint.checkpointId,progress:await retainedProgress(host,workflowId),
-    remedy:'Observed exact hosted CI attempt '+retained.run+'/'+retained.attempt+' failed: '+retained.observed.jobs.filter(job=>job.conclusion==='failure').map(job=>job.name).join(', ')+
-      '. Substantive bounded remedy: '+remedy+'. Reverify, independently review and update the same PR; never merge.',remediable:true};
+    remedy:ciRemedy(retained,remedy),remediable:true};
   return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation});
 }
 export async function finalizeWarrenOperator(options){

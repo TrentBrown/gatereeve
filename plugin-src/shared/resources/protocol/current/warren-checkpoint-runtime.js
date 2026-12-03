@@ -108,6 +108,10 @@ export async function withWarrenCheckpointRuntime({leasePath,reviewLeasePath,roo
       'Governed operation does not belong to the active Warren checkpoint lease');
       const checkpoint=await exportWorkflowCheckpoint(directory,{runId:options.runId});
       assertPrefix(retained.histories,checkpoint.manifest.histories);
+      // A freshly restored continuation can have exactly the retained
+      // checkpoint. Do not present that prior writer's immutable generation
+      // as a new publication; the manifest binds every transferred byte.
+      if(checkpoint.checkpointId===retained.prior)return;
       const result=await client.publish('cp-'+randomUUID(),retained.prior,checkpoint);
       retained={prior:result.prior,histories:checkpoint.manifest.histories};
     };

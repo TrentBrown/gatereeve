@@ -185,3 +185,21 @@ test('full exact-head CI union qualifies multiple workflows only when all jobs a
   assert.match((await assessWarrenCiSet({...params,checks:{checks:[],statuses:[{context:'external',state:'failure'}]}})).blocker,/failed/);
   assert.match((await assessWarrenCiSet({...params,runs:[first]})).blocker,/Required CI scope/);
 });
+
+test('explicit CI continuation rejects a stale failed attempt or incomplete inventory before any reservation',async()=>{
+  const {continueWarrenAfterCi}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
+  const workflowId='wf-fixture',warren={instanceId:'fixture',projectId:'fixture'},pkg={version:'fixture'};
+  const host={config:{...warren,package:pkg},ledger:{
+    status:()=>({admission:{warren,package:pkg},lifecycle:{}}),
+    recordHostedCi:()=>assert.fail('stale observation must not be retained or dispatched')
+  }};
+  const old={commit:head,outcome:'not-qualified',blocker:'failed',observed:{
+    status:'completed',conclusion:'failure',jobs:[{name:'tests',status:'completed',conclusion:'failure'}]}};
+  const input={host,workflowId,requestId:'continue',run:1,attempt:1,remedy:'Fix fixture'};
+  for(const current of [
+    {commit:head,pending:false,failed:[]},
+    {commit:head,pending:false,failed:[{run:'1',attempt:'2'}]},
+    {commit:head,pending:true,failed:[{run:'1',attempt:'1'}]},
+    {commit:'b'.repeat(40),pending:false,failed:[{run:'1',attempt:'1'}]}
+  ])await assert.rejects(continueWarrenAfterCi(input,{observeAttempt:async()=>old,observeSet:async()=>current}),/not current on the complete exact-head inventory/);
+});

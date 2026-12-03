@@ -738,3 +738,29 @@ file); never opens a stale inode. Symlinks, nonfiles and multiple links still
 refuse; repeated disappearance reports a retryable concurrent update and
 writes nothing. This directly addresses the R10 concurrent durability test,
 not a waiver or unrelated dependency policy change.
+
+### Stage B second independent review — remediation and remaining qualification
+
+Both independent reviewers rejected `15958cd4` (paired event
+`sha256:2e30703b4c3cf9eeb5b2ab9a84dde195524b1fccbce9a19a0d050201deced154`).
+Supported gaps: missing replacement/changed-module test suites, no live
+runtime per-file attestation, stale explicit CI attempt, conflicting pending
+remedy, and a pre-Goal startup interruption that cannot bootstrap. The
+continuation now requalifies only the exact original approved preparation
+when the Goal dial has not yet been written; unchanged retained checkpoint
+manifests require no publication across writers. Explicit pending replay
+must bind the original remedy and failure kind, and explicit CI continuation
+checks the complete current inventory before reservation. New fixtures cover
+pre/post-Goal recovery, ambiguous response/conflicting retry, durable
+handback/status, and stale/pending/wrong-head CI. Fifteen focused tests PASS.
+
+The original dependency scan FAIL on unchanged protected-main development
+tooling is preserved. Trent approved a findings-scoped waiver for the four
+named findings only; decision event
+`sha256:8ce5fd257eb71a241046e046a3a8c553e954e5dcf7414145839875a4fb082820`.
+Separate remediation remains necessary; no policy or manifest changed.
+Trent also explicitly authorized one minimal non-delivering runtime
+attestation preflight on the existing isolated pilot project ("I authorize
+another pre-flight. Proceed when ready."). No new feature, PR, continuation,
+provider credential or shared infrastructure is authorized. Prior pilot
+workflows and source pins must remain intact.
