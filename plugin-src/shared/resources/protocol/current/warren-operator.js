@@ -52,7 +52,8 @@ export async function openWarrenOperator(configPath,{cancellationOnly=false}={})
     &&Object.values(c.installation).every(absolute)&&exact(c.package,['version','digest']),
     'Invalid dedicated Warren operator configuration');
   const storage=['ledgerRoot','checkpointRoot','sourceRoot','reviewRoot','leaseDirectory','scratchRoot'];
-  for(const key of storage)await privateDir(c[key]);
+  for(const key of storage.filter(key=>key!=='scratchRoot'))await privateDir(c[key]);
+  requireThat(absolute(c.scratchRoot)&&await realpath(dirname(c.scratchRoot))===dirname(c.scratchRoot),'Scratch root must have a canonical host parent');
   requireThat(new Set(storage.map(key=>c[key])).size===storage.length
     &&storage.filter(key=>key!=='leaseDirectory').every(key=>!c[key].startsWith(c.leaseDirectory+'/')&&!c.leaseDirectory.startsWith(c[key]+'/')),
   'Lease mount must be disjoint from retained stores and scratch');
@@ -67,7 +68,7 @@ export async function openWarrenOperator(configPath,{cancellationOnly=false}={})
   requireThat(typeof credential.token==='string'&&credential.token.length>0,'Warren operator credential unavailable');
   const client=warrenHostClient({baseUrl:c.baseUrl,token:credential.token});
   if(!cancellationOnly){await observeWarrenPackage({...c.installation,pin:c.package});
-    process.env.GATEREEVE_SCRATCH_ROOT=c.scratchRoot;await registerScratchRoot(c.scratchRoot);}
+    process.env.GATEREEVE_SCRATCH_ROOT=c.scratchRoot;await registerScratchRoot(c.scratchRoot);await privateDir(c.scratchRoot);}
   const adapters=cancellationOnly?null:{'claude-code':createClaudeCodeAgentAdapter({executable:claude.executable,model:claude.model}),
     codex:createCodexAgentAdapter({executable:codex.executable,model:codex.model,environment:{...process.env,CODEX_HOME:codex.home}})};
   const ledger=new WarrenLifecycle(c.ledgerRoot);

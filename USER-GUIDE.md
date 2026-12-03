@@ -430,7 +430,7 @@ projectId, baseUrl, tokenFile, dataRoot, ledgerRoot, checkpointRoot,
 sourceRoot, reviewRoot, leaseDirectory, scratchRoot, installation
 (archive, packageRoot, nodePath), package (version, digest), and reviewers
 (claude-code executable/model, codex executable/model/home). Retained
-directories and configuration must be private and canonical. The package
+directories and configuration must be private and canonical; leave a new scratchRoot absent so its managed ownership record can be initialized. The package
 archive and installed bytes are checked, not just the version. The token
 file is the private Warren operator-client JSON, never an argument or prompt.
 
