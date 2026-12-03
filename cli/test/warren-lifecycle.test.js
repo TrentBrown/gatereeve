@@ -494,3 +494,45 @@ test('concurrent same-request continuation callers submit at most one POST',asyn
   assert.equal(f.calls.length,1);assert.equal(f.ledger.status(f.id).lifecycle.continuations,1);
   assert(results.some(r=>r.status==='fulfilled'));
 });
+
+test('known-unsent exact request recovers after pre-POST interruption without a second intent',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');
+  f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});
+  const send=f.host.client.dispatch;
+  f.host.client.dispatch=async()=>{throw Error('Capability unavailable before claim')};
+  const result=await f.run();
+  assert.equal(result.phase,'dispatch-pending');
+  const pending=f.ledger.status(f.id).lifecycle.pending;
+  assert.equal(pending.submission,'reserved');assert.equal(f.calls.length,0);
+  f.host.client.dispatch=send;
+  const resumed=await f.run();
+  assert.equal(f.calls.length,1);assert.equal(f.ledger.status(f.id).lifecycle.continuations,1);
+  assert.equal(f.ledger.status(f.id).lifecycle.workloads.at(-1).requestId,pending.requestId);
+  assert.equal(resumed.ready,false);
+});
+
+test('explicit cancel and resume of a known-unsent automatic request permits a fresh epoch',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');
+  f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});
+  const send=f.host.client.dispatch;
+  f.host.client.dispatch=async()=>{throw Error('Capability unavailable before claim')};
+  await f.run();const pending=f.ledger.status(f.id).lifecycle.pending;
+  f.ledger.cancel(f.id,'cancel-known-unsent',human);f.ledger.resume(f.id,'resume-known-unsent',human);
+  f.host.client.dispatch=send;await f.run();
+  assert.equal(f.calls.length,1);assert.notEqual(f.ledger.status(f.id).lifecycle.workloads.at(-1).requestId,pending.requestId);
+  assert.equal(f.ledger.status(f.id).lifecycle.continuations,1);
+});
+
+test('recurring exact handback restores current blockers and draft receipt instead of replaying old status',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');
+  const red=await f.io.discover({host:f.host,workflowId:f.id});
+  const make=(id,name)=>({...red,blocker:name,checks:{checks:[...red.checks.checks,{id,name,conclusion:'failure'}],statuses:[]}});
+  const a=make(91,'Unknown A'),b=make(92,'Unknown B');
+  await f.run({discover:async()=>a});await f.run({discover:async()=>b});
+  const again=await f.run({discover:async()=>a});
+  const latest=f.ledger.status(f.id).lifecycle;
+  assert.deepEqual(latest.handback,again.handback);
+  assert.deepEqual(latest.blockedDraft,again.blockedDraft);
+  assert.deepEqual(latest.handback.blockers,['Unknown A']);
+  assert.equal(f.calls.length,0);
+});

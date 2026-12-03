@@ -89,18 +89,21 @@ export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client
     requireThat(lifecycle.pending.requestId===requestId&&identity(lifecycle.pending.continuation)===identity(continuation),
       'An ambiguous dispatch already exists; reconcile its exact request');
     const request=buildWorkloadRequest({admission,lifecycle,bootstrap,baseCommit,branchName:p.source.branch});
-    return reconcileReservedRun(client,ledger,workflowId,request,'observe-'+identity(requestId).slice(7));
+    if(lifecycle.pending.submission!=='reserved')
+      return reconcileReservedRun(client,ledger,workflowId,request,'observe-'+identity(requestId).slice(7));
+    // A durable explicitly unsent intent is recoverable by its exact
+    // original request. The atomic submit claim below still permits one POST.
   }
   // First observe that no other live run exists for this dedicated project;
   // its lease mount is exclusive. This is not a general multi-tenant mount.
   requireThat((await client.runs(admission.warren.projectId)).every(row=>terminal.has(row.state)),
     'Dedicated project already has an active or ambiguous workload');
-  const reserved=ledger.reserve(workflowId,requestId,continuation);
+  const reserved=lifecycle.pending?{state:ledger.status(workflowId).lifecycle,replayed:true}:ledger.reserve(workflowId,requestId,continuation);
   if(!reserved.state.pending)return reserved;
   lifecycle=reserved.state;
   requireThat(lifecycle.pending.requestId===requestId&&identity(lifecycle.pending.continuation)===identity(continuation),'Reservation replay differs from the exact pending request');
   const request=buildWorkloadRequest({admission,lifecycle,bootstrap,baseCommit,branchName:p.source.branch});
-  if(reserved.replayed)return reconcileReservedRun(client,ledger,workflowId,request,'observe-'+identity(requestId).slice(7));
+  if(lifecycle.pending.submission!=='reserved')return reconcileReservedRun(client,ledger,workflowId,request,'observe-'+identity(requestId).slice(7));
   let result;
   const beforePost=()=>{
     const claim=ledger.beginDispatch(workflowId,'submit-'+identity(requestId).slice(7),requestId);

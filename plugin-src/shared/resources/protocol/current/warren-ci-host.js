@@ -244,7 +244,15 @@ export async function publishWarrenBlockedDraft(options,{observe=observeWarrenBl
   requireThat(Array.isArray(blockers)&&blockers.length>0&&blockers.length<=20&&blockers.every(x=>typeof x==='string'&&x.trim()),
     'Blocked PR requires concrete unmet gates');
   const {before,p,pr,proof,lifecycle,endpoint,root,read,assertCurrent}=await exactWarrenPrEditor(options,observe,run);
-  requireThat(!before.state.goalReady,'An already ready workflow cannot be downgraded by a blocker');
+  // GOAL_READY is a historical record, not a fresh live CI decision.
+  // Require an exact current durable handback before changing an already
+  // qualified PR's draft state; never let an arbitrary blocker downgrade it.
+  if(before.state.goalReady){
+    const current=lifecycle.handback;
+    requireThat(current?.checkpointId===lifecycle.checkpoint.checkpointId
+      &&current.runId===lifecycle.workloads?.at(-1)?.runId&&same(current.blockers,blockers),
+      'An already ready workflow requires a current exact durable handback before marking the PR blocked');
+  }
   const row=await read(),section=['## GateReeve — blocked; not accepted',
     'Exact delivered head: `'+proof.commit+'`',
     'Unmet gates / blockers:',...blockers.map(item=>'- '+blockText(item)),'No merge or readiness is authorized.'].join('\n');

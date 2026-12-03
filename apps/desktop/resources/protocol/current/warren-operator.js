@@ -363,11 +363,14 @@ async function blockedHandback(host,workflowId,result,blockers,publish=publishWa
   const {lifecycle}=bindOperator(host,workflowId);
   if(lifecycle.cancelled||lifecycle.active||lifecycle.pending||!lifecycle.checkpoint||!lifecycle.workloads.length)return result;
   const handback={runId:lifecycle.workloads.at(-1)?.runId,checkpointId:lifecycle.checkpoint.checkpointId,blockers};
-  host.ledger.recordHandback(workflowId,'handback-'+identity(handback).slice(7),handback);
+  if(!same(lifecycle.handback??null,handback))
+    host.ledger.recordHandback(workflowId,'handback-'+identity({handback,revision:lifecycle.revision}).slice(7),handback);
   if(!lifecycle.workloads.some(w=>w.delivery?.result?.outcome==='delivered'))return {...result,handback};
   try{
     const receipt=await publish({...host,workflowId,blockers});
-    host.ledger.recordBlockedDraft(workflowId,'blocked-draft-'+identity(receipt).slice(7),receipt);
+    const current=host.ledger.status(workflowId).lifecycle;
+    if(!same(current.blockedDraft??null,receipt))
+      host.ledger.recordBlockedDraft(workflowId,'blocked-draft-'+identity({receipt,revision:current.revision}).slice(7),receipt);
     return {...result,handback,blockedDraft:receipt};
   }catch(error){return {...result,handback,blockedDraftUnavailable:String(error.message).slice(0,500)}}
 }
@@ -382,7 +385,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
   // observers, not the ledger, reserve, or protected workflow decisions.
   const handback=(result,blockers)=>blockedHandback(host,workflowId,result,blockers,publishBlocked);
   const unresolved=pending=>({ready:false,phase:'dispatch-pending',pendingRequestId:pending.requestId,
-    blocker:'Exact dispatch response remains unresolved; reconcile the original request before any further dispatch'});
+    blocker:pending.submission==='reserved'?'Exact intent remains unsent; retry the same request after capability/source recovery':'Exact dispatch response remains unresolved; reconcile the original request before any further dispatch'});
   const deadline=Date.now()+timeoutSeconds*1000;
   requireThat(Number.isSafeInteger(timeoutSeconds)&&timeoutSeconds>0&&timeoutSeconds<=3600,'Coordinator wait must be bounded');
   if(policy)requireThat(policy.workflowId===workflowId,'CI remedy policy belongs to another workflow');
@@ -394,7 +397,19 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
       return {ready:false,phase:result.state.phase,blocker:result.state.blocker,...(result.unresolved?{unresolved:result.unresolved}:{}),
         ...(result.state.active?{active:result.state.active}:{})};
     }
-    if(lifecycle.pending)return unresolved(lifecycle.pending);
+    if(lifecycle.pending){
+      if(lifecycle.pending.submission!=='reserved')return unresolved(lifecycle.pending);
+      try{
+        await dispatchWarrenWorkflow({...host,workflowId,requestId:lifecycle.pending.requestId,continuation:lifecycle.pending.continuation});
+        continue;
+      }catch(error){
+        const pending=bindOperator(host,workflowId).lifecycle.pending;
+        if(pending)return {...unresolved(pending),blocker:pending.submission==='reserved'
+          ?'Exact intent remains unsent; retry the same request after capability/source recovery: '+String(error.message).slice(0,250)
+          :unresolved(pending).blocker};
+        throw error;
+      }
+    }
     if(lifecycle.blocker)return handback({ready:false,phase:lifecycle.phase,blocker:lifecycle.blocker},[lifecycle.blocker]);
     if(lifecycle.active){
       await serve({host,workflowId,recoverController,timeoutSeconds:Math.max(1,Math.ceil((deadline-Date.now())/1000)),onObserved});
@@ -409,7 +424,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
     }
     if(prior.currentTarget!==prior.proof.target){
       try{
-        const requestId='target-'+identity({old:prior.proof.target,new:prior.currentTarget,head:prior.proof.commit,allowance:lifecycle.allowance}).slice(7);
+        const requestId='target-'+identity({old:prior.proof.target,new:prior.currentTarget,head:prior.proof.commit,allowance:lifecycle.allowance,...(lifecycle.resumeEpoch?{resumeEpoch:lifecycle.resumeEpoch}:{})}).slice(7);
         const result=await continueTarget({host,workflowId,requestId});
         if(result.state?.active)continue;
         return handback({ready:false,phase:result.state?.phase,blocker:result.state?.blocker},
@@ -448,7 +463,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
       if(!individual||!matchesWarrenCiRemedy(individual,policy,workflowId))
         return handback({ready:false,phase:'blocked-ci',observation:ci},
           [ci.blocker??'Hosted CI does not cover every reviewed local receipt',...ci.uncovered.map(row=>'Uncovered receipt: '+row.purpose)].slice(0,20));
-      const requestId='ci-'+identity({head:ci.commit,run:failed.run,attempt:failed.attempt,allowance:lifecycle.allowance}).slice(7);
+      const requestId='ci-'+identity({head:ci.commit,run:failed.run,attempt:failed.attempt,allowance:lifecycle.allowance,...(lifecycle.resumeEpoch?{resumeEpoch:lifecycle.resumeEpoch}:{})}).slice(7);
       const result=await continueCi({host,workflowId,requestId,run:failed.run,attempt:failed.attempt,remedy:policy.remedy,policy});
       if(!result.state?.active)return handback({ready:false,phase:result.state?.phase,blocker:result.state?.blocker,observation:ci},[result.state?.blocker??'Continuation could not be admitted',ci.blocker??'Hosted CI is not qualified']);
     }catch(error){

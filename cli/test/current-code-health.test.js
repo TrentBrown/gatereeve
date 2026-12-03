@@ -322,7 +322,9 @@ test('Warren final CI retains the exact independently reviewed code-health recei
   const {identity}=await import('../../plugin-src/shared/resources/protocol/current/contracts.js');
   const {retainedWarrenCodeHealth}=await import('../../plugin-src/shared/resources/protocol/current/warren-host-receipts.js');
   const {frozenWarrenRunnerProofs}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
-  const f=await started(t);
+  const f=await started(t,{canonicalRemote:true});
+  const {join:fixtureJoin}=await import('node:path');
+  await git(f.repo,['config',`url.${fixtureJoin(f.root,'host.git')}.insteadOf`,'https://github.com/fixture/project.git']);
   const head=await revise(f,{'src/a.js':'SMELL:oversized-function:eslint:x\n// touched\n'},'managed-health',[focusedCheck('Unit tests',{ciCheck:'test'}),healthCheck()]);
   await prepare(f,'FEATURE',head,'feature-health');
   await localVerification(f,'feature-health-checks',[focusedCheck('Unit tests',{ciCheck:'test'}),healthCheck()]);
@@ -354,6 +356,42 @@ test('Warren final CI retains the exact independently reviewed code-health recei
   const observed=await observeWarrenHostedSet({workflowId:'wf-fixture',tracker,fetchRun:async()=>({id:7,run_attempt:1,head_sha:head,head_branch:'topic',status:'completed',conclusion:'success',jobs:[observedJob]})},
     {observeDelivery:async()=>({admission:{preparation:{repository:'fixture/project'}},store:f.core.store,handoff,candidate,pr,proof,state,lifecycle:{revision:1}})});
   assert.equal(observed.blocker,null);assert.deepEqual(observed.uncovered,[]);assert.deepEqual(observed.retainedCodeHealth,retained);
+  // Exercise the real immutable host checkpoint publication seam using a
+  // controlled governed-delivery ledger, not a fake runner result.
+  const {join}=await import('node:path');
+  const {mkdir}=await import('node:fs/promises');
+  const {WarrenLifecycle}=await import('../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js');
+  const {exportWorkflowCheckpoint,retainWarrenCheckpoint,retainWarrenHostFinalCheckpoint}=await import('../../plugin-src/shared/resources/protocol/current/warren-checkpoint.js');
+  const {CurrentStore}=await import('../../plugin-src/shared/resources/protocol/current/store.js');
+  const root=join(f.root,'warren-host-checkpoint');await mkdir(root,{mode:0o700});
+  const ledger=new WarrenLifecycle(join(root,'ledger'));t.after(()=>ledger.close());
+  const opts={runId:state.runId,storeId:f.core.store.resolved.origin.storeId,storeKey:f.core.store.resolved.storeKey};
+  const stable={tracker:'github',host:'github.com',repositoryId:'repo-id',issueId:'issue-id',number:1};
+  const snapshot={stable,repository:'fixture/project',title:'Fixture',body:null,state:'open',updatedAt:'2026-12-03T00:00:00Z'};
+  const prepared={schemaVersion:1,kind:'gatereeve-issue-preparation',featureId:'feature',repository:'fixture/project',
+    issue:{schemaVersion:1,stable,snapshot,snapshotId:identity(snapshot)},source:{branch:'feature',target:'main',head:f.base,base:f.base},
+    artifacts:Object.fromEntries(['design.md','spec.md','issue-preparation.json'].map(name=>[name,{hash:identity(name),bytes:1,path:name}])),
+    authority:{runId:opts.runId,store:{storeId:opts.storeId,storeKey:opts.storeKey},approvals:{design:identity('design'),spec:identity('spec'),validation:{hash:identity('validation')}}}};
+  const admission={preparation:{...prepared,preparationId:identity(prepared)},warren:{instanceId:'fixture',projectId:'prj_fixture'},
+    package:{version:'0.1.0',digest:identity('package')},mandate:{goal:'Controlled fixture',constraints:[]},authority:human('Fixture only'),continuationAllowance:1};
+  const {workflowId}=ledger.registerVerified(admission);
+  const seed=await retainWarrenCheckpoint({ledger,root,workflowId,operationId:'seed',checkpoint:await exportWorkflowCheckpoint(f.core.store.area,opts)});
+  const writer={runId:'run_fixture',requestId:'dispatch'};
+  ledger.reserve(workflowId,'dispatch');ledger.beginDispatch(workflowId,'submit','dispatch');
+  ledger.observe(workflowId,'observe','dispatch',{...admission.warren,runId:writer.runId});
+  const payload={...handoff,candidate:state.candidate,commit:head};
+  const event=(await f.core.append(state,'WARREN_DELIVERY_READY',payload,{id:'fixture-handoff',hash:identity(payload)})).event;
+  const locked=await retainWarrenCheckpoint({ledger,root,workflowId,writer,operationId:'handoff',prior:seed.state.checkpoint.checkpointId,
+    checkpoint:await exportWorkflowCheckpoint(f.core.store.area,opts)});
+  const proofPin={kind:'warren-qualified-local-handoff',schemaVersion:1,workflowId,runId:writer.runId,checkpointId:locked.state.checkpoint.checkpointId,
+    eventId:event.hash,candidate:state.candidate,commit:head,branch:'feature',target:f.base,targetBranch:'main'};
+  const authorization={commit:head,branch:'feature',openPr:true,expectedRemoteSha:f.base};
+  ledger.reserveDelivery(workflowId,'reserve-delivery',writer,proofPin,authorization);
+  const now='2026-12-03T00:00:00Z',run={id:writer.runId,projectId:admission.warren.projectId,branch:'feature',deliveryMode:'governed',state:'running',agentEndedAt:null,
+    deliveryAuthorization:{...authorization,authorizedAt:now}};
+  ledger.acknowledgeDelivery(workflowId,'ack',writer,run);
+  ledger.observeDelivery(workflowId,'terminal-delivery',writer.runId,{...run,state:'succeeded',deliveryResult:{outcome:'delivered',branch:'feature',commit:head,tree:'c'.repeat(40),headAtFinalize:head,headMatchesCommit:true,expectedRemoteSha:f.base,at:now}});
+  ledger.ended(workflowId,'terminal-execution',writer.runId,'succeeded');
   const cap={repositoryPath:f.repo,originalPath:f.repo,repositoryKey:'github.com/fixture/project',sourceBindings:[],
     candidates:new Set([identity(candidate)]),runnerProofs:await frozenWarrenRunnerProofs(f.core.store,handoff),retainedCodeHealth:retained};
   f.core.runtime[WARREN_FINAL_SOURCE]=cap;
@@ -363,6 +401,13 @@ test('Warren final CI retains the exact independently reviewed code-health recei
   const final=await f.request('gate.execute',{gates:['verification'],configuration:{checks:[],validation:{kind:'ci',runs:[{alias:'app',repository:'fixture/project',run:7,attempt:1,requiredChecks:['test']}]}}},'final-warren-ci');
   const finalRef=final.event.payload.results[0],report=await f.core.store.json(finalRef),runner=await f.core.store.json(report.runner);
   assert.equal(report.outcome,'PASS');assert.deepEqual(runner.receipts,[]);assert.deepEqual(runner.retainedCodeHealth,retained);
+  const published=await retainWarrenHostFinalCheckpoint({ledger,root,workflowId,operationId:'host-ci-publish',
+    prior:proofPin.checkpointId,proof:proofPin,checkpoint:await exportWorkflowCheckpoint(f.core.store.area,opts)});
+  assert.equal(published.state.hostFinalization.commit,head);
+  const retainedStore=new CurrentStore(published.state.checkpoint.directory,published.state.checkpoint.directory);
+  assert.deepEqual((await retainedStore.json((await retainedStore.json(finalRef)).runner)).retainedCodeHealth,retained);
+  assert(published.state.checkpoint.histories[opts.runId].length>locked.state.checkpoint.histories[opts.runId].length);
+
   const check=await f.request('milestone.check',{name:'acceptance'});
   const outcome=check.outcomes.find(r=>r.id==='verification');
   assert.equal(outcome.ciQualification?.outcome,'PASS',JSON.stringify(check.missing));
@@ -371,4 +416,12 @@ test('Warren final CI retains the exact independently reviewed code-health recei
   const current=(await f.core.state()).state;
   f.core.runtime[WARREN_FINAL_SOURCE]={...cap,retainedCodeHealth:{...retained,receipts:[{...retained.receipts[0],head:'f'.repeat(40)}]}};
   await assert.rejects(f.core.currentResult(finalRef,candidate,current),/exact trusted Warren/);
+  // Even a wrong trusted fixture result cannot advance the durable ledger:
+  // publication recomputes the reference from the frozen original handoff.
+  const wrong=await f.request('gate.execute',{gates:['verification'],configuration:{checks:[],validation:{kind:'ci',runs:[{alias:'app',repository:'fixture/project',run:7,attempt:1,requiredChecks:['test']}]}}},'wrong-retained-final');
+  assert.equal((await f.core.store.json(wrong.event.payload.results[0])).outcome,'PASS');
+  await assert.rejects(retainWarrenHostFinalCheckpoint({ledger,root,workflowId,operationId:'reject-wrong-health',
+    prior:published.state.checkpoint.checkpointId,proof:proofPin,checkpoint:await exportWorkflowCheckpoint(f.core.store.area,opts)}),/exactly the qualified original code-health reference/);
+  assert.equal(ledger.status(workflowId).lifecycle.checkpoint.checkpointId,published.state.checkpoint.checkpointId);
+
 });

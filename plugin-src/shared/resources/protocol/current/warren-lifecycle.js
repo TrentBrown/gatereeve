@@ -328,6 +328,7 @@ export class WarrenLifecycle {
     return this.change(workflowId,operationId,{kind:'resume',human},state => {
       requireThat(state.cancelled && !state.active && !state.pending,'Reconcile outstanding cancelled work before resume');
       state.cancelled=false;state.phase=state.workloads.length?'workload-ended':'admitted';state.blocker=null;
+      state.resumeEpoch=(state.resumeEpoch??0)+1;
     });
   }
   // The caller observes a retained GateReeve journal event; this is a

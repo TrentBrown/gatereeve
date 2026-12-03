@@ -458,10 +458,14 @@ failures stop. No automatic extra allowance or merge.
     gatereeve warren cancel wf-... --host-config host.json --operation-id cancel-123 --authority authority.json
     gatereeve warren resume wf-... --host-config host.json --operation-id resume-123 --authority resume-authority.json
 
-An interrupted or ambiguous dispatch must be reconciled, never submitted
-under a fresh identity. Only a definitive validation rejection confirmed
-absent from exact observed Warren requests can clear a reservation; a later
-dispatch uses a separately explicit request. The optional controller recovery
+An interrupted dispatch with a durable explicitly unsent reservation may
+retry the exact original request after recovery; only one atomic submission
+claim can send its POST. A claimed or legacy ambiguous dispatch must be
+reconciled, never reposted or submitted under a fresh identity. Cancellation
+discards only a known-unsent reservation; an explicit resume starts a new
+automatic request epoch. Otherwise only a definitive validation rejection
+confirmed absent from exact observed Warren requests can clear an ambiguous
+reservation; a later dispatch uses a separately explicit request. The optional controller recovery
 flag checks that the prior PID is dead and that the only stale lease files
 belong to the exact active writer; it never kills a process or removes any
 checkpoint/native review. A live/reused/unverifiable owner or foreign lease

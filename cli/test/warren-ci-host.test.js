@@ -145,6 +145,14 @@ test('blocked handback updates only the exact existing PR, preserves human body 
   live.state.goalReady={head};
   await assert.rejects(publishWarrenBlockedDraft(options,deps),/already ready/);
   assert.equal(effects.length,2);
+  // Historical readiness is no longer current after the operator records
+  // a durable, exact observed blocker. Preserve the prior history.
+  live.lifecycle.workloads=[{runId:'run-delivered'}];
+  live.lifecycle.handback={runId:'run-delivered',checkpointId:live.lifecycle.checkpoint.checkpointId,blockers:options.blockers};
+  row.draft=false;
+  assert.equal((await publishWarrenBlockedDraft(options,deps)).draft,true);
+  assert.equal(effects.length,3);
+  assert.deepEqual(live.state.goalReady,{head});
   live.state.goalReady=null;
   assert.equal(await clearWarrenBlockedDraft(options,deps),true);
   assert.equal(row.body.trim(),'Original human description');assert.equal(row.draft,true);

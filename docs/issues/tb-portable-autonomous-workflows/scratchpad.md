@@ -874,3 +874,34 @@ Warren workload, provider or shared host change.
 
 Both high findings from the fifth-round extended review are now addressed
 in source, pending full exact-candidate verification and independent review.
+
+### Stage B round-six review: bounded regression remediation
+
+Actual pair on 9bd8abdb, event
+`sha256:5b9ec4e36a9b4b677e580139c07e30faa9ad1643f3d9823023f57b4b03b7beb5`:
+Claude PASS, Codex FAIL on three medium regression findings. Both confirmed
+both previous HIGH findings fixed. The authorized round-six human
+continuation is retained as event
+`sha256:92aaf48c9ab6f088ab3ce09656a30b248ccd1f0cdc37f984245549b50dfe0e17`.
+
+- An explicitly known-unsent reservation now recovers the *same* request
+  after capability/source recovery, without consuming allowance until
+  observed dispatch. Atomic submit claim still permits only one POST;
+  claimed or legacy ambiguity stays observe-only. Explicit human cancel
+  and resume creates a new automatic-request epoch, without making a
+  discarded reservation look sent.
+- An historical GOAL_READY record cannot veto a new exact durable observed
+  handback. Current draft/body refresh requires the actual latest stopped
+  run/checkpoint/blockers, preserves historical readiness, and never
+  implies a newer withheld head was delivered. Recurring A/B/A handbacks
+  update the retained status and draft rather than stale operation replay.
+- The actual retained-code-health core fixture now additionally publishes
+  the real content-addressed final Verification into a real immutable
+  host checkpoint through the actual governed-delivery lifecycle ledger;
+  a mismatched retained reference is rejected without advancing authority.
+  Actual controlled fixture; no new live pilot or host command.
+
+55 focused Warren tests passed before the final recurring handback test,
+which separately passed; the complete extended code-health checkpoint
+fixture passed including negative publication. Full exact verification and
+fresh paired review still required.
