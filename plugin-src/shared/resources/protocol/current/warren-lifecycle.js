@@ -173,7 +173,15 @@ export class WarrenLifecycle {
         requireThat(exact(continuation,['failure','progress','remedy','remediable']) && HASH.test(continuation.failure)
           && HASH.test(continuation.progress) && nonempty(continuation.remedy) && typeof continuation.remediable === 'boolean',
         'Continuation requires a retained failure and substantive progress pin, remedy, and feasibility');
-        const previous = state.workloads.at(-1).continuation;
+        const priorWork=state.workloads.at(-1);
+        if(priorWork.delivery?.result?.outcome==='delivered'){
+          const ci=(state.hostedCi??[]).find(row=>row.commit===priorWork.delivery.result.commit&&identity(row)===continuation.failure);
+          requireThat(ci?.observed?.status==='completed'&&ci.observed.conclusion==='failure'
+            &&ci.observed.jobs.some(job=>job.status==='completed'&&job.conclusion==='failure')
+            &&ci.outcome==='not-qualified'&&ci.blocker,
+          'Continuation of a delivered PR requires a retained completed failing exact-head CI observation');
+        }
+        const previous = priorWork.continuation;
         const blocker = state.continuations >= state.allowance ? 'continuation allowance exhausted'
           : !continuation.remediable ? 'non-remediable failure'
           : previous?.failure === continuation.failure && previous?.progress === continuation.progress ? 'repeated failure without retained progress'
@@ -214,6 +222,7 @@ export class WarrenLifecycle {
         && proof.branch===p.source.branch&&proof.targetBranch===p.source.target&&proof.target===p.source.base,
       'Delivery intent does not bind the exact qualified retained handoff');
       const previous=state.workloads.slice(0,-1).findLast(row=>row.delivery?.result?.outcome==='delivered');
+      requireThat(!previous||proof.commit!==previous.delivery.result.commit,'CI continuation must deliver a changed independently qualified head');
       requireThat(authorization.expectedRemoteSha===(previous?.delivery.result.commit??p.source.head)
         && (!previous||authorization.openPr===false),
       'Delivery lease must match the prepared or last successfully delivered head; never open a second PR');
@@ -345,6 +354,29 @@ export class WarrenLifecycle {
         'Host correlation does not cover the exact newly retained workflow events');
       for(const row of correlations)this.insertCorrelation(workflowId,state,admission,row);
       state.checkpoint={...verified,writer:structuredClone(writer)};
+    });
+  }
+  // Host-only observation, never acceptance: retain concrete exact-head CI
+  // facts before dispatching any resulting continuation.
+  recordHostedCi(workflowId,operationId,observation){
+    observation=structuredClone(observation);
+    for(const run of observation.scope?.runs??[])delete run.observedAt;
+    return this.change(workflowId,operationId,{kind:'record-hosted-ci',observation},(state,admission)=>{
+      const work=state.workloads.at(-1),proof=work?.delivery?.proof;
+      requireThat(!state.active&&!state.pending&&!state.cancelled&&work?.delivery?.result?.outcome==='delivered'
+        &&observation?.kind==='warren-hosted-ci-observation'&&observation.workflowId===workflowId
+        &&observation.checkpointId===proof.checkpointId&&observation.commit===proof.commit
+        &&identity(observation.candidate)===identity(proof.candidate)&&observation.ready===false
+        &&observation.pullRequest?.head===proof.commit&&observation.pullRequest.target===admission.preparation.source.target
+        &&observation.pullRequest.state==='open'&&/^\d+$/u.test(observation.run)&&/^\d+$/u.test(observation.attempt),
+      'Hosted CI observation does not bind the latest exact delivered candidate and PR');
+      const rows=state.hostedCi??[];
+      const prior=rows.find(item=>item.run===observation.run&&item.attempt===observation.attempt&&item.commit===observation.commit);
+      // A completed attempt is immutable. Pending observations are not
+      // recorded here, and cannot be used as a failure/remediation trigger.
+      requireThat(observation.observed?.status==='completed','Retain only completed CI attempts');
+      requireThat(!prior||identity(prior)===identity(observation),'Completed CI attempt changed after retention');
+      if(!prior)state.hostedCi=[...rows,structuredClone(observation)];
     });
   }
   // Trusted host only, after actual delivered terminal outcome. No live

@@ -198,13 +198,14 @@ export async function connectWarrenWorkflow({ledger,workflowId,writer,client,dat
 // remains separate.
 export async function advanceWarrenWorkflow(options){
   const {ledger,workflowId,writer,client}=options;
-  const {admission,lifecycle}=verified(ledger,workflowId);
+  const {admission,lifecycle,correlation}=verified(ledger,workflowId);
   const {run}=await client.run(writer.runId);
   if(terminal.has(run.state)&&run.reapedAt||lifecycle.cancelled||lifecycle.workloads.at(-1)?.delivery)
     return reconcileWarrenDelivery(options);
   if(lifecycle.active!==writer.runId||!lifecycle.checkpoint)return {state:'not-active'};
   const store=new CurrentStore(lifecycle.checkpoint.directory,lifecycle.checkpoint.directory);
   const state=project(await store.events(admission.preparation.authority.runId));
-  if(state.warrenHandoff)return authorizeWarrenHandoff(options);
+  if(state.warrenHandoff&&correlation.some(row=>row.eventId===state.warrenHandoff.event&&row.warrenRunId===writer.runId))
+    return authorizeWarrenHandoff(options);
   return {state:run.state};
 }

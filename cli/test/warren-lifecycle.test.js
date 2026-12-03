@@ -118,6 +118,24 @@ test('cancellation wins pending dispatch race; no competing writer or resumed wo
   assert.equal(ledger.resume(id,'resume',human).state.phase,'workload-ended');
   assert.throws(()=>ledger.ended(id,'wrong-terminal','run_1','succeeded'),/does not match/);
 });
+test('operator cancels the exact live workload only after durable human cancellation latch',async t=>{
+  const {cancelWarrenOperator}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
+  const root=await fixture(t),a=admission(),ledger=new WarrenLifecycle(root);t.after(()=>ledger.close());
+  const {workflowId:id}=ledger.registerVerified(a);
+  ledger.reserve(id,'dispatch');ledger.observe(id,'observed','dispatch',observe('run_live'));
+  const calls=[];
+  const host={ledger,config:{...a.warren,package:a.package},client:{
+    run:async(runId)=>({run:{id:runId,projectId:a.warren.projectId,deliveryMode:'governed',state:'running'}}),
+    revokeDeliveryAuthorization:async(runId)=>{assert.equal(ledger.status(id).lifecycle.cancelled,true);calls.push(['revoke',runId]);},
+    cancel:async(runId)=>{assert.equal(ledger.status(id).lifecycle.cancelled,true);calls.push(['cancel',runId]);},
+    dispatch:()=>assert.fail('Cancel cannot dispatch')
+  }};
+  await assert.rejects(cancelWarrenOperator({host,workflowId:id,operationId:'agent',human:{...human,kind:'autonomous'}}),/human instruction/);
+  const cancelled=await cancelWarrenOperator({host,workflowId:id,operationId:'human-cancel',human});
+  assert.equal(cancelled.state.phase,'cancelled');
+  assert.deepEqual(calls,[['revoke','run_live'],['cancel','run_live']]);
+  assert.throws(()=>ledger.reserve(id,'later',remedy()),/cancelled/);
+});
 test('versioned correlation retains distinct event and candidate identities without granting acceptance',async t=>{
   const root=await fixture(t);const a=admission();const ledger=new WarrenLifecycle(root);
   const {workflowId:id}=ledger.registerVerified(a);
@@ -154,7 +172,7 @@ test('exact delivery intent freezes the current generation, and terminal deliver
     attemptId:null,candidateSha:'e'.repeat(40),gateOutcome:null,deliveryOutcome:null};
   ledger.publishCheckpoint(id,'publish',writer,seed.checkpointId,locked,[correlation]);
   const proof={schemaVersion:1,kind:'warren-qualified-local-handoff',workflowId:id,runId:writer.runId,
-    checkpointId:locked.checkpointId,eventId:event,commit:'e'.repeat(40),branch:a.preparation.source.branch,
+    checkpointId:locked.checkpointId,eventId:event,candidate:{hash:hash('feature')},commit:'e'.repeat(40),branch:a.preparation.source.branch,
     targetBranch:'main',target:a.preparation.source.base};
   const authorization={commit:proof.commit,branch:proof.branch,openPr:true,expectedRemoteSha:a.preparation.source.head};
   assert.throws(()=>ledger.reserveDelivery(id,'wrong-lease',writer,proof,{...authorization,expectedRemoteSha:'f'.repeat(40)}),/lease/);
@@ -199,7 +217,13 @@ test('exact delivery intent freezes the current generation, and terminal deliver
   const host=ledger.publishHostFinalCheckpoint(id,'host-ci',locked.checkpointId,proof,hostGeneration,[ciCorrelation]);
   assert.equal(host.state.hostFinalization.handoff,event);assert.equal(host.state.phase,'workload-ended');
   assert.throws(()=>ledger.publishHostFinalCheckpoint(id,'stale-host',locked.checkpointId,proof,hostGeneration,[ciCorrelation]),/changed concurrently/);
-  ledger.reserve(id,'continue',remedy());
+  assert.throws(()=>ledger.reserve(id,'unobserved-ci',remedy()),/retained completed failing/);
+  const failedCi={kind:'warren-hosted-ci-observation',workflowId:id,checkpointId:proof.checkpointId,candidate:proof.candidate??{hash:hash('feature')},
+    commit:proof.commit,pullRequest:{number:1,head:proof.commit,target:'main',state:'open'},run:'1',attempt:'1',ready:false,
+    outcome:'not-qualified',blocker:'Required CI failed',observed:{status:'completed',conclusion:'failure',jobs:[{status:'completed',conclusion:'failure'}]}};
+  ledger.recordHostedCi(id,'ci-observed',failedCi);
+  const retry={...remedy(),failure:identity(failedCi)};
+  ledger.reserve(id,'continue',retry);
   ledger.observe(id,'observe-2','continue',observe('run_2'));
   const writer2={runId:'run_2',requestId:'continue'},nextEvent=hash('next-handoff'),next=gen('next',[first,event,ciEvent,nextEvent]);
   ledger.publishCheckpoint(id,'publish-2',writer2,hostGeneration.checkpointId,next,[{...correlation,warrenRunId:writer2.runId,eventId:nextEvent}]);

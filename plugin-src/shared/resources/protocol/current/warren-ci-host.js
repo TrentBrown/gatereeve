@@ -83,6 +83,8 @@ export async function observeWarrenHostedCi({run,attempt,fetchRun=fetchValidatio
   return {schemaVersion:1,kind:'warren-hosted-ci-observation',workflowId:options.workflowId,
     checkpointId:before.proof.checkpointId,candidate:before.state.candidate,commit:pr.head,pullRequest:pr,
     run:String(run),attempt:String(attempt),requiredChecks,scope,uncovered,blocker,
+    observed:{status:observed.status,conclusion:observed.conclusion??null,jobs:(observed.jobs??[]).map(job=>({id:job.id,name:job.name,status:job.status,conclusion:job.conclusion??null,
+      steps:(job.steps??[]).map(step=>({name:step.name,status:step.status,conclusion:step.conclusion??null}))}))},
     outcome:blocker?'not-qualified':uncovered.length?'coverage-pending':'observed-passing',ready:false};
 }
 

@@ -40,3 +40,15 @@ test('host publication uses exact scoped REST body update, refuses unrelated wri
   await publish('/repo',['pr','view','2','--repo','example/project','--json','body']);
   assert.equal(calls.length,2);
 });
+
+test('only the exact pre-approved failed job and step can trigger a governed continuation',async()=>{
+  const {matchesWarrenCiRemedy}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
+  const policy={workflowId:'wf-fixture',failedJob:'Pilot tests',failedStep:'Readiness marker',remedy:'Add fixture marker'};
+  const failure={outcome:'not-qualified',observed:{status:'completed',conclusion:'failure',jobs:[
+    {name:'Pilot tests',conclusion:'failure',steps:[{name:'Readiness marker',conclusion:'failure'}]}]}};
+  assert.equal(matchesWarrenCiRemedy(failure,policy,'wf-fixture'),true);
+  assert.equal(matchesWarrenCiRemedy(failure,policy,'other'),false);
+  assert.equal(matchesWarrenCiRemedy(failure,{...policy,failedStep:'Other'},'wf-fixture'),false);
+  assert.equal(matchesWarrenCiRemedy({...failure,observed:{...failure.observed,status:'in_progress'}},policy,'wf-fixture'),false);
+  assert.equal(matchesWarrenCiRemedy({...failure,observed:{...failure.observed,conclusion:'cancelled'}},policy,'wf-fixture'),false);
+});

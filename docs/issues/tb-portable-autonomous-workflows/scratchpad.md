@@ -564,3 +564,22 @@ classic, so the host uses only a narrow exact-PR REST body patch through
 the existing publication/readback contract. No broader GitHub write or
 merge authority. Pilot A reached actual ready-pr; failed-CI remediation
 and cancellation cases remain.
+
+### B21 — Operator lifecycle and CI continuation are distinct from dispatch
+
+The same Stage B branch now exposes explicit prepared-issue dispatch,
+read-only status, bounded coordination, exact observed CI continuation,
+finalization and cancellation. Host config and grant are private canonical
+files; the operator token and model homes are never mounted. No competing
+controller/automatic stale-lock deletion. Cancellation latches first, then
+reconciles the exact active or ambiguous pending dispatch without another
+POST. CI continuation must bind the retained actual completed failing
+attempt and a concrete, independently reassessed change; it cannot deliver
+the same unchanged head or a second PR. The first automatic remedy policy
+is deliberately narrow (exact workflow, failed job and failed step under
+observed human authority); unknown failures remain blocked rather than
+requesting a generic fixer. Lifecycle status reports durable recorded
+readiness separately from fresh live acceptance. Pilot A's qualified PR
+is preserved as evidence; another synthetic issue/topic in the same test
+repository and existing Warren project exercises the separate failure
+condition without creating another GateReeve branch or environment.

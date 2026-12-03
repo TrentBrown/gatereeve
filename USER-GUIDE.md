@@ -408,6 +408,54 @@ issue snapshot, retained approval and validation references. A changed issue,
 unapproved or uncommitted requirements, or missing exact remote commit refuses
 preparation. A handoff is not an implementation grant or execution admission.
 
+### Run a prepared feature in Warren
+
+Run the Warren operator on the same trusted host as the dedicated Warren local
+runtime. Provision the immutable GateReeve package and Node executable, a
+private operator configuration, separate retained state roots and a dedicated
+read-only workload lease mount. Do not mount the operator configuration,
+Warren token, evaluator homes, source archive, or authoritative ledger into
+the workload. Both native reviewer subscriptions must pass actual independent
+preflight; a version string or discovered binary is not qualification.
+
+Supply the finalized preparation JSON and a private human grant JSON containing
+the exact mandate, recorded human authority and finite continuation allowance:
+
+    gatereeve warren dispatch preparation.json --host-config host.json \
+      --grant grant.json --request-id issue-123-first --cwd /path/to/prepared/worktree
+    gatereeve warren status wf-... --ledger-root /path/to/ledger
+
+The private host configuration is schemaVersion 1; it names instanceId,
+projectId, baseUrl, tokenFile, dataRoot, ledgerRoot, checkpointRoot,
+sourceRoot, reviewRoot, leaseDirectory, scratchRoot, installation
+(archive, packageRoot, nodePath), package (version, digest), and reviewers
+(claude-code executable/model, codex executable/model/home). Retained
+directories and configuration must be private and canonical. The package
+archive and installed bytes are checked, not just the version. The token
+file is the private Warren operator-client JSON, never an argument or prompt.
+
+Dispatch observes one logical workflow through local handoff, exact Warren
+delivery and exact-head hosted CI. The controller publishes final acceptance
+using the existing GateReeve core; green CI alone does not mean ready. A
+bounded pre-approved CI remedy policy can identify the workflow ID, failed
+job, failed step, substantive remedy and actual human authority; pass
+--ci-remedy-policy to dispatch or coordinate. Only that matching genuine
+failure may trigger a continuation; unknown, ambiguous or nonremediable
+failures stop. No automatic extra allowance or merge.
+
+    gatereeve warren coordinate wf-... --host-config host.json
+    gatereeve warren observe wf-... --host-config host.json
+    gatereeve warren continue-ci wf-... --host-config host.json \
+      --request-id issue-123-repair --ci-run 123 --ci-attempt 1 --remedy "Concrete approved remedy"
+    gatereeve warren finalize wf-... --host-config host.json --ci-run 123 --ci-attempt 1
+    gatereeve warren cancel wf-... --host-config host.json --operation-id cancel-123 --authority authority.json
+
+An interrupted or ambiguous dispatch must be reconciled, never submitted
+under a fresh identity. An intentional cancellation is retained before
+requesting remote cancellation. Status distinguishes the retained workflow
+and execution/delivery records; recorded-ready-pr is historical until live
+qualification is refreshed. The final PR is unmerged.
+
 ## Common operating patterns
 
 ### Resume work in a new session

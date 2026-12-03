@@ -138,6 +138,7 @@ export async function qualifyLiveWarrenDelivery({ledger,workflowId,writer,review
     &&githubRepository(project.gitUrl,repository.path)===p.repository,'Live Warren project differs from admitted GitHub target');
   const previous=lifecycle.workloads.slice(0,-1).findLast(row=>row.delivery?.result?.outcome==='delivered');
   const expectedRemoteSha=previous?.delivery.result.commit??p.source.head;
+  requireThat(!previous||proof.commit!==expectedRemoteSha,'CI continuation must deliver a changed independently qualified head');
   const protection=await tracker.observeProtection(p.repository,p.source.target);
   requireThat(protection.name===proof.targetBranch&&protection.protected===true&&protection.sha===proof.target,
     'Protected release branch changed; park rather than deliver stale proof');
