@@ -357,7 +357,7 @@ async function deliveredOperatorFixture(t, scenario){
   const observeSet=async()=>set,observeAttempt=async()=>individual,progress=async()=>hash('retained-source-progress');
   const {coordinateWarrenOperator,continueWarrenAfterTargetDrift,continueWarrenAfterCi,discoverWarrenHostedCi}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
   const requests=[],drafts=[];
-  const io={observeBlocked,observeAttempt,
+  const io={observeBlocked,observeAttempt,observeSet,
     discover:options=>discoverWarrenHostedCi({...options,tracker},{observeDelivery:observeBlocked,observeSet}),
     continueTarget:options=>{requests.push(options.requestId);return continueWarrenAfterTargetDrift({...options,tracker},{observeBlocked,progress})},
     continueCi:options=>{requests.push(options.requestId);return continueWarrenAfterCi(options,{observeAttempt,observeSet,progress})},
@@ -534,5 +534,70 @@ test('recurring exact handback restores current blockers and draft receipt inste
   assert.deepEqual(latest.handback,again.handback);
   assert.deepEqual(latest.blockedDraft,again.blockedDraft);
   assert.deepEqual(latest.handback.blockers,['Unknown A']);
+  assert.equal(f.calls.length,0);
+});
+
+for(const explicit of [false,true])test('known-unsent CI intent is discarded when exact CI turns green ('+(explicit?'explicit retry':'coordinator')+')',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');
+  f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});
+  const send=f.host.client.dispatch;f.host.client.dispatch=async()=>{throw Error('Unavailable before claim')};
+  await f.run();const pending=f.ledger.status(f.id).lifecycle.pending;
+  assert.equal(pending.submission,'reserved');
+  const red=await f.io.observeSet();
+  const green={...red,blocker:null,failed:[],rows:[{run:'1',attempt:'2',jobs:[{id:12,name:'Pilot tests',status:'completed',conclusion:'success'}]}],
+    checks:{checks:[{id:12,name:'Pilot tests',conclusion:'success'}],statuses:[]},outcome:'observed-passing',ready:false};
+  const observeSet=async options=>{assert.equal(options.allowKnownUnsent,pending.requestId);return green};
+  f.host.client.dispatch=send;
+  if(explicit){
+    const {continueWarrenAfterCi}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
+    await continueWarrenAfterCi({host:f.host,workflowId:f.id,requestId:pending.requestId,run:'1',attempt:'1',remedy:'Add readiness marker'},{observeSet});
+  }else{
+    const result=await f.run({observeSet,discover:async()=>green,finalize:async()=>({ready:true})});
+    assert.equal(result.ready,true);
+  }
+  const state=f.ledger.status(f.id).lifecycle;
+  assert.equal(state.pending,null);assert.equal(state.continuations,0);assert.equal(f.calls.length,0);
+});
+
+test('known-unsent target refresh is discarded when the target observation changes',async t=>{
+  const f=await deliveredOperatorFixture(t,'target');
+  f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});
+  const send=f.host.client.dispatch;f.host.client.dispatch=async()=>{throw Error('Unavailable before claim')};
+  await f.run();const pending=f.ledger.status(f.id).lifecycle.pending;
+  assert.equal(pending.submission,'reserved');f.host.client.dispatch=send;
+  const {continueWarrenAfterTargetDrift}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
+  await continueWarrenAfterTargetDrift({host:f.host,workflowId:f.id,requestId:pending.requestId,tracker:f.host.tracker},{
+    observeBlocked:async options=>{assert.equal(options.allowKnownUnsent,pending.requestId);return {...await f.observeBlocked(),currentTarget:f.proof.target}}});
+  const state=f.ledger.status(f.id).lifecycle;
+  assert.equal(state.pending,null);assert.equal(state.continuations,0);assert.equal(f.calls.length,0);
+});
+
+test('same core ready event clears each current handback but never a newer generation',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');
+  const {clearWarrenReadyHandback}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  const record=(id,blocker)=>f.ledger.recordHandback(f.id,id,{runId:f.proof.runId,checkpointId:f.checkpoint.checkpointId,blockers:[blocker]});
+  const clear=state=>clearWarrenReadyHandback(f.ledger,f.id,state,hash('same-ready-event'),f.checkpoint.checkpointId,f.proof.commit);
+  record('first-handback','CI failed');
+  const first=f.ledger.status(f.id).lifecycle;clear(first);
+  assert.equal(f.ledger.status(f.id).lifecycle.handback,null);
+  record('second-handback','CI failed');
+  const second=f.ledger.status(f.id).lifecycle;clear(second);
+  assert.equal(f.ledger.status(f.id).lifecycle.handback,null);
+  record('third-handback','CI failed');
+  const third=f.ledger.status(f.id).lifecycle;record('fourth-handback','Other failure');
+  assert.throws(()=>clear(third),/current exact core-ready generation/);
+  assert.deepEqual(f.ledger.status(f.id).lifecycle.handback.blockers,['Other failure']);
+});
+
+test('known-unsent reservation stays unsent while fresh CI is pending',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');
+  f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});
+  const send=f.host.client.dispatch;f.host.client.dispatch=async()=>{throw Error('Unavailable before claim')};
+  await f.run();const pending=f.ledger.status(f.id).lifecycle.pending;
+  f.host.client.dispatch=send;
+  const red=await f.io.observeSet();
+  const result=await f.run({observeSet:async()=>({...red,pending:true})});
+  assert.equal(result.phase,'dispatch-pending');
+  assert.deepEqual(f.ledger.status(f.id).lifecycle.pending,pending);
   assert.equal(f.calls.length,0);
 });

@@ -11,11 +11,11 @@ import { gh } from './actions.js';
 
 const same=(a,b)=>identity(a)===identity(b);
 
-export async function observeWarrenFinalDelivery({ledger,workflowId,client,tracker=githubIssueTracker()}){
+export async function observeWarrenFinalDelivery({ledger,workflowId,client,tracker=githubIssueTracker(),allowKnownUnsent=null}){
   const {admission,lifecycle}=ledger.status(workflowId),p=admission.preparation;
   const work=lifecycle.workloads.at(-1),delivery=work?.delivery,proof=delivery?.proof;
   requireThat(lifecycle.verification?.admissionId===admission.admissionId&&!lifecycle.cancelled
-    &&!lifecycle.active&&!lifecycle.pending&&work?.execution==='succeeded'
+    &&!lifecycle.active&&(!lifecycle.pending||allowKnownUnsent===lifecycle.pending.requestId&&lifecycle.pending.submission==='reserved')&&work?.execution==='succeeded'
     &&delivery?.result?.outcome==='delivered'&&delivery.state==='terminal'
     &&proof?.workflowId===workflowId&&proof.runId===work.runId
     &&(proof.checkpointId===lifecycle.checkpoint?.checkpointId||lifecycle.hostFinalization?.handoff===proof.eventId
@@ -174,11 +174,11 @@ export async function assessWarrenCiAttempt({repository,alias,candidate,run,atte
 // A failed continuation may leave the earlier exact delivered PR in
 // place. Only its already-authorized head can carry a blocked draft;
 // it is explicitly not a claim that the newer withheld candidate arrived.
-export async function observeWarrenBlockedDelivery({ledger,workflowId,client,tracker=githubIssueTracker()}){
+export async function observeWarrenBlockedDelivery({ledger,workflowId,client,tracker=githubIssueTracker(),allowKnownUnsent=null}){
   const {admission,lifecycle}=ledger.status(workflowId),p=admission.preparation;
   const work=lifecycle.workloads.findLast(row=>row.delivery?.result?.outcome==='delivered'),delivery=work?.delivery,proof=delivery?.proof;
   requireThat(lifecycle.verification?.admissionId===admission.admissionId&&!lifecycle.cancelled
-    &&!lifecycle.active&&!lifecycle.pending&&work?.execution==='succeeded'&&delivery?.state==='terminal'
+    &&!lifecycle.active&&(!lifecycle.pending||allowKnownUnsent===lifecycle.pending.requestId&&lifecycle.pending.submission==='reserved')&&work?.execution==='succeeded'&&delivery?.state==='terminal'
     &&proof?.workflowId===workflowId&&proof.runId===work.runId,'No retained authorized delivered PR for blocked handback');
   const {run}=await client.run(work.runId);
   requireThat(run.id===work.runId&&run.projectId===admission.warren.projectId&&run.state==='succeeded'&&run.reapedAt

@@ -70,7 +70,7 @@ function expectedBase(admission,lifecycle){
 }
 // A reserved but unresolved dispatch is always reconciled first. The exact
 // prompt and request identity are deterministic across process restarts.
-export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client,bootstrapConfig,continuation=null,tracker=githubIssueTracker()}){
+export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client,bootstrapConfig,continuation=null,tracker=githubIssueTracker(),revalidatedUnsent=false}){
   identifier(requestId,'dispatch request');
   let {admission,lifecycle}=verified(ledger,workflowId);
   const p=admission.preparation,baseCommit=expectedBase(admission,lifecycle);
@@ -104,6 +104,8 @@ export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client
   requireThat(lifecycle.pending.requestId===requestId&&identity(lifecycle.pending.continuation)===identity(continuation),'Reservation replay differs from the exact pending request');
   const request=buildWorkloadRequest({admission,lifecycle,bootstrap,baseCommit,branchName:p.source.branch});
   if(lifecycle.pending.submission!=='reserved')return reconcileReservedRun(client,ledger,workflowId,request,'observe-'+identity(requestId).slice(7));
+  requireThat(!reserved.replayed||!continuation||lifecycle.workloads.at(-1)?.delivery?.result?.outcome!=='delivered'||revalidatedUnsent,
+    'Known-unsent delivered continuation must revalidate its current CI or target trigger before submission');
   let result;
   const beforePost=()=>{
     const claim=ledger.beginDispatch(workflowId,'submit-'+identity(requestId).slice(7),requestId);

@@ -203,6 +203,15 @@ export class WarrenLifecycle {
       state.pending.submission='submitted';
     });
   }
+  discardSupersededUnsent(workflowId,operationId,requestId,observation){
+    return this.change(workflowId,operationId,{kind:'superseded-unsent',requestId,observation},state=>{
+      requireThat(!state.active&&!state.cancelled&&state.pending?.requestId===requestId
+        &&state.pending.submission==='reserved'&&state.pending.continuation
+        &&['ci','target'].includes(observation?.kind),'Discard only an exact known-unsent superseded continuation');
+      state.pending=null;state.phase='workload-ended';state.blocker=null;
+      state.resumeEpoch=(state.resumeEpoch??0)+1;
+    });
+  }
   rejectDispatch(workflowId,operationId,requestId,receipt){
     return this.change(workflowId,operationId,{kind:'definitive-dispatch-rejection',requestId,receipt},state=>{
       requireThat(state.pending?.requestId===requestId&&!state.active&&receipt?.status===400&&receipt.observedMatches===0,
@@ -454,7 +463,8 @@ export class WarrenLifecycle {
   clearHandback(workflowId,operationId,receipt){
     return this.change(workflowId,operationId,{kind:'clear-handback-after-core-ready',receipt},state=>{
       requireThat(!state.active&&!state.pending&&!state.cancelled&&state.checkpoint?.checkpointId===receipt?.checkpointId
-        &&state.workloads.at(-1)?.delivery?.result?.commit===receipt.head&&HASH.test(receipt.readyEvent),
+        &&state.workloads.at(-1)?.delivery?.result?.commit===receipt.head&&HASH.test(receipt.readyEvent)
+        &&state.handback&&identity(state.handback)===identity(receipt.handback)&&state.revision===receipt.revision,
       'Clearing a handback requires the current exact core-ready generation');
       state.handback=null;
     });

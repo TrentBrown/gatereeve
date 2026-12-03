@@ -459,7 +459,10 @@ failures stop. No automatic extra allowance or merge.
     gatereeve warren resume wf-... --host-config host.json --operation-id resume-123 --authority resume-authority.json
 
 An interrupted dispatch with a durable explicitly unsent reservation may
-retry the exact original request after recovery; only one atomic submission
+retry the exact original request after recovery. For delivered continuations,
+the full current CI inventory or protected target must still establish the
+original trigger; a superseded unsent intent is discarded without spending
+allowance and the coordinator reobserves. Only one atomic submission
 claim can send its POST. A claimed or legacy ambiguous dispatch must be
 reconciled, never reposted or submitted under a fresh identity. Cancellation
 discards only a known-unsent reservation; an explicit resume starts a new

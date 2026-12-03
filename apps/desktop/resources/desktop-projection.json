@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:727986aaaca8000f16f40077f7e86b7a2c7cf261b26dd5b1548946a0c10cd2dd",
+  "protocolHash": "sha256:2b49cf9f937ab38130922f0eb935e91f53d7351e01f26ced1efc2af86d0a8d30",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -297,8 +297,8 @@
     },
     {
       "path": "current/warren-ci-host.js",
-      "size": 21788,
-      "sha256": "7e7b71682032b106d62e5dc1a78587bd8d605205ef54bc04ae2c582a072b3891"
+      "size": 22018,
+      "sha256": "ae942bc6c8582961d4983303f2c170a720e8e3c073f2a0338ae7d975481e8f45"
     },
     {
       "path": "current/warren-continuation-evidence.js",
@@ -307,8 +307,8 @@
     },
     {
       "path": "current/warren-controller.js",
-      "size": 19324,
-      "sha256": "c71ff593ac091a819d0f0deba98cf102f10916d23e005ae7a5419e54e361a02d"
+      "size": 19596,
+      "sha256": "5d08d016576c996106a06bc4eee8f9402923b8ddb3d5fa89edb4c52898350182"
     },
     {
       "path": "current/warren-delivery-host.js",
@@ -317,8 +317,8 @@
     },
     {
       "path": "current/warren-finalize.js",
-      "size": 17202,
-      "sha256": "b8d5d422c969c614ab0a428c6d124da9d522c08ec36e151d74a06953491ca382"
+      "size": 17933,
+      "sha256": "0ef8e51c0b039477553020ce0377c419fb97c0135c4e116d4d558ab6807be6bb"
     },
     {
       "path": "current/warren-host-receipts.js",
@@ -327,8 +327,8 @@
     },
     {
       "path": "current/warren-lifecycle.js",
-      "size": 39268,
-      "sha256": "4cfe2107af548b770a518f9716625e6a924a4afb7be2147e7ff3475be0f8af7e"
+      "size": 39977,
+      "sha256": "a349e8d95c3a5f40dbf1abcd2f4215f244feb3ed7fc979b318e1dc10dc37fff2"
     },
     {
       "path": "current/warren-local-source.js",
@@ -337,8 +337,8 @@
     },
     {
       "path": "current/warren-operator.js",
-      "size": 37790,
-      "sha256": "fcc301cd9efe3f49188557aa1a495998805652914c3feea649c9b1f5faa970bc"
+      "size": 40728,
+      "sha256": "c7edc98b592e8ddb8ab36fc90cfe170ebf5c6a8d6e749e883da9340acc71d36a"
     },
     {
       "path": "current/warren-review-host.js",

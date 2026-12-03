@@ -255,6 +255,41 @@ export async function extendWarrenOperator({host,workflowId,operationId,grantPat
   bindOperator(host,workflowId);const grant=await privateFile(grantPath);
   return host.ledger.extendContinuationAllowance(workflowId,operationId,grant);
 }
+// Recovery of a known-unsent reservation has no external effect until the
+// original trigger still qualifies on a fresh exact observation. A stale
+// trigger is discarded without consuming allowance; claimed intents remain
+// reconciliation-only. The observation is retained in the ledger operation.
+async function retryKnownUnsent({host,workflowId,policy=null,tracker=host.tracker??githubIssueTracker(),
+  observeSet=observeWarrenHostedSet,observeBlocked=observeWarrenBlockedDelivery}){
+  const {lifecycle}=bindOperator(host,workflowId),pending=lifecycle.pending;
+  requireThat(pending?.submission==='reserved','Known-unsent request required');
+  const requestId=pending.requestId,continuation=pending.continuation;
+  const discard=observation=>host.ledger.discardSupersededUnsent(workflowId,
+    'superseded-'+identity({requestId,observation}).slice(7),requestId,observation);
+  let revalidated=false;
+  if(continuation&&lifecycle.workloads.at(-1)?.delivery?.result?.outcome==='delivered'){
+    const ci=lifecycle.hostedCi?.find(row=>identity(row)===continuation.failure);
+    const drift=lifecycle.targetDrifts?.find(row=>identity(row)===continuation.failure);
+    requireThat(Boolean(ci)!==Boolean(drift),'Known-unsent continuation has no unique retained trigger');
+    if(ci){
+      const current=await observeSet({...host,workflowId,allowKnownUnsent:requestId});
+      requireThat(current.commit===ci.commit&&!current.pending,'Exact hosted CI is still pending or unavailable; retain unsent intent');
+      const failed=knownWarrenCiFailure(current);
+      if(!failed||failed.run!==ci.run||failed.attempt!==ci.attempt||!same(failed.jobs,ci.observed.jobs))
+        return discard({kind:'ci',current:{commit:current.commit,rows:current.rows,checks:current.checks}});
+      if(policy)requireThat(matchesWarrenCiRemedy(ci,policy,workflowId)&&continuation.remedy===ciRemedy(ci,policy.remedy),
+        'Original exact CI remedy policy differs; reconcile with the original policy');
+    }else{
+      const current=await observeBlocked({...host,workflowId,tracker,allowKnownUnsent:requestId});
+      requireThat(current.proof.commit===drift.head&&current.proof.target===drift.oldTarget,'Retained target drift source changed');
+      if(current.currentTarget!==drift.newTarget)return discard({kind:'target',head:drift.head,currentTarget:current.currentTarget});
+      const ancestry=await tracker.observeFastForward(current.admission.preparation.repository,drift.oldTarget,drift.newTarget);
+      requireThat(ancestry.ancestor,'Retained target is no longer a verified forward refresh');
+    }
+    revalidated=true;
+  }
+  return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation,tracker,revalidatedUnsent:revalidated});
+}
 export async function continueWarrenAfterTargetDrift({host,workflowId,requestId,tracker=githubIssueTracker()},
   {observeBlocked=observeWarrenBlockedDelivery,progress=retainedProgress}={}){
   const {lifecycle}=bindOperator(host,workflowId);
@@ -262,6 +297,7 @@ export async function continueWarrenAfterTargetDrift({host,workflowId,requestId,
     requireThat(lifecycle.pending.requestId===requestId&&lifecycle.pending.continuation
       &&lifecycle.targetDrifts?.some(row=>identity(row)===lifecycle.pending.continuation.failure),
       'Pending dispatch must be reconciled using its exact original target-drift request identity');
+    if(lifecycle.pending.submission==='reserved')return retryKnownUnsent({host,workflowId,tracker,observeBlocked});
     return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation:lifecycle.pending.continuation,tracker});
   }
   const prior=await observeBlocked({...host,workflowId,tracker}),{proof,admission,currentTarget}=prior;
@@ -287,6 +323,7 @@ export async function continueWarrenAfterCi({host,workflowId,requestId,run,attem
       &&identity(row)===lifecycle.pending.continuation?.failure);
     requireThat(lifecycle.pending.requestId===requestId&&retained&&lifecycle.pending.continuation.remedy===ciRemedy(retained,remedy),
       'Pending dispatch must be reconciled using its exact original CI attempt and remedy');
+    if(lifecycle.pending.submission==='reserved')return retryKnownUnsent({host,workflowId,policy,observeSet});
     return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation:lifecycle.pending.continuation});
   }
   const observation=await observeAttempt({...host,workflowId,run,attempt});
@@ -379,7 +416,7 @@ async function blockedHandback(host,workflowId,result,blockers,publish=publishWa
 // policy may trigger a bounded continuation; unknown failures park.
 export async function coordinateWarrenOperator({host,workflowId,policy=null,timeoutSeconds=1800,onObserved=()=>{},recoverController=false},
   {serve=serveWarrenOperator,observeBlocked=observeWarrenBlockedDelivery,discover=discoverWarrenHostedCi,
-    observeAttempt=observeWarrenHostedCi,continueTarget=continueWarrenAfterTargetDrift,continueCi=continueWarrenAfterCi,
+    observeAttempt=observeWarrenHostedCi,observeSet=observeWarrenHostedSet,continueTarget=continueWarrenAfterTargetDrift,continueCi=continueWarrenAfterCi,
     finalize=finalizeWarrenOperator,publishBlocked=publishWarrenBlockedDraft,wait=delay}={}){
   // Bound production effects above; controlled tests substitute the host/forge
   // observers, not the ledger, reserve, or protected workflow decisions.
@@ -400,7 +437,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
     if(lifecycle.pending){
       if(lifecycle.pending.submission!=='reserved')return unresolved(lifecycle.pending);
       try{
-        await dispatchWarrenWorkflow({...host,workflowId,requestId:lifecycle.pending.requestId,continuation:lifecycle.pending.continuation});
+        await retryKnownUnsent({host,workflowId,policy,observeSet,observeBlocked});
         continue;
       }catch(error){
         const pending=bindOperator(host,workflowId).lifecycle.pending;

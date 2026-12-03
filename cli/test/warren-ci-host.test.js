@@ -157,6 +157,16 @@ test('blocked handback updates only the exact existing PR, preserves human body 
   assert.equal(await clearWarrenBlockedDraft(options,deps),true);
   assert.equal(row.body.trim(),'Original human description');assert.equal(row.draft,true);
   assert.equal(await clearWarrenBlockedDraft(options,deps),false);
+  // The marker was written, but converting the PR to draft failed before
+  // a complete blockedDraft receipt could ever be retained.
+  row.draft=false;
+  live.lifecycle.blockedDraft=null;
+  const failDraft=async(root,args)=>{if(args[0]==='pr')throw Error('draft conversion failed');return run(root,args)};
+  await assert.rejects(publishWarrenBlockedDraft(options,{...deps,run:failDraft}),/draft conversion failed/);
+  assert.match(row.body,/not accepted/);assert.equal(row.draft,false);
+  const {clearWarrenBlockedPresentation}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  assert.equal(await clearWarrenBlockedPresentation(options,live.lifecycle,opts=>clearWarrenBlockedDraft(opts,deps)),true);
+  assert.equal(row.body.trim(),'Original human description');assert.equal(row.draft,false);
   assert.throws(()=>warrenBlockedBody('<!-- gatereeve-warren-blocked:'+workflowId+' -->',workflowId,'x'),/Ambiguous/);
 });
 

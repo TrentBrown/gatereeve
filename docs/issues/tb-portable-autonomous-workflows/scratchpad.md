@@ -905,3 +905,22 @@ continuation is retained as event
 which separately passed; the complete extended code-health checkpoint
 fixture passed including negative publication. Full exact verification and
 fresh paired review still required.
+
+### Stage B round-seven review: exact-trigger and readiness recovery
+
+On b3c0c88d, the actual native pair
+(`sha256:dd4f11692b09ba0fa4322483a6ce533a83273c00768921e2a82748e034048719`)
+confirmed the prior three repairs. Claude PASS; Codex FAIL identified three
+narrower medium regressions. A reserved, known-unsent delivered continuation
+now reobserves the full current CI inventory or protected target before
+claiming submission. Superseded intents are recorded and discarded without
+consuming allowance, and pending observations remain unsent. Both automatic
+and explicit recovery use the exact original trigger.
+
+Finalization clears its scoped blocked body even when an earlier body patch
+succeeded but draft conversion or readback failed before a complete receipt.
+A ready handback clear binds the exact current ledger revision and handback,
+not just the historical core readiness event. Recurring handbacks clear
+independently, and a stale clear cannot erase a newer generation. No hosted
+PR or Warren pilot was modified in these regressions; controlled fixtures
+exercise the real lifecycle ledger and scoped PR editor.

@@ -17,6 +17,19 @@ import { gh } from './actions.js';
 import { HOST_RECEIPT_PATH } from './warren-host-receipts.js';
 import { qualifyHistoricalWarrenReview } from './warren-review-host.js';
 
+// A body update can succeed before draft conversion or readback fails. The
+// durable handback alone is sufficient to clear our scoped blocked marker.
+export async function clearWarrenBlockedPresentation(options,lifecycle,clear=clearWarrenBlockedDraft){
+  return lifecycle.handback||lifecycle.blockedDraft?clear(options):false;
+}
+// Bind the clear to the precise current handback generation, not just the
+// historical core GOAL_READY event (which may legitimately be reused).
+export function clearWarrenReadyHandback(ledger,workflowId,lifecycle,readyEvent,checkpointId,head){
+  if(!lifecycle.handback)return null;
+  const receipt={checkpointId,head,readyEvent,handback:lifecycle.handback,revision:lifecycle.revision};
+  return ledger.clearHandback(workflowId,'clear-handback-'+identity(receipt).slice(7),receipt);
+}
+
 // Traverse only results the host already qualified as part of the frozen
 // local handoff, including their consumed evidence and prior delta ancestry.
 // Only these exact runner inputs retain the original workload environment.
@@ -226,15 +239,15 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
     await flush(op+'-accepted');
     // Clear only an actually retained prior blocked handback. Ordinary
     // clean finalization performs no additional description mutation.
-    if(lifecycle.blockedDraft)await clearWarrenBlockedDraft(options);
+    await clearWarrenBlockedPresentation(options,lifecycle);
     await reobserve();
     const publish=await core.execute({operation:'review.publish',operationId:op+'-publish',input:{repository:configured.alias,number:pr.number}});
     await flush(op+'-published');
     const final=(await core.state()).state,status=goalStatus(final,[await core.check('acceptance')],await agentDecisions(context.featureHome),followUps);
     const remote=await observeWarrenFinalDelivery(options);
     requireThat(remote.pr.number===pr.number&&remote.pr.head===proof.commit,'Published final PR changed');
-    if(status.terminal==='ready-pr'&&remote.lifecycle.handback)
-      ledger.clearHandback(workflowId,'clear-handback-'+final.goalReady.event.slice(7),{checkpointId:prior,head:proof.commit,readyEvent:final.goalReady.event});
+    if(status.terminal==='ready-pr')
+      clearWarrenReadyHandback(ledger,workflowId,remote.lifecycle,final.goalReady.event,prior,proof.commit);
 
     return {ready:status.terminal==='ready-pr',observation,terminal:status.terminal,reason:status.reason,
       publication:{number:pr.number,head:publish.head,review:publish.review},checkpointId:prior,
