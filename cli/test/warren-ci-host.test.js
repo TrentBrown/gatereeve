@@ -110,3 +110,60 @@ test('managed hosted FEATURE refuses a missing or misplaced required CI plan bef
   assert.doesNotThrow(()=>requireWarrenFeatureCiPlan({validation:{kind:'alternative',ciRequiredChecks:['test']}},candidate));
   assert.doesNotThrow(()=>requireWarrenFeatureCiPlan({}, {...candidate,scope:'SLICE'}));
 });
+
+test('blocked handback updates only the exact existing PR, preserves human body and never claims readiness',async()=>{
+  const {publishWarrenBlockedDraft,clearWarrenBlockedDraft,warrenBlockedBody}=await import('../../plugin-src/shared/resources/protocol/current/warren-ci-host.js');
+  const workflowId='wf-'+'1'.repeat(32),repo='example/project',base='b'.repeat(40),proof={commit:head,branch:'topic',targetBranch:'main',target:base};
+  const live={admission:{preparation:{repository:repo}},pr:{number:2,url:'https://github.com/example/project/pull/2',head,target:'main',state:'open'},
+    lifecycle:{revision:3,checkpoint:{checkpointId:'sha256:'+'1'.repeat(64)}},proof,state:{goalReady:null}};
+  const row={number:2,state:'open',merged:false,draft:false,body:'Original human description',head:{sha:head,ref:'topic',repo:{full_name:repo}},
+    base:{sha:base,ref:'main',repo:{full_name:repo}}};
+  const effects=[];
+  const run=async(_root,args)=>{
+    if(args[0]==='api'&&args.length===2)return JSON.stringify(row);
+    effects.push(args);
+    if(args[0]==='api'){assert.deepEqual(args.slice(0,5),['api','--method','PATCH','repos/'+repo+'/pulls/2','-f']);row.body=args[5].slice(5)}
+    else {assert.deepEqual(args,['pr','ready','2','--repo',repo,'--undo']);row.draft=true}
+    return '';
+  };
+  const options={workflowId,blockers:['Hosted CI failed required tests']},deps={observe:async()=>structuredClone(live),run};
+  const receipt=await publishWarrenBlockedDraft(options,deps);
+  assert.equal(receipt.draft,true);assert.equal(receipt.head,head);
+  assert.match(row.body,/Original human description/);assert.match(row.body,/Hosted CI failed required tests/);
+  assert.match(row.body,/not accepted/);assert.equal(effects.length,2);
+  assert.deepEqual(await publishWarrenBlockedDraft(options,deps),receipt);
+  assert.equal(effects.length,2,'exact retry must not add PR writes');
+  row.head.sha=base;
+  await assert.rejects(publishWarrenBlockedDraft(options,deps),/no longer matches/);
+  assert.equal(effects.length,2);
+  row.head.sha=head;
+  live.state.goalReady={head};
+  await assert.rejects(publishWarrenBlockedDraft(options,deps),/already ready/);
+  assert.equal(effects.length,2);
+  live.state.goalReady=null;
+  assert.equal(await clearWarrenBlockedDraft(options,deps),true);
+  assert.equal(row.body.trim(),'Original human description');assert.equal(row.draft,true);
+  assert.equal(await clearWarrenBlockedDraft(options,deps),false);
+  assert.throws(()=>warrenBlockedBody('<!-- gatereeve-warren-blocked:'+workflowId+' -->',workflowId,'x'),/Ambiguous/);
+});
+
+test('host finalization freezes only earlier exact-source passing Verification assessed by both actual native reviewers',async()=>{
+  const {frozenWarrenRunnerProofs}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  const {identity}=await import('../../plugin-src/shared/resources/protocol/current/contracts.js');
+  const c={contract:'fixture',featureId:'feature',scope:'FEATURE',criteria:['R1'],requirements:[],repositories:[{alias:'app',head,
+    target:'b'.repeat(40),identity:{path:'/workspace'},objectFormat:'sha1',baseFiles:[],files:[],targetFiles:[]}]};
+  const ref=hash=>({hash}),rows={cur:c,prior:{...c},wrong:{...c,repositories:[{...c.repositories[0],head:'f'.repeat(40)}]},v:{gate:'verification',outcome:'PASS',input:ref('vi')},
+    vi:{candidate:ref('prior'),environment:{path:'isolated'},consumed:[]},r1:{gate:'review',outcome:'PASS',input:ref('i1')},
+    r2:{gate:'review',outcome:'PASS',input:ref('i2')},i1:{consumed:[ref('v')]},i2:{consumed:[ref('v')]}};
+  const store={json:async r=>rows[r.hash],closure:async()=>{}};
+  const pair=[{provider:'codex',status:'completed',results:[ref('r1')]},{provider:'claude-code',status:'completed',results:[ref('r2')]}];
+  const state={candidate:ref('cur'),results:[ref('r1'),ref('r2'),ref('v')],boundaryReviewHistory:[
+    {candidate:ref('wrong'),outcomes:pair},{candidate:ref('prior'),outcomes:pair}]};
+  const called=[],qualify=async(r,old)=>{called.push([r.hash,old.hash]);return {provider:r.hash==='r1'?'codex':'claude-code',contextId:r.hash,outcome:'PASS'}};
+  const frozen=await frozenWarrenRunnerProofs(store,{outcomes:[]},{state,candidate:c,qualify});
+  assert.deepEqual(called,[['r1','prior'],['r2','prior']]);
+  assert.equal(frozen.get('v'),identity({candidate:rows.vi.candidate,environment:rows.vi.environment}));
+  rows.i2.consumed=[];
+  assert.equal((await frozenWarrenRunnerProofs(store,{outcomes:[]},{state,candidate:c,qualify})).size,0);
+  await assert.rejects(frozenWarrenRunnerProofs(store,{outcomes:[]},{state,candidate:c,qualify:async()=>{throw Error('Host receipt mismatch')}}),/mismatch/);
+});

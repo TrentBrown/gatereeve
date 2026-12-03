@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:5e7ca58a5c7af759482ef54b18e43bd68be780167a6b3161bebe48aee58ee1b2",
+  "protocolHash": "sha256:5685fb6ab8e326d23747157420b36a7adde1578973e5fb031f969b252fb92a3d",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -297,8 +297,8 @@
     },
     {
       "path": "current/warren-ci-host.js",
-      "size": 8275,
-      "sha256": "86cb321a90e2467ee147db3541bd522ce9583b69c3b2d95728a26b8da478ea19"
+      "size": 13262,
+      "sha256": "efae234400064d02184406bb3a7594fcdd974005c40ce14a22fc9e23f300fd07"
     },
     {
       "path": "current/warren-continuation-evidence.js",
@@ -317,8 +317,8 @@
     },
     {
       "path": "current/warren-finalize.js",
-      "size": 13114,
-      "sha256": "5083be5c7beb0c3387a6729414c15bf7010b57e3329b8c0ddcf2a88a71764c34"
+      "size": 16045,
+      "sha256": "e8363d60faf0d43019ed8d2bb5a12c2c90ca650ef901bb79608b23e05d20b803"
     },
     {
       "path": "current/warren-host-receipts.js",
@@ -327,8 +327,8 @@
     },
     {
       "path": "current/warren-lifecycle.js",
-      "size": 31173,
-      "sha256": "1835d13f14e7fa7618faa474529588d37a69865f623a6851a6a9a0738aaa802d"
+      "size": 32328,
+      "sha256": "e31584b2cfff9f4e5ced2af3af3e4a8d9485a84dc68c68d7e00a1d3966caef46"
     },
     {
       "path": "current/warren-local-source.js",
@@ -337,13 +337,13 @@
     },
     {
       "path": "current/warren-operator.js",
-      "size": 18616,
-      "sha256": "5bb93dcb892d220ba38ca9849362b47c16c12b31cb78eee9c90da839ad784270"
+      "size": 20386,
+      "sha256": "b16751763ce8b0a8e08593e8115d582f0be12a6e6a54fe69eaa263e5408dd87e"
     },
     {
       "path": "current/warren-review-host.js",
-      "size": 24549,
-      "sha256": "c4e4b144155175337e45b55f9ab7c90277005ffe52f9fb52a638d5482f43c9d4"
+      "size": 26394,
+      "sha256": "9542abd132a6c4cf3121c7a2d54f31aad5c104903b8e0762059f5fa9ff26ff01"
     },
     {
       "path": "current/warren-review-request.js",

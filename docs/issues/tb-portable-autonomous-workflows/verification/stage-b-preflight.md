@@ -679,3 +679,79 @@ native review under the new writer before host authorization. This
 extension changes only the earlier logistical allowance; original
 admission/package and substantive mandate are retained. Outcome
 pending.
+
+**Corrective continuation and final CI result: ready-pr (2026-12-03).**
+The same retained workflow restored the previously archived corrected
+commit b263f056c4138f0294e765acad7b29dd811e9a73 into its new private
+workload, with no remote push by the agent. Exact replacement candidate
+sha256:605070d74b001ee5ab31e828758c343059804fa2a61aa7bf7ac67a80176a7535;
+fresh local Verification
+sha256:f74d7a6a9f768aaada139fb1757c617dff50ff5470fcb1637190bbcb745967f4
+(three passing local checks mapped to Pilot tests), fresh dependency-scan
+sha256:16d8ee32a88f40a152be9fed7946ad17742b8626a4151ff97444a087618ddfa6,
+and both active-writer independently qualified native verdicts PASS:
+Claude Code sha256:c78bf25b7b8e7c8d1683c807d9dcfa5a1d135546269b392fb847190be99851ff,
+Codex sha256:7b03e47d3ac56972243f71bac02ee58c43ebee964c2108d4bb7530e40015ec74.
+The host qualified exact handoff checkpoint
+sha256:ec7a6767830197fcaf339e9e17a840cdad354a7b8e23fa2b055334275ed03c71
+and authorized only b263f056, expected remote 59805784, openPr=false.
+Warren execution succeeded and delivered exact tree
+660e9e3ebdd499ddd06610c56a2289a0b718d908 at 15:48:22.045Z;
+same private PR #5 updated, no second PR. Real required hosted
+CI attempt 47142992989/1, job 144383285422, passed exact b263f056.
+The original host finalizer recorded actual passing CI but refused
+acceptance for a durable historical coverage obligation: a prior
+same-source verification had used the pinned absolute Node executable,
+rather than the later literal node command. The earlier receipt
+sha256:e22972bdd362ea171d5080d22a48cb542abd9f3cb96be8f90cc59d25b88a944c
+actually executed both commands on the same exact corrected commit,
+and both former native reviewers had independently consumed it. The
+host authenticated those two historical native receipt/output records
+against the original retained intents/jobs and independently qualified
+verdicts, proved exact same head, target, and source content, and
+preserved the original runner environment only for that genuine
+same-source proof. No synthetic receipt, new application execution,
+gate waiver or change to the immutable workload package. A separate
+host-only corrected finalizer replayed the existing exact green CI
+attempt. The actual existing core then passed context, review,
+Verification including ci-after-convergence qualification, dependency
+scan, packet and all other required acceptance checks; policy follow-ups
+resolved. GOAL_READY recorded event
+sha256:b86f79374252c41297d7aeadae1f302e5a80eb14a5dc0d852d81870f07a10fe5;
+review published sha256:9ba1266da9405a20fe6d3db33f46f999b4850bab56ca3344a69cf089be15df11;
+final checkpoint
+sha256:37bf616a81d8d613d62ca7d2e73c658a8323b05b70fc59f0f25bb2e59ae53f3f.
+137 authoritative events, 132 correlation rows, 4 source archives,
+three observed workloads (2/2 continuations consumed), two actual
+hosted CI runs (first red, second green). Final corrective workload
+admitted 15:42:47Z, delivery 15:48:22Z, final acceptance publication
+15:53:55Z; approximately 11m08s after re-dispatch, with an overnight
+human authorization wait after the earlier refusal. Total active
+pilot time includes first delivery/initial red, prior 30m host
+observation and corrective recovery; do not treat overnight elapsed
+as continuous agent execution. T3 confirmed [PR #5](https://github.com/TrentBrown/gatereeve-warren-pilot-20261202/pull/5)
+open, unmerged, head b263f056, required check passed, no pending,
+no failed checks, auto-merge disabled. The protected main ref stayed
+68a79295ca1e874e93880e79db8ee82c0422d0fa. Dedicated project-only
+burrow.toml restored byte-for-byte and private leases closed; all
+retained evidence remains. This demonstrates real CI red-to-green
+through same-workflow bounded continuation and actual acceptance,
+with the explicitly described host integration corrections; it is
+not a claim of fully unassisted completion on the old pinned package.
+
+Product corrections: same-source historical coverage may preserve
+runner environment only when two recorded actual host-native independent
+PASS reviewers consumed the same exact passing Verification, the prior
+source head/target/content equal the terminal delivered candidate, and
+the canonical host proof and current core's recorded-result/coverage
+checks qualify. The live handoff verifier remains exact-active writer
+only; no historical proof grants Git authority. Regression covers
+different head, no pair/consumption and unavailable native receipt.
+For R14, a terminal blocker with a valid current exact delivered PR
+can be visibly parked as a draft with a marked blocker section;
+host rechecks exact PR/head/target and durable identity, preserves
+unrelated body, verifies publication, records receipt, and never
+creates another PR or marks acceptance. Without authorized current
+delivery no PR effect is attempted. The actual historical pilot withheld
+head illustrates the latter, and controlled tests cover draft path,
+idempotence, mismatch refusal and clearing stale blocker section.

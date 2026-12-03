@@ -223,6 +223,14 @@ test('exact delivery intent freezes the current generation, and terminal deliver
     commit:proof.commit,pullRequest:{number:1,head:proof.commit,target:'main',state:'open'},run:'1',attempt:'1',ready:false,
     outcome:'not-qualified',blocker:'Required CI failed',observed:{status:'completed',conclusion:'failure',jobs:[{status:'completed',conclusion:'failure'}]}};
   ledger.recordHostedCi(id,'ci-observed',failedCi);
+  const blocked={kind:'warren-blocked-draft',workflowId:id,checkpointId:hostGeneration.checkpointId,
+    head:proof.commit,pr:1,url:'https://github.com/'+a.preparation.repository+'/pull/1',
+    blockers:['Required CI failed'],draft:true,bodyDigest:hash('body')};
+  assert.throws(()=>ledger.recordBlockedDraft(id,'wrong-block',{...blocked,head:'f'.repeat(40)}),/current exact/);
+  ledger.recordBlockedDraft(id,'blocked',blocked);
+  assert.equal(ledger.recordBlockedDraft(id,'blocked',blocked).replayed,true);
+  assert.deepEqual(ledger.status(id).lifecycle.blockedDraft,blocked);
+
   const retry={...remedy(),failure:identity(failedCi)};
   ledger.reserve(id,'continue',retry);
   ledger.observe(id,'observe-2','continue',observe('run_2'));

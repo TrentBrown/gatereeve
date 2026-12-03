@@ -7,6 +7,7 @@ import { githubIssueTracker } from './github-issues.js';
 import { observeGovernedDelivery } from './warren-api.js';
 import { fetchValidationRun,validationScope } from './validation-scope.js';
 import { safeWarrenFileReceipt } from './warren-host-receipts.js';
+import { gh } from './actions.js';
 
 const same=(a,b)=>identity(a)===identity(b);
 
@@ -110,4 +111,83 @@ export async function assessWarrenCiAttempt({repository,alias,candidate,run,atte
     .map(receipt=>({repository:receipt.repository,purpose:receipt.purpose,ciCheck:receipt.ciCheck??null,
       ...(safeWarrenFileReceipt(receipt,candidate)?{safeSameTreeCheck:safeWarrenFileReceipt(receipt,candidate)}:{})}));
   return {scope,uncovered,blocker};
+}
+
+// Host-only blocked handback. No new PR, push, acceptance or merge is
+// possible: a current exact, already-governed delivery must exist. The
+// marked section preserves the rest of the human/forge description.
+function blockedMarkers(workflowId){
+  requireThat(/^wf-[a-f0-9]{32}$/u.test(workflowId),'Invalid logical workflow identity');
+  return [`<!-- gatereeve-warren-blocked:${workflowId} -->`,`<!-- /gatereeve-warren-blocked:${workflowId} -->`];
+}
+export function warrenBlockedBody(body,workflowId,section=null){
+  const [start,end]=blockedMarkers(workflowId);
+  body=String(body??'');
+  const a=body.indexOf(start),b=body.indexOf(end);
+  requireThat(a===-1&&b===-1||a>=0&&b>a&&body.indexOf(start,a+start.length)===-1
+    &&body.indexOf(end,b+end.length)===-1,'Ambiguous blocked handback section; preserve existing PR body');
+  const untouched=a<0?body:body.slice(0,a)+body.slice(b+end.length);
+  if(section===null)return untouched;
+  const result=(untouched.trimEnd()?untouched.trimEnd()+'\n\n':'')+start+'\n'+section+'\n'+end;
+  requireThat(result.length<=65000,'Blocked handback description exceeds the PR body limit');
+  return result;
+}
+const blockText=value=>String(value).replace(/[\r\n\u0000-\u001f]/gu,' ').replace(/</gu,'&lt;').replace(/>/gu,'&gt;').slice(0,1200);
+
+async function exactWarrenPrEditor(options,observe,run){
+  const before=await observe(options),{admission,pr,proof,lifecycle}=before,p=admission.preparation;
+  const endpoint='repos/'+p.repository+'/pulls/'+pr.number,root=process.cwd();
+  const read=async()=>{
+    const row=JSON.parse(await run(root,['api',endpoint]));
+    requireThat(row.number===pr.number&&row.state==='open'&&!row.merged&&row.head?.sha===proof.commit
+      &&row.head.ref===proof.branch&&row.base?.ref===proof.targetBranch&&row.base.sha===proof.target
+      &&row.head.repo?.full_name?.toLowerCase()===p.repository&&row.base.repo?.full_name?.toLowerCase()===p.repository
+      &&typeof row.draft==='boolean'&&(row.body===null||typeof row.body==='string'),
+      'Blocked PR no longer matches the exact admitted delivery');
+    return row;
+  };
+  const assertCurrent=async()=>{
+    const live=await observe(options);
+    requireThat(live.lifecycle.revision===lifecycle.revision&&same(live.pr,pr)&&same(live.proof,proof),
+      'Workflow or delivered PR changed before blocked handback');
+  };
+  return {before,p,pr,proof,lifecycle,endpoint,root,read,assertCurrent};
+}
+
+export async function publishWarrenBlockedDraft(options,{observe=observeWarrenFinalDelivery,run=gh}={}){
+  const {blockers}=options;
+  requireThat(Array.isArray(blockers)&&blockers.length>0&&blockers.length<=20&&blockers.every(x=>typeof x==='string'&&x.trim()),
+    'Blocked PR requires concrete unmet gates');
+  const {before,p,pr,proof,lifecycle,endpoint,root,read,assertCurrent}=await exactWarrenPrEditor(options,observe,run);
+  requireThat(!before.state.goalReady,'An already ready workflow cannot be downgraded by a blocker');
+  const row=await read(),section=['## GateReeve — blocked; not accepted',
+    'Exact delivered head: `'+proof.commit+'`',
+    'Unmet gates / blockers:',...blockers.map(item=>'- '+blockText(item)),'No merge or readiness is authorized.'].join('\n');
+  const body=warrenBlockedBody(row.body,options.workflowId,section);
+  await assertCurrent();
+  requireThat((await read()).body===row.body,'PR description changed before blocked handback');
+  if(body!==row.body)await run(root,['api','--method','PATCH',endpoint,'-f','body='+body]);
+  await assertCurrent();
+  const current=await read();
+  requireThat(current.body===body,'Blocked PR description could not be verified');
+  if(!current.draft)await run(root,['pr','ready',String(pr.number),'--repo',p.repository,'--undo']);
+  const final=await read();await assertCurrent();
+  requireThat(final.draft&&final.body===body,'Blocked draft handback could not be verified');
+  return {kind:'warren-blocked-draft',workflowId:options.workflowId,checkpointId:lifecycle.checkpoint.checkpointId,
+    head:proof.commit,pr:pr.number,url:pr.url,blockers:[...blockers],draft:true,bodyDigest:identity(body)};
+}
+
+// After the real core acceptance check passes, remove only our stale
+// blocked section before ordinary review publication. Existing draft
+// status and all unrelated PR description content are preserved.
+export async function clearWarrenBlockedDraft(options,{observe=observeWarrenFinalDelivery,run=gh}={}){
+  const {endpoint,root,read,assertCurrent}=await exactWarrenPrEditor(options,observe,run);
+  const row=await read(),body=warrenBlockedBody(row.body,options.workflowId);
+  if(body===String(row.body??''))return false;
+  await assertCurrent();
+  requireThat((await read()).body===row.body,'PR description changed before clearing blocked section');
+  await run(root,['api','--method','PATCH',endpoint,'-f','body='+body]);
+  requireThat((await read()).body===body,'Old blocked section could not be cleared');
+  await assertCurrent();
+  return true;
 }

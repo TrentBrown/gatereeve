@@ -233,7 +233,27 @@ export async function executeWarrenReview(options,{onSpawn,signal,onPrompt,onOut
 // the coordinator still needs the complete current FEATURE handoff, gate
 // convergence, remote lease and protection checks before any write.
 export async function qualifyRetainedWarrenReview({ledger,workflowId,writer,reviewRoot,resultRef,gateId}){
-  const {admission,lifecycle}=active(ledger,workflowId,writer);
+  const initial=active(ledger,workflowId,writer);
+  return qualifyStoredWarrenReview({ledger,workflowId,reviewRoot,resultRef,gateId,...initial,
+    guard:()=>active(ledger,workflowId,writer)});
+}
+
+// This is NOT the live handoff authority. After reaped exact delivered
+// source is independently observed, authenticate a prior paired review of
+// the same exact source solely to preserve historical runner coverage.
+export async function qualifyHistoricalWarrenReview({ledger,workflowId,reviewRoot,resultRef,candidateRef}){
+  const guard=()=>{
+    const row=ledger.status(workflowId),{admission,lifecycle}=row,work=lifecycle.workloads.at(-1);
+    requireThat(!lifecycle.cancelled&&!lifecycle.active&&!lifecycle.pending
+      &&lifecycle.verification?.admissionId===admission.admissionId&&lifecycle.checkpoint
+      &&work?.execution==='succeeded'&&work.delivery?.state==='terminal'&&work.delivery.result?.outcome==='delivered',
+      'Historical coverage requires an exact reaped governed delivery');
+    return row;
+  };
+  const initial=guard();
+  return qualifyStoredWarrenReview({ledger,workflowId,reviewRoot,resultRef,gateId:'review',...initial,guard,candidateRef});
+}
+async function qualifyStoredWarrenReview({ledger,workflowId,reviewRoot,resultRef,gateId,admission,lifecycle,guard,candidateRef=null}){
   const p=admission.preparation, generation=lifecycle.checkpoint;
   const store=new CurrentStore(generation.directory,generation.directory);
   const events=await store.events(p.authority.runId),state=project(events);
@@ -241,6 +261,14 @@ export async function qualifyRetainedWarrenReview({ledger,workflowId,writer,revi
     && exact(state.dials.autonomy.mandate,admission.mandate)
     && exact(state.dials.autonomy.authority,admission.authority)
     && state.results.some(ref=>exact(ref,resultRef)),'Native review is not a retained result of the authorized workflow');
+  if(candidateRef){
+    const old=await store.json(candidateRef),current=await store.json(state.candidate),proof=lifecycle.workloads.at(-1).delivery.proof;
+    requireThat(old.scope==='FEATURE'&&current.scope==='FEATURE'&&old.repositories.length===1&&current.repositories.length===1
+      &&old.repositories[0].head===proof.commit&&current.repositories[0].head===proof.commit
+      &&old.repositories[0].target===proof.target&&current.repositories[0].target===proof.target
+      &&contentIdentity(old)===contentIdentity(current),
+      'Historical coverage differs from the exact current delivered source');
+  }
   const report=await store.json(resultRef), receipt=await store.json(report.receipt);
   const input=await store.json(report.input), job=state.jobs[receipt.jobId];
   requireThat(report.kind==='result'&&report.contract===CONTRACT&&report.runId===p.authority.runId
@@ -250,7 +278,7 @@ export async function qualifyRetainedWarrenReview({ledger,workflowId,writer,revi
     && receipt.runId===p.authority.runId&&receipt.input===report.input.hash
     && exact(input.gates,receipt.gates)
     && input.gates.includes(gateId)&&receipt.gates.includes(gateId)
-    && exact(input.candidate,state.candidate)&&job?.finished&&!job.abandoned
+    && exact(input.candidate,candidateRef??state.candidate)&&job?.finished&&!job.abandoned
     && exact(job.input,report.input)&&job.results.some(ref=>exact(ref,resultRef)),
   'Native review does not bind the exact current candidate and completed gate job');
   if(gateId==='review')requireThat(input.roundPolicy&&input.configuration.reviewerSelection===state.reviewerSelection?.event
@@ -313,7 +341,7 @@ export async function qualifyRetainedWarrenReview({ledger,workflowId,writer,revi
   ].includes(key)));
   requireThat(exact(semantic(report),semantic(qualified[0])),
     'Workflow verdict content differs from host qualification');
-  requireThat(active(ledger,workflowId,writer).lifecycle.checkpoint.checkpointId===generation.checkpointId,
+  requireThat(guard().lifecycle.checkpoint.checkpointId===generation.checkpointId,
     'Authoritative checkpoint changed during native review qualification');
   return {provider:native.provider.id,contextId:native.provider.contextId,gate:gateId,outcome:report.outcome,
     eventId:event.hash,result:resultRef,checkpointId:generation.checkpointId};

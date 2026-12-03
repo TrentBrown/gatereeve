@@ -5,21 +5,22 @@ import { join } from 'node:path';
 import { CurrentCore } from './core.js';
 import { CurrentStore } from './store.js';
 import { identity,requireThat,gate } from './contracts.js';
-import { git,WARREN_FINAL_SOURCE,repositoryIdentity } from './evidence.js';
+import { git,WARREN_FINAL_SOURCE,repositoryIdentity,contentIdentity } from './evidence.js';
 import { resolveWorkflowContext } from '../context.js';
 import { excludeConfiguration } from './workspace.js';
 import { restoreWarrenSourceBundle } from './warren-source-archive.js';
 import { exportWorkflowCheckpoint,restoreWorkflowCheckpoint,retainWarrenHostFinalCheckpoint } from './warren-checkpoint.js';
-import { observeWarrenFinalDelivery,observeWarrenHostedCi } from './warren-ci-host.js';
+import { observeWarrenFinalDelivery,observeWarrenHostedCi,clearWarrenBlockedDraft } from './warren-ci-host.js';
 import { agentDecisions,goalStatus } from './goal.js';
 import { defaultDecision,followUpRecords,followUpSummary } from './follow-ups.js';
 import { gh } from './actions.js';
 import { HOST_RECEIPT_PATH } from './warren-host-receipts.js';
+import { qualifyHistoricalWarrenReview } from './warren-review-host.js';
 
 // Traverse only results the host already qualified as part of the frozen
 // local handoff, including their consumed evidence and prior delta ancestry.
 // Only these exact runner inputs retain the original workload environment.
-export async function frozenWarrenRunnerProofs(store,handoff){
+export async function frozenWarrenRunnerProofs(store,handoff,historical=null){
   const proofs=new Map(),seen=new Set();
   const visit=async ref=>{
     if(!ref||seen.has(ref.hash))return;
@@ -37,6 +38,42 @@ export async function frozenWarrenRunnerProofs(store,handoff){
     if(!row.satisfied)continue;
     if(row.result&&row.id!=='review')await visit(row.result);
     for(const ref of row.reviews??[])await visit(ref);
+  }
+  // Durable coverage may include an earlier exact-head command (e.g.
+  // the admitted absolute toolchain path) which the last pair did not
+  // consume. Preserve its original environment only when two actual
+  // host-native reviewers independently assessed that exact passing
+  // Verification on the identical delivered source. Core still checks
+  // recorded execution, content, current inputs and coverage normally.
+  if(historical){
+    const {state,candidate,qualify}=historical;
+    for(const round of state.boundaryReviewHistory??[]){
+      if(round.candidate?.hash===state.candidate.hash||round.outcomes?.length!==2)continue;
+      const prior=await store.json(round.candidate);
+      if(prior.scope!=='FEATURE'||prior.repositories.length!==1||candidate.repositories.length!==1
+        ||prior.repositories[0].head!==candidate.repositories[0].head||prior.repositories[0].target!==candidate.repositories[0].target
+        ||contentIdentity(prior)!==contentIdentity(candidate))continue;
+      if(round.outcomes.some(row=>row.status!=='completed'||row.results?.length!==1))continue;
+      const members=await Promise.all(round.outcomes.map(async row=>{
+        const ref=row.results[0],result=await store.json(ref);
+        if(result.outcome!=='PASS'||result.gate!=='review')return null;
+        const proof=await qualify(ref,round.candidate);
+        const input=await store.json(result.input);
+        requireThat(proof.outcome==='PASS'&&proof.provider===row.provider,'Historical pair differs from host-native review proof');
+        return {proof,input};
+      }));
+      if(members.some(x=>!x)||new Set(members.map(x=>x.proof.provider)).size!==2
+        ||new Set(members.map(x=>x.proof.contextId)).size!==2
+        ||!members.every(x=>['claude-code','codex'].includes(x.proof.provider)))continue;
+      for(const ref of members[0].input.consumed??[]){
+        if(proofs.has(ref.hash)||!members[1].input.consumed?.some(other=>identity(other)===identity(ref))
+          ||!state.results.some(other=>identity(other)===identity(ref)))continue;
+        const result=await store.json(ref),input=await store.json(result.input);
+        if(result.gate!=='verification'||result.outcome!=='PASS'||identity(input.candidate)!==identity(round.candidate))continue;
+        await store.closure(ref);
+        proofs.set(ref.hash,identity({candidate:input.candidate,environment:input.environment}));
+      }
+    }
   }
   return proofs;
 }
@@ -106,7 +143,7 @@ export function warrenPublicationGithub(repository,number,run=gh){
   };
 }
 
-export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourceRoot,checkpointRoot,run,attempt,fetchRun}){
+export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourceRoot,checkpointRoot,reviewRoot,run,attempt,fetchRun}){
   const options={ledger,workflowId,client,...(tracker?{tracker}:{}),run,attempt,...(fetchRun?{fetchRun}:{})};
   const observation=await observeWarrenHostedCi(options);
   if(observation.blocker||observation.uncovered.some(row=>!row.safeSameTreeCheck))return {ready:false,observation};
@@ -146,7 +183,8 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
     const restored=await restoreWorkflowCheckpoint(snapshot,join(scratch,'store'),{runId:p.authority.runId,...p.authority.store});
     const runtime={gh:warrenPublicationGithub(p.repository,pr.number),...(fetchRun?{fetchValidationRun:fetchRun}:{}),
       [WARREN_FINAL_SOURCE]:{repositoryPath:path,originalPath:original.path,repositoryKey:'github.com/'+p.repository,
-        sourceBindings,candidates,runnerProofs:await frozenWarrenRunnerProofs(store,handoff)}};
+        sourceBindings,candidates,runnerProofs:await frozenWarrenRunnerProofs(store,handoff,reviewRoot?{state,candidate,
+          qualify:(resultRef,candidateRef)=>qualifyHistoricalWarrenReview({ledger,workflowId,reviewRoot,resultRef,candidateRef})}:null)}};
     const core=new CurrentCore(context,new CurrentStore(context.featureHome,restored.directory),runtime);
     const op='host-ci-'+identity({candidate:proof.candidate.hash,run:String(run),attempt:String(attempt),...(checks.length?{checks}:{})}).slice(7);
     let prior=lifecycle.checkpoint.checkpointId,retainedCount=state.eventCount;
@@ -179,6 +217,9 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
       return {ready:false,observation,followUps};
     await core.execute({operation:'milestone.pass',operationId:op+'-acceptance',input:{name:'acceptance'}});
     await flush(op+'-accepted');
+    // Clear only an actually retained prior blocked handback. Ordinary
+    // clean finalization performs no additional description mutation.
+    if(lifecycle.blockedDraft)await clearWarrenBlockedDraft(options);
     const publish=await core.execute({operation:'review.publish',operationId:op+'-publish',input:{repository:configured.alias,number:pr.number}});
     await flush(op+'-published');
     const final=(await core.state()).state,status=goalStatus(final,[await core.check('acceptance')],await agentDecisions(context.featureHome),followUps);

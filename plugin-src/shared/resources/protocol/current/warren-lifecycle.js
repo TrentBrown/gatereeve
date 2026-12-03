@@ -384,6 +384,21 @@ export class WarrenLifecycle {
       if(!prior)state.hostedCi=[...rows,structuredClone(observation)];
     });
   }
+  // The host retains the observed blocked draft independently of core
+  // acceptance. It cannot be used as a delivery or readiness authorization.
+  recordBlockedDraft(workflowId,operationId,receipt){
+    return this.change(workflowId,operationId,{kind:'record-blocked-draft',receipt},(state,admission)=>{
+      const work=state.workloads.at(-1),proof=work?.delivery?.proof;
+      requireThat(!state.cancelled&&!state.active&&!state.pending&&work?.delivery?.result?.outcome==='delivered'
+        &&receipt?.kind==='warren-blocked-draft'&&receipt.workflowId===workflowId
+        &&receipt.checkpointId===state.checkpoint?.checkpointId&&receipt.head===proof?.commit
+        &&receipt.draft===true&&integer(receipt.pr)&&receipt.pr>0
+        &&typeof receipt.url==='string'&&receipt.url.toLowerCase()==='https://github.com/'+admission.preparation.repository+'/pull/'+receipt.pr
+        &&Array.isArray(receipt.blockers)&&receipt.blockers.length>0&&receipt.blockers.every(nonempty)&&HASH.test(receipt.bodyDigest),
+      'Blocked draft receipt differs from the current exact delivered workflow');
+      state.blockedDraft=structuredClone(receipt);
+    });
+  }
   // Trusted host only, after actual delivered terminal outcome. No live
   // workload owns this writer; the frozen proof stays in the delivery record.
   publishHostFinalCheckpoint(workflowId,operationId,prior,proof,verified,correlations=[]){
