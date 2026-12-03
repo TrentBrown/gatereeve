@@ -369,3 +369,37 @@ The protected pilot main remains `68a79295ca1e874e93880e79db8ee82c0422d0fa`.
   Scoped host transports stopped, leases revoked, exact prior pilot-only
   mount restored; protected main unchanged. This qualifies actual review
   transport, not the substantive paired FEATURE review or full pilot AC8.
+
+## Pilot A initial whole-workflow dispatch (actual)
+Trent explicitly ratified the bounded pilot design/spec/mandate, including
+one permitted remediation workload. On the real protected pilot repository,
+preparation run `96565f34-cf84-4cd1-bf8c-1d2fb0fdbb28` retained the observed
+human design and spec approvals plus validation and pinned issue #1. The
+approved artifact commit `f89fda49e4c90a3454c8e52432632a1e9e515af0` was pushed
+only to topic `tb-stage-b-pilot-a`. The exact preparation manifest is
+`sha256:6a636910cc993d296cb5234adfe8bbd20c787e86ce767ba0477e9385f0b0fb11`.
+Actual native pair admission, exact installed package from `ffc6ef11`
+(`sha256:94a20ddd52f130cc9601616227efd2512592a0dc8d60d95192acdb8f6f830c06`),
+project/protection/source checks and scoped bootstrap passed. Logical workflow
+`wf-5bbf8d57426c99e2d8d530da40995a0e`, initial actual Warren workload
+`run_hcye76zb6b2a` (2026-12-03 00:41:08Z) restored the same run in Goal
+autonomy. It added the optional planning records but stopped before
+implementation authorization: the model-facing bootstrap omitted the
+non-secret admitted reviewer capabilities, so the agent guessed model IDs
+and the scoped descriptor guard correctly rejected each mismatched attempt.
+Process succeeded but workflow remained blocked; terminal delivery
+withheld/no_authorization, no PR, exact original topic unchanged. The
+unqualified plan commit 0e3e06b was reaped; the two planning file contents
+were recovered verbatim as inert artifacts from the retained tool event
+(seq 36, ID 236), not by replaying its shell, and original Git commit
+retention must not be claimed. Actual checkpoint retained 7 events
+at `sha256:03cade98eaa2313d554024d082831218c344f26557b37dd45d72a8fbb81cf0e8`.
+The sole allowed continuation uses the exact same package, logical
+workflow, approved artifacts/mandate and authoritative history, with a
+host-recorded substantive remedy: disclose the actual verified public
+provider/model/high-reasoning descriptors and restore the two recovered
+planning file contents. No secret lease contents or provider credentials
+were disclosed. Actual continued workload `run_5garxxaejhyn` was dispatched
+on the exact approved topic/base under the same workflow; admission and
+bootstrap retained and replayed the original Goal history. One continuation
+is consumed; there is no permission for a third workload.

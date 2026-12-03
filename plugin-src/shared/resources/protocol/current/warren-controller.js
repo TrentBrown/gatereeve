@@ -17,7 +17,20 @@ const SHA=/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 const terminal=new Set(['succeeded','failed','cancelled','interrupted']);
 const safePath=path=>typeof path==='string'&&/^\/[A-Za-z0-9_./-]+$/u.test(path)&&resolve(path)===path;
 const shell=path=>{requireThat(safePath(path),'Managed bootstrap paths must be absolute trusted paths');return "'"+path+"'"};
-export function managedWarrenBootstrap({nodePath,packageRoot,leaseDirectory}){
+export function admittedReviewCapabilities(verification){
+  const receipts=verification?.native?.receipts;
+  requireThat(Array.isArray(receipts)&&receipts.length===2,'Both verified native reviewer capabilities are required');
+  const capabilities=receipts.map(row=>{
+    const provider=row.result?.receipt?.provider;
+    requireThat(provider?.id===row.provider&&['claude-code','codex'].includes(provider.id)
+      &&typeof provider.model==='string'&&/^[A-Za-z0-9._-]{1,100}$/u.test(provider.model)&&provider.reasoningEffort==='high',
+    'Qualified native reviewer has an invalid public capability descriptor');
+    return {provider:provider.id,model:provider.model,reasoningEffort:provider.reasoningEffort};
+  });
+  requireThat(new Set(capabilities.map(row=>row.provider)).size===2,'Distinct native reviewer providers required');
+  return capabilities.sort((a,b)=>a.provider.localeCompare(b.provider));
+}
+export function managedWarrenBootstrap({nodePath,packageRoot,leaseDirectory,reviewCapabilities=null,continuationRemedy=null}){
   const cli=shell(join(packageRoot,'bin/workflow.js')),node=shell(nodePath),
     cp=shell(join(leaseDirectory,'checkpoint.json')),review=shell(join(leaseDirectory,'review.json'));
   const env='env PATH='+shell(dirname(nodePath))+':"$PATH" TMPDIR="$HOME" GATEREEVE_RUN_STORE_ROOT="$HOME/.local/share/gatereeve/warren-store" '
@@ -32,6 +45,8 @@ export function managedWarrenBootstrap({nodePath,packageRoot,leaseDirectory}){
     'Read the installed workflow guidance at '+shell(join(packageRoot,'resources/policy/WORKFLOW.md'))
       +' and '+shell(join(packageRoot,'resources/PROTOCOL.md'))+'; use the CLI --help for exact command syntax.',
     'Use the admitted Node toolchain '+node+' for local test commands, including any invoked through GateReeve runners.',
+    ...(reviewCapabilities?['Qualified host-native reviewer capabilities (non-secret; use these exact provider/model/reasoning triples through GateReeve; no local reviewer executable is needed): '+JSON.stringify(reviewCapabilities)]:[]),
+    ...(continuationRemedy?['Authorized continuation remedy; preserve the same fixed mandate and all independent gates: '+continuationRemedy]:[]),
     'Follow the approved workflow, including plans, tests, local slice checkpoints, independent paired review, remediation and evidence.',
     'Do not directly push or open, update, or merge PRs. The host owns Git delivery. Do not alter the package, leases, credentials or other repos.',
     'When full local FEATURE convergence is qualified, call '+g+' warren handoff --cwd /workspace',
@@ -62,7 +77,7 @@ export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client
   requireThat(target.name===p.source.target&&target.protected&&target.sha===p.source.base
     &&await tracker.observeBranch(p.repository,p.source.branch)===baseCommit,
   'Release protection or exact remote source lease changed before dispatch');
-  const bootstrap=managedWarrenBootstrap(bootstrapConfig);
+  const bootstrap=managedWarrenBootstrap({...bootstrapConfig,reviewCapabilities:admittedReviewCapabilities(lifecycle.verification),continuationRemedy:continuation?.remedy??null});
   if(lifecycle.pending){
     requireThat(lifecycle.pending.requestId===requestId&&identity(lifecycle.pending.continuation)===identity(continuation),
       'An ambiguous dispatch already exists; reconcile its exact request');

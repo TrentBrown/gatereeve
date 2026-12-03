@@ -499,3 +499,16 @@ is rejected. The pilot preparation CLI also now handles the actual
 unconfigured legacy root's empty branch fields by observing origin HEAD
 before starting the isolated feature worktree. No change to user Git
 protection, no synthetic pilot approval, and no new delivery effect.
+
+### B17 — Discover admitted evaluator capabilities without disclosing leases
+The first actual issue workload correctly stopped at independent planning
+qualification: its fixed prompt omitted the public model descriptors from
+the host's verified provider receipts. For the one authorized remediation,
+the operator disclosed only the provider/model/high-reasoning triples from
+the same host adapters, preserving the pinned package and mandate. Exact
+planning file text was retained from the first workload's normalized event,
+not the unqualified Git commit; recovery supplied those files read-only.
+For subsequent product dispatches, derive public descriptors from the
+verified native admission receipts; include the retained continuation
+remedy in the fixed host bootstrap. Do not reveal review lease tokens or
+license credential material. Both model identities remain required.

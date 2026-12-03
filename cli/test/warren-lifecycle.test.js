@@ -185,7 +185,10 @@ test('verified whole-workflow dispatch uses fixed bootstrap and reconciles a dro
   const root=await fixture(t),a=admission(),ledger=new WarrenLifecycle(root);t.after(()=>ledger.close());
   const validation=workflowAdmission(a);
   const {workflowId}=ledger.registerVerified(a,{schemaVersion:1,kind:'warren-admission-proof',admissionId:validation.admissionId,
-    preparationId:a.preparation.preparationId});
+    preparationId:a.preparation.preparationId,native:{receipts:[
+      {provider:'claude-code',result:{receipt:{provider:{id:'claude-code',model:'sonnet',reasoningEffort:'high'}}}},
+      {provider:'codex',result:{receipt:{provider:{id:'codex',model:'gpt-6.2-sol',reasoningEffort:'high'}}}}
+    ]}});
   const {storeId,storeKey}=a.preparation.authority.store,runId=a.preparation.authority.runId;
   ledger.seedCheckpoint(workflowId,'seed',{storeId,storeKey,runId,checkpointId:hash('seed'),transferId:hash('transfer'),
     directory:root,histories:{[runId]:[hash('initial')]}});
@@ -201,7 +204,8 @@ test('verified whole-workflow dispatch uses fixed bootstrap and reconciles a dro
     runs:async()=>row?[row]:[],run:async()=>({run:row}),
     dispatch:async request=>{
       count++;
-      row={id:'run_fixture',projectId:request.project,prompt:request.prompt,ref:request.ref,baseCommit:request.baseCommit,
+      assert.ok(request.prompt.includes('"model":"sonnet"'));assert.ok(request.prompt.includes('"model":"gpt-6.2-sol"'));
+      row={id:'run_fixture' ,projectId:request.project,prompt:request.prompt,ref:request.ref,baseCommit:request.baseCommit,
         branch:request.targetBranch,deliveryMode:'governed',state:'running'};
       throw Error('Fixture lost response');
     }};
