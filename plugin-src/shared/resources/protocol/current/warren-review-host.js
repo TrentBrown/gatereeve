@@ -11,6 +11,7 @@ import { checkRelocatedSource, contentIdentity } from './evidence.js';
 import { boundaryReviewPacket, materializeIndependentReview, changedPaths, reviewContract, reviewEnvelope, checkReviewVerdicts } from './execution.js';
 import { exportWorkflowCheckpoint, restoreWorkflowCheckpoint } from './warren-checkpoint.js';
 import { reviewRequestIdentity } from './warren-review-request.js';
+import { warrenContinuationEvidence } from './warren-continuation-evidence.js';
 import { PLANNING_ARTIFACTS, planningInstructions, planningOutputSchema, planningReviewRule, raisedFromLight } from './delegation.js';
 import { newView } from './source-views.js';
 import { AGENT_WORKFLOW_PROTOCOL_VERSION, HIGH_CAPABILITY_PROFILE, sha256Digest, validateAgentWorkflowStageResult } from '../agent-workflow.js';
@@ -64,6 +65,8 @@ export async function prepareWarrenBoundaryReview({ledger,workflowId,writer,even
     && value.configuration.provider===intent.provider&&value.configuration.model===intent.model
     && (value.configuration.reasoningEffort??'high')===intent.reasoningEffort,
   'Saved review job differs from intent');
+  requireThat(exact(value.warrenContinuationEvidence??null,warrenContinuationEvidence(ledger,workflowId,writer)),
+    'Native review input does not bind the actual scoped host continuation evidence');
   const candidate=await retained.json(value.candidate);
   requireThat(candidate.kind==='candidate'&&candidate.featureId===p.featureId&&candidate.repositories.length===1
     && candidate.repositories[0].alias===repository.alias&&candidate.repositories[0].identity.path===workloadRoot

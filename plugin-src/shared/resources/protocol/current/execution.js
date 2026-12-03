@@ -440,6 +440,9 @@ export async function boundaryReviewPacket(core,state,candidate,value,history,ch
     source: candidate.repositories.map(repo => ({ alias: repo.alias, base: repo.base, head: repo.head, target: repo.target, metadata: `metadata/${repo.alias}.json`, entries: [...repo.baseFiles, ...repo.files, ...repo.targetFiles].filter(file => file.entryKind).map(({ path, mode, entryKind }) => ({ path, mode, entryKind })) })),
     history: [], historyIndex: null, mandate, ...(mandate ? { mandateAuthority: state.dials.autonomy.authority } : {}), ...(value.agentDecisions ? { agentDecisions: value.agentDecisions } : {}), coverageClaims: replacements, repair: value.repair, historyGaps: value.historyGaps, reconsiderClosures: value.reconsiderClosures, claims, changedPaths: changes, consumedReferences: consumed, consumed: await Promise.all(consumed.map(ref => core.store.json(ref))) };
   packet.consumedReferences = [...new Map([...packet.consumedReferences, ...replacements.flatMap(claim => claim.kind === 'check-replacement' ? [claim.verification] : [...claim.supersedes, ...claim.replacements])].map(ref => [ref.hash, ref])).values()];
+  if(value.warrenContinuationEvidence)packet.warrenContinuationEvidence={
+    assurance:'Independently observed and verified by the trusted Warren host ledger, not an implementer assertion. It proves the prior exact hosted failure and this continuation association only; it is not current CI or acceptance.',
+    ...value.warrenContinuationEvidence};
   if (value.incorporated) packet.incorporated = { documents: value.incorporated.documents.map(({ reference, path }) => ({ reference, path })), notes: value.incorporated.notes };
   // Rows checked only after merge are never selected; reviewers are told
   // not to score or report them (issue #142).
@@ -1039,6 +1042,15 @@ export async function consumedProof(core, state, candidate, input, memo = new Ma
   return consumed;
 }
 
+export function requireWarrenFeatureCiPlan(configuration,candidate){
+  if(candidate.scope!=='FEATURE'||!candidate.repositories.some(repo=>repo.files.some(file=>file.path.startsWith('.github/workflows/'))))return;
+  const plan=configuration.validation?.ciRequiredChecks;
+  const validNames=names=>Array.isArray(names)&&names.length>0&&names.every(name=>typeof name==='string'&&name.trim());
+  requireThat(configuration.validation?.kind==='alternative'&&(validNames(plan)||plan&&typeof plan==='object'
+    &&candidate.repositories.every(repo=>validNames(plan[repo.alias]))),
+    'Managed FEATURE verification must declare the nested configuration.validation.ciRequiredChecks plan naming actual hosted jobs before review; use kind: alternative with local receipts (do not claim hosted CI).');
+}
+
 export async function executeGates(core, input, operation, reviewBaseline) {
   const id = randomUUID(), startedAt = Date.now(), start = performance.now(); let finished = false;
   const finish = async outcome => {
@@ -1087,6 +1099,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     && !Array.isArray(input.configuration) && Object.keys(input.configuration).length === 0,
   'The dependency-scan gate uses its fixed built-in configuration; do not supply checks or a configuration');
   const configuration = dependencyScan ? DEPENDENCY_SCAN_CONFIGURATION : input.configuration ?? {};
+  if(core.runtime.warrenCheckpoint&&input.gates.length===1&&input.gates[0]==='verification')requireWarrenFeatureCiPlan(configuration,candidate);
   const supplied = await coverageClaims(core, state, candidate, input.coverageClaims ?? []);
   requireThat(!supplied.length || input.gates.some(id => ['review', 'spec', 'judge'].includes(id)), 'Coverage replacement needs an existing spec or Judge assessment');
   const consumed = await consumedProof(core, state, candidate, input, applicabilityMemo);
@@ -1264,7 +1277,10 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     roundPolicy = { policy: ROUND_POLICY, scope, epoch: scopeEpoch(state, scope), revision, round, band: roundBand(round), regressionPaths };
   }
   const sweepRecords = await packetSweepRecords(core, state, roundPolicy, claims, history);
+  const warrenContinuationEvidence=['independent','assessment'].includes(role)&&core.runtime.warrenCheckpoint?.continuationEvidence
+    ?await core.runtime.warrenCheckpoint.continuationEvidence():null;
   const value = { contract: CONTRACT, gates: input.gates, candidate: state.candidate, configuration, consumed, support, mandate, ...agentDecisionInput,
+    ...(warrenContinuationEvidence?{warrenContinuationEvidence}:{}),
     ...(roundPolicy ? { roundPolicy } : {}), reviewContractVersion: REVIEW_CONTRACT_VERSION,
     // A code-health check's command depends on the recorded approvals, so a new
     // approval is a new execution, never a reuse of the earlier receipt.
@@ -1308,6 +1324,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
         || identity(previous.codeHealthApprovals ?? null) !== identity(value.codeHealthApprovals ?? null)
         // A changed incorporated document is a changed review input (issue #142).
         || identity(previous.incorporated ?? null) !== identity(value.incorporated ?? null)
+        || identity(previous.warrenContinuationEvidence??null)!==identity(value.warrenContinuationEvidence??null)
         || identity(previous.requestedHistory ?? []) !== identity(value.requestedHistory) || identity(previous.historyGaps ?? []) !== identity(missingHistory)) { await record({category:'reuse',startedAt:Date.now(),durationMs:0,outcome:'REJECTED',reason:'inputs-changed'}); continue; }
       try {
         if (result.gate === 'review' && (await findingObligations(core, state, candidate, previous, result)).unreconciledFindings.length) {

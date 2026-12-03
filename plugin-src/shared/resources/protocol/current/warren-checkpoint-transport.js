@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { identity, identifier, requireThat } from './contracts.js';
 import { exportWorkflowCheckpoint, restoreWorkflowCheckpoint, retainWarrenCheckpoint } from './warren-checkpoint.js';
+import { warrenContinuationEvidence } from './warren-continuation-evidence.js';
 
 const LIMIT=256*1024*1024;
 const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)
@@ -16,6 +17,7 @@ const ADMISSION=ROUTE+'/admission';
 const PROTECTION=ROUTE+'/protection';
 const DELIVERY=ROUTE+'/delivery';
 const SOURCES=ROUTE+'/sources';
+const CONTINUATION=ROUTE+'/continuation-evidence';
 const privateToken=/^[0-9a-f]{64}$/u;
 function sameSecret(header,token) {
   const received=Buffer.from(String(header??'')),expected=Buffer.from('Bearer '+token);
@@ -64,7 +66,7 @@ export async function openCheckpointTransport({ledger,root,workflowId,writer,lim
   active(ledger,workflowId,writer);
   const token=randomBytes(32).toString('hex'),wireLimit=2*limit+1024*1024;
   const server=createServer(async(req,res)=>{
-    if(!(req.url===ROUTE&&['GET','POST'].includes(req.method)||[STATUS,ADMISSION,PROTECTION,DELIVERY,SOURCES].includes(req.url)&&req.method==='GET'))return send(res,404,{error:'not found'});
+    if(!(req.url===ROUTE&&['GET','POST'].includes(req.method)||[STATUS,ADMISSION,PROTECTION,DELIVERY,SOURCES,CONTINUATION].includes(req.url)&&req.method==='GET'))return send(res,404,{error:'not found'});
     if(!sameSecret(req.headers.authorization,token))return send(res,401,{error:'unauthorized'});
     try {
       const {admission,lifecycle}=active(ledger,workflowId,writer);
@@ -87,6 +89,10 @@ export async function openCheckpointTransport({ledger,root,workflowId,writer,lim
         return send(res,200,{schemaVersion:1,prior:retained.checkpointId,observation});
       }
       if(req.url===SOURCES)return send(res,200,{schemaVersion:1,prior:retained.checkpointId,bindings:sourceBindings});
+      if(req.url===CONTINUATION){
+        const evidence=warrenContinuationEvidence(ledger,workflowId,writer);
+        return send(res,200,{schemaVersion:1,prior:retained.checkpointId,evidence,digest:identity(evidence)});
+      }
       if(req.url===DELIVERY){
         const delivery=lifecycle.workloads.at(-1)?.delivery;
         const receipt=delivery?.state==='authorized'
@@ -173,6 +179,15 @@ export function checkpointTransportClient(lease,{fetcher=fetch,limit=LIMIT}={}){
           &&/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(row.commit)&&['sha1','sha256'].includes(row.format)),
       'Invalid scoped restored source proof');
       return result.bindings;
+    },
+    async continuationEvidence(){
+      const result=await request('GET',undefined,CONTINUATION);
+      requireThat(exact(result,['schemaVersion','prior','evidence','digest'])&&result.schemaVersion===1
+        &&result.digest===identity(result.evidence)&&(result.evidence===null||
+          result.evidence.kind==='warren-host-ci-continuation-evidence'&&result.evidence.workflowId===lease.workflowId
+          &&result.evidence.activeRunId===lease.writer.runId&&result.evidence.requestId===lease.writer.requestId),
+        'Invalid scoped host continuation evidence');
+      return result.evidence;
     },
     async delivery(){
       const result=await request('GET',undefined,DELIVERY),ack=result.acknowledgement;

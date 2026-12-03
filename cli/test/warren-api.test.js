@@ -1,3 +1,4 @@
+import './helpers/private-scratch.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { warrenHostClient, buildWorkloadRequest, matchingWarrenRuns, reconcileReservedRun, governedAuthorization, observeGovernedDelivery } from '../../plugin-src/shared/resources/protocol/current/warren-api.js';

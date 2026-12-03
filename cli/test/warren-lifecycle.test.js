@@ -1,3 +1,4 @@
+import './helpers/private-scratch.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
@@ -226,6 +227,13 @@ test('exact delivery intent freezes the current generation, and terminal deliver
   ledger.reserve(id,'continue',retry);
   ledger.observe(id,'observe-2','continue',observe('run_2'));
   const writer2={runId:'run_2',requestId:'continue'},nextEvent=hash('next-handoff'),next=gen('next',[first,event,ciEvent,nextEvent]);
+  const {warrenContinuationEvidence}=await import('../../plugin-src/shared/resources/protocol/current/warren-continuation-evidence.js');
+  const evidence=warrenContinuationEvidence(ledger,id,writer2);
+  assert.equal(evidence.ci.commit,proof.commit);assert.equal(evidence.activeRunId,writer2.runId);
+  assert.throws(()=>warrenContinuationEvidence(ledger,id,writer),/exact active writer/);
+  const nextTransport=await openCheckpointTransport({ledger,root,workflowId:id,writer:writer2});t.after(()=>nextTransport.close());
+  assert.deepEqual(await checkpointTransportClient(nextTransport.lease).continuationEvidence(),evidence);
+
   ledger.publishCheckpoint(id,'publish-2',writer2,hostGeneration.checkpointId,next,[{...correlation,warrenRunId:writer2.runId,eventId:nextEvent}]);
   const proof2={...proof,runId:writer2.runId,checkpointId:next.checkpointId,eventId:nextEvent,commit:'f'.repeat(40)};
   const nextAuth={...authorization,commit:proof2.commit,expectedRemoteSha:authorization.commit};

@@ -94,3 +94,18 @@ test('Warren private per-run Git directory, not the project clone, is observed f
   await git(work,['remote','set-url','origin','https://github.com/example/other.git']);
   await assert.rejects(observeWarrenLocalRepository(options),/remote differs/);
 });
+
+test('host target refresh preserves original and prior release ancestry and requires inclusion in exact reviewed head',async t=>{
+  const {qualifyWarrenTargetRefresh}=await import('../../plugin-src/shared/resources/protocol/current/warren-delivery-host.js');
+  const f=await currentFixture(t),repository={alias:'app',path:f.repo,remote:'origin'};
+  const originalBase=(await git(f.repo,['rev-parse','HEAD'])).trim();
+  await writeFile(join(f.repo,'release.txt'),'release advancement\n');await git(f.repo,['add','release.txt']);await git(f.repo,['commit','-m','advance release']);
+  const target=(await git(f.repo,['rev-parse','HEAD'])).trim();
+  await writeFile(join(f.repo,'app.js'),'export const answer=43;\n');await git(f.repo,['add','app.js']);await git(f.repo,['commit','-m','topic']);
+  const head=(await git(f.repo,['rev-parse','HEAD'])).trim();
+  const options={repository,originalBase,priorTarget:originalBase,target,head,branch:'main'};
+  assert.deepEqual(await qualifyWarrenTargetRefresh(options),{schemaVersion:1,kind:'warren-target-refresh',branch:'main',originalBase,priorTarget:originalBase,target,head});
+  await assert.rejects(qualifyWarrenTargetRefresh({...options,head:originalBase}));
+  await assert.rejects(qualifyWarrenTargetRefresh({...options,priorTarget:target,target:originalBase}));
+  await assert.rejects(qualifyWarrenTargetRefresh({...options,branch:'development'}),/Development sink/);
+});

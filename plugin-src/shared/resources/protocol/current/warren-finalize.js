@@ -1,6 +1,6 @@
 // Host-only, exact delivered FEATURE finalization. The workload has already
 // ended; only hosted verification, acceptance and published review are allowed.
-import { mkdtemp,mkdir,rm,writeFile,realpath } from 'node:fs/promises';
+import { mkdtemp,mkdir,rm,writeFile,realpath,lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CurrentCore } from './core.js';
 import { CurrentStore } from './store.js';
@@ -14,6 +14,7 @@ import { observeWarrenFinalDelivery,observeWarrenHostedCi } from './warren-ci-ho
 import { agentDecisions,goalStatus } from './goal.js';
 import { defaultDecision,followUpRecords,followUpSummary } from './follow-ups.js';
 import { gh } from './actions.js';
+import { HOST_RECEIPT_PATH } from './warren-host-receipts.js';
 
 // Traverse only results the host already qualified as part of the frozen
 // local handoff, including their consumed evidence and prior delta ancestry.
@@ -38,6 +39,33 @@ export async function frozenWarrenRunnerProofs(store,handoff){
     for(const ref of row.reviews??[])await visit(ref);
   }
   return proofs;
+}
+
+// Lifecycle documents are excluded from Git source assessment but their
+// exact captured bytes were assessed. Reap may remove uncommitted docs;
+// reconstruct only the frozen, mutually consistent review-support records
+// in this new private host checkout, not application files or requirements.
+export async function restoreFrozenWarrenSupport(store,handoff,featureHome){
+  const allowed=new Set(['scratchpad.md','decisions.md','plan.md','issues.md','tracker.md']),refs=new Map();
+  for(const row of handoff.outcomes){
+    if(!row.satisfied)continue;
+    for(const ref of [...(row.id==='review'?row.reviews??[]:row.result?[row.result]:[])]){
+      const result=await store.json(ref),input=await store.json(result.input);
+      for(const support of input.support??[]){
+        requireThat(allowed.has(support.path)&&(!refs.has(support.path)||refs.get(support.path).hash===support.hash),
+          'Frozen review support is ambiguous or outside the lifecycle scope');
+        refs.set(support.path,support);
+      }
+    }
+  }
+  requireThat(await realpath(featureHome)===featureHome,'Restored feature home is not canonical');
+  for(const [name,ref] of refs){
+    const path=join(featureHome,name),bytes=await store.get(ref);
+    try{const info=await lstat(path);requireThat(info.isFile()&&!info.isSymbolicLink(),'Unsafe restored review support path')}
+    catch(error){if(error.code!=='ENOENT')throw error}
+    await writeFile(path,bytes,{mode:0o600});
+  }
+  return [...refs.values()];
 }
 
 // Use the narrow REST PR-body effect rather than gh pr edit's broad GraphQL
@@ -71,7 +99,8 @@ export function warrenPublicationGithub(repository,number,run=gh){
         'Host follow-up observation must use the exact deduplicated search');
       return run(root,args);
     }
-    requireThat(args[0]==='api'&&!args.slice(1).some(arg=>['--method','-X','--input','-f','--raw-field','-F','--field'].some(flag=>arg===flag||arg.startsWith(flag+'=')))
+    const apiArgs=args[0]==='api'&&args[1]==='--method'&&args[2]==='GET'?args.slice(3):args.slice(1);
+    requireThat(args[0]==='api'&&!apiArgs.some(arg=>['--method','-X','--input','-f','--raw-field','-F','--field'].some(flag=>arg===flag||arg.startsWith(flag+'=')))
       ||args[0]==='pr'&&args[1]==='view','Host finalization is restricted to read-only GitHub observations and exact PR publication');
     return run(root,args);
   };
@@ -80,7 +109,8 @@ export function warrenPublicationGithub(repository,number,run=gh){
 export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourceRoot,checkpointRoot,run,attempt,fetchRun}){
   const options={ledger,workflowId,client,...(tracker?{tracker}:{}),run,attempt,...(fetchRun?{fetchRun}:{})};
   const observation=await observeWarrenHostedCi(options);
-  if(observation.blocker||observation.uncovered.length)return {ready:false,observation};
+  if(observation.blocker||observation.uncovered.some(row=>!row.safeSameTreeCheck))return {ready:false,observation};
+  const checks=[...new Map(observation.uncovered.map(row=>[identity(row.safeSameTreeCheck),row.safeSameTreeCheck])).values()];
   const exact=await observeWarrenFinalDelivery(options),{admission,lifecycle,store,state,handoff,candidate,proof,pr}=exact;
   requireThat(pr.head===observation.commit&&proof.checkpointId===observation.checkpointId,'Final CI observation no longer binds the delivered source');
   const p=admission.preparation,workspace=lifecycle.verification.workspace;
@@ -111,13 +141,14 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
     requireThat(context.featureId===p.featureId&&context.repositories.length===1&&configured.path===path
       &&identity({...repositoryIdentity(configured),path:original.path})===identity(original),
       'Restored host workspace policy differs from delivered candidate');
+    await restoreFrozenWarrenSupport(store,handoff,context.featureHome);
     const snapshot=await exportWorkflowCheckpoint(lifecycle.checkpoint.directory,{runId:p.authority.runId});
     const restored=await restoreWorkflowCheckpoint(snapshot,join(scratch,'store'),{runId:p.authority.runId,...p.authority.store});
     const runtime={gh:warrenPublicationGithub(p.repository,pr.number),...(fetchRun?{fetchValidationRun:fetchRun}:{}),
       [WARREN_FINAL_SOURCE]:{repositoryPath:path,originalPath:original.path,repositoryKey:'github.com/'+p.repository,
         sourceBindings,candidates,runnerProofs:await frozenWarrenRunnerProofs(store,handoff)}};
     const core=new CurrentCore(context,new CurrentStore(context.featureHome,restored.directory),runtime);
-    const op='host-ci-'+identity({candidate:proof.candidate.hash,run:String(run),attempt:String(attempt)}).slice(7);
+    const op='host-ci-'+identity({candidate:proof.candidate.hash,run:String(run),attempt:String(attempt),...(checks.length?{checks}:{})}).slice(7);
     let prior=lifecycle.checkpoint.checkpointId,retainedCount=state.eventCount;
     const flush=async id=>{
       const current=(await core.state()).state;
@@ -130,7 +161,7 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
       prior=saved.state.checkpoint.checkpointId;retainedCount=current.eventCount;
     };
     const verification=await core.execute({operation:'gate.execute',operationId:op,input:{gates:['verification'],
-      configuration:{checks:[],validation:{kind:'ci',runs:[{repository:p.repository,alias:configured.alias,run:String(run),attempt:String(attempt),
+      configuration:{checks,...(checks.length?{environment:{publicValues:{PATH:HOST_RECEIPT_PATH}}}:{}),validation:{kind:'ci',runs:[{repository:p.repository,alias:configured.alias,run:String(run),attempt:String(attempt),
         requiredChecks:observation.requiredChecks}]}}}});
     await flush(op+'-verification');
     const check=await core.check('acceptance');

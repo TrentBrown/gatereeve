@@ -234,7 +234,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
     if(!ci||ci.observed.status!=='completed'){await delay(3000);continue}
     onObserved({phase:'ci-observed',commit:ci.commit,run:ci.run,attempt:ci.attempt,outcome:ci.outcome});
     host.ledger.recordHostedCi(workflowId,'ci-observe-'+identity({head:ci.commit,run:ci.run,attempt:ci.attempt}).slice(7),ci);
-    if(!ci.blocker&&!ci.uncovered.length)return finalizeWarrenOperator({host,workflowId,run:ci.run,attempt:ci.attempt});
+    if(!ci.blocker&&ci.uncovered.every(row=>row.safeSameTreeCheck))return finalizeWarrenOperator({host,workflowId,run:ci.run,attempt:ci.attempt});
     if(!matchesWarrenCiRemedy(ci,policy,workflowId))return {ready:false,phase:'blocked-ci',observation:ci};
     const requestId='ci-'+identity({head:ci.commit,run:ci.run,attempt:ci.attempt}).slice(7);
     const result=await continueWarrenAfterCi({host,workflowId,requestId,run:ci.run,attempt:ci.attempt,remedy:policy.remedy});

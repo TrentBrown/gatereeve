@@ -48,6 +48,8 @@ export function managedWarrenBootstrap({nodePath,packageRoot,leaseDirectory,revi
     'Read the installed workflow guidance at '+shell(join(packageRoot,'resources/policy/WORKFLOW.md'))
       +' and '+shell(join(packageRoot,'resources/PROTOCOL.md'))+'; use the CLI --help for exact command syntax.',
     'Use the admitted Node toolchain '+node+' for local test commands, including any invoked through GateReeve runners.',
+    'Before preparing a candidate, verify the current protected release target. If it advanced by ordinary fast-forward, retain the original feature base and original mandate, incorporate the exact new target into the topic only (never merge a development sink into another branch), record the refresh and revalidate affected proof. If the source is unavailable, non-ancestor or scope-changing, report the blocker.',
+    'Prepare an assessed hosted CI plan in the exact gate configuration: configuration.validation={kind:"alternative",reason:"local verification before delivery",scope:"actual tests",ciRequiredChecks:["actual job name"]}. Set checks[i].ciCheck to the actual equivalent hosted job when it covers that receipt. Never invent coverage; if a local check has no equivalent hosted job, report the need for an isolated same-tree receipt before final readiness.',
     ...(reviewCapabilities?['Qualified host-native reviewer capabilities (non-secret; use these exact provider/model/reasoning triples through GateReeve; no local reviewer executable is needed): '+JSON.stringify(reviewCapabilities)]:[]),
     ...(continuationRemedy?['Authorized continuation remedy; preserve the same fixed mandate and all independent gates: '+continuationRemedy]:[]),
     'Follow the approved workflow, including plans, tests, local slice checkpoints, independent paired review, remediation and evidence.',
@@ -77,7 +79,8 @@ export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client
   requireThat(project.id===admission.warren.projectId&&githubRepository(project.gitUrl)===p.repository
     &&project.defaultBranch===p.source.target,'Observed Warren project differs from admitted repository');
   const target=await tracker.observeProtection(p.repository,p.source.target);
-  requireThat(target.name===p.source.target&&target.protected&&target.sha===p.source.base
+  requireThat(target.name===p.source.target&&target.protected&&SHA.test(target.sha)
+    &&(target.sha===p.source.base||lifecycle.workloads.length>0&&!/^development(?:-|$)/u.test(p.source.target))
     &&await tracker.observeBranch(p.repository,p.source.branch)===baseCommit,
   'Release protection or exact remote source lease changed before dispatch');
   const bootstrap=managedWarrenBootstrap({...bootstrapConfig,reviewCapabilities:admittedReviewCapabilities(lifecycle.verification),continuationRemedy:continuation?.remedy??null});

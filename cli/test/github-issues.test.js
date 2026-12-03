@@ -1,3 +1,4 @@
+import './helpers/private-scratch.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { githubIssueTracker, githubRepository, parseGitHubIssue } from '../../plugin-src/shared/resources/protocol/current/github-issues.js';

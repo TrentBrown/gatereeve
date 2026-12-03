@@ -219,9 +219,14 @@ export class WarrenLifecycle {
         && proof.workflowId===workflowId&&proof.runId===writer.runId&&proof.checkpointId===checkpoint.checkpointId
         && checkpoint.histories[p.authority.runId].at(-1)===proof.eventId
         && proof.commit===authorization.commit&&proof.branch===authorization.branch
-        && proof.branch===p.source.branch&&proof.targetBranch===p.source.target&&proof.target===p.source.base,
+        && proof.branch===p.source.branch&&proof.targetBranch===p.source.target&&SHA.test(proof.target),
       'Delivery intent does not bind the exact qualified retained handoff');
       const previous=state.workloads.slice(0,-1).findLast(row=>row.delivery?.result?.outcome==='delivered');
+      const priorTarget=previous?.delivery.proof.target??p.source.base;
+      const expectedRefresh={schemaVersion:1,kind:'warren-target-refresh',branch:p.source.target,originalBase:p.source.base,priorTarget,target:proof.target,head:proof.commit};
+      requireThat(proof.target===p.source.base&&priorTarget===p.source.base?!proof.targetRefresh
+        :!/^development(?:-|$)/u.test(p.source.target)&&proof.targetRefresh&&identity(proof.targetRefresh)===identity(expectedRefresh),
+        'Refreshed target requires trusted original/prior ancestry and exact candidate pin qualification');
       requireThat(!previous||proof.commit!==previous.delivery.result.commit,'CI continuation must deliver a changed independently qualified head');
       requireThat(authorization.expectedRemoteSha===(previous?.delivery.result.commit??p.source.head)
         && (!previous||authorization.openPr===false),

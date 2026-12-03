@@ -595,3 +595,36 @@ default or unavailable evidence remain blockers. Scoped fixture tests
 prove duplicate retry reuse and rejection of other-repository or
 unmarked issue effects. No arbitrary issue or merge access is granted
 to a workload.
+
+### B23 — Hosted remediation evidence is a trusted review input
+
+Pilot B's actual first reviewed head was delivered, its named hosted
+marker step failed, and the CLI automatically dispatched its sole
+authorized continuation. Both independent reviewers correctly refused
+a marker-present candidate without the host failure/association record
+and the explicit nested required CI plan. The live pinned package had no
+typed host evidence packet field. The host supplied the exact canonical
+observed receipt as a factual review-support supplement; no code or gate
+was altered. The new product retrieves non-secret exact continuation
+evidence from the authenticated writer-scoped checkpoint transport,
+binds it into the prepared review input and packet, and has the trusted
+host verify it against the ledger before native evaluation. A FEATURE
+with hosted CI cannot launch managed verification without the explicitly
+nested reviewed job plan. Reconstructed post-reap source retains exact
+captured lifecycle support even if not committed; contradictory support
+or unrecognized paths fail closed. A narrow same-tree replay supports an
+actual tracked-file existence receipt via the fixed system test executable
+and no application code, shell, network or arbitrary host path; other
+uncovered proofs remain blocked. No weakening of core CI qualification.
+
+### B24 — Validate refreshed release-target ancestry before delivery
+
+An independently reviewed refreshed target may differ from the immutable
+original feature base. Host delivery re-observes current protected target,
+requires inclusion in the exact reviewed head and actual Git ancestry of
+both the original and prior delivered target, rejects development-sink
+direction, and retains the original and refreshed SHA binding. Target
+rewrites, unintegrated target, or unavailable source remain blockers.
+Initial admission still refuses pre-dispatch target drift. Review and
+final hosted CI bind the refreshed exact candidate; original feature
+identity and mandate remain unchanged.

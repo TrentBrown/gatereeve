@@ -6,6 +6,7 @@ import { identity,requireThat } from './contracts.js';
 import { githubIssueTracker } from './github-issues.js';
 import { observeGovernedDelivery } from './warren-api.js';
 import { fetchValidationRun,validationScope } from './validation-scope.js';
+import { safeWarrenFileReceipt } from './warren-host-receipts.js';
 
 const same=(a,b)=>identity(a)===identity(b);
 
@@ -32,7 +33,8 @@ export async function observeWarrenFinalDelivery({ledger,workflowId,client,track
     'Retained handoff is not the exact delivered candidate');
   const candidate=await store.json(state.candidate),repo=candidate.repositories?.[0];
   requireThat(candidate.scope==='FEATURE'&&candidate.repositories.length===1&&repo.head===proof.commit
-    &&repo.target===proof.target&&proof.target===p.source.base&&proof.branch===p.source.branch
+    &&repo.target===proof.target&&(proof.target===p.source.base||proof.targetRefresh?.target===proof.target
+      &&proof.targetRefresh.originalBase===p.source.base&&proof.targetRefresh.head===proof.commit)&&proof.branch===p.source.branch
     &&proof.targetBranch===p.source.target,'Delivered candidate differs from admitted feature or target');
   await store.closure(handoff);
   const target=await tracker.observeProtection(p.repository,proof.targetBranch);
@@ -105,6 +107,7 @@ export async function assessWarrenCiAttempt({repository,alias,candidate,run,atte
   }catch(error){blocker=error.message}
   const mapped=scope&&!blocker?new Set(requiredChecks):new Set();
   const uncovered=receipts.filter(receipt=>receipt.repository!==alias||!mapped.has(receipt.ciCheck??receipt.purpose))
-    .map(receipt=>({repository:receipt.repository,purpose:receipt.purpose,ciCheck:receipt.ciCheck??null}));
+    .map(receipt=>({repository:receipt.repository,purpose:receipt.purpose,ciCheck:receipt.ciCheck??null,
+      ...(safeWarrenFileReceipt(receipt,candidate)?{safeSameTreeCheck:safeWarrenFileReceipt(receipt,candidate)}:{})}));
   return {scope,uncovered,blocker};
 }

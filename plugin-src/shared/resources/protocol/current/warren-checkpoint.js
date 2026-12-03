@@ -9,6 +9,8 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CurrentStore, readSafe } from './store.js';
 import { project } from './core.js';
+import { HOST_RECEIPT_PATH,safeWarrenFileReceipt } from './warren-host-receipts.js';
+import { checkIdentity } from './coverage.js';
 import { DATABASE_NAME, database } from './workflow-database.js';
 import { digest, identity, requireThat } from './contracts.js';
 import { readOrigin, validateOrigin, objectNames } from '../../storage/run-stores.js';
@@ -330,6 +332,17 @@ export async function retainWarrenHostFinalCheckpoint({ledger,root,workflowId,op
     priorOrigin:await readOrigin(current.directory),priorObjects:await objectNames(current.directory)});
   const store=new CurrentStore(verified.directory,verified.directory),events=await store.events(verified.runId);
   const state=project(events),suffix=events.slice(current.histories[verified.runId].length);
+  const candidate=await store.json(proof.candidate),handoff=events.find(event=>event.hash===proof.eventId&&event.type==='WARREN_DELIVERY_READY')?.payload;
+  requireThat(handoff,'Frozen local handoff is missing');
+  const consumed=new Set();
+  for(const ref of handoff.outcomes.find(row=>row.id==='review')?.reviews??[]){
+    const report=await store.json(ref),input=await store.json(report.input);
+    for(const dependency of input.consumed??[]){
+      const result=await store.json(dependency);
+      if(result.gate==='verification'&&result.runner)
+        for(const receipt of (await store.json(result.runner)).receipts??[])consumed.add(checkIdentity(receipt));
+    }
+  }
   // No new candidate, requirements, authority, local gate decisions or
   // implementation may be fabricated by the post-delivery host.
   for(const event of suffix){
@@ -338,8 +351,12 @@ export async function retainWarrenHostFinalCheckpoint({ledger,root,workflowId,op
     if(event.type==='JOB_STARTED'){
       const input=await store.json(event.payload.input);
       requireThat(input.gates?.length===1&&input.gates[0]==='verification'&&input.configuration?.validation?.kind==='ci'
-        &&input.configuration.checks?.length===0&&equal(input.candidate,proof.candidate),
-        'Host finalization may only observe hosted CI for the delivered candidate');
+        &&Array.isArray(input.configuration.checks)&&input.configuration.checks.every(check=>{
+          const safe=safeWarrenFileReceipt(check,candidate);
+          return safe&&equal(safe,check)&&consumed.has(checkIdentity(check));
+        })&&(input.configuration.checks.length===0||equal(input.configuration.environment,{publicValues:{PATH:HOST_RECEIPT_PATH}}))
+        &&equal(input.candidate,proof.candidate),
+        'Host finalization may only observe hosted CI and replay qualified safe file receipts for the delivered candidate');
     }
     if(event.type==='FOLLOW_UP_DECIDED')requireThat(event.payload.authority?.kind==='policy-default'
       &&Number.isSafeInteger(event.payload.pr)&&event.payload.pr>0,'Only existing scoped follow-up defaults may be recorded during host finalization');

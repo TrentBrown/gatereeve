@@ -1,3 +1,4 @@
+import './helpers/private-scratch.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { assessWarrenCiAttempt } from '../../plugin-src/shared/resources/protocol/current/warren-ci-host.js';
@@ -67,4 +68,45 @@ test('finalizer permits only same-repository deduplicated follow-up listing and 
   assert.equal(calls.filter(args=>args[1]==='create').length,1);
   await assert.rejects(tracker.fileFollowUp({repository:'example/other',marker,title:'Wrong',body}),/admitted repository/);
   await assert.rejects(scoped('/repo',['issue','create','--repo','example/project','--title','Bad','--body','No marker']),/deduplicated/);
+});
+
+test('known file-existence checks can be replayed as exact safe same-tree receipts; arbitrary host commands cannot',async()=>{
+  const {safeWarrenFileReceipt}=await import('../../plugin-src/shared/resources/protocol/current/warren-host-receipts.js');
+  const candidate={repositories:[{alias:'app',head,files:[{path:'.marker',mode:'100644'},{path:'link',mode:'120000'}]}]};
+  const receipt={repository:'app',purpose:'Marker exists',command:'test',args:['-f','.marker']};
+  assert.deepEqual(safeWarrenFileReceipt(receipt,candidate),{...receipt,timeoutMs:10000});
+  for(const bad of [{...receipt,command:'node'},{...receipt,args:['-f','../secret']},{...receipt,args:['-f','/etc/passwd']},
+    {...receipt,args:['-f','link']},{...receipt,args:['-f','absent']},{...receipt,args:['-f','.marker','-o','-f','x']},
+    {...receipt,repository:'other'}])assert.equal(safeWarrenFileReceipt(bad,candidate),null);
+  const result=await assessWarrenCiAttempt({...args,candidate,receipts:[receipt]});
+  assert.equal(result.uncovered[0].safeSameTreeCheck.command,'test');
+});
+
+test('restored host support uses exact mutually consistent captured workflow records, not arbitrary source',async t=>{
+  const {restoreFrozenWarrenSupport}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  const {mkdtemp,realpath,rm,writeFile,readFile,symlink}=await import('node:fs/promises');
+  const {join}=await import('node:path');const {tmpdir}=await import('node:os');
+  const home=await realpath(await mkdtemp(join(tmpdir(),'warren-frozen-support-')));t.after(()=>rm(home,{recursive:true,force:true}));
+  const supported={path:'scratchpad.md',hash:'sha256:'+'1'.repeat(64)},other={...supported,hash:'sha256:'+'2'.repeat(64)};
+  const reports={r1:{input:'i1'},r2:{input:'i2'},i1:{support:[supported]},i2:{support:[supported]}};
+  const store={json:async ref=>reports[ref.hash??ref],get:async()=>Buffer.from('exact host evidence\n')};
+  const handoff={outcomes:[{id:'review',satisfied:true,reviews:[{hash:'r1'},{hash:'r2'}]}]};
+  await writeFile(join(home,'scratchpad.md'),'old');
+  await restoreFrozenWarrenSupport(store,handoff,home);
+  assert.equal(await readFile(join(home,'scratchpad.md'),'utf8'),'exact host evidence\n');
+  reports.i2={support:[other]};
+  await assert.rejects(restoreFrozenWarrenSupport(store,handoff,home),/ambiguous/);
+  reports.i2={support:[{...supported,path:'../source.js'}]};
+  await assert.rejects(restoreFrozenWarrenSupport(store,handoff,home),/outside/);
+  reports.i2={support:[supported]};await rm(join(home,'scratchpad.md'));await symlink('/etc/passwd',join(home,'scratchpad.md'));
+  await assert.rejects(restoreFrozenWarrenSupport(store,handoff,home),/Unsafe/);
+});
+
+test('managed hosted FEATURE refuses a missing or misplaced required CI plan before review',async()=>{
+  const {requireWarrenFeatureCiPlan}=await import('../../plugin-src/shared/resources/protocol/current/execution.js');
+  const candidate={scope:'FEATURE',repositories:[{alias:'app',files:[{path:'.github/workflows/ci.yml'}]}]};
+  assert.throws(()=>requireWarrenFeatureCiPlan({ciRequiredChecks:['test'],validation:{kind:'alternative'}},candidate),/nested configuration.validation/);
+  assert.throws(()=>requireWarrenFeatureCiPlan({validation:{kind:'alternative',ciRequiredChecks:[]}},candidate),/nested/);
+  assert.doesNotThrow(()=>requireWarrenFeatureCiPlan({validation:{kind:'alternative',ciRequiredChecks:['test']}},candidate));
+  assert.doesNotThrow(()=>requireWarrenFeatureCiPlan({}, {...candidate,scope:'SLICE'}));
 });
