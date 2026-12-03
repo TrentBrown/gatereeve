@@ -59,8 +59,11 @@ export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, mem
     && run.jobs.some(job => job.name === name && job.status === 'completed' && job.conclusion === 'success'))).map(name => `${alias}: ${name}`));
   const failedRequired = runner.validation.runs.flatMap(run => run.requiredChecks.filter(name =>
     !run.jobs.some(job => job.name === name && job.status === 'completed' && job.conclusion === 'success')).map(name => `${run.alias}: ${name}`));
-  const passing = new Map(runner.validation.runs.map(run => [run.alias, new Set(run.requiredChecks.filter(name =>
-    run.jobs.some(job => job.name === name && job.status === 'completed' && job.conclusion === 'success')))]));
+  const passing = new Map();
+  for(const run of runner.validation.runs){
+    if(!passing.has(run.alias))passing.set(run.alias,new Set());
+    for(const name of run.requiredChecks)if(run.jobs.some(job => job.name===name&&job.status==='completed'&&job.conclusion==='success'))passing.get(run.alias).add(name);
+  }
   const sameTree = new Set((runner.receipts ?? []).filter(item => item.outcome === 'PASS').map(checkIdentity));
   // A consumed code-health receipt is covered by a passing code-health
   // receipt for the same repository on this identical tree (its command

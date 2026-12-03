@@ -61,6 +61,25 @@ export function githubIssueTracker({ api = async path => JSON.parse((await run('
         return {number:row.number,url:row.html_url,head:row.head.sha,target:row.base.ref,state:row.state};
       });
     },
+    async observeFastForward(repository,from,to){
+      requireThat(REPOSITORY.test(repository)&&[from,to].every(sha=>/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u.test(sha)),
+        'Invalid exact target ancestry reference');
+      const row=await api(`repos/${repository}/compare/${from}...${to}`);
+      return {from,to,ancestor:row.status==='ahead'&&row.behind_by===0&&row.ahead_by>0
+        &&row.base_commit?.sha===from&&row.merge_base_commit?.sha===from&&row.commits?.at(-1)?.sha===to};
+    },
+    async observeCommitChecks(repository,head){
+      requireThat(REPOSITORY.test(repository)&&/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u.test(head),'Invalid exact CI check head');
+      const [checks,status]=await Promise.all([api(`repos/${repository}/commits/${head}/check-runs?filter=latest&per_page=100`),
+        api(`repos/${repository}/commits/${head}/status?per_page=100`)]);
+      requireThat(Array.isArray(checks.check_runs)&&checks.total_count===checks.check_runs.length&&checks.check_runs.length<100
+        &&Array.isArray(status.statuses)&&status.total_count===status.statuses.length&&status.statuses.length<100&&status.sha===head,
+      'Exact-head check/status inventory is incomplete');
+      return {checks:checks.check_runs.map(row=>{
+        requireThat(row.head_sha===head&&typeof row.name==='string','Check run differs from exact head');
+        return {id:row.id,name:row.name,status:row.status,conclusion:row.conclusion??null};
+      }),statuses:status.statuses.map(row=>({context:row.context,state:row.state}))};
+    },
     async observeActionsRuns(repository,head){
       requireThat(REPOSITORY.test(repository)&&/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(head),'Invalid exact CI head');
       const query=new URLSearchParams({head_sha:head,per_page:'100'});

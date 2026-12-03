@@ -167,3 +167,18 @@ test('host finalization freezes only earlier exact-source passing Verification a
   assert.equal((await frozenWarrenRunnerProofs(store,{outcomes:[]},{state,candidate:c,qualify})).size,0);
   await assert.rejects(frozenWarrenRunnerProofs(store,{outcomes:[]},{state,candidate:c,qualify:async()=>{throw Error('Host receipt mismatch')}}),/mismatch/);
 });
+
+test('full exact-head CI union qualifies multiple workflows only when all jobs and external checks finish green',async()=>{
+  const {assessWarrenCiSet}=await import('../../plugin-src/shared/resources/protocol/current/warren-ci-host.js');
+  const first={run:'1',attempt:'2',observed:{...observed,conclusion:'success'}};
+  const second={run:'2',attempt:'1',observed:{...observed,id:2,run_attempt:1,conclusion:'success',jobs:[{...passed,id:12,name:'lint'}]}};
+  const params={...args,runs:[first,second],requiredChecks:['tests','lint'],receipts:[...args.receipts,{repository:'app',purpose:'lint',ciCheck:'lint'}],checks:{checks:[],statuses:[]}};
+  const pass=await assessWarrenCiSet(params);
+  assert.equal(pass.blocker,null);assert.equal(pass.scope.runs.length,2);assert.equal(pass.uncovered.length,0);
+  const fail={...second,observed:{...second.observed,conclusion:'failure',jobs:[{...passed,id:12,name:'lint',conclusion:'failure'}]}};
+  const blocked=await assessWarrenCiSet({...params,runs:[first,fail],requiredChecks:['tests']});
+  assert.match(blocked.blocker,/failed/);assert.deepEqual(blocked.failed,[{run:'2',attempt:'1'}]);
+  assert.match((await assessWarrenCiSet({...params,checks:{checks:[{id:99,name:'external',status:'queued'}],statuses:[]}})).blocker,/not complete/);
+  assert.match((await assessWarrenCiSet({...params,checks:{checks:[],statuses:[{context:'external',state:'failure'}]}})).blocker,/failed/);
+  assert.match((await assessWarrenCiSet({...params,runs:[first]})).blocker,/Required CI scope/);
+});

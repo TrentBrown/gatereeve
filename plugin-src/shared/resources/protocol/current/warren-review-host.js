@@ -264,7 +264,7 @@ async function qualifyStoredWarrenReview({ledger,workflowId,reviewRoot,resultRef
   if(candidateRef){
     const old=await store.json(candidateRef),current=await store.json(state.candidate),proof=lifecycle.workloads.at(-1).delivery.proof;
     requireThat(old.scope==='FEATURE'&&current.scope==='FEATURE'&&old.repositories.length===1&&current.repositories.length===1
-      &&old.repositories[0].head===proof.commit&&current.repositories[0].head===proof.commit
+      &&exact(state.candidate,proof.candidate)&&old.repositories[0].head===proof.commit&&current.repositories[0].head===proof.commit
       &&old.repositories[0].target===proof.target&&current.repositories[0].target===proof.target
       &&contentIdentity(old)===contentIdentity(current),
       'Historical coverage differs from the exact current delivered source');

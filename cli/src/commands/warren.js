@@ -24,7 +24,7 @@ export function warrenCommands() {
   };
   const runHost=async(ops,host,workflowId,options)=>{
     console.log(JSON.stringify({workflowId,status:'observing'}));
-    await ops.serveWarrenOperator({host,workflowId,timeoutSeconds:Number(options.timeoutSeconds),
+    await ops.serveWarrenOperator({host,workflowId,recoverController:options.recoverController===true,timeoutSeconds:Number(options.timeoutSeconds),
       onObserved:value=>console.log(JSON.stringify({workflowId,...value}))});
     const result=await ops.warrenRecordedStatus(host.ledger,workflowId);
     console.log(JSON.stringify({workflowId,workflow:result.workflow,lifecycle:result.lifecycle.phase,
@@ -55,17 +55,53 @@ export function warrenCommands() {
     .argument('<workflow>','Logical workflow ID')
     .requiredOption('--host-config <path>','Private operator configuration')
     .option('--timeout-seconds <seconds>','Bounded host observation duration','1800')
+    .option('--recover-controller','Reconcile only a verified dead controller and stale leases of this active writer')
     .action(async(workflow,options)=>withHost(options,(ops,host)=>runHost(ops,host,workflow,options)));
   root.command('coordinate').description('Monitor the retained workflow through exact delivery and CI; apply only a pre-approved matching remedy')
     .argument('<workflow>','Logical workflow ID')
     .requiredOption('--host-config <path>','Private operator configuration')
     .option('--ci-remedy-policy <path>','Private pre-approved exact failure and changed remedy JSON')
     .option('--timeout-seconds <seconds>','Bounded host coordinator duration','1800')
+    .option('--recover-controller','Reconcile only a verified dead controller and its exact stale leases')
     .action(async(workflow,options)=>withHost(options,async(ops,host)=>{
       const policy=options.ciRemedyPolicy?await ops.readWarrenCiRemedy(resolve(options.ciRemedyPolicy)):null;
-      const result=await ops.coordinateWarrenOperator({host,workflowId:workflow,policy,timeoutSeconds:Number(options.timeoutSeconds),
+      const result=await ops.coordinateWarrenOperator({host,workflowId:workflow,policy,recoverController:options.recoverController===true,timeoutSeconds:Number(options.timeoutSeconds),
         onObserved:value=>console.log(JSON.stringify({workflowId:workflow,...value}))});
       console.log(JSON.stringify(result,null,2));
+    }));
+  root.command('continue').description('Continue a reconciled ended, undelivered workload under the retained allowance')
+    .argument('<workflow>','Logical workflow ID')
+    .requiredOption('--host-config <path>','Private operator configuration')
+    .requiredOption('--request-id <id>','Stable continuation request identity')
+    .requiredOption('--remedy <text>','Concrete changed in-mandate remedy')
+    .option('--timeout-seconds <seconds>','Bounded host observation duration','1800')
+    .action(async(workflow,options)=>withHost(options,async(ops,host)=>{
+      const result=await ops.continueWarrenAfterEnd({host,workflowId:workflow,requestId:options.requestId,remedy:options.remedy});
+      if(!result.state?.active){console.log(JSON.stringify({workflowId:workflow,phase:result.state?.phase,blocker:result.state?.blocker}));return}
+      const final=await ops.coordinateWarrenOperator({host,workflowId:workflow,timeoutSeconds:Number(options.timeoutSeconds),
+        onObserved:value=>console.log(JSON.stringify({workflowId:workflow,...value}))});
+      console.log(JSON.stringify(final,null,2));
+    }));
+  root.command('extend').description('Record an explicit finite human extension of the retained continuation allowance; never dispatch')
+    .argument('<workflow>','Logical workflow ID')
+    .requiredOption('--host-config <path>','Private operator configuration')
+    .requiredOption('--operation-id <id>','Stable extension identity')
+    .requiredOption('--grant <path>','Private JSON: previousAllowance, newAllowance, checkpointId, authority')
+    .action(async(workflow,options)=>withHost(options,async(ops,host)=>{
+      const result=await ops.extendWarrenOperator({host,workflowId:workflow,operationId:options.operationId,grantPath:resolve(options.grant)});
+      console.log(JSON.stringify({workflowId:workflow,allowance:result.state.allowance,continuations:result.state.continuations,phase:result.state.phase}));
+    },{cancellationOnly:true}));
+  root.command('continue-target').description('Continue the same PR after verified ordinary protected target drift')
+    .argument('<workflow>','Logical workflow ID')
+    .requiredOption('--host-config <path>','Private operator configuration')
+    .requiredOption('--request-id <id>','Stable continuation request identity')
+    .option('--timeout-seconds <seconds>','Bounded host observation duration','1800')
+    .action(async(workflow,options)=>withHost(options,async(ops,host)=>{
+      const result=await ops.continueWarrenAfterTargetDrift({host,workflowId:workflow,requestId:options.requestId});
+      if(!result.state?.active){console.log(JSON.stringify({workflowId:workflow,phase:result.state?.phase,blocker:result.state?.blocker}));return}
+      const final=await ops.coordinateWarrenOperator({host,workflowId:workflow,timeoutSeconds:Number(options.timeoutSeconds),
+        onObserved:value=>console.log(JSON.stringify({workflowId:workflow,...value}))});
+      console.log(JSON.stringify(final,null,2));
     }));
   root.command('continue-ci').description('Continue the same delivered PR after a verified failing CI attempt using a concrete bounded remedy')
     .argument('<workflow>','Logical workflow ID')
@@ -78,7 +114,9 @@ export function warrenCommands() {
     .action(async(workflow,options)=>withHost(options,async(ops,host)=>{
       const result=await ops.continueWarrenAfterCi({host,workflowId:workflow,requestId:options.requestId,run:options.ciRun,attempt:options.ciAttempt,remedy:options.remedy});
       if(!result.state?.active){console.log(JSON.stringify({workflowId:workflow,phase:result.state?.phase,blocker:result.state?.blocker}));return}
-      await runHost(ops,host,workflow,options);
+      const final=await ops.coordinateWarrenOperator({host,workflowId:workflow,timeoutSeconds:Number(options.timeoutSeconds),
+        onObserved:value=>console.log(JSON.stringify({workflowId:workflow,...value}))});
+      console.log(JSON.stringify(final,null,2));
     }));
   root.command('finalize').description('Qualify exact-head hosted CI and publish the existing core review on the unmerged delivered PR')
     .argument('<workflow>','Logical workflow ID')
@@ -128,6 +166,8 @@ export function warrenCommands() {
           if(state.pending) console.log(`Unresolved dispatch: ${state.pending.requestId}`);
           if(state.active) console.log(`Active Warren run: ${state.active}`);
           if(state.blocker) console.log(`Blocker: ${state.blocker}`);
+          if(result.workflow?.pullRequest)console.log(`PR: ${result.workflow.pullRequest.url} (last observed delivered head ${result.workflow.pullRequest.head})`);
+          for(const blocker of result.workflow?.handback?.blockers??[])console.log(`Handback: ${blocker}`);
           for(const run of state.workloads) console.log(`${run.instanceId}/${run.runId}: ${run.execution}`);
         }
       } finally {ledger.close();}

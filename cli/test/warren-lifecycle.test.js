@@ -223,6 +223,15 @@ test('exact delivery intent freezes the current generation, and terminal deliver
     commit:proof.commit,pullRequest:{number:1,head:proof.commit,target:'main',state:'open'},run:'1',attempt:'1',ready:false,
     outcome:'not-qualified',blocker:'Required CI failed',observed:{status:'completed',conclusion:'failure',jobs:[{status:'completed',conclusion:'failure'}]}};
   ledger.recordHostedCi(id,'ci-observed',failedCi);
+  const drift={kind:'warren-target-drift-observation',workflowId:id,checkpointId:hostGeneration.checkpointId,head:proof.commit,
+    oldTarget:proof.target,newTarget:'d'.repeat(40),branch:'main',ancestry:{from:proof.target,to:'d'.repeat(40),ancestor:true}};
+  assert.throws(()=>ledger.recordTargetDrift(id,'bad-drift',{...drift,ancestry:{...drift.ancestry,ancestor:false}}),/protected forward refresh/);
+  assert.equal(ledger.recordTargetDrift(id,'drift',drift).state.targetDrifts.length,1);
+  assert.equal(ledger.recordTargetDrift(id,'drift',drift).replayed,true);
+  const pr={number:1,url:'https://github.com/'+a.preparation.repository+'/pull/1',head:proof.commit,target:'main',state:'open'};
+  assert.throws(()=>ledger.recordPullRequest(id,'wrong-pr',writer.runId,{...pr,head:'f'.repeat(40)}),/exact governed/);
+  assert.deepEqual(ledger.recordPullRequest(id,'actual-pr',writer.runId,pr).state.pullRequest,pr);
+
   const blocked={kind:'warren-blocked-draft',workflowId:id,checkpointId:hostGeneration.checkpointId,
     head:proof.commit,pr:1,url:'https://github.com/'+a.preparation.repository+'/pull/1',
     blockers:['Required CI failed'],draft:true,bodyDigest:hash('body')};
@@ -285,4 +294,24 @@ test('verified whole-workflow dispatch uses fixed bootstrap and reconciles a dro
   assert.equal(ledger.status(workflowId).lifecycle.pending.requestId,'dispatch');
   const result=await dispatchWarrenWorkflow(options);
   assert.equal(result.state.active,'run_fixture');assert.equal(count,1);
+});
+
+test('different exact failed attempts with the same semantic failure class and retained source progress park',async t=>{
+  const root=await fixture(t),ledger=new WarrenLifecycle(root);t.after(()=>ledger.close());
+  const {workflowId:id}=ledger.registerVerified(admission(3));
+  ledger.reserve(id,'initial');ledger.observe(id,'obs1','initial',observe('run_1'));ledger.ended(id,'done1','run_1','failed');
+  const first={...remedy('exact-failure-one','same-tree'),failureClass:hash('same-job-and-step')};
+  ledger.reserve(id,'continue1',first);ledger.observe(id,'obs2','continue1',observe('run_2'));ledger.ended(id,'done2','run_2','failed');
+  const second={...remedy('exact-failure-two','same-tree'),failureClass:first.failureClass};
+  assert.match(ledger.reserve(id,'continue2',second).state.blocker,/repeated failure/);
+  assert.equal(ledger.status(id).lifecycle.continuations,1);
+});
+test('definitive HTTP validation rejection clears only a proven absent reserved dispatch, not its allowance',async t=>{
+  const root=await fixture(t),ledger=new WarrenLifecycle(root);t.after(()=>ledger.close());
+  const {workflowId:id}=ledger.registerVerified(admission());
+  ledger.reserve(id,'initial');
+  assert.throws(()=>ledger.rejectDispatch(id,'uncertain','initial',{status:502,observedMatches:0}),/definitive/);
+  assert.throws(()=>ledger.rejectDispatch(id,'present','initial',{status:400,observedMatches:1}),/definitive/);
+  const result=ledger.rejectDispatch(id,'rejected','initial',{status:400,observedMatches:0});
+  assert.equal(result.state.pending,null);assert.equal(result.state.phase,'admitted');assert.equal(result.state.continuations,0);
 });

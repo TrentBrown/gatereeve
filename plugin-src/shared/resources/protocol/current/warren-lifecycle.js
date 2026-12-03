@@ -170,27 +170,36 @@ export class WarrenLifecycle {
       requireThat(!state.cancelled && !state.active && !state.pending,'Workflow is cancelled or already has an active or ambiguous workload');
       if (state.workloads.length === 0) requireThat(continuation === null && state.phase === 'admitted','Initial workload must be reserved first');
       else {
-        requireThat(exact(continuation,['failure','progress','remedy','remediable']) && HASH.test(continuation.failure)
+        requireThat((exact(continuation,['failure','progress','remedy','remediable'])||exact(continuation,['failure','failureClass','progress','remedy','remediable'])&&HASH.test(continuation.failureClass)||exact(continuation,['failure','failureClass','progress','remedy','remediable','checkpointId'])&&HASH.test(continuation.failureClass)&&continuation.checkpointId===state.checkpoint?.checkpointId) && HASH.test(continuation.failure)
           && HASH.test(continuation.progress) && nonempty(continuation.remedy) && typeof continuation.remediable === 'boolean',
         'Continuation requires a retained failure and substantive progress pin, remedy, and feasibility');
         const priorWork=state.workloads.at(-1);
         if(priorWork.delivery?.result?.outcome==='delivered'){
           const ci=(state.hostedCi??[]).find(row=>row.commit===priorWork.delivery.result.commit&&identity(row)===continuation.failure);
+          const drift=(state.targetDrifts??[]).find(row=>row.head===priorWork.delivery.result.commit&&identity(row)===continuation.failure);
           requireThat(ci?.observed?.status==='completed'&&ci.observed.conclusion==='failure'
             &&ci.observed.jobs.some(job=>job.status==='completed'&&job.conclusion==='failure')
-            &&ci.outcome==='not-qualified'&&ci.blocker,
-          'Continuation of a delivered PR requires a retained completed failing exact-head CI observation');
+            &&ci.outcome==='not-qualified'&&ci.blocker||drift?.ancestry?.ancestor===true,
+          'Continuation of a delivered PR requires a retained completed failing exact-head CI observation or verified target drift');
         }
         const previous = priorWork.continuation;
         const blocker = state.continuations >= state.allowance ? 'continuation allowance exhausted'
           : !continuation.remediable ? 'non-remediable failure'
-          : previous?.failure === continuation.failure && previous?.progress === continuation.progress ? 'repeated failure without retained progress'
+          : (previous?.failureClass??previous?.failure) === (continuation.failureClass??continuation.failure) && previous?.progress === continuation.progress ? 'repeated failure without retained progress'
           : null;
         if (blocker) { state.phase='parked'; state.blocker=blocker; return; }
         requireThat(state.phase === 'workload-ended','Continuation must follow an observed workload end');
       }
       state.pending={requestId:operationId,continuation:structuredClone(continuation)};
-      state.phase='dispatch-pending'; state.blocker=null;
+      state.phase='dispatch-pending'; state.blocker=null;state.handback=null;
+    });
+  }
+  rejectDispatch(workflowId,operationId,requestId,receipt){
+    return this.change(workflowId,operationId,{kind:'definitive-dispatch-rejection',requestId,receipt},state=>{
+      requireThat(state.pending?.requestId===requestId&&!state.active&&receipt?.status===400&&receipt.observedMatches===0,
+        'A pending dispatch can be cleared only after definitive rejection and exact absence observation');
+      state.pending=null;state.phase=state.cancelled?'cancelled':state.workloads.length?'workload-ended':'admitted';
+      state.blocker=state.cancelled?'human cancellation':'Warren definitively rejected the dispatch; explicit new request required';
     });
   }
   observe(workflowId, operationId, requestId, observed) {
@@ -386,9 +395,61 @@ export class WarrenLifecycle {
   }
   // The host retains the observed blocked draft independently of core
   // acceptance. It cannot be used as a delivery or readiness authorization.
+  recordRuntimePin(workflowId,operationId,writer,pin){
+    return this.change(workflowId,operationId,{kind:'record-runtime-pin',writer,pin},(state,admission)=>{
+      const work=state.workloads.at(-1),expected=state.verification?.package;
+      requireThat(!state.cancelled&&state.active===writer.runId&&work?.requestId===writer.requestId
+        &&expected?.inventoryDigest&&pin.version===admission.package.version&&pin.digest===admission.package.digest
+        &&pin.inventoryDigest===expected.inventoryDigest&&pin.files===expected.files
+        &&typeof pin.packageRoot==='string'&&typeof pin.nodePath==='string',
+      'Actual runtime pin differs from admitted package or active writer');
+      requireThat(!work.runtimePin||identity(work.runtimePin)===identity(pin),'Runtime pin changed for active workload');
+      work.runtimePin=structuredClone(pin);
+    });
+  }
+  recordPullRequest(workflowId,operationId,runId,receipt){
+    return this.change(workflowId,operationId,{kind:'record-pull-request',runId,receipt},(state,admission)=>{
+      const work=state.workloads.find(row=>row.runId===runId),p=admission.preparation;
+      requireThat(work?.delivery?.result?.outcome==='delivered'&&work===state.workloads.findLast(row=>row.delivery?.result?.outcome==='delivered')&&receipt?.head===work.delivery.result.commit
+        &&receipt.target===p.source.target&&integer(receipt.number)&&receipt.number>0
+        &&typeof receipt.url==='string'&&receipt.url.toLowerCase()==='https://github.com/'+p.repository+'/pull/'+receipt.number
+        &&(!state.pullRequest||state.pullRequest.number===receipt.number),
+      'Observed PR does not bind the exact governed delivered source and stable PR identity');
+      state.pullRequest=structuredClone(receipt);
+    });
+  }
+  recordTargetDrift(workflowId,operationId,receipt){
+    return this.change(workflowId,operationId,{kind:'record-target-drift',receipt},(state,admission)=>{
+      const work=state.workloads.at(-1),proof=work?.delivery?.proof;
+      requireThat(!state.cancelled&&!state.active&&!state.pending&&work?.delivery?.result?.outcome==='delivered'
+        &&receipt?.kind==='warren-target-drift-observation'&&receipt.workflowId===workflowId
+        &&receipt.checkpointId===state.checkpoint?.checkpointId&&receipt.head===proof?.commit
+        &&receipt.oldTarget===proof.target&&SHA.test(receipt.newTarget)&&receipt.newTarget!==receipt.oldTarget
+        &&receipt.branch===admission.preparation.source.target&&!/^development(?:-|$)/u.test(receipt.branch)
+        &&receipt.ancestry?.from===receipt.oldTarget&&receipt.ancestry.to===receipt.newTarget&&receipt.ancestry.ancestor===true,
+      'Target drift receipt does not establish the exact protected forward refresh');
+      state.targetDrifts=[...(state.targetDrifts??[]),structuredClone(receipt)];
+    });
+  }
+  recordHandback(workflowId,operationId,receipt){
+    return this.change(workflowId,operationId,{kind:'record-handback',receipt},state=>{
+      requireThat(!state.active&&!state.pending&&!state.cancelled&&receipt?.checkpointId===state.checkpoint?.checkpointId
+        &&receipt.runId===state.workloads.at(-1)?.runId&&Array.isArray(receipt.blockers)&&receipt.blockers.length&&receipt.blockers.every(nonempty),
+      'Handback must name the exact stopped retained workflow');
+      state.handback=structuredClone(receipt);
+    });
+  }
+  clearHandback(workflowId,operationId,receipt){
+    return this.change(workflowId,operationId,{kind:'clear-handback-after-core-ready',receipt},state=>{
+      requireThat(!state.active&&!state.pending&&!state.cancelled&&state.checkpoint?.checkpointId===receipt?.checkpointId
+        &&state.workloads.at(-1)?.delivery?.result?.commit===receipt.head&&HASH.test(receipt.readyEvent),
+      'Clearing a handback requires the current exact core-ready generation');
+      state.handback=null;
+    });
+  }
   recordBlockedDraft(workflowId,operationId,receipt){
     return this.change(workflowId,operationId,{kind:'record-blocked-draft',receipt},(state,admission)=>{
-      const work=state.workloads.at(-1),proof=work?.delivery?.proof;
+      const work=state.workloads.findLast(row=>row.delivery?.result?.outcome==='delivered'),proof=work?.delivery?.proof;
       requireThat(!state.cancelled&&!state.active&&!state.pending&&work?.delivery?.result?.outcome==='delivered'
         &&receipt?.kind==='warren-blocked-draft'&&receipt.workflowId===workflowId
         &&receipt.checkpointId===state.checkpoint?.checkpointId&&receipt.head===proof?.commit
@@ -397,6 +458,20 @@ export class WarrenLifecycle {
         &&Array.isArray(receipt.blockers)&&receipt.blockers.length>0&&receipt.blockers.every(nonempty)&&HASH.test(receipt.bodyDigest),
       'Blocked draft receipt differs from the current exact delivered workflow');
       state.blockedDraft=structuredClone(receipt);
+    });
+  }
+  recordHostedSet(workflowId,operationId,observation){
+    observation=structuredClone(observation);
+    for(const row of observation.scope?.runs??[])delete row.observedAt;
+    return this.change(workflowId,operationId,{kind:'record-hosted-set',observation},(state,admission)=>{
+      const proof=state.workloads.at(-1)?.delivery?.proof;
+      requireThat(!state.active&&!state.pending&&!state.cancelled&&state.workloads.at(-1)?.delivery?.result?.outcome==='delivered'
+        &&observation.kind==='warren-hosted-ci-set'&&observation.workflowId===workflowId
+        &&observation.commit===proof.commit&&observation.checkpointId===proof.checkpointId
+        &&identity(observation.candidate)===identity(proof.candidate)&&observation.pullRequest.head===proof.commit
+        &&observation.pullRequest.target===admission.preparation.source.target&&observation.ready===false,
+      'Full hosted CI observation differs from exact governed delivery');
+      state.hostedSets=[...(state.hostedSets??[]),observation];
     });
   }
   // Trusted host only, after actual delivered terminal outcome. No live

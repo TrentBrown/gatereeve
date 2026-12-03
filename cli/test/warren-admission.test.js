@@ -17,7 +17,7 @@ import { openCheckpointTransport } from '../../plugin-src/shared/resources/proto
 import { openWarrenReviewTransport } from '../../plugin-src/shared/resources/protocol/current/warren-review-transport.js';
 import { CurrentStore } from '../../plugin-src/shared/resources/protocol/current/store.js';
 import { project } from '../../plugin-src/shared/resources/protocol/current/core.js';
-import { WarrenLifecycle } from '../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
+import { WarrenLifecycle, workflowAdmission } from '../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
 import { AGENT_WORKFLOW_PROTOCOL_VERSION,sha256Digest } from '../../plugin-src/shared/resources/protocol/agent-workflow.js';
 
 const human={kind:'human-confirmed',instruction:'Approve fixture only',context:'Isolated unit test'};
@@ -114,7 +114,7 @@ test('host qualifies live approved preparation, target, project, package, native
   const {workflowId}=accepted.state;
   ledger.reserve(workflowId,'dispatch');ledger.observe(workflowId,'observed','dispatch',{instanceId:'fixture-instance',projectId:'prj_fixture',runId:'run_fixture'});
   const writer={runId:'run_fixture',requestId:'dispatch'};
-  const cp=await openCheckpointTransport({ledger,root:checkpointRoot,workflowId,writer,bootstrapScope:{kind:'initial',baseCommit:head,branch:featureId,configuration:accepted.state.verification.workspace},
+  const cp=await openCheckpointTransport({ledger,root:checkpointRoot,workflowId,writer,bootstrapScope:{kind:'initial',baseCommit:head,branch:featureId,configuration:accepted.state.verification.workspace,runtime:{...accepted.state.verification.package,packageRoot,nodePath:process.execPath}},
     observeProtection:async()=>({name:'main',protected:protectedBranch})});
   const reviewRoot=join(root,'reviews');await mkdir(reviewRoot,{mode:0o700});
   const review=await openWarrenReviewTransport({ledger,root:reviewRoot,workflowId,writer,repository:{alias:'app',path:repo,remote:'origin'},adapters:adapters(),workloadRoot:repo});
@@ -122,16 +122,21 @@ test('host qualifies live approved preparation, target, project, package, native
   const leasePath=join(root,'checkpoint.json'),reviewLeasePath=join(root,'review.json'),localRoot=join(root,'workload-store');
   await writeFile(leasePath,JSON.stringify({lease:cp.lease,options:{runId:preparation.authority.runId,...preparation.authority.store}}),{mode:0o600});
   await writeFile(reviewLeasePath,JSON.stringify(review.lease),{mode:0o600});
-  const bootstrap={cwd:repo,root:localRoot,leasePath,reviewLeasePath};
+  const bootstrap={cwd:repo,root:localRoot,leasePath,reviewLeasePath,runtimeRoot:packageRoot};
   // Warren materializes the approved Git commit, not the local ignored
   // configuration of the preparation worktree.
   await rm(join(repo,'.agentic-workflow.json'));
+  const originalPackage=await readFile(join(packageRoot,'package.json'));
+  await writeFile(join(packageRoot,'package.json'),JSON.stringify({name:'@quality-code/gatereeve',version:'9.0.0'}));
+  await assert.rejects(bootstrapWarrenWorkload(bootstrap),/Actual mounted package bytes differ/);
+  await writeFile(join(packageRoot,'package.json'),originalPackage);
   protectedBranch=false;
   await assert.rejects(bootstrapWarrenWorkload(bootstrap),/not observed as protected/);
   protectedBranch=true;
   const result=await bootstrapWarrenWorkload(bootstrap);
   assert.deepEqual(JSON.parse(await readFile(join(repo,'.agentic-workflow.json'),'utf8')),accepted.state.verification.workspace);
   assert.equal(result.autonomy,'goal');assert.equal(result.replayed,false);
+  assert.equal(ledger.status(workflowId).lifecycle.workloads.at(-1).runtimePin.inventoryDigest,accepted.state.verification.package.inventoryDigest);
   assert.equal((await bootstrapWarrenWorkload(bootstrap)).replayed,true);
   const retained=new CurrentStore(ledger.status(workflowId).lifecycle.checkpoint.directory,ledger.status(workflowId).lifecycle.checkpoint.directory);
   const state=project(await retained.events(preparation.authority.runId));
@@ -140,4 +145,21 @@ test('host qualifies live approved preparation, target, project, package, native
   assert.equal(state.optionalGates.includes('code-health'),false);
   assert.deepEqual(state.dials.autonomy.mandate,input.mandate);
   assert.equal((await core.state()).state.dials.autonomy.value,'supervised','Original prepared store has not been mutated');
+  // Simulated Warren terminal observation, real durable original Goal/store
+  // and public non-delivery recovery operator. Never a second issue/admission.
+  const ended={id:writer.runId,projectId,deliveryMode:'governed',branch:featureId,state:'failed',reapedAt:'2026-12-03T00:00:00Z',
+    failureReason:'fixture interrupted',deliveryAuthorization:null,deliveryResult:{outcome:'withheld',reason:'run_failed',commit:null,branch:featureId,at:'2026-12-03T00:00:00Z'}};
+  ledger.observeDelivery(workflowId,'terminal-delivery',writer.runId,ended);ledger.ended(workflowId,'terminal-run',writer.runId,'failed');
+  const {continueWarrenAfterEnd}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
+  let posted=0;
+  const recoveryHost={...host,config:{instanceId:input.warren.instanceId,projectId,package:input.package},bootstrapConfig:{packageRoot,nodePath:process.execPath,leaseDirectory:root},
+    tracker:{...tracker,observeProtection:async()=>({name:'main',protected:true,sha:base})},
+    client:{...client,run:async()=>({run:ended}),runs:async()=>[ended],dispatch:async request=>{
+      posted++;return {run:{id:'run_recovered',projectId:request.project,prompt:request.prompt,ref:request.ref,baseCommit:request.baseCommit,branch:request.targetBranch,deliveryMode:'governed',state:'running'}};
+    }}};
+  const recovered=await continueWarrenAfterEnd({host:recoveryHost,workflowId,requestId:'recover',remedy:'Resume from the retained Goal store after the observed fixture interruption'});
+  assert.equal(recovered.state.active,'run_recovered');assert.equal(recovered.state.continuations,1);assert.equal(posted,1);
+  assert.equal(ledger.status(workflowId).admission.admissionId,workflowAdmission(input).admissionId);
+  await assert.rejects(continueWarrenAfterEnd({host:recoveryHost,workflowId,requestId:'duplicate',remedy:'No second active'}),/stopped/);
+
 });

@@ -30,7 +30,7 @@ export function warrenHostClient({baseUrl,token,fetcher=fetch,timeoutMs=30000}={
       ...(body?{'content-type':'application/json'}:{}),...(key?{'idempotency-key':key}:{})};
     const response=await fetcher(new URL(path,url),{method,headers,redirect:'error',
       ...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(timeoutMs)});
-    requireThat(response.ok,`Warren ${method} ${path.split('?')[0]} returned HTTP ${response.status}`);
+    if(!response.ok)throw Object.assign(new Error(`Warren ${method} ${path.split('?')[0]} returned HTTP ${response.status}`),{status:response.status,method});
     const text=await response.text();requireThat(text.length<=16*1024*1024,'Warren response exceeds configured limit');
     try{return JSON.parse(text)}catch{throw Error('Warren response is not JSON')}
   };

@@ -58,3 +58,18 @@ test('host delivery observes actual protection and complete topic PR inventory w
   await assert.rejects(fake(Array(100).fill(row)).observeTopicPullRequests(repository,branch),/incomplete/);
   await assert.rejects(fake([], {name:'some-other',protected:true,commit:{sha}}).observeProtection(repository,'main'),/exact release branch/);
 });
+
+test('exact forward ancestry and complete exact-head status inventories are observed, not inferred',async()=>{
+  const {githubIssueTracker}=await import('../../plugin-src/shared/resources/protocol/current/github-issues.js');
+  const base='a'.repeat(40),head='b'.repeat(40);let forward=true,complete=true;
+  const tracker=githubIssueTracker({api:async path=>{
+    if(path.includes('/compare/'))return {status:forward?'ahead':'diverged',ahead_by:1,behind_by:forward?0:1,base_commit:{sha:base},merge_base_commit:{sha:base},commits:[{sha:head}]};
+    if(path.includes('/check-runs'))return {total_count:complete?1:2,check_runs:[{id:9,name:'external',head_sha:head,status:'completed',conclusion:'failure'}]};
+    return {total_count:1,sha:head,statuses:[{context:'external',state:'pending'}]};
+  }});
+  assert.deepEqual(await tracker.observeFastForward('example/project',base,head),{from:base,to:head,ancestor:true});
+  forward=false;assert.equal((await tracker.observeFastForward('example/project',base,head)).ancestor,false);
+  const observed=await tracker.observeCommitChecks('example/project',head);
+  assert.equal(observed.checks[0].conclusion,'failure');assert.equal(observed.statuses[0].state,'pending');
+  complete=false;await assert.rejects(tracker.observeCommitChecks('example/project',head),/inventory is incomplete/);
+});

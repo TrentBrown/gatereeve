@@ -5,6 +5,7 @@ deliberately bounded to evidence identities, provider receipts, gate outcomes,
 and exact Git pins; no raw model transcripts or private paths are emitted.
 """
 import hashlib
+from datetime import datetime
 import json
 import pathlib
 import subprocess
@@ -100,7 +101,16 @@ for index, (checkpoint_file, tag_file, pair_file) in enumerate(
                           "isolation": native_receipt["isolation"], "policy": native_receipt["policy"],
                           "digests": native_receipt["digests"], "outcome": verdict["outcome"]})
     assert {row["provider"]["id"] for row in providers} == {"codex", "claude-code"}
-    print(json.dumps({"slice": index, "checkpoint": checkpoint["id"], "receipt": checkpoint["receipt"]["hash"],
+    ready_file, integrated_file = (("008-candidate.ready.json", "015-slice.integrate.json") if index == 1
+                                   else ("019-candidate.ready.json", "026-slice.integrate.json"))
+    ready_event, integrate_event = read(ready_file)["event"], read(integrated_file)["event"]
+    start, end = (datetime.fromisoformat(event["recordedAt"].replace("Z", "+00:00"))
+                  for event in (ready_event, integrate_event))
+    assert integrate_event["payload"]["id"] == checkpoint["id"] and end >= start
+    print(json.dumps({"slice": index, "readyAt": ready_event["recordedAt"], "integratedAt": integrate_event["recordedAt"],
+                      "readyToIntegratedSeconds": (end-start).total_seconds(),
+                      "hostedCIInvocations": 0,
+                      "checkpoint": checkpoint["id"], "receipt": checkpoint["receipt"]["hash"],
                       "candidate": checkpoint["candidate"]["hash"], "base": pin["base"], "head": pin["head"],
                       "tag": tag["ref"], "gates": {key: row["outcome"] for key, row in outcomes.items()},
                       "verification": outcomes["verification"]["result"]["hash"], "hostedCI": [],

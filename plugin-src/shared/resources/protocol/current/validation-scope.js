@@ -39,7 +39,7 @@ export async function validationScope(configuration, candidate, fetchRun = fetch
   const runs = [];
   for (const request of scope.runs) {
     const repo = candidate.repositories.find(repo => repo.alias === request.alias);
-    requireThat(repo && !runs.some(run => run.alias === request.alias), 'CI scope needs distinct selected repositories');
+    requireThat(repo && !runs.some(run => run.alias===request.alias&&run.run===String(request.run)), 'CI scope needs distinct selected repository/run attempts');
     requireThat(Array.isArray(request.requiredChecks) && request.requiredChecks.length && request.requiredChecks.every(name => typeof name === 'string' && name.trim()), 'Declare required broad CI checks');
     const observed = await fetchRun(request.repository, request.run, request.attempt);
     // A CI run for a different tree is refused naming both trees (spec AC9);

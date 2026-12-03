@@ -30,3 +30,29 @@ test('operator initializes its absent private scratch root; never adopts an unre
   await assert.rejects(openWarrenOperator(path),/owner.json/);
   const cancel=await openWarrenOperator(path,{cancellationOnly:true});cancel.close();
 });
+
+test('explicit restart replaces only dead controller exact stale leases, never a live or foreign writer',async t=>{
+  const {acquireWarrenControllerLock}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
+  const {spawn}=await import('node:child_process');const {once}=await import('node:events');
+  const {unlink,readdir}=await import('node:fs/promises');
+  const root=await realpath(await mkdtemp(join(tmpdir(),'warren-restart-')));t.after(()=>rm(root,{recursive:true,force:true}));
+  const leaseDirectory=join(root,'lease');await mkdir(leaseDirectory,{mode:0o700});
+  const workflowId='wf-'+'1'.repeat(32),writer={runId:'run_fixture',requestId:'dispatch'},lockPath=join(root,'controller.lock');
+  const options={leaseDirectory,workflowId,writer,recover:true};
+  await writeFile(lockPath,String(process.pid),{mode:0o600});
+  await assert.rejects(acquireWarrenControllerLock(options),/still be alive/);
+  const dead=spawn(process.execPath,['-e','process.exit(0)']);await once(dead,'exit');
+  await writeFile(lockPath,String(dead.pid));
+  const bogus=join(leaseDirectory,'foreign.txt');await writeFile(bogus,'must preserve',{mode:0o600});
+  await assert.rejects(acquireWarrenControllerLock(options),/Foreign scoped lease/);
+  assert.equal(await readFile(bogus,'utf8'),'must preserve');await unlink(bogus);
+  const lease={schemaVersion:1,endpoint:'http://127.0.0.1:12345/v1/checkpoint',token:'0'.repeat(64),workflowId,writer};
+  await writeFile(join(leaseDirectory,'checkpoint.json'),JSON.stringify({lease:{...lease,writer:{...writer,runId:'other'}}}),{mode:0o600});
+  await assert.rejects(acquireWarrenControllerLock(options),/different or unverified/);
+  await writeFile(join(leaseDirectory,'checkpoint.json'),JSON.stringify({lease}));
+  await writeFile(join(leaseDirectory,'review.json'),JSON.stringify({...lease,endpoint:'http://127.0.0.1:12345/v1/review'}),{mode:0o600});
+  const acquired=await acquireWarrenControllerLock(options);
+  assert.deepEqual(await readdir(leaseDirectory),[]);
+  await acquired.lock.writeFile(String(process.pid));await acquired.lock.close();
+  await assert.rejects(acquireWarrenControllerLock(options),/still be alive/);
+});

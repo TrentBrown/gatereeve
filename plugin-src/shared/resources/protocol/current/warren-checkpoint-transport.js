@@ -18,6 +18,7 @@ const PROTECTION=ROUTE+'/protection';
 const DELIVERY=ROUTE+'/delivery';
 const SOURCES=ROUTE+'/sources';
 const CONTINUATION=ROUTE+'/continuation-evidence';
+const RUNTIME=ROUTE+'/runtime-pin';
 const privateToken=/^[0-9a-f]{64}$/u;
 function sameSecret(header,token) {
   const received=Buffer.from(String(header??'')),expected=Buffer.from('Bearer '+token);
@@ -66,7 +67,7 @@ export async function openCheckpointTransport({ledger,root,workflowId,writer,lim
   active(ledger,workflowId,writer);
   const token=randomBytes(32).toString('hex'),wireLimit=2*limit+1024*1024;
   const server=createServer(async(req,res)=>{
-    if(!(req.url===ROUTE&&['GET','POST'].includes(req.method)||[STATUS,ADMISSION,PROTECTION,DELIVERY,SOURCES,CONTINUATION].includes(req.url)&&req.method==='GET'))return send(res,404,{error:'not found'});
+    if(!(req.url===ROUTE&&['GET','POST'].includes(req.method)||[STATUS,ADMISSION,PROTECTION,DELIVERY,SOURCES,CONTINUATION].includes(req.url)&&req.method==='GET'||req.url===RUNTIME&&req.method==='POST'))return send(res,404,{error:'not found'});
     if(!sameSecret(req.headers.authorization,token))return send(res,401,{error:'unauthorized'});
     try {
       const {admission,lifecycle}=active(ledger,workflowId,writer);
@@ -78,6 +79,14 @@ export async function openCheckpointTransport({ledger,root,workflowId,writer,lim
           && typeof bootstrapScope.branch==='string'&&bootstrapScope.branch,
         'No verified host admission and workload source scope');
         return send(res,200,{schemaVersion:1,prior:retained.checkpointId,admission,scope:bootstrapScope});
+      }
+      if(req.url===RUNTIME){
+        const expected=bootstrapScope?.runtime,body=await readJson(req,4096);
+        requireThat(expected&&exact(body,['version','digest','files','inventoryDigest','packageRoot','nodePath'])
+          &&identity(body)===identity(Object.fromEntries(Object.keys(body).map(key=>[key,expected[key]]))),
+        'Mounted runtime differs from the exact host-admitted installation');
+        ledger.recordRuntimePin(workflowId,'runtime-'+identity({writer,body}).slice(7),writer,body);
+        return send(res,200,{schemaVersion:1,prior:retained.checkpointId,pin:body});
       }
       if(req.url===PROTECTION){
         requireThat(typeof observeProtection==='function'&&lifecycle.verification?.admissionId===admission.admissionId,
@@ -164,6 +173,12 @@ export function checkpointTransportClient(lease,{fetcher=fetch,limit=LIMIT}={}){
       requireThat(exact(result,['schemaVersion','prior','admission','scope']),'Invalid verified admission response');
       return result;
     },
+    async runtimePin(pin){
+      const result=await request('POST',pin,RUNTIME);
+      requireThat(exact(result,['schemaVersion','prior','pin'])&&result.schemaVersion===1&&identity(result.pin)===identity(pin),
+        'Host did not retain the exact mounted runtime observation');
+      return result.pin;
+    },
     async protection(){
       const result=await request('GET',undefined,PROTECTION);
       requireThat(exact(result,['schemaVersion','prior','observation'])&&typeof result.observation?.name==='string'
@@ -184,7 +199,7 @@ export function checkpointTransportClient(lease,{fetcher=fetch,limit=LIMIT}={}){
       const result=await request('GET',undefined,CONTINUATION);
       requireThat(exact(result,['schemaVersion','prior','evidence','digest'])&&result.schemaVersion===1
         &&result.digest===identity(result.evidence)&&(result.evidence===null||
-          result.evidence.kind==='warren-host-ci-continuation-evidence'&&result.evidence.workflowId===lease.workflowId
+          ['warren-host-ci-continuation-evidence','warren-host-target-continuation-evidence','warren-host-recovery-evidence'].includes(result.evidence.kind)&&result.evidence.workflowId===lease.workflowId
           &&result.evidence.activeRunId===lease.writer.runId&&result.evidence.requestId===lease.writer.requestId),
         'Invalid scoped host continuation evidence');
       return result.evidence;

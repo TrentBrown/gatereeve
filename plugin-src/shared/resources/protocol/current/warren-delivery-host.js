@@ -13,6 +13,8 @@ import { observeWarrenLocalRepository } from './warren-local-source.js';
 import { sourceGit } from './git-source.js';
 import { governedAuthorization } from './warren-api.js';
 import { retainWarrenSourceBundle } from './warren-source-archive.js';
+import { observeMountedWarrenRuntime } from './warren-bootstrap.js';
+import { realpath } from 'node:fs/promises';
 
 const same=(a,b)=>identity(a)===identity(b);
 function active(ledger,workflowId,writer){
@@ -27,6 +29,9 @@ function active(ledger,workflowId,writer){
 export async function qualifyWarrenHandoff({ledger,workflowId,writer,reviewRoot,repository}){
   const {admission,lifecycle,correlation}=active(ledger,workflowId,writer);
   const p=admission.preparation, checkpoint=lifecycle.checkpoint;
+  if(lifecycle.verification?.package?.inventoryDigest)
+    requireThat(lifecycle.workloads.at(-1)?.runtimePin?.inventoryDigest===lifecycle.verification.package.inventoryDigest,
+      'Exact mounted workload runtime was not observed and retained');
   const store=new CurrentStore(checkpoint.directory,checkpoint.directory);
   const events=await store.events(p.authority.runId), state=project(events);
   const handoff=state.warrenHandoff,event=events.find(row=>row.hash===handoff?.event);
@@ -131,10 +136,18 @@ export async function qualifyWarrenTargetRefresh({repository,originalBase,priorT
 
 // Independently observe live GitHub and Warren facts before the coordinator
 // reserves the immutable delivery intent. No network write is made here.
-export async function qualifyLiveWarrenDelivery({ledger,workflowId,writer,reviewRoot,sourceRoot,dataRoot,client,tracker=githubIssueTracker()}){
+export async function qualifyLiveWarrenDelivery({ledger,workflowId,writer,reviewRoot,sourceRoot,dataRoot,client,bootstrapConfig,tracker=githubIssueTracker()}){
   const {admission,lifecycle}=active(ledger,workflowId,writer),p=admission.preparation;
   requireThat(lifecycle.verification?.admissionId===admission.admissionId,
     'Live delivery requires actual verified host admission');
+  if(lifecycle.verification.package?.inventoryDigest){
+    requireThat(bootstrapConfig?.packageRoot&&bootstrapConfig?.nodePath,'Host runtime observation is unavailable');
+    const nodePath=await realpath(bootstrapConfig.nodePath);
+    const observed=await observeMountedWarrenRuntime({...lifecycle.verification.package,packageRoot:bootstrapConfig.packageRoot,nodePath},
+      {packageRoot:bootstrapConfig.packageRoot,nodePath});
+    requireThat(same(observed,lifecycle.workloads.at(-1).runtimePin),'Host package or actual workload runtime pin changed after bootstrap');
+  }
+
   const namespace=lifecycle.verification.workspace?.repositories;
   requireThat(namespace&&Object.keys(namespace).length===1,'Admitted single-repository workspace policy unavailable');
   const repository=await observeWarrenLocalRepository({client,ledger,workflowId,writer,dataRoot,alias:Object.keys(namespace)[0]});
@@ -215,6 +228,15 @@ export async function reconcileWarrenDelivery({ledger,workflowId,writer,client})
     'Warren delivery reconciliation returned a different run');
   if(['succeeded','failed','cancelled','interrupted'].includes(run.state)&&run.reapedAt){
     ledger.observeDelivery(workflowId,'delivery-terminal-'+writer.runId,writer.runId,run);
+    // Warren's terminal URL is a retained locator, not forge acceptance.
+    const latest=ledger.status(workflowId),delivery=latest.lifecycle.workloads.find(row=>row.runId===writer.runId)?.delivery;
+    if(delivery?.result?.outcome==='delivered'&&typeof run.prUrl==='string'){
+      const match=/^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/([1-9]\d*)$/iu.exec(run.prUrl);
+      if(match&&match[1].toLowerCase()===latest.admission.preparation.repository)
+        ledger.recordPullRequest(workflowId,'warren-reported-pr-'+writer.runId,writer.runId,{number:Number(match[2]),url:run.prUrl,
+          head:delivery.result.commit,target:latest.admission.preparation.source.target,state:'reported-by-warren'});
+    }
+
     if(ledger.status(workflowId).lifecycle.active===writer.runId)
       ledger.ended(workflowId,'execution-terminal-'+writer.runId,writer.runId,run.state);
     return ledger.status(workflowId).lifecycle.workloads.find(row=>row.runId===writer.runId);

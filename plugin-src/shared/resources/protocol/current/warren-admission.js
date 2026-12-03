@@ -87,12 +87,15 @@ export async function observeWarrenPackage({archive,packageRoot,pin}){
     && members.includes('package/package.json')
     && members.every(name=>name.startsWith('package/')&&name.slice(8).split('/').every(part=>part&&part!=='.'&&part!=='..'&&!part.includes('\\'))),
   'Invalid pinned package archive file inventory');
+  const fileDigests=[];
   for(const member of members){
     const packed=(await exec('tar',['-xOf',path,member],{encoding:'buffer',maxBuffer:64*1024*1024,timeout:30000})).stdout;
     const installed=await readSafe(root,member.slice(8));
     requireThat(packed.equals(installed),'Installed GateReeve package file differs from the pinned archive');
+    fileDigests.push({path:member.slice(8),hash:digest(packed)});
   }
-  return {version:manifest.version,digest:digest(bytes),files:members.length};
+  fileDigests.sort((a,b)=>a.path.localeCompare(b.path));
+  return {version:manifest.version,digest:digest(bytes),files:members.length,fileDigests,inventoryDigest:identity(fileDigests)};
 }
 
 // No dispatch here. This must succeed before the lifecycle controller may

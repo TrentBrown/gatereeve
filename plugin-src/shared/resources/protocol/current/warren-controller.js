@@ -99,7 +99,17 @@ export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client
   if(!reserved.state.pending)return reserved;
   lifecycle=reserved.state;
   const request=buildWorkloadRequest({admission,lifecycle,bootstrap,baseCommit,branchName:p.source.branch});
-  const result=await client.dispatch(request,requestId);
+  let result;
+  try{result=await client.dispatch(request,requestId)}catch(error){
+    // Governed Warren validates HTTP 400 before inserting a run. Confirm
+    // exact absence independently; every uncertain outcome stays pending.
+    if(error.status===400&&error.method==='POST'){
+      const inventory=await client.runs(admission.warren.projectId);
+      if(matchingWarrenRuns(inventory,request).length===0)
+        return ledger.rejectDispatch(workflowId,'reject-'+identity(requestId).slice(7),requestId,{status:400,observedMatches:0});
+    }
+    throw error;
+  }
   requireThat(matchingWarrenRuns([result.run],request).length===1&&result.run.deliveryMode==='governed',
     'Warren dispatch response differs from exact reserved workload; reconcile without retry');
   return ledger.observe(workflowId,'observe-'+identity(requestId).slice(7),requestId,{instanceId:admission.warren.instanceId,projectId:request.project,runId:result.run.id});
@@ -159,7 +169,7 @@ export async function recordWarrenCodeHealthOptOut({ledger,workflowId,writer,che
 
 // Create only the two scoped mounted leases after actual run identity is
 // observed. The caller has already provisioned the dedicated private mount.
-export async function connectWarrenWorkflow({ledger,workflowId,writer,client,dataRoot,checkpointRoot,sourceRoot,reviewRoot,leaseDirectory,adapters,
+export async function connectWarrenWorkflow({ledger,workflowId,writer,client,dataRoot,checkpointRoot,sourceRoot,reviewRoot,leaseDirectory,adapters,bootstrapConfig,
   tracker=githubIssueTracker()}){
   const {admission,lifecycle}=verified(ledger,workflowId),p=admission.preparation;
   requireThat(lifecycle.active===writer.runId&&lifecycle.workloads.at(-1)?.requestId===writer.requestId,
@@ -176,7 +186,8 @@ export async function connectWarrenWorkflow({ledger,workflowId,writer,client,dat
   const {run}=await client.run(writer.runId);
   requireThat(run.baseCommit===baseCommit&&run.branch===p.source.branch,'Live bootstrap source differs from retained dispatch');
   const cp=await openCheckpointTransport({ledger,root:checkpointRoot,workflowId,writer,sourceBindings,
-    bootstrapScope:{kind:isContinuation?'continuation':'initial',baseCommit,branch:p.source.branch,configuration},
+    bootstrapScope:{kind:isContinuation?'continuation':'initial',baseCommit,branch:p.source.branch,configuration,
+      ...(lifecycle.verification.package?.inventoryDigest?{runtime:{...lifecycle.verification.package,packageRoot:bootstrapConfig?.packageRoot,nodePath:bootstrapConfig?.nodePath?await realpath(bootstrapConfig.nodePath):undefined}}:{})},
     observeProtection:async()=>tracker.observeProtection(p.repository,p.source.target),
     retainSource:({candidateRef,candidate})=>retainWarrenSourceBundle({root:sourceRoot,workflowId,candidateRef,candidate,
       repository,repositoryKey:'github.com/'+p.repository,featureId:p.featureId})});

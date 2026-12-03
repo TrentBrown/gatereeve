@@ -217,3 +217,18 @@ test('a planned CI job must pass in each repository it is planned for', async ()
   objects['local-runner'].validation.ciRequiredChecks = { app: ['test'], lib: ['setup'] };
   assert.equal((await qualifyCi(core, {}, candidate, { hash: 'ci' }, [{ hash: 'local' }])).outcome, 'PASS');
 });
+
+test('multiple distinct exact-head workflows in one repository cover the independently assessed receipt union',async t=>{
+  const checks=[focusedCheck('Unit tests',{ciCheck:'test'}),focusedCheck('Lint',{ciCheck:'lint',args:['-e','process.exit(0)']})];
+  const {f,head,launches}=await converged(t,checks);
+  const before=launches(),treeId=await tree(f,head);
+  f.core.runtime.fetchValidationRun=async(_repo,run)=>({head_sha:head,status:'completed',head_commit:{id:head,tree_id:treeId},
+    jobs:[job(Number(run)===7?'test':'lint')]});
+  const execution=await f.request('gate.execute',{gates:['verification'],configuration:{checks:[],validation:{kind:'ci',runs:[
+    {alias:'app',repository:'fixture/project',run:7,attempt:1,requiredChecks:['test']},
+    {alias:'app',repository:'fixture/project',run:8,attempt:1,requiredChecks:['lint']}]}}},'verify-multiple-ci');
+  assert.equal((await f.core.store.json(execution.event.payload.results[0])).outcome,'PASS');
+  const gate=(await acceptance(f)).outcomes.find(o=>o.id==='verification');
+  assert.equal(gate.ciQualification.outcome,'PASS',gate.ciQualification.reason);
+  assert.equal(gate.ciQualification.covered.length,2);assert.equal(launches(),before);
+});

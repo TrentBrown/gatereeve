@@ -10,7 +10,7 @@ import { resolveWorkflowContext } from '../context.js';
 import { excludeConfiguration } from './workspace.js';
 import { restoreWarrenSourceBundle } from './warren-source-archive.js';
 import { exportWorkflowCheckpoint,restoreWorkflowCheckpoint,retainWarrenHostFinalCheckpoint } from './warren-checkpoint.js';
-import { observeWarrenFinalDelivery,observeWarrenHostedCi,clearWarrenBlockedDraft } from './warren-ci-host.js';
+import { observeWarrenFinalDelivery,observeWarrenHostedSet,clearWarrenBlockedDraft } from './warren-ci-host.js';
 import { agentDecisions,goalStatus } from './goal.js';
 import { defaultDecision,followUpRecords,followUpSummary } from './follow-ups.js';
 import { gh } from './actions.js';
@@ -145,8 +145,10 @@ export function warrenPublicationGithub(repository,number,run=gh){
 
 export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourceRoot,checkpointRoot,reviewRoot,run,attempt,fetchRun}){
   const options={ledger,workflowId,client,...(tracker?{tracker}:{}),run,attempt,...(fetchRun?{fetchRun}:{})};
-  const observation=await observeWarrenHostedCi(options);
+  const observation=await observeWarrenHostedSet(options);
+  if(run!==undefined)requireThat(observation.rows.some(row=>row.run===String(run)&&row.attempt===String(attempt)),'Explicit CI attempt differs from current exact-head inventory');
   if(observation.blocker||observation.uncovered.some(row=>!row.safeSameTreeCheck))return {ready:false,observation};
+  ledger.recordHostedSet(workflowId,'ci-set-'+identity({head:observation.commit,rows:observation.rows,checks:observation.checks}).slice(7),observation);
   const checks=[...new Map(observation.uncovered.map(row=>[identity(row.safeSameTreeCheck),row.safeSameTreeCheck])).values()];
   const exact=await observeWarrenFinalDelivery(options),{admission,lifecycle,store,state,handoff,candidate,proof,pr}=exact;
   requireThat(pr.head===observation.commit&&proof.checkpointId===observation.checkpointId,'Final CI observation no longer binds the delivered source');
@@ -186,7 +188,7 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
         sourceBindings,candidates,runnerProofs:await frozenWarrenRunnerProofs(store,handoff,reviewRoot?{state,candidate,
           qualify:(resultRef,candidateRef)=>qualifyHistoricalWarrenReview({ledger,workflowId,reviewRoot,resultRef,candidateRef})}:null)}};
     const core=new CurrentCore(context,new CurrentStore(context.featureHome,restored.directory),runtime);
-    const op='host-ci-'+identity({candidate:proof.candidate.hash,run:String(run),attempt:String(attempt),...(checks.length?{checks}:{})}).slice(7);
+    const op='host-ci-'+identity({candidate:proof.candidate.hash,runs:observation.requests,...(checks.length?{checks}:{})}).slice(7);
     let prior=lifecycle.checkpoint.checkpointId,retainedCount=state.eventCount;
     const flush=async id=>{
       const current=(await core.state()).state;
@@ -199,8 +201,7 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
       prior=saved.state.checkpoint.checkpointId;retainedCount=current.eventCount;
     };
     const verification=await core.execute({operation:'gate.execute',operationId:op,input:{gates:['verification'],
-      configuration:{checks,...(checks.length?{environment:{publicValues:{PATH:HOST_RECEIPT_PATH}}}:{}),validation:{kind:'ci',runs:[{repository:p.repository,alias:configured.alias,run:String(run),attempt:String(attempt),
-        requiredChecks:observation.requiredChecks}]}}}});
+      configuration:{checks,...(checks.length?{environment:{publicValues:{PATH:HOST_RECEIPT_PATH}}}:{}),validation:{kind:'ci',runs:observation.requests}}}});
     await flush(op+'-verification');
     const check=await core.check('acceptance');
     if(!check.allowed)return {ready:false,observation,missing:check.missing};
@@ -215,16 +216,26 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
     }
     if(followUps.openHigh.length||followUps.undecided.length||followUps.unavailable.length)
       return {ready:false,observation,followUps};
+    const reobserve=async()=>{
+      const current=await observeWarrenHostedSet(options);
+      requireThat(!current.blocker&&!current.uncovered.some(row=>!row.safeSameTreeCheck)
+        &&identity(current.requests)===identity(observation.requests),'Full exact-head hosted check inventory no longer qualifies');
+    };
+    await reobserve();
     await core.execute({operation:'milestone.pass',operationId:op+'-acceptance',input:{name:'acceptance'}});
     await flush(op+'-accepted');
     // Clear only an actually retained prior blocked handback. Ordinary
     // clean finalization performs no additional description mutation.
     if(lifecycle.blockedDraft)await clearWarrenBlockedDraft(options);
+    await reobserve();
     const publish=await core.execute({operation:'review.publish',operationId:op+'-publish',input:{repository:configured.alias,number:pr.number}});
     await flush(op+'-published');
     const final=(await core.state()).state,status=goalStatus(final,[await core.check('acceptance')],await agentDecisions(context.featureHome),followUps);
     const remote=await observeWarrenFinalDelivery(options);
     requireThat(remote.pr.number===pr.number&&remote.pr.head===proof.commit,'Published final PR changed');
+    if(status.terminal==='ready-pr'&&remote.lifecycle.handback)
+      ledger.clearHandback(workflowId,'clear-handback-'+final.goalReady.event.slice(7),{checkpointId:prior,head:proof.commit,readyEvent:final.goalReady.event});
+
     return {ready:status.terminal==='ready-pr',observation,terminal:status.terminal,reason:status.reason,
       publication:{number:pr.number,head:publish.head,review:publish.review},checkpointId:prior,
       verification:verification.state?.phase??null};

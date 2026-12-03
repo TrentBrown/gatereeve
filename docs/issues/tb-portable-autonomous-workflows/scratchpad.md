@@ -676,3 +676,52 @@ Full laptop CLI/desktop suites showed pre-existing platform limitations in
 Linux-only process-descendant fixture and macOS watcher timing; hosted
 Linux/container and Desktop contract/runtime/package checks are planned and
 mandatory before feature acceptance.
+
+### B27 — Round-one independent review: real recovery and exact CI inventory
+
+Both independent FEATURE reviewers found substantive product-path gaps after
+the real pilots. Added explicit same-workflow warren continue for a
+reconciled ended undelivered workload, exact finite human extend, ordinary
+fast-forward continue-target, definitive HTTP 400/verified absence
+reconciliation, and explicit dead-controller stale-lease recovery without
+deleting retained evidence or killing processes. Recurrence uses a stable
+failed-job/step failure class and semantic retained progress rather than
+distinct CI attempt/head identity; exact observed failure remains bound.
+A target advance after delivery no longer silently dead-ends: observe the
+old exact delivered PR and live protection, verify GitHub ancestry, retain
+the target-drift fact and consume a bounded same-workflow continuation.
+Non-forward or development-sink refresh remains blocked. Full exact-head
+hosted inventory includes Actions runs, check runs and commit statuses;
+required jobs can span workflows, unrelated red or pending checks prevent
+readiness, and finalization freshly reobserves before acceptance/publication.
+No additional PR or merge is permitted. The durable status includes the
+last delivered PR and blocker, and a failed continuation can mark the
+previous authorized exact delivered PR as draft without implying the newer
+withheld candidate arrived. A timeout/unavailable check handback records
+unmet gates; no prior authorized delivery means no PR write.
+
+R7: host records the actual pinned archive member digests and workload
+bootstrap rechecks the package root, toolchain and every packed file
+against that authenticated inventory, retaining the scoped actual
+runtime pin before any current delivery. Existing Pilot A/B package
+digests and actual mounted-path bootstrap event identities were recovered
+from the host (A event 417, B event 984, cancellation 963; version 0.1.0).
+Original pilots predate the new per-file runtime attestation; this is
+explicitly controlled-test qualification of the new guard, not a claim
+it already ran in the old pinned package.
+
+R16: actual archived local Stage A slice ready-to-integration times
+67.635s and 65.351s, zero hosted runs; actual hosted Stage A SLICE PR #205
+CI 46830853324 attempts 1 and 2, 13 required jobs, observed job span
+1726s, ready-to-acceptance 8758.355s including review/retry/authorization.
+Pilot A observed total active Warren time 876.896s, two local slices
+3849.774s (including recovery/human wait) and 153.107s, zero hosted
+slice runs, one final hosted run, first start to ready 4884.363s.
+Pilot B total active Warren time 2115.341s across three workloads,
+two final hosted runs (one red, one green), first start to ready
+46871.376s including overnight human authorization pause.
+Cancellation active 16.3s, zero CI. This is an observational comparison
+across distinct workload scopes, not a controlled causal speedup claim.
+The private exact receipt checks emit these times, CI counts, runtime
+mount events and digests separately from human elapsed time. No new
+live workload or credential mutation.

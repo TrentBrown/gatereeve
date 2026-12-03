@@ -53,9 +53,7 @@ export async function observeWarrenFinalDelivery({ledger,workflowId,client,track
 // core qualification, this never assumes a green run covers earlier local
 // receipts: unmapped receipts are explicitly reported and must be reconciled
 // by the final core before any readiness claim.
-export async function observeWarrenHostedCi({run,attempt,fetchRun=fetchValidationRun,...options}){
-  const before=await observeWarrenFinalDelivery(options),{admission,store,handoff,candidate,pr}=before;
-  const repository=admission.preparation.repository,alias=candidate.repositories[0].alias;
+async function plannedWarrenEvidence(store,handoff,alias){
   const pair=handoff.outcomes.find(row=>row.id==='review');
   const verification=handoff.outcomes.find(row=>row.id==='verification');
   requireThat(pair?.reviews?.length===2&&verification?.result,'Local handoff lacks exact paired reviews and verification');
@@ -76,6 +74,12 @@ export async function observeWarrenHostedCi({run,attempt,fetchRun=fetchValidatio
     receipts.push(...(runner.receipts??[]));
   }
   requireThat(planned.size>0,'Independent local reviews assessed no required hosted CI jobs');
+  return {planned,receipts};
+}
+export async function observeWarrenHostedCi({run,attempt,fetchRun=fetchValidationRun,...options}){
+  const before=await observeWarrenFinalDelivery(options),{admission,store,handoff,candidate,pr}=before;
+  const repository=admission.preparation.repository,alias=candidate.repositories[0].alias;
+  const {planned,receipts}=await plannedWarrenEvidence(store,handoff,alias);
   const observed=await fetchRun(repository,run,attempt);
   const requiredChecks=[...planned];
   const {scope,uncovered,blocker}=await assessWarrenCiAttempt({repository,alias,candidate,run,attempt,branch:before.proof.branch,
@@ -91,6 +95,57 @@ export async function observeWarrenHostedCi({run,attempt,fetchRun=fetchValidatio
     outcome:blocker?'not-qualified':uncovered.length?'coverage-pending':'observed-passing',ready:false};
 }
 
+
+// Qualify all current hosted checks on the exact delivered SHA, not a
+// selected green workflow. Required names may span several Actions runs.
+export async function assessWarrenCiSet({repository,alias,candidate,branch,runs,requiredChecks,receipts,checks}){
+  const head=candidate.repositories[0].head;
+  requireThat(Array.isArray(runs)&&runs.every(row=>row.observed.head_sha===head&&row.observed.head_branch===branch
+    &&String(row.observed.id)===String(row.run)&&String(row.observed.run_attempt)===String(row.attempt)),
+    'Hosted run inventory differs from the exact delivered head and branch');
+  const pending=runs.some(row=>row.observed.status!=='completed')||checks.checks.some(row=>row.status!=='completed')
+    ||checks.statuses.some(row=>row.state==='pending');
+  const failed=runs.filter(row=>row.observed.status==='completed'&&(row.observed.conclusion!=='success'
+    ||row.observed.jobs.some(job=>job.status!=='completed'||!['success','skipped'].includes(job.conclusion))));
+  const failedExternal=checks.checks.filter(row=>row.status==='completed'&&!['success','skipped','neutral'].includes(row.conclusion));
+  const failedStatuses=checks.statuses.filter(row=>!['success','pending'].includes(row.state));
+  const missing=requiredChecks.filter(name=>!runs.some(row=>row.observed.jobs.some(job=>job.name===name&&job.status==='completed'&&job.conclusion==='success')));
+  let blocker=pending?'Exact-head hosted CI/checks are not complete':failed.length||failedExternal.length||failedStatuses.length
+    ?'At least one observed exact-head hosted job/check/status failed':missing.length?'Required CI scope is missing or unsuccessful: '+missing.join(', ')
+    :!runs.length?'No exact-head Actions runs are available':null;
+  let scope=null,requests=[];
+  if(!blocker){
+    requests=runs.map(row=>({alias,repository,run:String(row.run),attempt:String(row.attempt),
+      requiredChecks:requiredChecks.filter(name=>row.observed.jobs.some(job=>job.name===name&&job.conclusion==='success'))})).filter(row=>row.requiredChecks.length);
+    try{scope=await validationScope({validation:{kind:'ci',runs:requests}},candidate,async(_repo,run,attempt)=>runs.find(r=>String(r.run)===String(run)&&String(r.attempt)===String(attempt)).observed)}
+    catch(error){blocker=error.message}
+  }
+  const mapped=scope&&!blocker?new Set(requiredChecks):new Set();
+  const uncovered=receipts.filter(receipt=>receipt.repository!==alias||!mapped.has(receipt.ciCheck??receipt.purpose))
+    .map(receipt=>({repository:receipt.repository,purpose:receipt.purpose,ciCheck:receipt.ciCheck??null,
+      ...(safeWarrenFileReceipt(receipt,candidate)?{safeSameTreeCheck:safeWarrenFileReceipt(receipt,candidate)}:{})}));
+  return {scope,requests,uncovered,blocker,pending,failed:failed.map(row=>({run:String(row.run),attempt:String(row.attempt)}))};
+}
+export async function observeWarrenHostedSet({tracker=githubIssueTracker(),fetchRun=fetchValidationRun,...options}){
+  const before=await observeWarrenFinalDelivery({...options,tracker}),{admission,store,handoff,candidate,pr}=before;
+  const repository=admission.preparation.repository,alias=candidate.repositories[0].alias;
+  const {planned,receipts}=await plannedWarrenEvidence(store,handoff,alias),requiredChecks=[...planned];
+  const rows=await tracker.observeActionsRuns(repository,pr.head),checks=await tracker.observeCommitChecks(repository,pr.head);
+  const runs=await Promise.all(rows.map(async row=>({...row,observed:await fetchRun(repository,row.run,row.attempt)})));
+  const assessment=await assessWarrenCiSet({repository,alias,candidate,branch:before.proof.branch,runs,requiredChecks,receipts,checks});
+  const after=await observeWarrenFinalDelivery({...options,tracker});
+  requireThat(before.lifecycle.revision===after.lifecycle.revision&&same(before.pr,after.pr)&&same(before.proof,after.proof),
+    'Delivered source changed during full hosted check observation');
+  // Refuse an inventory change between the first and closing observation.
+  requireThat(same(rows,await tracker.observeActionsRuns(repository,pr.head))&&same(checks,await tracker.observeCommitChecks(repository,pr.head)),
+    'Exact-head CI/check inventory changed during observation; retry');
+  return {schemaVersion:1,kind:'warren-hosted-ci-set',workflowId:options.workflowId,checkpointId:before.proof.checkpointId,
+    candidate:before.state.candidate,commit:pr.head,pullRequest:pr,requiredChecks,checks,
+    rows:runs.map(row=>({run:String(row.run),attempt:String(row.attempt),status:row.observed.status,conclusion:row.observed.conclusion??null,
+      jobs:row.observed.jobs.map(job=>({id:job.id,name:job.name,status:job.status,conclusion:job.conclusion??null,
+        steps:(job.steps??[]).map(step=>({name:step.name,status:step.status,conclusion:step.conclusion??null}))}))})),
+    ...assessment,outcome:assessment.blocker?'not-qualified':assessment.uncovered.length?'coverage-pending':'observed-passing',ready:false};
+}
 
 // Internal observation helper. Actual attempts enter through the host's
 // fetchValidationRun adapter above; the check is independently testable.
@@ -111,6 +166,33 @@ export async function assessWarrenCiAttempt({repository,alias,candidate,run,atte
     .map(receipt=>({repository:receipt.repository,purpose:receipt.purpose,ciCheck:receipt.ciCheck??null,
       ...(safeWarrenFileReceipt(receipt,candidate)?{safeSameTreeCheck:safeWarrenFileReceipt(receipt,candidate)}:{})}));
   return {scope,uncovered,blocker};
+}
+
+// A failed continuation may leave the earlier exact delivered PR in
+// place. Only its already-authorized head can carry a blocked draft;
+// it is explicitly not a claim that the newer withheld candidate arrived.
+export async function observeWarrenBlockedDelivery({ledger,workflowId,client,tracker=githubIssueTracker()}){
+  const {admission,lifecycle}=ledger.status(workflowId),p=admission.preparation;
+  const work=lifecycle.workloads.findLast(row=>row.delivery?.result?.outcome==='delivered'),delivery=work?.delivery,proof=delivery?.proof;
+  requireThat(lifecycle.verification?.admissionId===admission.admissionId&&!lifecycle.cancelled
+    &&!lifecycle.active&&!lifecycle.pending&&work?.execution==='succeeded'&&delivery?.state==='terminal'
+    &&proof?.workflowId===workflowId&&proof.runId===work.runId,'No retained authorized delivered PR for blocked handback');
+  const {run}=await client.run(work.runId);
+  requireThat(run.id===work.runId&&run.projectId===admission.warren.projectId&&run.state==='succeeded'&&run.reapedAt
+    &&same(observeGovernedDelivery(run,delivery.authorization),delivery.result),'Live retained delivery differs from Warren observation');
+  const store=new CurrentStore(lifecycle.checkpoint.directory,lifecycle.checkpoint.directory),events=await store.events(p.authority.runId),state=project(events);
+  const handoff=events.find(e=>e.hash===proof.eventId&&e.type==='WARREN_DELIVERY_READY');
+  requireThat(handoff?.payload.commit===delivery.result.commit&&same(handoff.payload.candidate,proof.candidate)
+    &&proof.branch===p.source.branch&&proof.targetBranch===p.source.target,'Historical handoff differs from actual delivery');
+  await store.closure(handoff.payload);
+  const target=await tracker.observeProtection(p.repository,proof.targetBranch);
+  requireThat(target.protected&&target.name===proof.targetBranch&&await tracker.observeBranch(p.repository,proof.branch)===proof.commit,
+    'Prior delivered branch or protected target changed');
+  const prs=await tracker.observeTopicPullRequests(p.repository,proof.branch);
+  requireThat(prs.length===1&&prs[0].state==='open'&&prs[0].head===proof.commit&&prs[0].target===proof.targetBranch,
+    'No single open prior exact-head PR to mark blocked');
+  requireThat(ledger.status(workflowId).lifecycle.revision===lifecycle.revision,'Lifecycle changed while observing blocked delivery');
+  return {admission,lifecycle,store,state,proof,pr:prs[0],currentTarget:target.sha};
 }
 
 // Host-only blocked handback. No new PR, push, acceptance or merge is
@@ -140,7 +222,7 @@ async function exactWarrenPrEditor(options,observe,run){
   const read=async()=>{
     const row=JSON.parse(await run(root,['api',endpoint]));
     requireThat(row.number===pr.number&&row.state==='open'&&!row.merged&&row.head?.sha===proof.commit
-      &&row.head.ref===proof.branch&&row.base?.ref===proof.targetBranch&&row.base.sha===proof.target
+      &&row.head.ref===proof.branch&&row.base?.ref===proof.targetBranch&&row.base.sha===(before.currentTarget??proof.target)
       &&row.head.repo?.full_name?.toLowerCase()===p.repository&&row.base.repo?.full_name?.toLowerCase()===p.repository
       &&typeof row.draft==='boolean'&&(row.body===null||typeof row.body==='string'),
       'Blocked PR no longer matches the exact admitted delivery');
@@ -148,13 +230,13 @@ async function exactWarrenPrEditor(options,observe,run){
   };
   const assertCurrent=async()=>{
     const live=await observe(options);
-    requireThat(live.lifecycle.revision===lifecycle.revision&&same(live.pr,pr)&&same(live.proof,proof),
+    requireThat(live.lifecycle.revision===lifecycle.revision&&same(live.pr,pr)&&same(live.proof,proof)&&live.currentTarget===before.currentTarget,
       'Workflow or delivered PR changed before blocked handback');
   };
   return {before,p,pr,proof,lifecycle,endpoint,root,read,assertCurrent};
 }
 
-export async function publishWarrenBlockedDraft(options,{observe=observeWarrenFinalDelivery,run=gh}={}){
+export async function publishWarrenBlockedDraft(options,{observe=observeWarrenBlockedDelivery,run=gh}={}){
   const {blockers}=options;
   requireThat(Array.isArray(blockers)&&blockers.length>0&&blockers.length<=20&&blockers.every(x=>typeof x==='string'&&x.trim()),
     'Blocked PR requires concrete unmet gates');

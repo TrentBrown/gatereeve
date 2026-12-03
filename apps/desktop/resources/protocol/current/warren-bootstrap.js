@@ -1,7 +1,8 @@
 // Workload bootstrap reuses the approved logical workflow and its original
 // store. The authenticated host returns the actual admission and observed
 // source scope; issue text and local agent assertions never grant autonomy.
-import { resolve,join } from 'node:path';
+import { resolve,join,dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { lstat,realpath,open } from 'node:fs/promises';
 import { resolveWorkflowContext } from '../context.js';
 import { CurrentCore } from './core.js';
@@ -14,7 +15,23 @@ import { workloadCheckpointConfig,restoreWarrenWorkload,withWarrenCheckpointRunt
 import { excludeConfiguration } from './workspace.js';
 import { readSafe } from './store.js';
 
-export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePath}){
+export async function observeMountedWarrenRuntime(runtime,{packageRoot,nodePath=process.execPath}={}){
+  requireThat(runtime&&Array.isArray(runtime.fileDigests)&&runtime.fileDigests.length===runtime.files
+    &&identity(runtime.fileDigests)===runtime.inventoryDigest,'Missing exact host-admitted package inventory');
+  const fromCli=packageRoot===undefined;
+  const actualRoot=await realpath(resolve(packageRoot??dirname(dirname(process.argv[1])))),actualNode=await realpath(nodePath);
+  if(fromCli)requireThat(await realpath(fileURLToPath(import.meta.url))===join(actualRoot,'resources','protocol','current','warren-bootstrap.js'),
+    'Actual bootstrap module is outside the invoked CLI package');
+  requireThat(actualRoot===runtime.packageRoot&&actualNode===runtime.nodePath,'Actual workload command package/toolchain differs from the admitted mount');
+  const observed=[];
+  for(const file of runtime.fileDigests)observed.push({path:file.path,hash:digest(await readSafe(actualRoot,file.path))});
+  requireThat(identity(observed)===runtime.inventoryDigest,'Actual mounted package bytes differ from the admitted archive');
+  const manifest=JSON.parse((await readSafe(actualRoot,'package.json')).toString('utf8'));
+  requireThat(manifest.name==='@quality-code/gatereeve'&&manifest.version===runtime.version,'Mounted runtime version differs from admission');
+  return {version:manifest.version,digest:runtime.digest,files:observed.length,inventoryDigest:identity(observed),packageRoot:actualRoot,nodePath:actualNode};
+}
+export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePath,runtimeRoot}){
+
   requireThat(root&&leasePath&&reviewLeasePath,'Explicit isolated root and both qualified workload leases are required');
   cwd=await realpath(resolve(cwd));root=resolve(root);
   const {client,options,lease}=await workloadCheckpointConfig(leasePath);
@@ -25,6 +42,10 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
     && identity(p.authority.store)===identity({storeId:options.storeId,storeKey:options.storeKey})
     && p.authority.runId===options.runId,'Verified host admission differs from the exact checkpoint lease');
   const scope=response.scope;
+  if(scope.runtime){
+    requireThat(scope.runtime.version===admission.package.version&&scope.runtime.digest===admission.package.digest,'Host runtime record differs from admission pin');
+    await client.runtimePin(await observeMountedWarrenRuntime(scope.runtime,runtimeRoot?{packageRoot:runtimeRoot}:{}));
+  }
   requireThat(scope.kind==='initial'||scope.kind==='continuation','Unknown admitted workload source kind');
   const head=(await git(cwd,['rev-parse','HEAD'])).trim();
   const branch=(await git(cwd,['symbolic-ref','--short','HEAD'])).trim();
