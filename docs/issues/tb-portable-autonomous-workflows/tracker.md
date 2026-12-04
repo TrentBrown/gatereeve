@@ -9,22 +9,22 @@
 
 | # | Criterion (short) | Status | Review | Notes |
 |---|-------------------|--------|----|-------|
-| R1 | Default and compatibility | PASS | [#205](https://github.com/TrentBrown/gatereeve/pull/205) | Exact accepted 5fcbd45e; whole-feature requalification remains required |
-| R2 | Local proof discipline | PASS | [#205](https://github.com/TrentBrown/gatereeve/pull/205) | Exact accepted 5fcbd45e; whole-feature requalification remains required |
-| R3 | Pinned integration and durable identity | PASS | [#205](https://github.com/TrentBrown/gatereeve/pull/205) | Exact accepted 5fcbd45e; whole-feature requalification remains required |
-| R4 | Tags, backup and hosted path | PASS | [#205](https://github.com/TrentBrown/gatereeve/pull/205) | Exact accepted 5fcbd45e; whole-feature requalification remains required |
-| R5 | Preparation independent of execution | NOT YET | - | Initial implementation and local tests PASS; independent Stage B review pending |
-| R6 | Explicit admission and idempotency | NOT YET | - | Planned for P5 / P6 / P7 / P10; I-5 / I-6 / I-7 / I-10 |
-| R7 | Trusted runtime and two providers | NOT YET | - | Planned for P5 / P7 / P10; I-5 / I-7 / I-10 |
-| R8 | Mandate and amendments/base drift | NOT YET | - | Planned for P7 / P9 / P10; I-7 / I-9 / I-10 |
-| R9 | Authority and follow-ups | NOT YET | - | Planned for P7 / P9 / P10; I-7 / I-9 / I-10 |
-| R10 | Durable isolated state | NOT YET | - | Planned for P5 / P8 / P10; I-5 / I-8 / I-10 |
-| R11 | Cancel and replay | NOT YET | - | Planned for P8 / P9 / P10; I-8 / I-9 / I-10 |
-| R12 | Exact host delivery | NOT YET | - | Planned for P5 / P9 / P10; I-5 / I-9 / I-10 |
-| R13 | Final CI and continuation | NOT YET | - | Planned for P9 / P10; I-9 / I-10 |
-| R14 | Blockers and terminal reporting | NOT YET | - | Planned for P8 / P9 / P10; I-8 / I-9 / I-10 |
-| R15 | Correlation and separation | NOT YET | - | Planned for P5–P10; I-5–I-10 |
-| R16 | Real staged validation | NOT YET | - | Planned for P4 / P10; I-4 / I-10 |
+| R1 | Default and compatibility | PASS | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers PASS; exact Stage B head integrated |
+| R2 | Local proof discipline | PASS | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers PASS; exact Stage B head integrated |
+| R3 | Pinned integration and durable identity | PASS | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers PASS; exact Stage B head integrated |
+| R4 | Tags, backup and hosted path | PASS | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers PASS; exact Stage B head integrated |
+| R5 | Preparation independent of execution | PASS | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers PASS; exact Stage B head integrated |
+| R6 | Explicit admission and idempotency | PASS | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers PASS; exact Stage B head integrated |
+| R7 | Trusted runtime and two providers | PASS | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers PASS; exact Stage B head integrated |
+| R8 | Mandate and amendments/base drift | PASS | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers PASS; exact Stage B head integrated |
+| R9 | Authority and follow-ups | PASS | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers PASS; exact Stage B head integrated |
+| R10 | Durable isolated state | PASS | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers PASS; exact Stage B head integrated |
+| R11 | Cancel and replay | PASS | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers PASS; exact Stage B head integrated |
+| R12 | Exact host delivery | PASS | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers PASS; exact Stage B head integrated |
+| R13 | Final CI and continuation | FAIL | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers FAIL on retained recovery finding; human exception accepted for exact candidate; follow-up #212 |
+| R14 | Blockers and terminal reporting | PASS | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers PASS; low stale-status residual deferred to #212 |
+| R15 | Correlation and separation | PASS | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers PASS; exact Stage B head integrated |
+| R16 | Real staged validation | PASS | [#213](https://github.com/TrentBrown/gatereeve/pull/213) | Both current reviewers PASS; exact Stage B head integrated |
 
 ## Review Log
 
@@ -46,3 +46,8 @@ record. No additional delivery. Final independent acceptance remains
 pending; all Stage B rubric rows remain NOT YET. Separate existing
 protected-main dependency findings and the narrowly scoped human waiver
 are recorded in [dependency remediation](verification/stage-b-dependency-remediation.md).
+
+
+## Final integration — 2026-12-04
+
+The preceding log is historical progression, not current status. Stage A [#205](https://github.com/TrentBrown/gatereeve/pull/205) and Stage B [#213](https://github.com/TrentBrown/gatereeve/pull/213) are merged. The authoritative run is INTEGRATED, not COMPLETE: a separate release/package installation remains out of scope. R13 retains its original FAIL with the exact human exception; R14's low remaining defect and R13 are tracked in #212. Historical coverage reconciliation was also explicitly waived, not represented as qualified. See [closeout record](verification/stage-b-closeout.md) and [decided follow-ups](follow-ups.md).
