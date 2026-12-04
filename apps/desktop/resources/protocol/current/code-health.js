@@ -64,7 +64,9 @@ export function bindCodeHealthDecision(state, value) {
 // The core-built command: the agent's declaration only selects the check.
 export function codeHealthCheck(check, pin, state, executable = process.execPath) {
   // No ciCheck mapping: hosted CI does not run the wrapper, so coverage comes
-  // from a re-run on the identical tree in the final Verification (spec AC5).
+  // from a re-run on the identical tree in ordinary final Verification (spec AC5).
+  // Warren post-reap finalization can reference its exact qualified original
+  // receipt; no project sensor command may run on the credentialed host.
   const { ciCheck: _ciCheck, ...declared } = check;
   return {
     ...declared,

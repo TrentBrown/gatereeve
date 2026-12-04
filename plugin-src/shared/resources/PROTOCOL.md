@@ -173,7 +173,7 @@ captured design, `reason`, `consequences` and:
 ```
 
 Available message/conversation IDs are optional. This is a cooperative record,
-not authentication. Kinds: `approve-design`, `authorize-implementation`, `accept`,
+not authentication. Kinds: `approve-design`, `approve-spec`, `authorize-implementation`, `accept`,
 `waive`, `amend`, `policy-amend`, `authorize-merge`, `authorize-standing`,
 `revoke-standing`, `stay-light` (see Tripwires), `review-rounds`, `approve-code-health-config`, `opt-out-code-health` (see Code health).
 
@@ -183,6 +183,14 @@ Authority kinds: `human-confirmed` (an observed human instruction), `policy-defa
 explicit autonomous authority (see the current/8 sections below). Status,
 snapshot and decision records always carry the kind; a delegated decision is never
 reported or counted as human-confirmed.
+
+`approve-spec` binds an observed human instruction to the exact validated
+full specification in PLANNING. It is not implementation authorization.
+This permits issue preparation to end after design/spec approval without
+requiring optional plan/issues. When the issue preparation snapshot record is
+present, human design and specification approvals (or a human implementation
+authorization) additionally retain its exact reference. A changed snapshot
+cannot reuse these approvals for a newly prepared issue.
 
 `authorize-merge` (alone or as an `accept`/`waive` continuation) is refused
 unless the PR description already carries the current review summary from
@@ -338,7 +346,13 @@ optOutSubject, approvals}`; runs started earlier report `required: false`.
   code health. Hosted CI does not run the wrapper. For hosted SLICE and final
   FEATURE, re-run the `code-health` check in the final `ci` Verification on the identical tree; a
   passing receipt for the same repository covers each consumed code-health
-  receipt, whatever approvals its command carried. The human code-health waiver
+  receipt, whatever approvals its command carried. For a Warren-managed FEATURE
+  after an exact governed delivery and reap, the final Verification may instead
+  explicitly reference the original passing local wrapper receipt on that exact
+  candidate, baseline and approval list consumed by both qualified native
+  reviewers. This is retained execution, not a rerun or a hosted job-name mapping;
+  missing, changed or failed evidence blocks readiness, and hosted CI remains
+  required. The human code-health waiver
   that let a round qualify also excuses its receipt's coverage, and a run
   opted out of code health owes none. Code-health receipts are not historical
   command-coverage obligations for later candidates; each candidate proves its

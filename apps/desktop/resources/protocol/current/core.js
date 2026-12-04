@@ -15,7 +15,7 @@ import { processIdentity } from '../../storage/scratch.js';
 import { ID, CONTRACT, PHASES, GATES, MILESTONES, ENFORCEMENT, DIALS, LOWERING_REFUSED, DELEGATED_AUTHORITY, AUTONOMOUS_AUTHORITY, startDial, dialChange, automaticDial, requireThat, identity, digest,
   identifier, text, decision, gate, authority, decisionHas, waiverFor, waiverPolicyAllows, latestImplementation, currentAuthorityDecisions, currentDesignApproval, unattendedValue, normalizedDial, autonomyAlias, decisionQuestion } from './contracts.js';
 import { CurrentStore } from './store.js';
-import { requirements, sourceCandidate, assertSourceIsolation, checkCandidate, checkSource, contentIdentity, briefBased } from './evidence.js';
+import { requirements, sourceCandidate, assertSourceIsolation, checkCandidate, checkSource, contentIdentity, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
 import { validatePlanning, assertPlanningProof, planningBinding, grandfatheredSpecification } from './planning.js';
 import { executeGates, reviewContract, coreEvidence, retainedContractQualifies } from './execution.js';
 import { prepareMerge, merge, observeIntegration } from './actions.js';
@@ -31,7 +31,7 @@ import { evaluateTripwires, describeHits, hitKey } from './tripwires.js';
 import { qualifyDependencyScan, compactDependencyScan, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
 import { isDelegated, isAutonomous, isGoal, hasRunAuthority, requireProtection, guardDelegatedAction, reviewPlanning, delegatedPlanningAuthority, assertBriefScopeUnchanged, briefScopeChanged, briefScope, applyDelegation, delegationStatus, briefLines } from './delegation.js';
 
-import { sourcePreparation, ensurePins, releasePins } from './source-retention.js';
+import { sourcePreparation, ensurePins, releasePins, WARREN_SOURCE_BINDINGS } from './source-retention.js';
 import { cleanupViews, viewStatus } from './source-views.js';
 import { prepareWorkspace, workspaceInstruction, WORKSPACE_PREPARED } from './workspace.js';
 import { sliceDeliveryPolicy, isLocalSlice, localSlicePins, integrateLocalSlice, readLocalSlice, tagLocalSlice, backupLocalSlice } from './local-slices.js';
@@ -187,6 +187,8 @@ export function project(events) {
         if (state.dials.autonomy.value === 'delegated') state.delegationBlocked = state.dials.autonomy.event;
         break; }
       case 'OBSERVATION': break; // Agent memory; never grants authority.
+      case 'WARREN_REVIEW_INTENT': break; // Scoped host transport request, not a gate outcome.
+      case 'WARREN_DELIVERY_READY': state.warrenHandoff={...value,event:event.hash,at:event.recordedAt}; break;
       case 'WORKSPACE_CONFIGURED': state.workspace = { ...value, at: event.recordedAt, event: event.hash }; break;
       case 'DIAL_SET': {
         const recorded = { ...normalizedDial(value), at: event.recordedAt, event: event.hash };
@@ -209,14 +211,15 @@ export function project(events) {
     }
     // A published ready summary describes one review state; any later change
     // to reviews, evidence, decisions or dials needs a republish (spec AC2).
-    if (GOAL_READY_STALE.has(event.type)) state.goalReady = null;
+    if (GOAL_READY_STALE.has(event.type)) { state.goalReady = null; delete state.warrenHandoff; }
+    if (['PAUSED','LOCAL_SLICE_INTEGRATED'].includes(event.type)) delete state.warrenHandoff;
   }
   requireThat(PHASES.includes(state.phase), 'Invalid current phase');
   return state;
 }
 // A required (non-supplemental) gate: optional ones only when enabled, and an
 // introduced one only for runs that recorded it at start.
-const requiredGate = (state, item) => !item.supplemental && (!item.optional || state.optionalGates.includes(item.id))
+export const requiredGate = (state, item) => !item.supplemental && (!item.optional || state.optionalGates.includes(item.id))
   && (!item.introduced || (state.introducedGates ?? []).includes(item.id));
 function enabled(state, at) {
   return GATES.filter(item => item.at === at && requiredGate(state, item));
@@ -262,7 +265,10 @@ export class CurrentCore {
   get context() {
     // The run store directory rides along under a symbol, so serialized
     // contexts never carry it (issue #173).
-    return { ...this.sourceContext, [RUN_STORE_DIRECTORY]: this.store.area, repositories: this.sourceContext.repositories.map(repository => ({
+    return { ...this.sourceContext, [RUN_STORE_DIRECTORY]: this.store.area,
+      ...(this.runtime.warrenCheckpoint?{[WARREN_SOURCE_BINDINGS]:this.runtime.warrenCheckpoint.sourceBindings??[]}:{}),
+      ...(this.runtime[WARREN_FINAL_SOURCE]?{[WARREN_FINAL_SOURCE]:this.runtime[WARREN_FINAL_SOURCE]}:{}),
+      repositories: this.sourceContext.repositories.map(repository => ({
       ...repository, gitExecutable: this.runtime.gitExecutable ?? repository.gitExecutable ?? 'git',
     })) };
   }
@@ -507,6 +513,17 @@ export class CurrentCore {
       requireThat(doc.hash === value.subject, 'Design approval does not match current bytes');
       value.documents = { 'design.md': doc };
       value.interview = await this.store.capture('interview.md');
+    } else if (value.kind === 'approve-spec') {
+      // Preparation can stop after design/spec approval, without prematurely
+      // granting implementation authority or requiring the optional plan.
+      requireThat(!lightRun(state) && state.phase === 'PLANNING' && state.specValidation, 'Approve a validated full specification during planning');
+      const docs = await requirements(this.store);
+      requireThat(currentDesignApproval(state, docs['design.md'].hash), 'Design approval is not current');
+      requireThat(state.specValidation.spec.hash === docs['spec.md'].hash && state.specValidation.design.hash === docs['design.md'].hash,
+        'Specification validation is not current');
+      await assertPlanningProof(await this.store.json(state.specValidation.proof));
+      requireThat(value.subject === docs['spec.md'].hash, 'Specification approval does not match current bytes');
+      value.documents = docs;
     } else if (value.kind === 'authorize-implementation' && lightRun(state)) {
       // Supervised light: the observed human instruction binds the current brief.
       // Re-authorizing a changed brief supersedes earlier authority and candidates.
@@ -628,6 +645,14 @@ export class CurrentCore {
       value.authority = await delegatedPlanningAuthority(this, state, value);
       if (value.kind === 'authorize-implementation' && lightRun(state) && isDelegated(state)) await assertBriefScopeUnchanged(this, state, value.documents);
       await guardDelegatedAction(this, state, `delegated ${value.kind}`);
+    }
+    // If this supervised planning run is preparing a tracker issue, bind
+    // the observed approval to the same issue snapshot record. The record
+    // is optional for existing non-tracker runs and is never an authority.
+    if (value.authority?.kind === 'human-confirmed' && ['approve-design', 'approve-spec', 'authorize-implementation'].includes(value.kind) && !lightRun(state)) {
+      try { value.issuePreparation = await this.store.capture('issue-preparation.json'); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if (value.issuePreparation) await this.store.currentBytes(value.issuePreparation);
     }
     if (decisionHas(value, 'authorize-merge')) await checkCandidate(this.store, this.context, state.candidate);
     for (const ref of Object.values(value.documents ?? {})) await this.store.currentBytes(ref);
@@ -817,6 +842,7 @@ export class CurrentCore {
     // identity and execution timestamps are irrelevant to this exact equivalence.
     return identity({ policy: 'runner-equivalence/1', gate: result.gate, source: contentIdentity(candidate),
       configuration: input.configuration, environment: input.environment,
+      ...(runner.retainedCodeHealth?{retainedCodeHealth:runner.retainedCodeHealth}:{}),
       receipts: runner.receipts.map(({ startedAt, completedAt, ...check }) => check) });
   }
   async currentResult(ref, candidate, state, seen = new Set(), memo = new Map(), requireCoverage = true, historicalAncestry = false) {
@@ -918,8 +944,13 @@ export class CurrentCore {
     for (const ref of inputs.support ?? []) await this.store.currentBytes(ref);
     const environmentKey = identity({ configuration: inputs.configuration, source: contentIdentity(candidate), runner: definition.role === 'runner' });
     // Qualification may share the operation's observation; guards re-observe.
-    if (!memo.has(environmentKey)) memo.set(environmentKey, executionEnvironment(this.context, candidate, inputs.configuration, definition.role === 'runner', process.env));
-    assertEnvironmentCurrent(inputs.environment, await memo.get(environmentKey));
+    // The exact locally qualified report was executed inside a now-reaped
+    // workload. Only a host-qualified frozen handoff may retain that original
+    // environment observation; every new hosted CI result uses the live host.
+    if(!this.frozenWarrenRunner(ref,inputs)){
+      if (!memo.has(environmentKey)) memo.set(environmentKey, executionEnvironment(this.context, candidate, inputs.configuration, definition.role === 'runner', process.env));
+      assertEnvironmentCurrent(inputs.environment, await memo.get(environmentKey));
+    }
     if (gate(result.gate).at === 'completion') requireThat(identity(inputs.integrations) === identity(state.integrations), 'Integration source changed');
     if (inputs.validUntil) requireThat(Date.now() <= Date.parse(inputs.validUntil), 'External evidence validity expired');
     if (result.gate === 'release' && result.outcome === 'PASS') await this.refreshRelease(result, candidate, state);
@@ -944,6 +975,17 @@ export class CurrentCore {
           && identity({ repository: item.repository, command: item.command, args: item.args })
             === identity({ repository: inputs.configuration.checks[index].repository, command: inputs.configuration.checks[index].command, args: inputs.configuration.checks[index].args })),
         'Passing runner proof requires every declared check and actual successful receipts');
+      const retained=this.runtime[WARREN_FINAL_SOURCE]?.retainedCodeHealth;
+      if(runner.retainedCodeHealth||retained&&runner.validation?.kind==='ci'){
+        requireThat(retained&&runner.validation?.kind==='ci'&&result.gate==='verification'
+          &&identity(runner.retainedCodeHealth)===identity(retained)
+          &&identity(retained.candidate)===identity(state.candidate),
+          'Retained code-health requires the exact trusted Warren finalization capability');
+        const local=await this.currentResult(retained.verification,candidate,state,new Set(seen),memo,requireCoverage);
+        requireThat(local.gate==='verification'&&local.outcome==='PASS'
+          &&this.frozenWarrenRunner(retained.verification,await this.store.json(local.input)),
+          'Retained code-health is not a qualified frozen local Verification');
+      }
     }
     // Historical command coverage is qualified at the milestone, after the
     // independent review can assess replacements without a circular dependency.
@@ -1018,6 +1060,10 @@ export class CurrentCore {
     }
     return identity({ findings, execution: await scope(id, inputs), ...(id === 'review' ? { selection: state.reviewerSelection?.event ?? null, reviews } : {}) });
   }
+  frozenWarrenRunner(ref,inputs){
+    const final=this.runtime[WARREN_FINAL_SOURCE];
+    return final?.runnerProofs.get(ref.hash)===identity({candidate:inputs.candidate,environment:inputs.environment});
+  }
   async assertLiveInputs(state, name, liveInputs) {
     const admission = admissions.get(liveInputs);
     requireThat(admission, 'Missing in-process milestone input qualification');
@@ -1034,9 +1080,11 @@ export class CurrentCore {
       if (result.gate === 'release') await this.refreshRelease(result, candidate, state);
       for (const support of inputs.support ?? []) await this.store.currentBytes(support);
       const environmentKey = identity({ configuration: inputs.configuration, source: contentIdentity(candidate), runner: definition.role === 'runner' });
-      if (!environments.has(environmentKey)) environments.set(environmentKey,
-        await executionEnvironment(this.context, candidate, inputs.configuration, definition.role === 'runner', process.env));
+      if(!this.frozenWarrenRunner(ref,inputs)){
+        if (!environments.has(environmentKey)) environments.set(environmentKey,
+          await executionEnvironment(this.context, candidate, inputs.configuration, definition.role === 'runner', process.env));
         assertEnvironmentCurrent(inputs.environment, environments.get(environmentKey), 'Execution environment changed during milestone validation');
+      }
       if (inputs.pattern) {
         const key = contentIdentity(candidate);
         if (!patterns.has(key)) patterns.set(key, await patternInputs(this.store, this.context, candidate, { ...this.runtime.pythonGuardOptions, capture: false }));
@@ -1089,7 +1137,8 @@ export class CurrentCore {
   async check(name, proposedState = null, memo = new Map()) {
     return observe({category:'verification',label:'proof-qualification',worker:true,project:this.context.workspaceRoot,feature:this.context.featureId}, () => this.checkObserved(name,proposedState,memo));
   }
-  async checkObserved(name, proposedState = null, memo = new Map()) {
+  async checkObserved(name, proposedState = null, memo = new Map(), { warrenDelivery=false } = {}) {
+    requireThat(!warrenDelivery||name==='acceptance'&&this.runtime.warrenCheckpoint&&this.runtime.warrenReview,'Local delivery handoff is available only inside the scoped managed workflow');
     requireThat(MILESTONES.includes(name), 'Unknown milestone');
     const state = proposedState ?? (await this.state()).state;
     if (state.phase === 'COMPLETE' && name === 'completion') {
@@ -1175,7 +1224,14 @@ export class CurrentCore {
       // Spec AC3/AC5: the code-health outcome is the receipt in the accepted Verification.
       if (candidate && definition.id === CODE_HEALTH) {
         const verification = outcomes.find(item => item.id === 'verification');
-        const health = await consumedCodeHealth(this.store, verification?.result ? [verification.result] : [], candidate.repositories.map(repo => repo.alias));
+        const references=verification?.result?[verification.result]:[];
+        // The selected current Verification has already qualified its
+        // exact frozen reference above. Ordinary runs still need a rerun.
+        if(verification?.outcome==='PASS'&&verification.result){
+          const report=await this.store.json(verification.result),runner=await this.store.json(report.runner);
+          if(runner.retainedCodeHealth)references.push(runner.retainedCodeHealth.verification);
+        }
+        const health = await consumedCodeHealth(this.store,references,candidate.repositories.map(repo => repo.alias));
         accepted = { outcome: health.outcome, summary: health.summary };
         acceptedRef = verification?.result ?? null;
         error = null;
@@ -1253,7 +1309,38 @@ export class CurrentCore {
     // on the exact candidate head; local evidence alone never suffices there.
     const hostedCi = candidate?.repositories.some(repo => (repo.files ?? []).some(file => file.path.startsWith('.github/workflows/')));
     // Interview D35: hosted-CI repositories only; others keep the assessed alternative.
-    if (candidate && verified && currentContract && hostedCi && !isLocalSlice(state, candidate)) {
+    if(warrenDelivery){
+      if(candidate?.scope!=='FEATURE'||candidate.repositories.length!==1)missing.push('Warren delivery requires the whole single-repository FEATURE candidate');
+      if(!isGoal(state)||lightRun(state))missing.push('Warren delivery requires the full-rigor admitted Goal workflow');
+      if(!currentContract||!reviewPair?.members.every(member=>member.ref))missing.push('Warren delivery requires the current independent paired boundary review');
+      if(outcomes.some(item=>item.required!==false&&!allowedRunOutcome(state,item)))missing.push('Warren delivery requires qualified mandatory gate evidence, not a waiver of missing or failing evidence');
+      if(!verified)missing.push('Warren delivery requires actual local Verification assessed by the paired review');
+      // Ordinary milestone qualification can reuse content-equivalent runner
+      // evidence. The managed host independently requires exact candidate
+      // bindings; surface that constraint before emitting a handoff or waiting.
+      for(const outcome of outcomes.filter(item=>item.required&&item.satisfied)){
+        const definition=GATES.find(item=>item.id===outcome.id);
+        if(definition?.role!=='runner')continue;
+        try{
+          const result=await this.store.json(outcome.result),input=await this.store.json(result.input);
+          requireThat(result.outcome==='PASS'&&identity(input.candidate)===identity(state.candidate)
+            &&result.gate===(definition.id===CODE_HEALTH?'verification':definition.id),
+          'runner proof does not bind the exact candidate');
+        }catch(error){
+          missing.push('Warren delivery requires fresh exact-candidate '+definition.id+' proof: '+error.message);
+        }
+      }
+      if(verified&&hostedCi){
+        if(await isCiVerification(this,verified.result))missing.push('Initial Warren delivery must bind the assessed local Verification, not hosted CI');
+        else{
+          const report=await this.store.json(verified.result),runner=await this.store.json(report.runner);
+          const planned=runner.validation?.ciRequiredChecks??(await this.store.json(report.input)).configuration?.validation?.ciRequiredChecks;
+          const alias=candidate.repositories[0].alias,names=Array.isArray(planned)?planned:planned?.[alias];
+          if(!Array.isArray(names)||!names.length)missing.push('Warren delivery requires an explicit hosted CI plan assessed by the converged reviews');
+        }
+      }
+    }
+    if (!warrenDelivery && candidate && verified && currentContract && hostedCi && !isLocalSlice(state, candidate)) {
       if (!await isCiVerification(this, verified.result)) verificationMissing('verification: this repository has hosted CI (.github/workflows); acceptance needs a passing ci Verification on the exact candidate head; local evidence alone never satisfies acceptance (interview D35)');
       else {
         const runs = (await this.store.json((await this.store.json(verified.result)).runner)).validation.runs;
@@ -1307,6 +1394,26 @@ export class CurrentCore {
     if (current && candidate) try { await this.assertLiveInputs(state, name, liveInputs); } catch (error) { missing.push(error.message); }
     return { name, runId: state.runId, eventCount: state.eventCount, allowed: missing.length === 0, missing, candidate: state.candidate, outcomes, liveInputs,
       ...(tripwires ? { tripwires: { hits: tripwires.hits, subject: tripwires.subject, skipped: tripwires.skipped, coveredByStayLight: Boolean(tripwires.hits.length && stayLightCovers(state, tripwires.hits)) } } : {}) };
+  }
+  async warrenHandoff(operation) {
+    requireThat(this.runtime.warrenCheckpoint&&this.runtime.warrenReview,'Warren handoff requires the scoped admitted workload');
+    const {state}=await this.state();
+    requireThat(['IMPLEMENTING','ACCEPTING'].includes(state.phase)&&isGoal(state)&&!state.paused,'Warren handoff is outside the authorized local convergence phase');
+    const check=await this.checkObserved('acceptance',state,new Map(),{warrenDelivery:true});
+    requireThat(check.allowed,'Warren local delivery handoff is blocked',check);
+    const current=(await this.state()).state;
+    requireThat(current.runId===check.runId&&current.eventCount===check.eventCount,'Workflow changed during handoff qualification');
+    const candidate=await this.store.json(state.candidate),repo=candidate.repositories[0];
+    await this.assertLiveInputs(state,'acceptance',check.liveInputs);
+    const protection=await requireProtection(this);
+    const proof={schemaVersion:1,kind:'warren-local-delivery-handoff',runId:state.runId,featureId:state.featureId,
+      candidate:state.candidate,commit:repo.head,base:repo.base,target:repo.target,targetBranch:repo.identity.releaseBranch,
+      outcomes:check.outcomes,protection,mandate:state.dials.autonomy.mandate,authority:state.dials.autonomy.authority,
+      hostedCiPending:repo.files.some(file=>file.path.startsWith('.github/workflows/'))};
+    // This event authorizes neither a push nor acceptance by itself: the
+    // trusted host independently checks the exact candidate and delivery
+    // policy against the live association before releasing its Git effect.
+    return this.append(state,'WARREN_DELIVERY_READY',proof,operation);
   }
   async pass(name, operation) {
     const prior = (await this.state()).state;
@@ -1409,6 +1516,10 @@ export class CurrentCore {
     const active = await this.store.active();
     requireThat(active.runId === state.runId, 'Active run changed');
     const event = await this.store.append(state.runId, state.eventCount, type, payload, operation);
+    // A managed workload reports no mutation as successful before the host
+    // acknowledges the authoritative generation. This also retains JOB_STARTED
+    // and candidate pins before an external evaluator or delivery effect.
+    await this.runtime.warrenCheckpoint?.flush(this);
     // Return the state produced by this event, never a later concurrent mutation.
     return { event, state: project((await this.store.events(state.runId)).slice(0, event.sequence)) };
   }
@@ -1511,8 +1622,15 @@ export class CurrentCore {
         ...(operation==='gate.execute'?{check:request.input.gates?.join(',')??'unknown',validator:request.input.gates?.some(id=>['independent','assessment'].includes(gate(id).role))?'agentic':'deterministic',
           ...(request.input.configuration?.model?{model:request.input.configuration.model}:{}),...(request.input.configuration?.provider?{provider:request.input.configuration.provider}:{})}:{} )},
       label, category, command: operation, worker: false }, async () => {
+      const mutating=!['status','snapshot','database.inspect','database.history','milestone.check','coverage.status','followup.list','slice.read'].includes(operation);
+      if (mutating && this.runtime.warrenCheckpoint) await this.runtime.warrenCheckpoint.flush(this);
       try { return await this.executeObserved(request); }
-      finally { if (!['status','snapshot','database.inspect','database.history','milestone.check','coverage.status','followup.list'].includes(operation)) await projectWorkflow(this); }
+      finally {
+        if (mutating) {
+          await this.runtime.warrenCheckpoint?.flush(this);
+          await projectWorkflow(this);
+        } else if(operation==='slice.read') await projectWorkflow(this);
+      }
     });
   }
   async executeObserved(request) {
@@ -1538,7 +1656,14 @@ export class CurrentCore {
         if (existing.type === 'LOCAL_SLICE_INTEGRATED' || existing.type === 'LOCAL_SLICE_REFERENCE') {
           await readLocalSlice(this, { checkpoint: existing.type === 'LOCAL_SLICE_INTEGRATED' ? existing.payload.id : existing.payload.checkpoint });
         }
-        return { event: existing, state: project(await this.store.events(active.runId)) };
+        const current=project(await this.store.events(active.runId));
+        if(existing.type==='WARREN_DELIVERY_READY'){
+          requireThat(this.runtime.warrenCheckpoint&&this.runtime.warrenReview&&current.warrenHandoff?.event===existing.hash
+            &&!current.paused,'Retained delivery handoff is no longer current');
+          const check=await this.checkObserved('acceptance',current,new Map(),{warrenDelivery:true});
+          requireThat(check.allowed,'Retained local delivery handoff no longer qualifies',check);
+        }
+        return { event: existing, state: current };
       }
     }
     switch (request.operation) {
@@ -1594,6 +1719,7 @@ export class CurrentCore {
       case 'followup.render':
         requireThat(!Object.keys(input).length, 'followup.render accepts no input');
         return renderFollowUps(this);
+      case 'warren.handoff': requireThat(!Object.keys(input).length,'Warren handoff accepts no asserted candidate or verdict'); return this.warrenHandoff(operation);
       case 'goal.park': {
         const { observePullRequest } = await import('./publication.js');
         return parkGoal(this, input, operation, observePullRequest);

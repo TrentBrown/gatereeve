@@ -21,7 +21,7 @@ export async function writeFullDocuments(home) {
 }
 
 export async function fixture(t, { rigor = 'light', integration = 'feature-int', release = 'main', protection = { [release]: true },
-  autonomy = undefined, authorize = true, files = {}, codeHealth = false, sliceDelivery = 'hosted' } = {}) {
+  autonomy = undefined, authorize = true, files = {}, codeHealth = false, sliceDelivery = 'hosted', canonicalRemote = false } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gatereeve-s5-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const repo = join(root, 'app'), home = join(root, 'docs/issues/feature');
@@ -40,6 +40,7 @@ export async function fixture(t, { rigor = 'light', integration = 'feature-int',
   await git(repo, ['remote', 'add', 'origin', 'https://github.com/fixture/project.git']);
   await git(repo, ['config', `url.${bare}.insteadOf`, 'https://github.com/fixture/project.git']);
   for (const branch of new Set([integration, release])) await git(repo, ['push', 'origin', `HEAD:refs/heads/${branch}`]);
+  if(canonicalRemote) await git(repo,['config','--unset',`url.${bare}.insteadOf`]);
   if (rigor === 'light') await writeFile(join(home, 'brief.md'), BRIEF);
   else await writeFullDocuments(home);
   const context = { featureId: 'feature', featureHome: home, workspaceRoot: root,
@@ -136,16 +137,18 @@ export function evaluator(f, { outcome = 'PASS', planning = 'PASS', contextId = 
   return runs;
 }
 // Readiness plus every required acceptance gate, all PASS.
-export async function gates(f, suffix = '') {
+export async function gates(f, suffix = '', {ciRequiredChecks,skipDependencyScan=false} = {}) {
   await f.request('candidate.ready', {}, `ready${suffix}`);
-  const refs = [...(await f.request('gate.execute', { gates: ['verification'], configuration: { validation: { kind: 'alternative', reason: 'Fixture has no hosted CI', scope: 'The approved criterion' },
+  const refs = [...(await f.request('gate.execute', { gates: ['verification'], configuration: { validation: { kind: 'alternative', reason: ciRequiredChecks?'Fixture local evidence':'Fixture has no hosted CI', scope: 'The approved criterion', ...(ciRequiredChecks?{ciRequiredChecks}:{}) },
     checks: [{ repository: 'app', command: process.execPath, args: ['-e', 'process.exit(0)'], purpose: 'Fixture verification' }] } }, `verify${suffix}`)).event.payload.results];
   const { selection, pairedAdapters, passingReviewRefs } = await import('./paired-review-fixture.js');
   if (!(await f.core.state()).state.reviewerSelection) await f.request('review.select', selection(), `select${suffix}`);
   pairedAdapters(f);
   refs.push(...await passingReviewRefs(f, `review${suffix}`));
-  refs.push(...(await f.request('gate.execute', { gates: ['context'] }, `context${suffix}`)).event.payload.results);
-  await f.request('gate.execute', { gates: ['dependency-scan'] }, `packet${suffix}-dependency-scan`); await f.request('gate.execute', { gates: ['packet'], consumed: refs }, `packet${suffix}`);
+  const context=await f.request('gate.execute', { gates: ['context'] }, `context${suffix}`);
+  refs.push(...(context.event?.payload.results??context.results));
+  if(!skipDependencyScan)await f.request('gate.execute', { gates: ['dependency-scan'] }, `packet${suffix}-dependency-scan`);
+  await f.request('gate.execute', { gates: ['packet'], consumed: refs }, `packet${suffix}`);
   return refs;
 }
 export async function acceptanceMissing(f) {

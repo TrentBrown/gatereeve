@@ -5,20 +5,21 @@
 **Design:** [`design.md`](design.md)
 **Interview:** [`interview.md`](interview.md)
 **Created:** 2026-12-01
-**Status:** proposed for human implementation authorization; no code work started
+**Status:** Stage A independently accepted in unmerged PR #205; Stage B mandated implementation in progress, D20 amendment pending requalification
 
 ## Inputs
 
 - `spec.md` controls scope, required behavior and rubric mapping. Trent approved
   the validated specification: “Yes, I approve the specification. Let's
-  proceed with the implementation plan.” The current/8 validation records the
-  unchanged spec SHA-256 `ff3a1738eef71ef9a5685296c00f16ac920189dbc6ab3732997003e55a0b5578`.
+  proceed with the implementation plan.” The original current/8 validation records
+  approved spec SHA-256 `ff3a1738eef71ef9a5685296c00f16ac920189dbc6ab3732997003e55a0b5578`.
 - `design.md` is human-approved and pins the architecture, authority, and
   separation of local slice delivery from Warren execution.
-- `interview.md` records D1–D19. The original Option B worktree and artifacts
+- `interview.md` records D1–D20. The original Option B worktree and artifacts
   remain separate and untouched.
-- The current governed run is full/supervised, in PLANNING. This planning
-  approval is not implementation, release, deployment or live pilot authority.
+- The governed run started full/supervised; Stage A is accepted and Stage B
+  is under the explicit scoped mandate. D20 requires amended-spec requalification.
+  Neither the mandate nor pilot permission grants release merge or deployment.
 
 ## Strategy
 
@@ -133,7 +134,10 @@ promise a core change or a new runtime adapter without demonstrating need.
   credentials; obtain explicit authorization for necessary controlled runtime
   tests. Rely on existing lifecycle APIs, not job-level orchestration. Record
   feasibility evidence, proposed required contract changes and independent
-  Stage A handoff. **Advances:** R6, R7, R10, R12, R15.
+  Stage A handoff. D20 ratifies the narrowly scoped same-host native evaluator
+  execution transport following actual nested sandbox failure and host bridge
+  proof; qualify source closure, request/receipt identity, and denial/replay
+  before production admission. **Advances:** R6, R7, R10, R12, R15.
 - **P6. Build tracker-independent issue preparation and pinned handoff.** Extend
   CLI command organization (`cli/src/index.js`, `commands/`, help tree and
   tests) with the GitHub preparation surface and narrow internal tracker
@@ -147,12 +151,15 @@ promise a core change or a new runtime adapter without demonstrating need.
 - **P7. Implement explicit Warren admission and governed workload bootstrap.**
   Add CLI dispatch/status plus a narrow host lifecycle adapter. Bind the
   intentional human grant to the exact feature, repository, issue snapshot,
-  base/target and preparation/artifact identities and the fixed mandate;
+  base/target and preparation/artifact identities, finite continuation allowance
+  and the fixed mandate;
   reuse GateReeve current/8 decisions, validation and Goal authority. Enforce
   protected branch, host-provisioned pinned package and actual two-provider
   qualification before implementation admission. Resolve the feature across
   Warren branch naming without relying on mutable issue text. Preserve the
-  original authority and unchanged package through continuations; reconcile
+  original authority and unchanged package through continuations; implement the
+  D20 native evaluator execution transport with verified workflow/source closure,
+  host-held credentials, exact request/receipt binding, denial and replay checks; reconcile
   repeated/lost dispatch responses without duplicate or competing runs.
   Keep external permission/identity verification separate from untrusted agent
   input. **Advances:** R6, R7, R8, R9, R15.
@@ -165,7 +172,9 @@ promise a core change or a new runtime adapter without demonstrating need.
   and restart. Correlate the logical workflow and Warren instance/run IDs with
   jobs, attempts and candidate pins. Make lifecycle events/replays idempotent;
   honor explicit cancellation before additional dispatch/delivery, preserve
-  recoverable state and refuse ambiguous/invalid recovery. Do not use telemetry
+  recoverable state and refuse ambiguous/invalid recovery. Retain allowance consumption,
+  identity/replay and observed progress; park on exhaustion, repeated unchanged
+  failure without retained progress, or an infeasible remedy. Do not use telemetry
   to confer authority. **Advances:** R10, R11, R14, R15.
 - **P9. Implement final exact-head delivery, CI reconciliation and follow-ups.**
   Extend the existing Goal and delivery/publication/CI qualification contracts
@@ -174,9 +183,10 @@ promise a core change or a new runtime adapter without demonstrating need.
   bookkeeping or generic fixer drift becoming accepted work. Observe real
   CI receipts, qualify the exact current FEATURE candidate, apply scoped
   follow-up writes through the host, and publish GateReeve's matching review
-  summary. On failed hosted CI, restore the same authorized logical workflow
+  summary. On remediable failed hosted CI with admitted allowance and a concrete changed remedy, restore the same authorized logical workflow
   at the exact PR head, with affected checks and independent review before
-  updating the same PR, then requalify CI. Preserve in-mandate amendments and
+  updating the same PR, then requalify CI. Park for unavailable external prerequisites or repeated no-progress
+  failures; never auto-extend allowance. Preserve in-mandate amendments and
   base-drift safeguards. Truthfully handle delivery failure, draft blocked
   work/no-PR blockers, cancellation and resume; no release merge or synthetic
   success. **Advances:** R8, R9, R11–R15.

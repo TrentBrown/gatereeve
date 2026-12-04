@@ -20,7 +20,7 @@ import { agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { newView } from './source-views.js';
 import { incorporatedDocuments, afterMergeCriteria } from './review-packet.js';
 import { localPath } from './store.js';
-import { assertSourceIsolation, checkCandidate, checkSource, contentIdentity, git, assertClean, briefBased } from './evidence.js';
+import { assertSourceIsolation, checkCandidate, checkSource, contentIdentity, git, assertClean, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
 import { ROUND_POLICY, boundaryScope, scheduledRound, assertRoundOpen, countReviewRound, scopeEpoch, band as roundBand } from './round-policy.js';
 import { createCodexAgentAdapter, createClaudeCodeAgentAdapter, promptCharacters, MAX_PROMPT_CHARACTERS_LIMIT } from '../local-agent-adapters.js';
 import { fitHistory, writeHistoryIndex, HISTORY_PRIORITY } from './review-history.js';
@@ -183,7 +183,11 @@ export function reviewSchema(gates, criteria, ledgers = {}) {
   const output = structuredClone(schema);
   output.properties.verdicts.items = { anyOf: gates.map(id => {
     const verdict = structuredClone(schema.properties.verdicts.items);
-    verdict.required = Object.keys(verdict.properties).filter(key => key !== 'dimensions' || id === 'review');
+    // Codex structured output requires every declared object property to be
+    // required. Non-consolidated gates may return dimensions: [] (the
+    // canonical verdict still makes that field optional for retained legacy
+    // results); consolidated review still requires all five conclusions.
+    verdict.required = Object.keys(verdict.properties);
     verdict.properties.gate.enum = [id];
     verdict.properties.findings.items.properties.criterion.enum = [...criteria, `gate:${id}`];
     verdict.properties.criteria.items.properties.id.enum = [...criteria];
@@ -333,17 +337,17 @@ async function sourceMetadata(root, candidate) {
 }
 // History reports and their objects are listed in evidence/index.json rather
 // than packet.evidence, so the prompt does not grow with retained history.
-async function reviewerView(core, candidate, references, packet, runId, jobId, { history = [], beforeSeal = null } = {}) {
+async function reviewerView(core, candidate, references, packet, runId, jobId, { history = [], beforeSeal = null, sourceCheck = null, sourceFeatureHome = null } = {}) {
   const store = core.store;
   const view = await newView(store, { runId, jobId });
   const root = view.root;
   const verifiedSources = new Set();
   const verifySource = async source => {
     const key = identity(source);
-    if (!verifiedSources.has(key)) { await checkSource(store, core.context, source); verifiedSources.add(key); }
+    if (!verifiedSources.has(key)) { await (sourceCheck ? sourceCheck(source) : checkSource(store, core.context, source)); verifiedSources.add(key); }
   };
   try {
-    assertSourceIsolation(candidate, store.home);
+    assertSourceIsolation(candidate, sourceFeatureHome ?? store.home);
     await sourceMetadata(root, candidate);
     await verifySource(candidate);
     for (const repo of candidate.repositories) for (const [kind, files] of [['repositories', repo.files], ['base', repo.baseFiles], ['target', repo.targetFiles]]) {
@@ -359,7 +363,7 @@ async function reviewerView(core, candidate, references, packet, runId, jobId, {
       const report = await store.json(ref);
       if (report.input) {
         const previous = await store.json((await store.json(report.input)).candidate);
-        assertSourceIsolation(previous, store.home);
+        assertSourceIsolation(previous, sourceFeatureHome ?? store.home);
         requireThat(previous.repositories.every(repo => candidate.repositories.some(selected => identity(selected.identity) === identity(repo.identity))), 'Referenced evidence includes unselected repositories');
         await sourceMetadata(join(root, 'prior', ref.hash.slice(7)), previous);
         await verifySource(previous);
@@ -425,20 +429,54 @@ export function selfValidationContext(context) {
 }
 // `capture` (issue #147) receives the request, the exact prompt and each
 // stdout chunk; the caller retains it as the attempt's activity.
-async function independent(core, state, candidate, prepared, configuration, packet, jobId, history = [], priorities = new Map(), ledgers = {}, contractContext = null, documents = [], onLaunch = async () => {}, capture = null) {
-  const provider = configuration.provider;
-  requireThat(['codex', 'claude-code'].includes(provider), 'Select codex or claude-code for independent execution');
-  text(configuration.model, 'Evaluator model');
-  const reasoningEffort = configuration.reasoningEffort ?? 'high';
-  validateEvaluatorCapability(HIGH_CAPABILITY_PROFILE, reasoningEffort);
-  const adapter = core.runtime.evaluators?.[provider] ?? core.runtime.evaluator ?? (provider === 'codex'
-    ? createCodexAgentAdapter({ model: configuration.model, reasoningEffort: configuration.reasoningEffort ?? 'high' })
-    : createClaudeCodeAgentAdapter({ model: configuration.model, reasoningEffort: configuration.reasoningEffort ?? 'high' }));
+// Canonical review packet from retained preparation and the pinned baseline.
+// Both local execution and the D20 host rebuild the same packet.
+export async function boundaryReviewPacket(core,state,candidate,value,history,changes) {
+  const brief=briefBased(candidate), mandate=value.mandate, claims=value.claims,
+    replacements=value.coverageClaims, consumed=value.consumed, roundPolicy=value.roundPolicy,
+    configuration=value.configuration;
+  const packet = { contract: CONTRACT, rules: value.gates.map(id => ({ id, rule: gate(id).rule })), pattern: value.pattern, gates: value.gates, criteria: candidate.criteria, scope: candidate.scope,
+    ...(candidate.scope === 'SLICE' && candidate.sliceDelivery === 'local' ? { sliceDelivery: 'local' } : {}),
+    source: candidate.repositories.map(repo => ({ alias: repo.alias, base: repo.base, head: repo.head, target: repo.target, metadata: `metadata/${repo.alias}.json`, entries: [...repo.baseFiles, ...repo.files, ...repo.targetFiles].filter(file => file.entryKind).map(({ path, mode, entryKind }) => ({ path, mode, entryKind })) })),
+    history: [], historyIndex: null, mandate, ...(mandate ? { mandateAuthority: state.dials.autonomy.authority } : {}), ...(value.agentDecisions ? { agentDecisions: value.agentDecisions } : {}), coverageClaims: replacements, repair: value.repair, historyGaps: value.historyGaps, reconsiderClosures: value.reconsiderClosures, claims, changedPaths: changes, consumedReferences: consumed, consumed: await Promise.all(consumed.map(ref => core.store.json(ref))) };
+  packet.consumedReferences = [...new Map([...packet.consumedReferences, ...replacements.flatMap(claim => claim.kind === 'check-replacement' ? [claim.verification] : [...claim.supersedes, ...claim.replacements])].map(ref => [ref.hash, ref])).values()];
+  if(value.warrenContinuationEvidence)packet.warrenContinuationEvidence={
+    assurance:'Independently observed and verified by the trusted Warren host ledger, not an implementer assertion. It proves the prior exact hosted failure and this continuation association only; it is not current CI or acceptance.',
+    ...value.warrenContinuationEvidence};
+  if (value.incorporated) packet.incorporated = { documents: value.incorporated.documents.map(({ reference, path }) => ({ reference, path })), notes: value.incorporated.notes };
+  // Rows checked only after merge are never selected; reviewers are told
+  // not to score or report them (issue #142).
+  if (!brief) {
+    const afterMerge = afterMergeCriteria(planningFacts((await core.store.get(candidate.requirements['spec.md'])).toString()));
+    if (afterMerge.length) packet.afterMergeCriteria = afterMerge;
+  }
+  if (brief && value.gates.includes('review')) packet.planning = { basis: 'brief', brief: 'requirements/brief.md', authority: state.decisions };
+  else if (value.gates.some(id => ['review', 'reconcile', 'triage'].includes(id))) {
+    const documents = Object.fromEntries(await Promise.all(value.support.map(async ref => [ref.path, (await core.store.get(ref)).toString()])));
+    const facts = planningFacts((await core.store.get(candidate.requirements['spec.md'])).toString());
+    packet.planning = { facts, references: planningReferences(documents, facts), documents, authority: state.decisions };
+  }
+  // The required-disposition set is computed here and given to the reviewer (AC5).
+  const ledgers = Object.fromEntries(value.gates.map(id => [id, findingLedger(id, history, claims, value.reconsiderClosures)]));
+  packet.dispositionsRequired = value.gates.flatMap(id => ledgers[id].dispositionsRequired);
+  if (roundPolicy) packet.roundPolicy = roundPolicy;
+  if (value.sweepRecords) packet.sweepRecords = value.sweepRecords;
+  // A round counts once a reviewer's provider is launched on a new revision
+  // (AC6), so a precondition that stops packet assembly, source-view
+  // creation or adapter checks never charges one (issue #140).
+  const contractContext = { gates: value.gates, candidate, changes, history, claims, reconsiderClosures: value.reconsiderClosures,
+    replacements, mandate: Boolean(mandate), repair: value.repair, provider: configuration.provider, model: configuration.model,
+    reviewerSelection: configuration.reviewerSelection ?? null, executionCorrections: (value.droppedClaims ?? []).map(row => row.rule) };
+  return {packet,ledgers,contractContext};
+}
+
+// Materialize the same sealed view and request on either side of the trusted
+// D20 boundary. Host callers supply a strict relocated-source verifier.
+export async function materializeIndependentReview({core,state,candidate,prepared,configuration,packet,jobId,history,priorities,ledgers,contractContext,documents,selfValidation,sourceCheck=null,sourceFeatureHome=null}) {
   const outputSchema = reviewSchema(packet.gates, candidate.criteria, ledgers);
   const instructions = evaluatorInstructions(candidate);
   // Offered only to an adapter that declares it can give the reviewer the
   // tool; others run exactly as before (issue #142).
-  const selfValidation = adapter.selfValidation === true && contractContext !== null;
   if (selfValidation) packet.selfValidation = { tool: SELF_VALIDATION_TOOL, server: SELF_VALIDATION_SERVER };
   // Shape history after the view lists its evidence, measured against the
   // exact prompt text the adapter will send.
@@ -452,7 +490,7 @@ async function independent(core, state, candidate, prepared, configuration, pack
     await shapeHistory();
     // Incorporated documents, from their bound bytes (issue #142).
     for (const document of documents) {
-      const target = join(root, ...document.path.split('/'));
+      const target = join(root, ...localPath(document.path).split('/'));
       await mkdir(dirname(target), { recursive: true });
       await writeFile(target, await core.store.get(document.ref), { mode: 0o400, flag: 'wx' });
     }
@@ -460,7 +498,32 @@ async function independent(core, state, candidate, prepared, configuration, pack
     await mkdir(join(root, 'validation'));
     await writeFile(join(root, SELF_VALIDATION_CONTEXT_PATH), JSON.stringify(selfValidationContext(contractContext)), { mode: 0o400, flag: 'wx' });
   };
-  const view = await observe({category:'setup',label:'source-view',worker:false}, () => reviewerView(core, candidate, [...history.map(item => item.reference), ...packet.consumedReferences], packet, state.runId, jobId, { history, beforeSeal }));
+  const view = await observe({category:'setup',label:'source-view',worker:false}, () => reviewerView(core, candidate, [...history.map(item => item.reference), ...packet.consumedReferences], packet, state.runId, jobId, { history, beforeSeal, sourceCheck, sourceFeatureHome }));
+  const request = { protocolVersion: AGENT_WORKFLOW_PROTOCOL_VERSION, runId: state.runId, featureId: core.context.featureId, attemptId: prepared.hash,
+    module: { id: 'gatereeve/current-review', version: '3.0.0', digest: identity(outputSchema) },
+    stage: { id: 'review', role: 'independent evaluator' },
+    capabilityProfile: HIGH_CAPABILITY_PROFILE,
+    policy: { repositoryAccess: 'read-only', networkAccess: 'deny', scratch: 'isolated' },
+    repositoryPath: view.root, snapshotDigest: contentIdentity(candidate), instructions,
+    input: packet, outputSchema, timeoutSeconds: configuration.timeoutSeconds ?? 900,
+    ...(selfValidation ? { selfValidation: selfValidationLaunch(join(view.root, SELF_VALIDATION_CONTEXT_PATH)) } : {}) };
+  return {view,request,fitted,outputSchema,instructions};
+}
+
+async function independent(core, state, candidate, prepared, configuration, packet, jobId, history = [], priorities = new Map(), ledgers = {}, contractContext = null, documents = [], onLaunch = async () => {}, capture = null) {
+  const provider = configuration.provider;
+  requireThat(['codex', 'claude-code'].includes(provider), 'Select codex or claude-code for independent execution');
+  text(configuration.model, 'Evaluator model');
+  const reasoningEffort = configuration.reasoningEffort ?? 'high';
+  validateEvaluatorCapability(HIGH_CAPABILITY_PROFILE, reasoningEffort);
+  requireThat(!core.runtime.warrenCheckpoint||core.runtime.warrenReview,'Managed Warren reviews require the qualified scoped native host transport');
+  const adapter = core.runtime.evaluators?.[provider] ?? core.runtime.evaluator ?? (provider === 'codex'
+    ? createCodexAgentAdapter({ model: configuration.model, reasoningEffort: configuration.reasoningEffort ?? 'high' })
+    : createClaudeCodeAgentAdapter({ model: configuration.model, reasoningEffort: configuration.reasoningEffort ?? 'high' }));
+  const selfValidation=adapter.selfValidation === true && contractContext !== null;
+  const {view,request,fitted,outputSchema,instructions}=await materializeIndependentReview({
+    core,state,candidate,prepared,configuration,packet,jobId,history,priorities,ledgers,contractContext,documents,selfValidation
+  });
   const metric = { category: 'review', startedAt: Date.now(), durationMs: 0, worker: false, project: core.context.workspaceRoot, feature: core.context.featureId };
   await record({ ...metric, label: 'review-prompt', count: fitted.characters, outcome: fitted.fits ? 'PASS' : 'REJECTED' });
   // SKIPPED: some selected history was carried by reference or index only.
@@ -470,19 +533,10 @@ async function independent(core, state, candidate, prepared, configuration, pack
   let retained = [];
   const normalized = [];
   try {
-    const root = view.root;
     const descriptor = await adapter.describe();
     requireThat(descriptor.provider === provider && descriptor.model === configuration.model, 'Evaluator descriptor differs from requested provider/model');
     requireThat(descriptor.reasoningEffort === reasoningEffort, 'Evaluator descriptor reasoning differs from request');
     validateEvaluatorCapability(HIGH_CAPABILITY_PROFILE, descriptor.reasoningEffort);
-    const request = { protocolVersion: AGENT_WORKFLOW_PROTOCOL_VERSION, runId: state.runId, featureId: core.context.featureId, attemptId: prepared.hash,
-      module: { id: 'gatereeve/current-review', version: '3.0.0', digest: identity(outputSchema) },
-      stage: { id: 'review', role: 'independent evaluator' },
-      capabilityProfile: HIGH_CAPABILITY_PROFILE,
-      policy: { repositoryAccess: 'read-only', networkAccess: 'deny', scratch: 'isolated' },
-      repositoryPath: root, snapshotDigest: contentIdentity(candidate), instructions,
-      input: packet, outputSchema, timeoutSeconds: configuration.timeoutSeconds ?? 900,
-      ...(selfValidation ? { selfValidation: selfValidationLaunch(join(root, SELF_VALIDATION_CONTEXT_PATH)) } : {}) };
     // A reviewer counts as launched when its process spawns (adapters that
     // report it); for any other adapter, when its stage is invoked.
     let launchReported = false;
@@ -493,10 +547,13 @@ async function independent(core, state, candidate, prepared, configuration, pack
     // and stream (issue #147). Progress goes to the human only.
     const activityHooks = capture && adapter.reportsActivity === true ? capture.hooks() : {};
     if (capture) { capture.setRequest({ instructions, input: packet, outputSchema }); await capture.start(); }
+    const warrenIntent=core.runtime.warrenReview
+      ? await core.runtime.warrenReview.retainBoundary(core,{state,jobId,prepared,configuration,request})
+      : null;
     let result;
     try {
       result = await observe({category:'review',label:'provider-execution',project:core.context.workspaceRoot,feature:core.context.featureId,worker:true},
-        () => adapter.runStage(request, { ...(adapter.reportsSpawn === true ? { onSpawn: launch } : {}), onNormalized, ...activityHooks }));
+        () => adapter.runStage(request, { ...(adapter.reportsSpawn === true ? { onSpawn: launch } : {}), onNormalized, ...activityHooks, ...(warrenIntent?{warrenIntent}:{}) }));
     } finally { capture?.exited(); }
     retained = [await core.store.putJson(result.receipt), await core.store.putJson(result.output)];
     if (capture) [capture.receiptRef, capture.outputRef] = retained;
@@ -985,6 +1042,15 @@ export async function consumedProof(core, state, candidate, input, memo = new Ma
   return consumed;
 }
 
+export function requireWarrenFeatureCiPlan(configuration,candidate){
+  if(candidate.scope!=='FEATURE'||!candidate.repositories.some(repo=>repo.files.some(file=>file.path.startsWith('.github/workflows/'))))return;
+  const plan=configuration.validation?.ciRequiredChecks;
+  const validNames=names=>Array.isArray(names)&&names.length>0&&names.every(name=>typeof name==='string'&&name.trim());
+  requireThat(configuration.validation?.kind==='alternative'&&(validNames(plan)||plan&&typeof plan==='object'
+    &&candidate.repositories.every(repo=>validNames(plan[repo.alias]))),
+    'Managed FEATURE verification must declare the nested configuration.validation.ciRequiredChecks plan naming actual hosted jobs before review; use kind: alternative with local receipts (do not claim hosted CI).');
+}
+
 export async function executeGates(core, input, operation, reviewBaseline) {
   const id = randomUUID(), startedAt = Date.now(), start = performance.now(); let finished = false;
   const finish = async outcome => {
@@ -1033,6 +1099,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     && !Array.isArray(input.configuration) && Object.keys(input.configuration).length === 0,
   'The dependency-scan gate uses its fixed built-in configuration; do not supply checks or a configuration');
   const configuration = dependencyScan ? DEPENDENCY_SCAN_CONFIGURATION : input.configuration ?? {};
+  if(core.runtime.warrenCheckpoint&&input.gates.length===1&&input.gates[0]==='verification')requireWarrenFeatureCiPlan(configuration,candidate);
   const supplied = await coverageClaims(core, state, candidate, input.coverageClaims ?? []);
   requireThat(!supplied.length || input.gates.some(id => ['review', 'spec', 'judge'].includes(id)), 'Coverage replacement needs an existing spec or Judge assessment');
   const consumed = await consumedProof(core, state, candidate, input, applicabilityMemo);
@@ -1210,12 +1277,16 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     roundPolicy = { policy: ROUND_POLICY, scope, epoch: scopeEpoch(state, scope), revision, round, band: roundBand(round), regressionPaths };
   }
   const sweepRecords = await packetSweepRecords(core, state, roundPolicy, claims, history);
+  const warrenContinuationEvidence=['independent','assessment'].includes(role)&&core.runtime.warrenCheckpoint?.continuationEvidence
+    ?await core.runtime.warrenCheckpoint.continuationEvidence():null;
   const value = { contract: CONTRACT, gates: input.gates, candidate: state.candidate, configuration, consumed, support, mandate, ...agentDecisionInput,
+    ...(warrenContinuationEvidence?{warrenContinuationEvidence}:{}),
     ...(roundPolicy ? { roundPolicy } : {}), reviewContractVersion: REVIEW_CONTRACT_VERSION,
     // A code-health check's command depends on the recorded approvals, so a new
     // approval is a new execution, never a reuse of the earlier receipt.
     ...((configuration.checks ?? []).some(check => check?.purpose === CODE_HEALTH) ? { codeHealthApprovals: [...(state.codeHealth?.approvals ?? [])] } : {}),
     reviewRound: reviewBaseline?.round ?? null,
+    ...(core.runtime.warrenReview ? {warrenHistoryPriorities:[...priorities.entries()]} : {}),
     environment: await executionEnvironment(core.context, candidate, configuration, role === 'runner', runnerEnvironment, { retainDiagnostics: true }),
     pattern: input.gates.includes('pattern') ? await patternInputs(core.store, core.context, candidate, core.runtime.pythonGuardOptions) : null,
     integrations: definitions[0].at === 'completion' ? state.integrations : null,
@@ -1243,6 +1314,13 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
       // Only the latest verdict may be reused. Its own qualified closures change
       // derived history, but are not new review inputs. A later result always wins.
       examined.add(result.gate);
+      // Managed FEATURE delivery binds runner and independent native receipts
+      // to the exact candidate, even when ordinary qualification permits
+      // content-equivalent reuse. A fresh request must actually refresh proof.
+      if (core.runtime.warrenReview && candidate.scope==='FEATURE' && ['runner','independent'].includes(gate(result.gate).role)
+        && identity(previous.candidate)!==identity(state.candidate)) {
+        await record({category:'reuse',startedAt:Date.now(),durationMs:0,outcome:'REJECTED',reason:'managed-candidate-changed'}); continue;
+      }
       if (identity(previous.configuration) !== identity(configuration) || identity(previous.coverageClaims ?? []) !== identity(replacements)
         || previous.reviewContract !== value.reviewContract || identity(previous.claims) !== identity(value.claims)
         // A dropped stale claim is a correction to record, so the request is
@@ -1253,6 +1331,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
         || identity(previous.codeHealthApprovals ?? null) !== identity(value.codeHealthApprovals ?? null)
         // A changed incorporated document is a changed review input (issue #142).
         || identity(previous.incorporated ?? null) !== identity(value.incorporated ?? null)
+        || identity(previous.warrenContinuationEvidence??null)!==identity(value.warrenContinuationEvidence??null)
         || identity(previous.requestedHistory ?? []) !== identity(value.requestedHistory) || identity(previous.historyGaps ?? []) !== identity(missingHistory)) { await record({category:'reuse',startedAt:Date.now(),durationMs:0,outcome:'REJECTED',reason:'inputs-changed'}); continue; }
       try {
         if (result.gate === 'review' && (await findingObligations(core, state, candidate, previous, result)).unreconciledFindings.length) {
@@ -1311,35 +1390,8 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   const executionNormalized = [...claimDrops];
   try {
     if (role === 'independent' || role === 'assessment') {
-      const packet = { contract: CONTRACT, rules: input.gates.map(id => ({ id, rule: gate(id).rule })), pattern: value.pattern, gates: input.gates, criteria: candidate.criteria, scope: candidate.scope,
-        ...(candidate.scope === 'SLICE' && candidate.sliceDelivery === 'local' ? { sliceDelivery: 'local' } : {}),
-        source: candidate.repositories.map(repo => ({ alias: repo.alias, base: repo.base, head: repo.head, target: repo.target, metadata: `metadata/${repo.alias}.json`, entries: [...repo.baseFiles, ...repo.files, ...repo.targetFiles].filter(file => file.entryKind).map(({ path, mode, entryKind }) => ({ path, mode, entryKind })) })),
-        history: [], historyIndex: null, mandate, ...(mandate ? { mandateAuthority: state.dials.autonomy.authority } : {}), ...(value.agentDecisions ? { agentDecisions: value.agentDecisions } : {}), coverageClaims: replacements, repair: value.repair, historyGaps: missingHistory, reconsiderClosures: value.reconsiderClosures, claims, changedPaths: changes, consumedReferences: consumed, consumed: await Promise.all(consumed.map(ref => core.store.json(ref))) };
-      packet.consumedReferences = [...new Map([...packet.consumedReferences, ...replacements.flatMap(claim => claim.kind === 'check-replacement' ? [claim.verification] : [...claim.supersedes, ...claim.replacements])].map(ref => [ref.hash, ref])).values()];
-      if (value.incorporated) packet.incorporated = { documents: value.incorporated.documents.map(({ reference, path }) => ({ reference, path })), notes: value.incorporated.notes };
-      // Rows checked only after merge are never selected; reviewers are told
-      // not to score or report them (issue #142).
-      if (!brief) {
-        const afterMerge = afterMergeCriteria(planningFacts((await core.store.get(candidate.requirements['spec.md'])).toString()));
-        if (afterMerge.length) packet.afterMergeCriteria = afterMerge;
-      }
-      if (brief && input.gates.includes('review')) packet.planning = { basis: 'brief', brief: 'requirements/brief.md', authority: state.decisions };
-      else if (input.gates.some(id => ['review', 'reconcile', 'triage'].includes(id))) {
-        const documents = Object.fromEntries(await Promise.all(value.support.map(async ref => [ref.path, (await core.store.get(ref)).toString()])));
-        const facts = planningFacts((await core.store.get(candidate.requirements['spec.md'])).toString());
-        packet.planning = { facts, references: planningReferences(documents, facts), documents, authority: state.decisions };
-      }
-      // The required-disposition set is computed here and given to the reviewer (AC5).
-      const ledgers = Object.fromEntries(input.gates.map(id => [id, findingLedger(id, history, claims, value.reconsiderClosures)]));
-      packet.dispositionsRequired = input.gates.flatMap(id => ledgers[id].dispositionsRequired);
-      if (roundPolicy) packet.roundPolicy = roundPolicy;
-      if (value.sweepRecords) packet.sweepRecords = value.sweepRecords;
-      // A round counts once a reviewer's provider is launched on a new revision
-      // (AC6), so a precondition that stops packet assembly, source-view
-      // creation or adapter checks never charges one (issue #140).
-      const contractContext = { gates: input.gates, candidate, changes, history, claims, reconsiderClosures: value.reconsiderClosures,
-        replacements, mandate: Boolean(mandate), repair: value.repair, provider: configuration.provider, model: configuration.model,
-        reviewerSelection: configuration.reviewerSelection ?? null, executionCorrections: claimDrops.map(row => row.rule) };
+      const {packet,ledgers,contractContext}=await boundaryReviewPacket(core,state,candidate,value,history,changes);
+      // Count a round only when an actual reviewer provider launches.
       capture = new ReviewCapture(core.store, { runId: state.runId, featureId: state.featureId, jobId, provider: configuration.provider,
         model: configuration.model, stage: input.gates.includes('review') ? 'review' : input.gates.join('+') });
       const reviewed = await independent(core, state, candidate, prepared, configuration, packet, jobId, history, priorities, ledgers, contractContext, value.incorporated?.documents ?? [], async () => {
@@ -1378,6 +1430,14 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
         throw error;
       }
       ran.provenance = verificationProvenance(ran.receipts, ran.validation);
+      // Only the host finalizer supplies this in-process capability. Record
+      // a reference to actual prior execution, never a synthetic receipt.
+      const retained=core.runtime[WARREN_FINAL_SOURCE]?.retainedCodeHealth;
+      if(retained&&input.gates[0]==='verification'&&ran.validation?.kind==='ci'){
+        ran.retainedCodeHealth=retained;
+        ran.provenance.retainedCodeHealth=retained;
+        ran.provenance.summary+='; Warren retained independently reviewed same-head code-health (not rerun)';
+      }
       for (const receipt of ran.receipts) artifacts.push(receipt.stdout, receipt.stderr);
       const failures = ran.receipts.filter(item => item.termination).map(item => item.termination.reason);
       try {

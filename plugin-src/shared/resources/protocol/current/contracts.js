@@ -10,7 +10,7 @@ export const DIALS = Object.freeze({ rigor: Object.freeze(['full', 'light']), au
 export const LEGACY_AUTONOMY = Object.freeze({ autonomous: 'mandated' });
 export const autonomyAlias = value => Object.hasOwn(LEGACY_AUTONOMY, value) ? LEGACY_AUTONOMY[value] : value;
 // Normalize a recorded dial value (STARTED choice or DIAL_SET) on replay.
-export const DECISION_KINDS = Object.freeze(['approve-design', 'authorize-implementation', 'accept', 'waive', 'amend', 'policy-amend', 'authorize-merge', 'authorize-standing', 'revoke-standing', 'stay-light', 'review-rounds', 'approve-code-health-config', 'opt-out-code-health']);
+export const DECISION_KINDS = Object.freeze(['approve-design', 'approve-spec', 'authorize-implementation', 'accept', 'waive', 'amend', 'policy-amend', 'authorize-merge', 'authorize-standing', 'revoke-standing', 'stay-light', 'review-rounds', 'approve-code-health-config', 'opt-out-code-health']);
 // Spec AC2: a decision question is recorded when it is presented, so the
 // human's wait until the answer is measurable. It carries no authority.
 export function decisionQuestion(input) {

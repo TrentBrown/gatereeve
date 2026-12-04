@@ -395,3 +395,21 @@ source retention across reap, host-side exact-head delivery and publication,
 reliable CI continuation/cancellation and telemetry correlation. They are risks
 to be resolved with evidence, not permission to weaken acceptance or sandbox
 isolation. No goal autonomy granted for this design session.
+
+## D20 - Preserve one workload with a separate native evaluator isolation boundary (2026-12-02)
+
+- **Question:** How should native review execute when the approved Warren local
+  workload cannot safely nest Codex's own read-only sandbox?
+- **Decision:** Trent: “Yes, I agree. Let's proceed with that approach.” Ratify
+  the proposed validation of separately isolated evaluator execution on Playpen.
+  GateReeve remains the complete workflow authority inside one Warren workload,
+  not a per-job external scheduler. The narrow transport uses existing native
+  evaluator contracts, exact candidate source closure, independently restricted
+  fresh contexts, structured receipts and host-held reviewer credentials. No
+  relaxation of Warren or Codex sandboxing.
+- **Evidence:** Actual same-host native pair PASS; actual no-edit Warren workload
+  invoked the fixed pinned host-side pair, received validated PASS receipts,
+  wrong capability and source pin refused, identical replay, host evidence
+  retained after reap. See [preflight](verification/stage-b-preflight.md).
+  General candidate/source/authority validation and durable workflow storage
+  are still implementation obligations, not inferred from the synthetic proof.

@@ -59,8 +59,11 @@ export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, mem
     && run.jobs.some(job => job.name === name && job.status === 'completed' && job.conclusion === 'success'))).map(name => `${alias}: ${name}`));
   const failedRequired = runner.validation.runs.flatMap(run => run.requiredChecks.filter(name =>
     !run.jobs.some(job => job.name === name && job.status === 'completed' && job.conclusion === 'success')).map(name => `${run.alias}: ${name}`));
-  const passing = new Map(runner.validation.runs.map(run => [run.alias, new Set(run.requiredChecks.filter(name =>
-    run.jobs.some(job => job.name === name && job.status === 'completed' && job.conclusion === 'success')))]));
+  const passing = new Map();
+  for(const run of runner.validation.runs){
+    if(!passing.has(run.alias))passing.set(run.alias,new Set());
+    for(const name of run.requiredChecks)if(run.jobs.some(job => job.name===name&&job.status==='completed'&&job.conclusion==='success'))passing.get(run.alias).add(name);
+  }
   const sameTree = new Set((runner.receipts ?? []).filter(item => item.outcome === 'PASS').map(checkIdentity));
   // A consumed code-health receipt is covered by a passing code-health
   // receipt for the same repository on this identical tree (its command
@@ -70,6 +73,10 @@ export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, mem
   // (S3R3-OPT-1).
   const healthyTree = new Set();
   for (const item of runner.receipts ?? []) if (item.purpose === CODE_HEALTH && (await receiptVerdict(core.store, item)).outcome === 'PASS') healthyTree.add(item.repository);
+  // currentResult above authenticated the host-only retained reference.
+  const retainedHealthy = new Set();
+  if(runner.retainedCodeHealth)
+    for(const item of runner.retainedCodeHealth.receipts)retainedHealthy.add(item.repository);
   const healthExcused = async receipt => Boolean(await codeHealthWaiver(core, state, candidate, (await receiptVerdict(core.store, receipt)).outcome));
   const covered = [], uncovered = [];
   for (const ref of consumedRefs) {
@@ -78,7 +85,7 @@ export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, mem
     if (report.gate !== 'verification' || !report.runner) continue;
     for (const receipt of (await core.store.json(report.runner)).receipts ?? []) {
       const by = receipt.purpose === CODE_HEALTH
-        ? (!codeHealthRequired(state) ? 'code-health-opt-out' : healthyTree.has(receipt.repository) ? 'same-tree-receipt'
+        ? (!codeHealthRequired(state) ? 'code-health-opt-out' : healthyTree.has(receipt.repository) ? 'same-tree-receipt' : retainedHealthy.has(receipt.repository) ? 'warren-retained-same-tree-receipt'
           : await healthExcused(receipt) ? 'code-health-waiver' : null)
         : passing.get(receipt.repository)?.has(receipt.ciCheck ?? receipt.purpose) ? 'ci-required-check'
           : sameTree.has(checkIdentity(receipt)) ? 'same-tree-receipt' : null;

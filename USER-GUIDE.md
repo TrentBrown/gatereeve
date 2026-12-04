@@ -384,6 +384,114 @@ The Pattern Review family is intentionally more specialized. Ask for
 workflow runs the applicable pattern gate; users do not need to orchestrate the
 complete rule-learning lifecycle manually.
 
+## Prepare a GitHub issue
+
+The GitHub namespace prepares an issue without submitting an execution workload.
+From an existing named feature branch, run:
+
+```sh
+gatereeve github prepare 123
+```
+
+Or create a fresh topic worktree using
+`gatereeve github prepare 123 --feature tb-issue-123 --worktree /path/to/worktree`.
+Preparation records the observed issue snapshot and starts or resumes supervised
+full planning. Follow the normal design interview and design approval, draft and
+validate the specification, then record the actual human approval using
+`gatereeve decide approve-spec` with the exact validated spec hash. The approval
+does not authorize implementation. Plan/issues may be prepared now or later.
+
+After committing and explicitly pushing the approved artifacts to the feature
+branch, run `gatereeve github prepare 123 --finalize` in that worktree. The
+structured handoff identifies the exact published commit, original base, target,
+issue snapshot, retained approval and validation references. A changed issue,
+unapproved or uncommitted requirements, or missing exact remote commit refuses
+preparation. A handoff is not an implementation grant or execution admission.
+
+### Run a prepared feature in Warren
+
+Run the Warren operator on the same trusted host as the dedicated Warren local
+runtime. Provision the immutable GateReeve package and Node executable, a
+private operator configuration, separate retained state roots and a dedicated
+read-only workload lease mount. Do not mount the operator configuration,
+Warren token, evaluator homes, source archive, or authoritative ledger into
+the workload. Both native reviewer subscriptions must pass actual independent
+preflight; a version string or discovered binary is not qualification.
+
+Supply the finalized preparation JSON and a private human grant JSON containing
+the exact mandate, recorded human authority and finite continuation allowance:
+
+    gatereeve warren dispatch preparation.json --host-config host.json \
+      --grant grant.json --request-id issue-123-first --cwd /path/to/prepared/worktree
+    gatereeve warren status wf-... --ledger-root /path/to/ledger
+
+The private host configuration is schemaVersion 1; it names instanceId,
+projectId, baseUrl, tokenFile, dataRoot, ledgerRoot, checkpointRoot,
+sourceRoot, reviewRoot, leaseDirectory, scratchRoot, installation
+(archive, packageRoot, nodePath), package (version, digest), and reviewers
+(claude-code executable/model, codex executable/model/home). Retained
+directories and configuration must be private and canonical; leave a new scratchRoot absent so its managed ownership record can be initialized. The package
+archive and installed bytes are checked, not just the version. Bootstrap rechecks
+the actual mounted package file inventory and toolchain path against the host
+observation; a new workload cannot deliver without its retained exact runtime pin. The token
+file is the private Warren operator-client JSON, never an argument or prompt.
+
+Dispatch observes one logical workflow through local handoff, exact Warren
+delivery and exact-head hosted CI. The controller publishes final acceptance
+using the existing GateReeve core; green CI alone does not mean ready. A
+bounded pre-approved CI remedy policy can identify the workflow ID, failed
+job, failed step, substantive remedy and actual human authority; pass
+--ci-remedy-policy to dispatch or coordinate. Only that matching genuine
+failure may trigger a continuation; unknown, ambiguous or nonremediable
+failures stop. No automatic extra allowance or merge.
+
+    gatereeve warren coordinate wf-... --host-config host.json
+    gatereeve warren observe wf-... --host-config host.json
+    gatereeve warren observe wf-... --host-config host.json --recover-controller
+    gatereeve warren continue wf-... --host-config host.json \
+      --request-id issue-123-recover --remedy "Recover the observed interrupted workload"
+    gatereeve warren continue-target wf-... --host-config host.json --request-id issue-123-target
+    gatereeve warren extend wf-... --host-config host.json --operation-id grant-123 --grant extension.json
+    gatereeve warren continue-ci wf-... --host-config host.json \
+      --request-id issue-123-repair --ci-run 123 --ci-attempt 1 --remedy "Concrete approved remedy"
+    gatereeve warren finalize wf-... --host-config host.json --ci-run 123 --ci-attempt 1
+    gatereeve warren cancel wf-... --host-config host.json --operation-id cancel-123 --authority authority.json
+    gatereeve warren resume wf-... --host-config host.json --operation-id resume-123 --authority resume-authority.json
+
+An interrupted dispatch with a durable explicitly unsent reservation may
+retry the exact original request after recovery. For delivered continuations,
+the full current CI inventory or protected target must still establish the
+original trigger; a superseded unsent intent is discarded without spending
+allowance and the coordinator reobserves, including when the release target
+advances. Explicit operator-selected CI failures and automatic single-failure
+policies retain their original distinct criteria on retry. Only one atomic submission
+claim can send its POST. A claimed or legacy ambiguous dispatch must be
+reconciled, never reposted or submitted under a fresh identity. Cancellation
+discards only a known-unsent reservation; an explicit resume starts a new
+automatic request epoch. Otherwise only a definitive validation rejection
+confirmed absent from exact observed Warren requests can clear an ambiguous
+reservation; a later dispatch uses a separately explicit request. The optional controller recovery
+flag checks that the prior PID is dead and that the only stale lease files
+belong to the exact active writer; it never kills a process or removes any
+checkpoint/native review. A live/reused/unverifiable owner or foreign lease
+blocks recovery. A lost native attempt remains uncertain and is not replayed
+as new work. A stopped undelivered workload can continue explicitly under
+the same retained mandate and allowance; extend records an exact current
+checkpoint and human-authorized finite increase without dispatching. A new
+allowance grant permits a fresh automatic reservation for the same genuine
+failure without replaying an earlier exhausted reservation.
+Ordinary verified protected target drift is incorporated in a bounded
+continuation, never a development sink. All current exact-head Actions runs,
+check runs and commit statuses must qualify; the reviewed required job names
+can span workflows. A stopped blocker is retained; when a previously
+delivered exact PR still exists, it becomes a visible draft listing unmet
+gates, not an accepted or newly delivered head. An intentional cancellation is retained before
+requesting remote cancellation. Explicit resume clears a reconciled
+cancellation; it neither dispatches work nor increases the allowance.
+Status distinguishes the retained workflow
+and execution/delivery records; recorded-ready-pr is historical until live
+qualification is refreshed. The final PR is unmerged.
+
 ## Common operating patterns
 
 ### Resume work in a new session
@@ -501,8 +609,14 @@ when you upgraded keep their old rules.
 Agents run the check during implementation with
 `gatereeve code-health --base <integration branch>`. At the boundary, they add a
 Verification check with `purpose: "code-health"`. The core runs the wrapper itself
-and ignores the command an agent supplies for it. The final `ci` Verification
-re-runs it on the exact head, because hosted CI does not.
+and ignores the command an agent supplies for it. Ordinary final `ci` Verification
+re-runs it on the exact head, because hosted CI does not. A Warren-managed
+FEATURE after sandbox reap instead retains the original passing code-health
+receipt from the exact delivered candidate, baseline and approvals, consumed
+by both qualified native reviews. The final Verification explicitly references
+that prior execution; it does not rerun project sensors on the credentialed
+host or treat a hosted job name as code-health proof. Missing, changed or
+failed retained evidence blocks readiness; exact-head hosted CI remains required.
 
 ### Approve configuration changes
 

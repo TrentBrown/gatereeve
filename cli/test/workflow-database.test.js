@@ -82,3 +82,15 @@ test('process interruption rolls back SQLite authority and independent processes
   const compete=id=>exec(process.execPath,['--input-type=module','-e',`import {CurrentStore} from ${JSON.stringify(module)};const s=await CurrentStore.at(${JSON.stringify(home)},undefined,${JSON.stringify(area)});await s.append('run',1,'OBSERVATION',{kind:'strategy'},${JSON.stringify(op(id))});`]);
   const results=await Promise.allSettled([compete('one'),compete('two')]);assert.equal(results.filter(r=>r.status==='fulfilled').length,1);assert.equal((await store.events('run')).length,2);
 });
+
+test('a concurrently unlinked SQLite sidecar is re-observed without accepting unsafe named files',async()=>{
+  const {checkDatabaseSidecar}=await import('../../plugin-src/shared/resources/protocol/current/workflow-database.js');
+  const regular=nlink=>({isFile:()=>true,isSymbolicLink:()=>false,nlink});
+  let seen=0;
+  await checkDatabaseSidecar('/fixture/wal',async()=>{seen++;if(seen===1)return regular(0);throw Object.assign(Error('gone'),{code:'ENOENT'})});
+  assert.equal(seen,2);
+  seen=0;await checkDatabaseSidecar('/fixture/wal',async()=>regular(seen++===0?0:1));assert.equal(seen,2);
+  await assert.rejects(checkDatabaseSidecar('/fixture/wal',async()=>regular(2)),/Unsafe workflow database sidecar/);
+  await assert.rejects(checkDatabaseSidecar('/fixture/wal',async()=>({isFile:()=>true,isSymbolicLink:()=>true,nlink:1})),/Unsafe/);
+  await assert.rejects(checkDatabaseSidecar('/fixture/wal',async()=>regular(0)),/Concurrent update/);
+});
