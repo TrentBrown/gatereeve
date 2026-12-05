@@ -1,28 +1,12 @@
 // Delivery steps shared by every mode (issue #220): command rendering, the
 // boundary requirements step, and the local-slice and Warren-managed steps.
 // Every step derives from recorded state; none observes the network.
-import { adapterRequest } from './entry-point.js';
-import { GATES } from './contracts.js';
+import { GATES, decisionHas } from './contracts.js';
+import { quote, render, step, humanDecision } from './delivery-render.js';
+import { prepareRun } from './delivery-prepare.js';
 
+export { quote, render, step, prepareRun };
 const GATE_IDS = new Set(GATES.map(item => item.id));
-
-export const quote = value => `'${String(value).replaceAll("'", "'\\''")}'`;
-
-// One command for an operation, through the entry points this installation
-// has. `input` is the exact operation input; a CLI form that takes a request
-// file names it.
-export function render(entry, { operation, cli, input, cwd }) {
-  const exact = input === undefined ? {} : { input };
-  if (entry.cli && cli) return { operation, entryPoint: 'cli', command: cli, ...exact };
-  if (entry.adapter) return { operation, entryPoint: 'adapter', command: `node ${quote(entry.adapter)} --request-file <request.json>`,
-    request: adapterRequest(operation, { cwd, input }), ...exact };
-  return { operation, entryPoint: 'none', command: null, ...exact };
-}
-export function step(name, label, run = null, extra = {}) {
-  return { step: name, label, operation: run?.operation ?? null, entryPoint: run?.entryPoint ?? null, command: run?.command ?? null,
-    ...(run?.input !== undefined ? { input: run.input } : {}), ...(run?.request ? { request: run.request } : {}), ...extra };
-}
-export const prepareRun = ctx => render(ctx.entry, { operation: 'candidate.prepare', cwd: ctx.cwd, cli: 'gatereeve candidate --help' });
 
 // The protocol's order (review.execute refuses without a passing Verification;
 // code health is a Verification check): readiness, Verification, reviewer
@@ -39,8 +23,8 @@ function requirementRun(ctx, next) {
   if (rank(next) === 0) return at('candidate.ready', 'gatereeve ready');
   if (rank(next) === 1) return at('gate.execute', 'gatereeve evaluate verification --configuration <your check configuration, including the code-health check>', { gates: ['verification'] });
   if (rank(next) === 2) return at('review.select', 'gatereeve select-reviewers <file holding your reviewer selection>');
-  if (TRIPWIRE.test(next)) return { ...at('human.decide', 'gatereeve decide stay-light --help'), actor: 'human',
-    note: 'Stop for the human: raise rigor to full (run.set-dial) or record their stay-light decision for these hits.' };
+  if (TRIPWIRE.test(next)) return { ...humanDecision(ctx, 'stay-light', ctx.state.tripwires?.subject ?? '<tripwire subject from status>'), actor: 'human',
+    note: 'Stop for the human: raise rigor to full (run.set-dial) or record their stay-light decision bound to these hits.' };
   if (gateId && !GATE_IDS.has(gateId)) return at('milestone.check', 'gatereeve status --json', { name: 'acceptance' });
   if (gateId === 'review') return at('review.execute', 'gatereeve review-boundary');
   if (gateId === 'dependency-scan') return at('gate.execute', 'gatereeve evaluate dependency-scan', { gates: [gateId] });
@@ -54,13 +38,13 @@ export function requirementStep(ctx, missing) {
     run, { missing, ...(run.actor ? { actor: run.actor } : {}) });
 }
 
-export function localSliceNext(ctx) {
+export async function localSliceNext(ctx) {
   const { state, entry, cwd } = ctx, hash = state.candidate.hash;
   if ((state.localSlices ?? []).some(item => item.candidate?.hash === hash))
-    return step('next-slice', 'This slice\'s checkpoint is recorded; prepare the next candidate from it.', prepareRun(ctx));
-  if (state.dials.autonomy.value === 'supervised' && !state.decisions.some(item => item.kind === 'accept' && item.subject === hash))
-    return step('accept', 'Supervised local integration needs the human\'s acceptance of this exact candidate.',
-      render(entry, { operation: 'human.decide', cwd, input: { kind: 'accept', subject: hash }, cli: `gatereeve decide accept --subject ${hash}` }), { actor: 'human' });
+    return step('next-slice', 'This slice\'s checkpoint is recorded; prepare the next candidate from it (a SLICE may narrow the criteria to the rows it covers).',
+      await prepareRun(ctx));
+  if (state.dials.autonomy.value === 'supervised' && !state.decisions.some(item => decisionHas(item, 'accept') && item.subject === hash))
+    return step('accept', 'Supervised local integration needs the human\'s acceptance of this exact candidate.', humanDecision(ctx, 'accept', hash), { actor: 'human' });
   return step('integrate', 'Record the exact accepted local checkpoint.',
     render(entry, { operation: 'slice.integrate', input: { candidate: hash }, cwd, cli: `gatereeve slice integrate --candidate ${hash}` }));
 }

@@ -113,3 +113,26 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Accepted risk:** older readers cannot replay the two new event types
   (Claude low F4); the design's open risks already state it, and the plugin,
   CLI and Desktop ship together.
+
+## S8 - Round-2 boundary review fixes
+
+- **Context:** The second paired review found that an `accept` decision carrying
+  `authorize-merge` was not recognised; that an authorization recorded before a
+  publication went stale still implied publication; that repositories not
+  acting at the overall step had no commands; that `prepare`, `accept`,
+  `stay-light` and completion follow-ups named help or incomplete commands;
+  and that one USER-GUIDE sentence still assumed the hosted path.
+- **Decision:** Authorization is any decision that has `authorize-merge`
+  (`decisionHas`). Accept and authorize decisions no longer invalidate a
+  publication (they do not change the summary); every other summary-affecting
+  event still does. An authorization implies publication only when no
+  publication was ever recorded for the candidate (a pre-upgrade run). Every
+  repository gets the commands for its own step. `prepare` names the exact
+  `candidate.prepare` input: each repository's latest local checkpoint head or
+  feature base, its checked-out head, and the approved rubric rows reviewed at
+  the boundary (SLICE and FEATURE variants). Human decisions name the full
+  command with placeholders only for the human's own words (`humanInput`).
+- **Answered by:** agent
+- **Alternatives:** keep help commands for agent-chosen inputs (reviewers held
+  this inexact).
+- **Reversibility:** Code and tests only.

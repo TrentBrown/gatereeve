@@ -103,7 +103,7 @@ export function project(events) {
     // Runs predating the selector retain the hosted policy, including on resume.
     sliceDelivery: sliceDeliveryPolicy(first.sliceDelivery === undefined ? 'hosted' : first.sliceDelivery), localSlices: [], localSliceReferences: [],
     // Delivery guidance (issue #220): the recorded Warren admission and review publications.
-    warren: null, publications: [],
+    warren: null, publications: [], publicationHistory: [],
     // Workspace configuration observed or written at run start (spec AC6), or later by workspace.configure.
     workspace: first.workspace ? { ...first.workspace, at: events[0].recordedAt, event: events[0].hash } : null };
   state.dials = Object.fromEntries(Object.keys(DIALS).map(dial => [dial,
@@ -194,7 +194,7 @@ export function project(events) {
       // The verified Warren admission this run executes under (issue #220).
       case 'WARREN_ADMITTED': state.warren={...value,event:event.hash,at:event.recordedAt}; break;
       // A review summary published on a hosted PR; drives delivery guidance only.
-      case 'REVIEW_PUBLISHED': state.publications.push({...value,event:event.hash,at:event.recordedAt}); break;
+      case 'REVIEW_PUBLISHED': { const published={...value,event:event.hash,at:event.recordedAt}; state.publications.push(published); state.publicationHistory.push(published); break; }
       case 'WORKSPACE_CONFIGURED': state.workspace = { ...value, at: event.recordedAt, event: event.hash }; break;
       case 'DIAL_SET': {
         const recorded = { ...normalizedDial(value), at: event.recordedAt, event: event.hash };
@@ -219,7 +219,9 @@ export function project(events) {
     // to reviews, evidence, decisions or dials needs a republish (spec AC2).
     // A publication describes one review state too: delivery guidance asks to
     // republish after any of these changes (issue #220).
-    if (GOAL_READY_STALE.has(event.type)) { state.goalReady = null; state.publications = []; delete state.warrenHandoff; }
+    // Acceptance and merge authority do not change the published summary.
+    if (GOAL_READY_STALE.has(event.type)) { state.goalReady = null; delete state.warrenHandoff;
+      if (!(event.type === 'DECIDED' && ['accept', 'authorize-merge'].includes(value.kind))) state.publications = []; }
     if (['PAUSED','LOCAL_SLICE_INTEGRATED'].includes(event.type)) delete state.warrenHandoff;
   }
   requireThat(PHASES.includes(state.phase), 'Invalid current phase');

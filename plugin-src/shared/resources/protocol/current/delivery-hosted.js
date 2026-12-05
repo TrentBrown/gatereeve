@@ -1,7 +1,9 @@
 // Hosted delivery steps (issue #220): per-repository progress from recorded
 // events and local Git refs only. A later recorded step supersedes earlier ones.
 import { deliveryBranches, configuredGit } from './authorization.js';
-import { quote, render, step, prepareRun } from './delivery-steps.js';
+import { decisionHas } from './contracts.js';
+import { quote, render, step, humanFollowUps } from './delivery-render.js';
+import { prepareRun } from './delivery-prepare.js';
 
 const GITHUB = /^(?:git@github\.com:|https:\/\/github\.com\/)([^/]+\/[^/]+?)(?:\.git)?$/u;
 
@@ -29,15 +31,18 @@ function recordsFor(state, alias) {
   const hash = state.candidate.hash;
   return {
     publication: (state.publications ?? []).findLast(item => item.repository === alias && item.candidate === hash),
-    authorization: state.decisions.findLast(item => item.kind === 'authorize-merge' && item.subject === hash && item.action?.repository === alias),
+    // A publication recorded and later made stale must be repeated; only a run
+    // with none recorded (published before the upgrade) relies on authorization.
+    everPublished: (state.publicationHistory ?? []).some(item => item.repository === alias && item.candidate === hash),
+    authorization: state.decisions.findLast(item => decisionHas(item, 'authorize-merge') && item.subject === hash && item.action?.repository === alias),
     integrated: state.integrations?.[alias]?.candidate?.hash === hash,
     goalReady: state.goalReady?.candidate === hash && state.goalReady.repository === alias ? state.goalReady : undefined,
   };
 }
 function recordedProgress(state, alias) {
-  const { publication, authorization, integrated, goalReady } = recordsFor(state, alias);
+  const { publication, everPublished, authorization, integrated, goalReady } = recordsFor(state, alias);
   const authorized = Boolean(authorization) || integrated;
-  return { integrated, authorized, published: Boolean(publication || goalReady) || authorized,
+  return { integrated, authorized, published: Boolean(publication || goalReady) || integrated || authorized && !everPublished,
     number: [publication?.number, authorization?.action?.number, goalReady?.number].find(Number.isSafeInteger) ?? null,
     method: authorization?.action?.method ?? 'merge' };
 }
@@ -81,7 +86,7 @@ function ownStep(ctx, repo) {
 function perRepository(ctx, name, label, rows, extra = {}) {
   const commands = rows.flatMap(row => row.commands);
   const repositories = ctx.repos.map(repo => {
-    const row = rows.find(item => item.alias === repo.alias);
+    const row = rows.find(item => item.alias === repo.alias) ?? ownRow(ctx, repo);
     if (!row) return { alias: repo.alias, step: ownStep(ctx, repo), commands: [] };
     return { alias: row.alias, step: row.step, commands: row.commands, ...(row.input ? { input: row.input } : {}), ...(row.request ? { request: row.request } : {}) };
   });
@@ -94,6 +99,23 @@ function cliRow(ctx, repo, { name, operation, cli, input, prefix = [] }) {
   const run = render(ctx.entry, { operation, cli, input, cwd: ctx.cwd });
   return { alias: repo.alias, step: name, entryPoint: run.entryPoint, operation, commands: [...prefix, run.command], input, ...(run.request ? { request: run.request } : {}) };
 }
+
+// The commands a repository not acting at the overall step needs for its own step.
+function ownRow(ctx, repo) {
+  const own = ownStep(ctx, repo);
+  if (own === 'push') return shellRow(repo, 'push', pushCommand(repo));
+  if (own === 'ci' && repo.ownerRepo) return shellRow(repo, 'ci', ensurePullRequest(repo));
+  if (own === 'publish' && repo.ownerRepo) return publishRow(ctx, repo, [ensurePullRequest(repo)]);
+  if (own === 'authorize') return prepareMergeRow(ctx, repo);
+  if (own === 'merge') return executeMergeRow(ctx, repo);
+  return null;
+}
+const prepareMergeRow = (ctx, repo) => cliRow(ctx, repo, { name: 'authorize', operation: 'merge.prepare',
+  cli: `gatereeve merge prepare --number ${repo.number} --source-repository ${repo.alias}`, input: { repository: repo.alias, number: repo.number } });
+// The selector must name the authorized action exactly, including its method.
+const executeMergeRow = (ctx, repo) => cliRow(ctx, repo, { name: 'merge', operation: 'merge.execute',
+  cli: `gatereeve merge execute --number ${repo.number} --source-repository ${repo.alias} --method ${repo.method}`,
+  input: { repository: repo.alias, number: repo.number, method: repo.method } });
 
 function ciStep(ctx, repos) {
   const verification = render(ctx.entry, { operation: 'gate.execute', input: { gates: ['verification'] }, cwd: ctx.cwd,
@@ -132,20 +154,15 @@ function goalSteps(ctx, repos) {
 function mergeSteps(ctx, repos) {
   const unauthorized = repos.filter(repo => !repo.authorized);
   if (unauthorized.length) return perRepository(ctx, 'authorize', 'Prepare the merge action; the human (or an applicable standing grant or delegation) then records acceptance and authorize-merge.',
-    unauthorized.map(repo => cliRow(ctx, repo, { name: 'authorize', operation: 'merge.prepare',
-      cli: `gatereeve merge prepare --number ${repo.number} --source-repository ${repo.alias}`, input: { repository: repo.alias, number: repo.number } })), { actor: 'human' });
+    unauthorized.map(repo => prepareMergeRow(ctx, repo)), { actor: 'human' });
   const unmerged = repos.filter(repo => !repo.integrated);
-  // The selector must name the authorized action exactly, including its method.
-  if (unmerged.length) return perRepository(ctx, 'merge', 'Run the authorized protected merge.',
-    unmerged.map(repo => cliRow(ctx, repo, { name: 'merge', operation: 'merge.execute',
-      cli: `gatereeve merge execute --number ${repo.number} --source-repository ${repo.alias} --method ${repo.method}`,
-      input: { repository: repo.alias, number: repo.number, method: repo.method } })));
+  if (unmerged.length) return perRepository(ctx, 'merge', 'Run the authorized protected merge.', unmerged.map(repo => executeMergeRow(ctx, repo)));
   return null;
 }
-function afterIntegration(ctx) {
-  if (ctx.candidate.scope === 'SLICE') return step('next-slice', 'The slice is integrated; prepare the next candidate.', prepareRun(ctx));
-  if (ctx.followUps?.undecided?.length) return step('follow-ups', 'Completion needs a decision on every follow-up.',
-    render(ctx.entry, { operation: 'followup.decide', cwd: ctx.cwd, cli: 'gatereeve follow-ups decide --help' }));
+async function afterIntegration(ctx) {
+  if (ctx.candidate.scope === 'SLICE') return step('next-slice', 'The slice is integrated; prepare the next candidate.', await prepareRun(ctx));
+  if (ctx.followUps?.undecided?.length) return step('follow-ups', 'Completion needs the human\'s decision on every follow-up (the policy defaults, or per-item decisions).',
+    humanFollowUps(ctx), { actor: 'human' });
   return step('complete', 'Record completion of the integrated feature.',
     render(ctx.entry, { operation: 'milestone.pass', input: { name: 'completion' }, cwd: ctx.cwd, cli: 'gatereeve milestone pass completion' }));
 }

@@ -274,6 +274,8 @@
       "current/delivery.js",
       "current/delivery-guidance.js",
       "current/delivery-hosted.js",
+      "current/delivery-prepare.js",
+      "current/delivery-render.js",
       "current/delivery-steps.js",
       "current/dependency-scan.js",
       "current/diagnostics.js",

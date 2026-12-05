@@ -29,7 +29,7 @@ function fakeCore({ scope = 'FEATURE', repositories = ['app'], tracking = {}, ru
 }
 function recorded({ sliceDelivery = 'local', candidate = true, autonomy = 'supervised', acceptance = { allowed: false, missing: [] }, ...rest } = {}) {
   return { sliceDelivery, candidate: candidate ? { hash: CANDIDATE } : null, decisions: [], localSlices: [], publications: [], integrations: {},
-    goalReady: null, warren: null, dials: { autonomy: { value: autonomy } }, milestones: [{ name: 'acceptance', outcomes: [], ...acceptance }],
+    goalReady: null, warren: null, dials: { rigor: { value: 'full' }, autonomy: { value: autonomy } }, milestones: [{ name: 'acceptance', outcomes: [], ...acceptance }],
     followUps: { undecided: [] }, ...rest };
 }
 const status = (core, data, events = []) => deliveryStatus(core, data, { events, entry: ENTRY, cwd: '/work/app' });
@@ -93,7 +93,10 @@ test('local slice: supervised accept, integrate, then next slice', async () => {
   const core = fakeCore({ scope: 'SLICE' });
   const qualified = { acceptance: { allowed: true, missing: [] } };
   const accept = await status(core, recorded(qualified));
-  assert.deepEqual([accept.next.step, accept.next.actor, accept.next.command], ['accept', 'human', `gatereeve decide accept --subject ${CANDIDATE}`]);
+  assert.deepEqual([accept.next.step, accept.next.actor], ['accept', 'human']);
+  assert.equal(accept.next.command, `gatereeve decide accept --subject ${CANDIDATE} --instruction '<the human's own words>' --context '<where they said it>' --reason '<why>' --consequences '<what follows>'`);
+  assert.deepEqual(accept.next.humanInput, ['authority.instruction', 'authority.context', 'reason', 'consequences']);
+  assert.equal(accept.next.input.subject, CANDIDATE);
   const accepted = await status(core, recorded({ ...qualified, decisions: [{ kind: 'accept', subject: CANDIDATE }] }));
   assert.deepEqual([accepted.next.step, accepted.next.command], ['integrate', `gatereeve slice integrate --candidate ${CANDIDATE}`]);
   const unattended = await status(core, recorded({ ...qualified, autonomy: 'goal' }));
@@ -127,8 +130,9 @@ test('hosted multi-repository progress takes the earliest unfinished step and li
   assert.equal(both.next.commands.length, 2);
   const one = await status(fakeCore({ repositories: ['app', 'lib'], tracking: { app: HEAD } }), recorded(onlyCi));
   assert.equal(one.next.step, 'push');
-  // Every repository is listed with its own step; only lib acts at push.
-  assert.deepEqual(one.next.repositories.map(row => [row.alias, row.step, row.commands.length]), [['app', 'ci', 0], ['lib', 'push', 1]]);
+  // Every repository is listed with its own step and commands; only lib acts at the overall step.
+  assert.deepEqual(one.next.repositories.map(row => [row.alias, row.step, row.commands.length]), [['app', 'ci', 1], ['lib', 'push', 1]]);
+  assert.match(one.next.repositories[0].commands[0], /gh pr create --repo 'fixture\/app'/);
   assert.equal(one.next.commands.length, 1);
 });
 
@@ -142,6 +146,12 @@ test('hosted after acceptance: publish, then authorize and merge from recorded s
   const authorize = await status(core, recorded(published));
   assert.deepEqual([authorize.next.step, authorize.next.command], ['authorize', 'gatereeve merge prepare --number 7 --source-repository app']);
   const authorized = { ...published, decisions: [{ kind: 'authorize-merge', subject: CANDIDATE, action: { repository: 'app', number: 7, method: 'squash' } }] };
+  // accept carrying authorize-merge (standing grant, delegation or one human instruction) counts too.
+  const combined = await status(core, recorded({ ...published, decisions: [{ kind: 'accept', actions: ['authorize-merge'], subject: CANDIDATE, action: { repository: 'app', number: 7, method: 'merge' } }] }));
+  assert.equal(combined.next.step, 'merge');
+  // A publication made stale after the authorization must be repeated before the merge.
+  const stale = await status(core, recorded({ ...authorized, publications: [], publicationHistory: [{ repository: 'app', candidate: CANDIDATE, number: 7 }] }));
+  assert.equal(stale.next.step, 'publish');
   const merge = await status(core, recorded(authorized));
   // The selector names the authorized action exactly, including its method.
   assert.equal(merge.next.command, 'gatereeve merge execute --number 7 --source-repository app --method squash');
@@ -316,4 +326,25 @@ test('closed-PR retirement keeps recorded identities and refuses an admitted clo
   assert.equal(retiredClosedPolicyAbsent({ keepPullRequestsClosed: false }), true);
   assert.equal(retiredClosedPolicyAbsent({ keepPullRequestsClosed: true }), false);
   assert.equal(retiredClosedPolicyAbsent({ keepPullRequestsClosed: 'false' }), false);
+});
+
+test('prepare names the exact candidate input: checkpoint or feature base, checked-out head and the boundary rubric rows', async () => {
+  const spec = '# Spec\n\n## Acceptance Criteria\n\n- **AC1.** One.\n- **AC2.** Two.\n\n## Rubric\n\n| # | Criterion | Pass | Fail | Evidence |\n|---|---|---|---|---|\n| R1 | AC1 | a | b | c |\n| R2 | After merge: AC2 | a | b | c |\n';
+  const core = fakeCore();
+  core.context.repositories[0].featureBaseSha = HEAD2;
+  core.store.localBytes = async name => { if (name !== 'spec.md') throw new Error('missing'); return Buffer.from(spec); };
+  const git = core.runtime.git;
+  core.runtime.git = async (path, args) => args[0] === 'rev-parse' && args[1] === 'HEAD' ? `${HEAD}\n` : git(path, args);
+  const autonomy = { autonomy: 'goal' };
+  const first = await status(core, recorded({ ...autonomy, candidate: false }));
+  assert.equal(first.next.command, `gatereeve candidate --scope SLICE --pin app=${HEAD2}..${HEAD} --criterion R1`);
+  assert.deepEqual(first.next.variants.FEATURE.input, { repositories: [{ alias: 'app', base: HEAD2, head: HEAD }], scope: 'FEATURE', criteria: ['R1'] });
+  // After a local checkpoint the next slice starts from its head.
+  const checkpoint = recorded({ ...autonomy, localSlices: [{ candidate: { hash: CANDIDATE }, repositories: [{ alias: 'app', base: HEAD2, head: 'c'.repeat(40) }] }],
+    acceptance: { allowed: true, missing: [] } });
+  const next = await status(fakeCore({ scope: 'SLICE' }), checkpoint);
+  assert.equal(next.next.step, 'next-slice');
+  const coreSlice = fakeCore({ scope: 'SLICE' });
+  coreSlice.store.localBytes = core.store.localBytes; coreSlice.runtime.git = core.runtime.git;
+  assert.match((await status(coreSlice, checkpoint)).next.command, new RegExp(`--pin app=${'c'.repeat(40)}\\.\\.${HEAD}`));
 });

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:29b92dda337b6eca0e795ebd2899eddb45f7131cf7c6d100243a623ba55410c9",
+  "protocolHash": "sha256:86aac17b9dde51bba449dd61515c17667a4e5ff82824b698832dac8408fe9ee2",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -67,8 +67,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 138438,
-      "sha256": "e3bda453ef0d0aadaff2ab475cff9e3df3c8c2ad17978f2068d6cb5eedc5f8ad"
+      "size": 138703,
+      "sha256": "1f498693662871a4ff12dce00a4536447439f8088c3dd3dbc4e33b3be9fd3dd9"
     },
     {
       "path": "current/coverage.js",
@@ -82,18 +82,28 @@
     },
     {
       "path": "current/delivery-guidance.js",
-      "size": 8471,
-      "sha256": "adff6f27181cea3a8d7b2d131af86d70885d696be76df7b005ad5bff42057c70"
+      "size": 8605,
+      "sha256": "6ac7d976bd7d5d4c307ed2dcdc453da63571d87eec7ac9352d1d36f60a3d7264"
     },
     {
       "path": "current/delivery-hosted.js",
-      "size": 11470,
-      "sha256": "5d26e9abb3fe8b9c4ee51a1fb6a9d2de0c0bc87fb04ccd8307bb366701531855"
+      "size": 12592,
+      "sha256": "743560a23e252e533244e588055237641db5d9993ccf66d7d7d52318caf8d180"
+    },
+    {
+      "path": "current/delivery-prepare.js",
+      "size": 2543,
+      "sha256": "859fa06a334ca2002e4b954c0c1c9d052d4ae0bc70fe842ec61a400061149a3b"
+    },
+    {
+      "path": "current/delivery-render.js",
+      "size": 2608,
+      "sha256": "fe1015a1d6717666687164205489f96aa51715361979736bce70975ed67a04dd"
     },
     {
       "path": "current/delivery-steps.js",
-      "size": 6268,
-      "sha256": "3c0b8be3263187bab3d032dd2268996d3c4bfd7e5a3248274f48ac8bfd54e502"
+      "size": 5224,
+      "sha256": "bdb4cf277a9bf3319f695a4aa27b8425413a4de4cb3eb8d29553c279fad9f85b"
     },
     {
       "path": "current/delivery.js",

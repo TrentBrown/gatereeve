@@ -95,7 +95,8 @@ async function nextStep(ctx, mode) {
   const missing = (ctx.acceptance.missing ?? []).filter(item => !HOSTED_CI.some(pattern => pattern.test(item)));
   if (mode === 'hosted') {
     ctx.ci = await ciVerification(ctx.core, ctx.acceptance);
-    if (ctx.ci.failed) return step('ci-failed', 'Hosted CI failed on this candidate: fix locally as a new candidate, run one paired delta round on the fix, then push and rerun CI. For a failure attributed to a flaky job, record a rerun of hosted CI as a new ci Verification on the same head.', prepareRun(ctx));
+    if (ctx.ci.failed) return step('ci-failed', 'Hosted CI failed on this candidate: fix locally as a new candidate, run one paired delta round on the fix, then push and rerun CI. For a failure attributed to a flaky job, record a rerun of hosted CI as a new ci Verification on the same head.',
+      await prepareRun(ctx, [ctx.candidate.scope]));
   }
   const outsideWorkload = mode === 'warren-managed' && !ctx.executable;
   if (missing.length && !pastRequirements(mode, ctx.state, ctx.candidate) && !outsideWorkload) return requirementStep(ctx, missing);
@@ -121,7 +122,7 @@ export async function deliveryStatus(core, data, { events = [], entry, cwd, issu
     requirements: await resource(REQUIREMENTS), procedures: scopeProcedures(basis), reason: selected.reason };
   const ctx = { core, state: data, candidate, entry, cwd, warren, executable: basis.executable, reason: selected.reason, followUps: data.followUps,
     acceptance: acceptanceOf(data), ci: { covered: new Set(), failed: false } };
-  if (!data.candidate) return { ...result, next: step('prepare', 'Prepare a pinned candidate from clean source.', prepareRun(ctx)) };
+  if (!data.candidate) return { ...result, next: step('prepare', 'Prepare a pinned candidate from clean source: choose the SLICE or FEATURE variant (a SLICE may narrow the criteria to the rows it covers).', await prepareRun(ctx)) };
   if (!candidate) return { ...result, next: step('requirements', 'The pinned candidate record is unavailable; inspect status.') };
   return { ...result, next: await nextStep(ctx, selected.mode) };
 }

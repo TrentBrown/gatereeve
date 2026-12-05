@@ -240,8 +240,10 @@ observably unprotected remote feature branch; it cannot create a remote branch,
 force a push, or push to a protected, development or release branch. Neither
 tags nor backup replace acceptance evidence.
 
-At the final FEATURE boundary, review the whole feature and use the configured
-hosted PR path. Release merge remains separately authorized.
+At the final FEATURE boundary, review the whole feature and deliver it with the
+procedure `status` names: the hosted PR path for a standalone run, or the
+host-owned handoff in a Warren-managed workload. Release merge remains
+separately authorized.
 
 If you explicitly selected hosted slice delivery, continue using small
 sequential PRs: submit the slice, wait for its authorized merge into the

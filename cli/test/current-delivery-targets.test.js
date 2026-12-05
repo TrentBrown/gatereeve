@@ -270,8 +270,8 @@ test('closed-PR delivery is retired: preparation and publication need an open PR
   // An action authorized with keepClosed: true (before the retirement) no longer matches a fresh preparation.
   await assert.rejects(authorizeMerge(f, subject, { ...action, keepClosed: true }, 'legacy-closed'));
   await authorizeMerge(f, subject, action);
-  // A later decision changes the published summary state: the publication no longer counts.
-  assert.deepEqual((await f.core.state()).state.publications, []);
+  // Acceptance and merge authority do not change the published summary: the publication still counts.
+  assert.equal((await f.core.state()).state.publications.length, 1);
   await f.request('merge.execute', { repository: 'app', number: 12 }, 'open-merge');
   assert.deepEqual(f.gh.calls.filter(call => ['reopen', 'close'].includes(call)), []);
   assert.match(publishedSection(f.gh.pr.body), new RegExp(head));
