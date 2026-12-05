@@ -754,8 +754,14 @@ export class CurrentCore {
     }
     return inventory;
   }
-  async verificationCoverage(candidate, state, memo) {
-    const required = new Set(), covered = new Map();
+  // #214 part 2 (narrowed): with `supersede`, a complete fresh exact-head CI
+  // Verification has qualified the current scope, so historical coverage is
+  // kept for the record but not required: an identity with no applicable
+  // evidence (its Verifications no longer apply, e.g. after host drift) is
+  // returned as superseded instead of blocking. An identity whose latest
+  // applicable evidence FAILED is current failure evidence and still blocks.
+  async verificationCoverage(candidate, state, memo, { supersede = false } = {}) {
+    const required = new Set(), covered = new Map(), described = new Map();
     for (const ref of state.results) {
       let result, inputs, prior;
       try { result = await this.store.json(ref); if (result.gate !== 'verification') continue; inputs = await this.store.json(result.input); prior = await this.store.json(inputs.candidate); }
@@ -769,6 +775,7 @@ export class CurrentCore {
       // is no durable command obligation for later candidates (CH-S3R1-02).
       const checks = (execution?.receipts ?? []).filter(check => check.purpose !== CODE_HEALTH && candidate.repositories.some(repo => repo.alias === check.repository));
       const ids = checks.map(checkIdentity);
+      for (const check of checks) described.set(checkIdentity(check), { repository: check.repository, command: check.command, args: check.args ?? [] });
       // Completed checks establish coverage obligations, not mere job launches.
       for (const id of ids) required.add(id);
       try {
@@ -820,7 +827,9 @@ export class CurrentCore {
       }
     }
     for (const { identity: replaced, providers, required } of pairedReplacements.values()) if (providers.size >= 2 && providers.size === required) covered.set(replaced, true);
-    requireThat([...required].every(id => covered.get(id) === true), 'Verification has uncovered prior behavior; rerun checks or qualify replacement coverage in the existing independent review');
+    const superseded = supersede ? [...required].filter(id => !covered.has(id)) : [];
+    requireThat([...required].every(id => covered.get(id) === true || superseded.includes(id)), 'Verification has uncovered prior behavior; rerun checks or qualify replacement coverage in the existing independent review');
+    return superseded.map(id => ({ identity: id, ...described.get(id) }));
   }
   async recordedResult(ref, state) {
     requireThat(state.results.some(item => item.hash === ref.hash), 'Result is not recorded in this run');
@@ -1272,9 +1281,6 @@ export class CurrentCore {
       if (verificationOutcome?.exception) (verificationOutcome.waivedCoverage ??= []).push(message);
       else missing.push(message);
     };
-    if (candidate && verificationOutcome?.outcome === 'PASS') {
-      try { await this.verificationCoverage(candidate, state, memo); } catch (error) { verificationMissing(error.message); }
-    }
     // Spec AC9: the accepted Verification is the one the converged reviews
     // assessed, or a ci Verification qualified by the runner-role CI check
     // (no model call). Local evidence the reviews never assessed is not enough.
@@ -1349,6 +1355,34 @@ export class CurrentCore {
           if (run.head !== head) verificationMissing(`verification: CI ran on ${run.head}, not the exact candidate head ${head}`);
         }
       }
+    }
+    // Prior-behavior coverage (#214 part 2): fresh exact-head proof replaces
+    // history only when the accepted Verification is a current passing ci
+    // Verification whose runs are on the exact heads of exactly the candidate
+    // repositories, and it qualifies the scope the current converged pair
+    // assessed (qualifyCi). Hosted-CI FEATURE or hosted-slice candidates only.
+    if (candidate && verificationOutcome?.outcome === 'PASS') {
+      let supersede = false;
+      if (!warrenDelivery && verified && currentContract && hostedCi && !isLocalSlice(state, candidate)
+        && reviewPair?.members.every(member => member.ref) && await isCiVerification(this, verified.result)) {
+        try {
+          const runs = (await this.store.json((await this.store.json(verified.result)).runner)).validation.runs;
+          const aliases = new Set(runs.map(run => run.alias));
+          const exactHeads = aliases.size === candidate.repositories.length
+            && candidate.repositories.every(repo => aliases.has(repo.alias))
+            && runs.every(run => run.head === candidate.repositories.find(repo => repo.alias === run.alias)?.head);
+          if (exactHeads) {
+            const consumed = [...new Map((await Promise.all(reviewPair.members.map(async member => (await this.store.json(member.result.input)).consumed ?? [])))
+              .flat().map(ref => [ref.hash, ref])).values()];
+            const qualification = verified.ciQualification ?? await qualifyCi(this, state, candidate, verified.result, consumed, memo);
+            supersede = qualification.outcome === 'PASS';
+          }
+        } catch { supersede = false; }
+      }
+      try {
+        const superseded = await this.verificationCoverage(candidate, state, memo, { supersede });
+        if (superseded.length) verificationOutcome.supersededCoverage = { policy: 'fresh-exact-head-ci/1', verification: verified.result.hash, checks: superseded };
+      } catch (error) { verificationMissing(error.message); }
     }
     if (isLocalSlice(state, candidate) && outcomes.some(item => item.required !== false && !allowedRunOutcome(state, item)))
       missing.push('Local slice acceptance requires qualifying mandatory proof, not a waiver of missing or failing evidence');
