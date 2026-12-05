@@ -261,9 +261,18 @@ test('status and next carry the same delivery field through the bundled adapter;
   assert.deepEqual([status.basis.sliceDelivery, status.next.step, status.procedures.SLICE], ['local', 'prepare', 'delivery-local-slice.md']);
 });
 
-test('an installation without commands/ (the Desktop projection) reports no absolute procedure path', async () => {
-  const desktop = await import('../../apps/desktop/resources/protocol/current/delivery-guidance.js');
-  const result = await desktop.deliveryStatus(fakeCore(), recorded({ candidate: false }), { entry: ENTRY, cwd: '/work/app' });
+test('an installation without commands/ (the Desktop projection) reports no absolute procedure path', async t => {
+  const { mkdtemp, cp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const source = fileURLToPath(new URL('../../plugin-src/shared/resources/', import.meta.url));
+  const root = await mkdtemp(join(tmpdir(), 'gatereeve-no-commands-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  // Like the Desktop projection: protocol resources without commands/.
+  await cp(source, join(root, 'resources'), { recursive: true, filter: path => !path.includes('/resources/commands') });
+  const projected = await import(pathToFileURL(join(root, 'resources/protocol/current/delivery-guidance.js')).href);
+  const result = await projected.deliveryStatus(fakeCore(), recorded({ candidate: false }), { entry: ENTRY, cwd: '/work/app' });
   assert.equal(result.requirements.path, 'resources/commands/pr-boundary.md');
   assert.equal(result.requirements.absolutePath, null);
 });
