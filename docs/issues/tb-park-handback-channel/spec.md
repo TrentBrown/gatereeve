@@ -26,7 +26,7 @@ Decision S7 splits the work across three repositories:
 | Warren fork | sibling run `tb-park-handback-channel` in `TrentBrown/warren` | the questions inbox implementing the AC5 contract, plus its console pages |
 | Fleet | sibling run `tb-park-handback-channel` in `TrentBrown/fleet` | the Dagu job running the sweep on Playpen |
 
-Rows R1–R14 are this run's acceptance. R15 is the cross-repo contract proof. R16–R17 are post-merge rows.
+Rows R1–R14 and R18 are this run's acceptance. R15 is the cross-repo contract proof. R16–R17 are post-merge rows.
 
 ## Definition of Done
 
@@ -59,16 +59,20 @@ Outside the model, the feature detects and refuses with a clear error, never a s
     - `parkId`, a stable digest;
     - `question`, 1–2 sentences, at most 500 characters;
     - `context`: blockers, evidence links, issue/PR, run ID, checkpoint ID;
-    - `options`: 1–6 entries, each `{id, label, consequences, authorizes}`, where `authorizes` is a grant fragment of a kind from the AC6 table;
+    - `options`: 1–8 entries, each `{id, label, consequences, authorizes}`, where `authorizes` is one grant fragment from the fragment table below. At most 4 come from the cause row or the agent, and the rest are the standard options;
     - `recommended`: an option ID plus a reason;
     - `reasonClass` and `classifiedBy`.
   - **In-workload parks:** `goal.park` requires `question` (with `reasonClass` from `authority | judgment | clarification | external`) in every goal run. Inside a managed Warren workload it accepts no `pr`. Outside one it still requires the open PR listing every blocker.
+  - **Agent options:** an agent's `goal.park` question carries 1–4 options. Each has an `authorizes` fragment of kind `remedy`, `retry`, `accept-risk` or `new-work`.
   - **Host parks:** the host builds the record from the in-workload `PARKED` question when the checkpoint holds an unresolved one. Otherwise it uses the handback-cause table below, with `classifiedBy: host`.
 - **AC2. Sweep notices and notifies.**
-  - `gatereeve warren sweep --host-config <path>` processes every non-terminal workflow in the ledger once per invocation, within a time budget (default 240 seconds).
+  - `gatereeve warren sweep --host-config <path>` visits each non-terminal workflow in the ledger once per invocation, within a time budget (default 240 seconds). It visits workflows not reached by the previous sweep first. When the budget runs out it stops starting new work, records `sweep-incomplete` and exits nonzero.
   - For each new park it posts:
     - the question to the Warren inbox;
-    - a GitHub comment to the workflow's PR if one exists, else its issue. The comment renders the park record, @-mentions the repository owner and links the inbox question;
+    - a GitHub comment to the workflow's PR if one exists, else its issue. The comment renders the park record and @-mentions the repository owner.
+      - When the inbox post succeeded in the same or an earlier sweep, the comment links the inbox question.
+      - Otherwise it shows the fallback `gatereeve warren answer` command for each option.
+      - The inbox is posted before the comment within a sweep. A comment already posted without a link is not edited when a later sweep's inbox post succeeds.
     - one Slack DM line linking the inbox question page, or the GitHub comment when the inbox is unavailable.
   - Each channel's result is recorded in the ledger per `parkId`. At most one post per channel per park is made across repeated sweeps. Only failed channels are retried, under the S9 limits.
   - A Slack or GitHub failure never changes workflow state.
@@ -79,7 +83,9 @@ Outside the model, the feature detects and refuses with a clear error, never a s
     |---|---|
     | Option with an `extend-allowance` fragment | the existing allowance extension |
     | `remedy` fragment, or direction (free-text note on the "Direction" option) | a continuation whose remedy is the note or fragment text |
-    | `accept-risk` fragment | a human `followup.decide` for the named high follow-ups |
+    | `accept-risk` fragment | a human `followup.decide` (`accept-risk`) for the named high follow-ups, then a continuation |
+    | `new-work` fragment | a human `followup.decide` (`new-work`) for the named follow-ups, then a continuation |
+    | `retry` fragment | a continuation with no remedy beyond "retry after the recorded external failure" |
     | `cancel` | the existing cancel path |
     | `handle-in-t3` | closes the question; the workflow stays parked |
     | Amendment | AC4 |
@@ -87,12 +93,14 @@ Outside the model, the feature detects and refuses with a clear error, never a s
   - **Run state:** each resuming effect first records a human `run.continue` in the checkpoint, which clears the in-workload park.
   - **Authority:** each effect carries `human-confirmed` authority. Its instruction is the chosen option label plus the note, verbatim. Its context names the question ID, answer revision, `answeredAt`, Warren instance and `actor: operator`.
   - **Late answers:** a stale answer after release-target drift first runs the existing target refresh. It never causes a new park merely for being stale.
-  - **Closing:** after acting, the sweep posts an outcome to the question and a follow-up GitHub comment. Then it starts a detached `coordinate --recover-controller`.
+  - **Closing:** after acting, the sweep posts an outcome to the question and a follow-up GitHub comment giving the answer, its effect, the verbatim note and the snippet when AC7 calls for one. Then it starts a detached `coordinate --recover-controller`.
 - **AC4. Amendment answers.**
   - **Continuation:** the continuation receives the verbatim note, the question ID and the answer revision.
   - **First check:** the agent first checks the amendment is clear enough. If it isn't, the agent parks again with a `clarification` question that has options.
   - **Recording:** otherwise the agent records `human.decide amend` with `human-confirmed` authority. Its instruction is the verbatim note and its context is the question ID and answer revision. The agent restates the change as a spec diff in the spec's `## Changes` section.
-  - **Visibility:** the published review summary gains a "Requirements changed mid-run by human answer" section listing each such amendment: its note, question link and the spec diff reference. The follow-up GitHub comment shows the same diff.
+  - **Visibility:**
+    - The published review summary gains a "Requirements changed mid-run by human answer" section listing each such amendment: its note, question link and the spec diff reference.
+    - The diff only exists after the continuation records the `amend`. So when a later sweep first observes, in the checkpoint, an `amend` decision whose context names the question, it posts one "amendment recorded" GitHub comment with that diff, recorded as a notification. It also appends the diff as a question outcome.
 - **AC5. Warren questions contract (owned here, implemented in the Warren sibling run).**
   - **Instance:** `GET /instance` advertises `capabilities.questions: true`.
   - **Create:** `POST /questions`. The body is `{projectId, runId?, externalKey, title, body, options[{id,label,description?}], recommendedOptionId?, links[{label,url}]}`. The call needs an operator token and is idempotent on `externalKey`. It returns `{question:{id,state:"open",...}}`.
@@ -118,7 +126,8 @@ Outside the model, the feature detects and refuses with a clear error, never a s
     - `ciRemedies` behave as `--ci-remedy-policy` for matching repository/job/step failures.
   - **Low follow-ups:** accept-risk is already the built-in default, so the policy has no key for it (S6).
 - **AC7. Snippets and the fallback answer path.**
-  - **Snippets:** after an answer whose option authorizes `extend-allowance`, `remedy` (CI-matched) or `code-health-opt-out`, the question outcome and the GitHub follow-up comment contain a fenced JSON policy snippet. The snippet is valid against the AC6 schema and would have pre-authorized the same effect. Direction, amendment, stop and `accept-risk` answers produce no snippet.
+  - **Snippets:** after an answer whose option authorizes `extend-allowance`, or `remedy` with a CI job/step, the question outcome and the GitHub follow-up comment contain a fenced JSON policy snippet. The snippet is valid against the AC6 schema and would have pre-authorized the same effect. Direction, amendment, stop, retry, `accept-risk` and `new-work` answers produce no snippet.
+  - **No code-health answers:** code-health opt-out is only a pre-dispatch policy (#216 option B, S10). A mid-run code-health question is answered with direction, a remedy or "handle in T3", and gets no snippet.
   - **Fallback:** `gatereeve warren answer <workflow> --host-config <path> --option <id> [--note <text>]` records the same answer semantics without Warren. When the inbox holds the question, it marks the question answered through the API. The next sweep acts on it.
 - **AC8. Withdrawal, controller recovery and digest.**
   - **Withdrawal:** a question withdrawn with `by: console` latches cancellation through the existing cancel path, with the withdrawal as authority. One withdrawn with `by: controller` changes nothing.
@@ -137,7 +146,25 @@ Outside the model, the feature detects and refuses with a clear error, never a s
 | `Required follow-up decisions remain unresolved` (open highs) | authority | accept risk on the named highs; file new work and continue; handle in T3 |
 | In-workload `PARKED` question | agent-proposed class | the agent's options, plus Direction, Amend requirements, Handle in T3, Cancel |
 
-Every posted question also carries the standard options Direction, Amend requirements, Handle in T3 and Cancel, unless the row already includes them.
+Every posted question also carries the standard options Direction, Amend requirements, Handle in T3 and Cancel, unless the row already includes them. A row never has more than 4 options of its own, so a question has at most 8.
+
+### Grant-fragment table (AC1, AC3)
+
+Each option's `authorizes` is exactly one of these objects, validated with exact keys:
+
+| `kind` | Other keys | Note required |
+|---|---|---|
+| `extend-allowance` | `by`: integer 1–10 | no |
+| `remedy` | `text`: 1–4000 characters; optional `ci {failedJob, failedStep}` | no |
+| `retry` | none | no |
+| `accept-risk` | `followUps`: 1–64 follow-up IDs | no |
+| `new-work` | `followUps`: 1–64 follow-up IDs | no |
+| `direction` | none | yes |
+| `amend` | none | yes |
+| `handle-in-t3` | none | no |
+| `cancel` | none | no |
+
+An answer selecting an option whose fragment requires a note, but supplying no note, is rejected as `answer-rejected` (R6).
 
 ## Rubric
 
@@ -146,20 +173,21 @@ A row that can only be checked after merge (release, deployment or live acceptan
 | # | Criterion | Pass | Fail | Evidence |
 |---|-----------|------|------|----------|
 | R1 | `goal.park` takes the structured question (AC1) | A goal run in a managed workload records `PARKED` with a schema-valid `question` and no `pr`. A non-managed goal run still requires the PR. A missing or invalid `question`, or a class outside the four agent classes, is refused naming the field. | Park without question accepted, managed park requires PR, or an invalid class accepted | `node:test` core cases; PROTOCOL.md and goal skill diff |
-| R2 | The host builds park records from the cause table (AC1) | For each table row, a fixture handback yields a record with the listed `reasonClass`, `classifiedBy: host`, options whose `authorizes` fragments validate, and a stable `parkId` across 2 rebuilds. An unresolved checkpoint `PARKED` question takes precedence, with `classifiedBy: agent`. | Missing row, unstable ID, or agent question ignored | `cli/test` unit cases |
+| R2 | The host builds park records from the cause table (AC1) | For each table row, a fixture handback yields a record with the listed `reasonClass` and `classifiedBy: host`. Its 1–8 options each have an `authorizes` fragment valid against the fragment table, and its `parkId` is stable across 2 rebuilds. An agent question with 5 options, or a fragment with an unknown key, is refused. An unresolved checkpoint `PARKED` question takes precedence, with `classifiedBy: agent`. | Missing row, unstable ID, or agent question ignored | `cli/test` unit cases |
 | R3 | Each channel posts at most once per park (AC2) | Across 3 consecutive sweeps on one park, the ledger shows one post per channel. With GitHub failing on sweep 1, sweep 2 posts only GitHub. Slack `uncertain` is not retried, and Slack `failed` is retried at most 3 times. | Duplicate post, or a successful channel retried | sweep tests with fake Warren, `gh` and Slack transports |
-| R4 | Channel failures leave workflow state unchanged (AC2) | With Slack and GitHub both failing, the workflow lifecycle (phase, blocker, handback, revision) is byte-identical before and after the sweep, apart from notification records. With the inbox unavailable, the Slack line links the GitHub comment. | State changed, or sweep aborted on a channel failure | sweep tests |
-| R5 | Answers translate to recorded human authority and resume (AC3) | For each AC3 answer kind, the ledger and checkpoint show the expected effect: extension record, continuation reservation with remedy text, `FOLLOW_UP_DECIDED`, cancel latch, or closed question with the workflow still parked. Each has `human-confirmed` authority quoting the option label and note verbatim, with question and answer provenance in context. A `run.continue` precedes each resumption. | Wrong effect, paraphrased instruction, or missing provenance | sweep and operator tests on a real lifecycle ledger and a fixture checkpoint |
-| R6 | The sweep refuses inconsistent answers (failure model) | An answer naming a different checkpoint or workflow records `answer-rejected`, posts a reason outcome, and reserves no dispatch. | Dispatch or silent ignore | sweep test |
+| R4 | Channel failures leave workflow state unchanged (AC2) | With Slack and GitHub both failing, the workflow lifecycle (phase, blocker, handback, revision) is byte-identical before and after the sweep, apart from notification records. With the inbox unavailable, the GitHub comment shows the fallback answer command instead of an inbox link, and the Slack line links the GitHub comment. | State changed, or sweep aborted on a channel failure | sweep tests |
+| R5 | Answers translate to recorded human authority and resume (AC3) | For each AC3 answer kind, the ledger and checkpoint show the expected effect: extension record, continuation reservation with remedy text, `FOLLOW_UP_DECIDED` (accept-risk or new-work), cancel latch, or closed question with the workflow still parked. Each has `human-confirmed` authority quoting the option label and note verbatim, with question and answer provenance in context. A `run.continue` precedes each resumption. | Wrong effect, paraphrased instruction, or missing provenance | sweep and operator tests on a real lifecycle ledger and a fixture checkpoint |
+| R6 | The sweep refuses inconsistent answers (failure model) | An answer naming a different checkpoint or workflow, an unknown option, or a note-required option without a note records `answer-rejected`, posts a reason outcome, and reserves no dispatch. | Dispatch or silent ignore | sweep test |
 | R7 | Late answers refresh the target first (AC3) | With target drift recorded after the park, a late option answer runs the existing target refresh before its own effect and records no new park for staleness. | New park, or effect applied on a stale target | operator test |
-| R8 | The amendment path keeps the note verbatim (AC4) | The continuation remedy includes the verbatim note and its IDs. An `amend` decision whose instruction is the note and whose context holds the IDs is accepted. The published review summary lists it under "Requirements changed mid-run by human answer" with the note and question link. | Paraphrase, missing section, or missing IDs | core/publication tests; controller prompt test |
+| R8 | The amendment path keeps the note verbatim (AC4) | The continuation remedy includes the verbatim note and its IDs. An `amend` decision whose instruction is the note and whose context holds the IDs is accepted. The published review summary lists it under "Requirements changed mid-run by human answer" with the note and question link. A sweep after the `amend` is checkpointed posts exactly one "amendment recorded" comment with the diff, and none on later sweeps. | Paraphrase, missing section, missing IDs, or a missing or duplicate amendment comment | core/publication tests; controller prompt test |
 | R9 | The policy file validates (AC6) | A valid file loads. Each of these is refused with a message naming the file and key: an unknown key, wrong schemaVersion, mode other than 0600, a hard link, over 64 KiB, or malformed JSON. Dispatch and sweep both refuse an invalid file before any effect. | Partial apply, or unnamed error | `cli/test` cases |
 | R10 | The policy is snapshotted at dispatch and precedence holds (AC6) | Dispatch records the policy digest and content outside `admissionId` (the admission identity is unchanged with and without a policy). Editing the file after dispatch changes nothing for that workflow. An explicit grant allowance or `--ci-remedy-policy` wins over a policy entry of the same kind and scope. | Identity change, live re-read, or policy overriding explicit input | lifecycle and operator tests |
 | R11 | The policy kinds take effect (AC6) | `codeHealthOptOut` records a human `opt-out-code-health` on the prepared run before admission, so admission no longer refuses missing setup. `continuationAllowance` auto-extends instead of posting, up to `maxTotal`, then parks. `ciRemedies` triggers the automatic CI continuation for a matching failure. | A kind ignored, exceeds `maxTotal`, or applied to the wrong repository | admission, operator and sweep tests |
-| R12 | Snippets appear only for authority answers (AC7) | For `extend-allowance`, CI `remedy` and `code-health-opt-out` answers, the outcome and follow-up comment carry a JSON snippet. The snippet validates against the AC6 schema, and the AC6 loader applied to it pre-authorizes the same effect. Direction, amendment, stop and `accept-risk` answers carry none. | Missing, invalid or extra snippet | sweep tests |
+| R12 | Snippets appear only for authority answers (AC7) | For `extend-allowance` and CI `remedy` answers, the outcome and follow-up comment carry a JSON snippet. The snippet validates against the AC6 schema, and the AC6 loader applied to it pre-authorizes the same effect. Direction, amendment, stop, retry, `accept-risk` and `new-work` answers carry none. | Missing, invalid or extra snippet | sweep tests |
 | R13 | The `warren answer` fallback matches inbox semantics (AC7) | The CLI answer yields the same ledger effects as an inbox answer for each AC3 kind. With the inbox holding the question, it is marked answered through the API. Invalid option IDs are refused. | Divergent effect, or invalid option accepted | CLI tests |
 | R14 | Withdrawal, controller recovery and digest work (AC8) | A console withdrawal latches cancel. A controller withdrawal changes nothing. A dead controller gets exactly one detached `coordinate --recover-controller` per sweep, and a live one none. The digest is sent at most once per calendar day, lists open questions over 24 hours oldest first, and is skipped when there are none. Records are retained. | One of the listed behaviours missing or duplicated | sweep tests with an injected clock and process spawner |
 | R15 | The GateReeve questions client matches the Warren contract (AC5) | A contract test runs GateReeve's client against a real local Warren server (`:memory:` SQLite) built from the Warren sibling PR head. It covers capability discovery, create (with idempotent repeat), list and get, answer (409 on a non-open question), withdraw, and outcome. The client degrades to "inbox unavailable" against a server without the capability. | A contract mismatch, or a crash without the capability | contract-test receipt naming the Warren commit |
+| R18 | The sweep covers the ledger within its budget (AC2, failure model) | With 50 non-terminal workflows and fast fake channels, one sweep processes all 50 within the budget. With channels made slow enough to exhaust an injected budget after k workflows, the sweep stops starting work, records `sweep-incomplete` naming the remaining count, and exits nonzero. The next sweep starts with the unvisited workflows first. | A workflow silently skipped, budget overrun, or the same workflows starved across sweeps | sweep tests with an injected clock |
 | R16 | After merge: Playpen runs the sweep under Dagu | The Fleet DAG is installed on Playpen and `dagu validate` passes. A first scheduled sweep exits 0 with every workflow processed and no secrets in the log. | Validation failure, sweep error, or secret in log | Dagu run log, redacted |
 | R17 | After merge: live round trip | A deliberately parked test workflow on Playpen produces an inbox question, GitHub comment and Slack DM within 10 minutes. An inbox answer resumes it from its checkpoint within 10 minutes, without other intervention. | A channel missing, or resume needing manual steps | ledger records, comment URL, DM timestamp |
 

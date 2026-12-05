@@ -35,7 +35,7 @@ Add `warren-park.js` (schema, cause table, `parkId`, standard options) and make 
 - **Status:** open
 - **Estimate:** 2 days
 - **Plan steps:** P5, P6, P7
-- **Rubric criteria:** R3, R4, R5, R6, R7, R12, R14
+- **Rubric criteria:** R3, R4, R5, R6, R7, R12, R14, R18
 - **Depends on:** I-2
 - **PR:** -
 

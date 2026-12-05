@@ -24,6 +24,7 @@
 | R13 | `warren answer` fallback | NOT YET | - | P9 / I-4 |
 | R14 | Withdrawal, recovery and digest | NOT YET | - | P3, P6 / I-2, I-3 |
 | R15 | Warren contract test | NOT YET | - | P10 / I-4, I-5 |
+| R18 | Sweep covers the ledger within budget | NOT YET | - | P6 / I-3 |
 | R16 | After merge: sweep runs on Playpen | NOT YET | - | I-6, deployment |
 | R17 | After merge: live round trip | NOT YET | - | deployment |
 

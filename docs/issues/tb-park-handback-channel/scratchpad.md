@@ -110,7 +110,7 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - This run's workspace root is the GateReeve worktree, already started. The Warren and Fleet clones are siblings outside it.
 **Decision:**
 - **This run (GateReeve repo)** owns the design, this spec and the cross-repo contract. It is delivered as one GateReeve FEATURE PR.
-- **The Warren inbox** is a separate full-rigor GateReeve run in a `tb-park-handback-channel` worktree of the Warren fork. Its spec restates the Warren half of this spec's contract (R10–R12). It is delivered as one Warren PR.
+- **The Warren inbox** is a separate full-rigor GateReeve run in a `tb-park-handback-channel` worktree of the Warren fork. Its spec restates the Warren half of this spec's contract (AC5, checked by R15). It is delivered as one Warren PR.
 - **The Fleet Dagu job** is a separate run in Fleet, delivered as one Fleet PR. It follows the GateReeve release that ships `warren sweep`.
 - **Cross-repo proof:** this run's Verification includes a contract test of GateReeve's questions client against a real local Warren server built from the Warren PR head.
 - **Authority:** each run cites Trent's grant ("I grant you goal autonomy to continue the work"), which covers this feature's work in all three repositories.
@@ -137,4 +137,33 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **GitHub comment:** a hidden marker per park ID is searched before posting, so a retry is safe.
 - **Slack DM:** a pending receipt is written before sending. `failed` is retried at most 3 times. `uncertain` is not retried, so the message goes out at most once (Fleet's `SlackNotifier` pattern).
 - **Missing Slack environment:** recorded as `not-configured`, with no state change.
+**Reversibility:** High.
+
+## S10 — Code-health opt-out is not an answer kind
+
+**Answered by:** agent
+**Context:**
+- The planning review (F5) found the rubric promised a `code-health-opt-out` answer and snippet without an effect.
+- #216 option B (PR #222) makes the opt-out a decision taken before dispatch. That PR also refuses extension grants carrying `codeHealthOptOut` and removes the unwired mid-run path.
+**Decision:**
+- The policy file's `codeHealthOptOut` is the only automated opt-out, and it is applied before admission.
+- A mid-run code-health question gets direction, a remedy or "handle in T3", and no snippet.
+**Alternatives:** A mid-run opt-out answer. Rejected: it reverses #216 option B, which the #219 program chose.
+**Reversibility:** High.
+
+## S11 — Planning review round 1 dispositions
+
+**Answered by:** agent
+**Context:** The Codex planning review of the spec (round 1, FAIL) raised F1–F6.
+**Decision:** All six are accepted and fixed in `spec.md`:
+
+| Finding | Fix |
+|---|---|
+| F1 | At most 4 options per row or agent, at most 8 options in total |
+| F2 | Grant-fragment table with exact keys |
+| F3 | Fallback answer command in the GitHub comment when the inbox is unavailable |
+| F4 | "Amendment recorded" comment posted by the sweep once the checkpoint holds the `amend` |
+| F5 | S10 |
+| F6 | R18 for the sweep budget and rotation |
+
 **Reversibility:** High.

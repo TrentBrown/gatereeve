@@ -92,11 +92,12 @@ Existing modules change only at their seams:
   - new-park posting per channel, with retry limits;
   - inbox-unavailable fallback links;
   - dead-controller detection through the existing lock rules, and a detached coordinator spawn;
-  - the daily digest with an injected clock.
+  - the daily digest with an injected clock;
+  - visiting unvisited workflows first, and recording `sweep-incomplete` when the budget runs out.
 
-  **Advances:** R3, R4, R14.
+  **Advances:** R3, R4, R14, R18.
 - **P7.** Answer translation:
-  - option kinds map to existing effects: `extendWarrenOperator`, `continueWarrenAfterEnd`, CI and target continuations, cancel, and close;
+  - the fragment kinds in the spec table map to existing effects: `extendWarrenOperator`, `continueWarrenAfterEnd`, CI and target continuations, `followup.decide`, cancel, and close;
   - checkpoint writes of `run.continue` and `followup.decide`, following the `recordWarrenCodeHealthOptOut` restore → decide → CAS-publish pattern;
   - provenance in the authority context;
   - target refresh first for late answers;
@@ -107,7 +108,7 @@ Existing modules change only at their seams:
 - **P8.** Amendment path:
   - the continuation prompt carries the verbatim note and IDs, with the clarity-first instruction;
   - the publication section listing human-answer amendments, found from `amend` decisions whose context carries question provenance;
-  - the follow-up comment shows the spec diff reference.
+  - the sweep posts one "amendment recorded" comment and outcome once the checkpoint holds the `amend` naming the question.
 
   **Advances:** R8.
 - **P9.** `gatereeve warren answer` CLI: the same translation input as an inbox answer, recorded in the ledger, and marks the inbox question answered when present. **Advances:** R13.
