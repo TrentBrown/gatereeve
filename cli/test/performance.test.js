@@ -138,7 +138,7 @@ function within(ms,message,wait){
 }
 const alive=pid=>{try{process.kill(pid,0);return true;}catch(error){return error.code==='EPERM';}};
 async function gone(pid,ms){for(const end=Date.now()+ms;Date.now()<end;await new Promise(r=>setTimeout(r,25)))if(!alive(pid))return true;return !alive(pid);}
-test('wrapper forwards termination and preserves terminal signal',{timeout:60000},async t=>{
+for(const signal of ['SIGTERM','SIGINT','SIGHUP'])test(`wrapper forwards termination and preserves terminal signal (${signal})`,{timeout:60000},async t=>{
   const {store}=await fixture(t);
   const p=spawn(process.execPath,[join(repositoryRoot,'cli/bin/workflow.js'),'metrics','run','--',process.execPath,'-e',"console.log('ready '+process.pid);setInterval(()=>{},1000)"],{env:{...process.env,GATEREEVE_METRICS_DIR:store.root},stdio:['ignore','pipe','pipe']});
   let wrapped=null;
@@ -151,12 +151,24 @@ test('wrapper forwards termination and preserves terminal signal',{timeout:60000
     p.stdout.on('data',chunk=>{output+=chunk;const ready=/ready (\d+)/u.exec(output);if(ready)resolve(Number(ready[1]));});
     p.once('error',reject);exited.then(({code,signal})=>reject(new Error(`Wrapper exited before readiness: ${code??signal}`)));
   }));
-  p.kill('SIGTERM');
+  p.kill(signal);
   // 'exit', not 'close': a surviving grandchild holding the pipes must fail below, not hang here.
-  const result=await within(30000,'Wrapper did not exit within 30 s of SIGTERM',exited);
-  assert.equal(result.signal,'SIGTERM');
+  const result=await within(30000,`Wrapper did not exit within 30 s of ${signal}`,exited);
+  assert.equal(result.signal,signal);
   assert.ok(await gone(wrapped,5000),`wrapped child ${wrapped} survived its wrapper's termination (orphaned, holding the test's pipes)`);
   assert.equal((await report({},store)).records[0].outcome,'CANCELLED');
+});
+// A child that handles the forwarded signal and exits on its own keeps its
+// exit code: the wrapper stays transparent and does not end by the signal.
+test('a child that handles a forwarded signal keeps its exit code',{timeout:60000},async t=>{
+  const {store}=await fixture(t);
+  const p=spawn(process.execPath,[join(repositoryRoot,'cli/bin/workflow.js'),'metrics','run','--',process.execPath,'-e',"process.on('SIGTERM',()=>process.exit(3));console.log('ready');setInterval(()=>{},1000)"],{env:{...process.env,GATEREEVE_METRICS_DIR:store.root},stdio:['ignore','pipe','pipe']});
+  t.after(()=>{p.stdout.destroy();p.stderr.destroy();if(p.exitCode===null&&p.signalCode===null)p.kill('SIGKILL');});
+  const exited=new Promise(resolve=>p.once('exit',(code,signal)=>resolve({code,signal})));
+  await within(30000,'Wrapper did not become ready within 30 s',new Promise((resolve,reject)=>{p.stdout.once('data',resolve);p.once('error',reject);}));
+  p.kill('SIGTERM');
+  assert.deepEqual(await within(30000,'Wrapper did not exit within 30 s of SIGTERM',exited),{code:3,signal:null});
+  assert.equal((await report({},store)).records[0].outcome,'FAIL');
 });
 // Issue #184 root cause: a signal that arrives before the child exists must
 // cancel the launch, never meet Node's default handler. The injected store
