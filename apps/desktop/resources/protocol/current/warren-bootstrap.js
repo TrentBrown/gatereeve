@@ -11,9 +11,26 @@ import { githubRepository } from './github-issues.js';
 import { git } from './evidence.js';
 import { identity,digest,requireThat } from './contracts.js';
 import { workflowAdmission } from './warren-lifecycle.js';
+import { parkAnswer } from './warren-park.js';
 import { workloadCheckpointConfig,restoreWarrenWorkload,withWarrenCheckpointRuntime } from './warren-checkpoint-runtime.js';
 import { excludeConfiguration } from './workspace.js';
 import { readSafe } from './store.js';
+
+// A continuation that resumes a park carries the human answer (#224 AC3).
+// Before any work, record it as human authority in this workflow's own
+// checkpoint: run.continue (clearing an in-workload park), then the
+// follow-up decision an accept-risk or new-work option authorizes.
+export async function applyParkAnswer(core,answer){
+  if(!answer)return null;
+  parkAnswer(answer);
+  const tag=answer.parkId.slice(7,39);
+  await core.execute({operation:'run.continue',operationId:'park-answer-'+tag,input:{authority:answer.authority}});
+  const kind=answer.fragment.kind;
+  if(kind==='accept-risk'||kind==='new-work')
+    await core.execute({operation:'followup.decide',operationId:'park-followups-'+tag,input:{followUps:answer.fragment.followUps,
+      decision:kind,reason:'Human answer to park question '+(answer.questionId??answer.parkId),authority:answer.authority}});
+  return {parkId:answer.parkId,kind};
+}
 
 export async function observeMountedWarrenRuntime(runtime,{packageRoot,nodePath=process.execPath}={}){
   requireThat(runtime&&Array.isArray(runtime.fileDigests)&&runtime.fileDigests.length===runtime.files
@@ -99,7 +116,8 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
       requireThat(identity(state.dials.autonomy.mandate)===identity(admission.mandate)
         && identity(state.dials.autonomy.authority)===identity(admission.authority),'Existing Goal authority differs from admitted mandate');
       await runtime.warrenCheckpoint.flush(core);
-      return {workflowId:admission.workflowId,runId:state.runId,phase:state.phase,autonomy:'goal',replayed:true};
+      const answered=await applyParkAnswer(core,scope.answer);
+      return {workflowId:admission.workflowId,runId:state.runId,phase:state.phase,autonomy:'goal',replayed:true,...(answered?{answered}:{})};
     }
     // A first workload may be interrupted before publishing the Goal dial.
     // Only the exact original prepared source and the unchanged, independently

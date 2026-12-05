@@ -1,5 +1,6 @@
 import './helpers/private-scratch.js';
 import assert from 'node:assert/strict';
+import { impliedPark } from '../../plugin-src/shared/resources/protocol/current/warren-sweep-notify.js';
 import { test } from 'node:test';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -402,6 +403,8 @@ test('delivered coordinator finalizes only a complete qualified hosted set and d
   const unrelated={...red,checks:{checks:[...red.checks.checks,{id:99,name:'Unrelated external check',conclusion:'failure'}],statuses:[]}};
   const blocked=await f.run({discover:async()=>unrelated});
   assert.equal(blocked.phase,'blocked-ci');assert.equal(f.calls.length,0);
+  // The handback keeps the phase, so the park sweep asks the CI question (#224 review CR8-1).
+  const parked=f.ledger.status(f.id);assert.equal(parked.lifecycle.handback.phase,'blocked-ci');
   const green={...red,blocker:null,failed:[],rows:[{run:'1',attempt:'2',jobs:[{id:11,name:'Pilot tests',status:'completed',conclusion:'success'}]}],
     checks:{checks:[{id:11,name:'Pilot tests',conclusion:'success'}],statuses:[]},outcome:'observed-passing',scope:null};
   let finalized=0;
@@ -416,6 +419,11 @@ test('automatic CI remedy refuses a partial match among failed jobs or steps in 
   const multiple={...red,rows:[{...red.rows[0],jobs:[job,other]}],checks:{checks:[...red.checks.checks,{id:12,name:other.name,conclusion:'failure'}],statuses:[]}};
   const denied=await f.run({discover:async()=>multiple,observeAttempt:async()=>({...individual,observed:{...individual.observed,jobs:[job,other]}})});
   assert.equal(denied.phase,'blocked-ci');assert.equal(f.calls.length,0);assert.equal(f.requests.length,0);
+  // A known failing job and step reach the park sweep as the CI question (#224 review CR8-1).
+  const parked=f.ledger.status(f.id);assert.equal(parked.lifecycle.handback.phase,'blocked-ci');
+  const implied=await impliedPark({deps:{checkpointPark:async()=>null}},f.id,parked.admission,parked.lifecycle);
+  assert.equal(implied.cause,'ci');assert.equal(implied.reasonClass,'authority');assert.equal(implied.recommended.option,'remedy-ci');
+  assert.deepEqual(parked.lifecycle.handback.ci,{failedJob:'Pilot tests',failedStep:'Marker step'});
   const extraStep={...job,steps:[...job.steps,{name:'Unrelated failed step',status:'completed',conclusion:'failure'}]};
   const steps=await f.run({discover:async()=>({...red,rows:[{...red.rows[0],jobs:[extraStep]}]}),observeAttempt:async()=>({...individual,observed:{...individual.observed,jobs:[extraStep]}})});
   assert.equal(steps.phase,'blocked-ci');assert.equal(f.calls.length,0);assert.equal(f.ledger.status(f.id).lifecycle.continuations,0);
