@@ -60,7 +60,7 @@ Existing modules change only at their seams:
 
 ## Steps
 
-- **P1.** Park record module (`warren-park.js`): question schema validation, the cause table from the spec, stable `parkId` (digest of workflow, checkpoint, cause and question), option grant-fragment kinds (`extend-allowance`, `remedy`, `accept-risk`, `code-health-opt-out`, `retry`, `direction`, `amend`, `handle-in-t3`, `cancel`) and the standard options. **Advances:** R2.
+- **P1.** Park record module (`warren-park.js`): question schema validation, the cause table from the spec, stable `parkId` (digest of workflow, checkpoint, cause and question), the grant-fragment kinds exactly as in the spec's fragment table (`extend-allowance`, `remedy`, `retry`, `accept-risk`, `new-work`, `direction`, `amend`, `handle-in-t3`, `cancel`) and the standard options. **Advances:** R2.
 - **P2.** `goal.park` `question` input: required in goal runs, four agent classes, no `pr` inside a managed workload (`runtime.warrenCheckpoint` present). Status shows the question. Update PROTOCOL.md (Goal autonomy, operations table), the goal skill and the Warren controller prompt line on blockers. Stage the protocol copies. **Advances:** R1.
 - **P3.** Lifecycle ledger additions:
   - `list()` of workflows;

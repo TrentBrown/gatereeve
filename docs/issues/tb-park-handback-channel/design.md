@@ -144,3 +144,12 @@ After an *authority* answer, the inbox page and the GitHub comment show a **past
 - **Notification drift:** a GitHub comment or Slack DM can fail even when the inbox post succeeded. The ledger must record each channel separately so the sweep retries only what failed.
 
 ## Changes
+
+### C1 — 2026-12-04: snippets only for authority answers a policy kind can express (in-mandate amendment)
+
+**Answered by:** agent (goal run; recorded as an `amend` under the goal mandate)
+
+- **Snippet rule:** a paste-ready policy snippet follows an authority answer only when a policy-file kind can express it: a continuation allowance extension, or a CI remedy for a named job and step.
+- **Code-health opt-out:** this is a pre-dispatch policy only (#216 option B, PR #222). A mid-run answer can't opt out, so no snippet applies.
+- **High follow-ups:** an authority answer accepting risk on, or filing new work for, a high follow-up gets no snippet. PROTOCOL forbids a default decision for highs, so no policy could have pre-authorized it.
+- **Fourth D9 kind:** accept-risk on low follow-ups is already the built-in default (`follow-ups.js:53-58`, applied by Warren finalize), so the policy file needs no key for it.

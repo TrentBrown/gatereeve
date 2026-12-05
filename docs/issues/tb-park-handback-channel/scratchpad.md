@@ -167,3 +167,15 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 | F6 | R18 for the sweep budget and rotation |
 
 **Reversibility:** High.
+
+## S12 — Planning review round 2 dispositions and design amendment C1
+
+**Answered by:** agent
+**Context:** The round 2 Codex planning review found F1–F4.
+**Decision:**
+- **F1** (the spec narrowed the design's snippet rule without an amendment): accepted. Rather than narrowing silently, design Change C1 records the limit and is recorded as an in-mandate `amend` under goal autonomy. It is reviewed by the next planning review.
+- **F2:** plan P1 fragment kinds now match the spec table.
+- **F3:** fallback provenance is defined (`source: cli`), and duplicate answers are refused.
+- **F4:** R2 now covers host-cause rows only.
+**Alternatives for F1:** invent a high-follow-up policy key. Rejected: PROTOCOL forbids defaults for highs.
+**Reversibility:** High.
