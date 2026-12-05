@@ -118,7 +118,8 @@ scope needs fresh/wider evidence. Generate mechanical records through operations
   proof, verified local evidence retention and a decision on every follow-up
   (non-blocking review findings and pre-existing conditions; PROTOCOL.md,
   Follow-up records). The defaults are one human answer; a goal run applies
-  them before its ready PR and parks on an open high.
+  them before its delivery endpoint and parks on an open high (a Warren-managed
+  workload reports it as a blocker).
 
 When presenting a decision question to the human, record it first with
 `decision.ask` so the wait is measured. Record one concrete human decision with its actual quote/context and available

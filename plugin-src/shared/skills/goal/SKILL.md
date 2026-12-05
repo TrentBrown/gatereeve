@@ -115,7 +115,8 @@ last approval, an amendment must pin it before milestones pass.
   `select: {status: "undecided"}`, `defaults: true` and
   `authority: {kind: "policy-default"}`): lows accept the risk, mediums and
   pre-existing conditions are filed as issues. An open high follow-up has no
-  default: park (PROTOCOL.md, Follow-up records).
+  default: park, or in a Warren-managed workload report it as a blocker
+  (PROTOCOL.md, Follow-up records).
 - **Endpoint.** Stop at a ready, unmerged final PR: acceptance qualifies,
   every follow-up is decided and `review.publish` has published the current
   summary (`delivery.next` reports step `ready`). Do not merge into the

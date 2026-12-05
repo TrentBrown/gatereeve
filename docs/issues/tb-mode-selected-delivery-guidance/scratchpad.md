@@ -228,3 +228,19 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
   which the mandate keeps unchanged.
 - **Answered by:** agent
 - **Reversibility:** Code and docs only.
+
+## S14 - Round-5 fixes after the amendment
+
+- **Context:** Round 5 found that SessionStart without `delivery` still emitted
+  mode-labeled test-reporting and endpoint text, and that the goal skill's and
+  WORKFLOW's follow-up park rule was unqualified for managed workloads. Both
+  reviewers rated R9 unproven because no consumed Verification read the PR
+  body (the summary for a head can only be published after that head's review).
+- **Decision:** SessionStart states test reporting mode-free and picks the
+  endpoint sentence from the reported mode (generic when absent); the follow-up
+  park rule names the managed blocker report. The round sequence for the final
+  candidate is: Verification without the summary receipt, review, publication
+  for the head, full `ci` Verification with the summary receipt, and a
+  same-round re-review.
+- **Answered by:** agent
+- **Reversibility:** Text and tests only.

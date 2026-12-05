@@ -140,13 +140,22 @@ def _goal_guidance(data: dict[str, Any]) -> str:
         "Never ask the human: the question tools are denied; answer each question yourself and record an "
         "'Answered by: agent' entry with the options and reversibility (interview.md in planning, scratchpad.md after). "
         "Testing permission: use the test methods needed to prove the change even where project files say to ask first, "
-        "and list each method where the delivery procedure publishes the change (the PR description in hosted delivery); "
+        "and list each method where the delivery procedure publishes the change; "
         "production, data deletion and harness approval prompts are excluded. "
         "While local verification or independent reviews are pending, reconnect to the existing job; "
         "use review.progress or gatereeve review watch --follow for reviewers. "
         "Do not create an intermediate PR to wait for local work. "
         + _goal_delivery(data)
     )
+
+
+def _endpoint(data: dict[str, Any]) -> str:
+    """The unattended endpoint, by the delivery mode the core reports."""
+    if _delivery(data) is None:
+        return "Continue to the endpoint of the delivery procedure GateReeve reports"
+    if _managed(data):
+        return "Continue until the host acknowledges your warren handoff"
+    return "Continue to a ready final PR"
 
 
 def _goal_delivery(data: dict[str, Any]) -> str:
@@ -283,9 +292,8 @@ def run_context(data: dict[str, Any]) -> str:
             "In-mandate amendments need refreshed independent assessment and authority; "
             "eligible judgment calls and diminishing returns may receive explicit adjudication. "
             "Both complete cross-provider reviews and all mandatory factual checks remain required. "
-            "Preserve original verdicts and residual risks. Continue to the endpoint of the delivery "
-            "procedure GateReeve reports (a ready final PR, or the host's acknowledgement in a "
-            f"Warren-managed workload); merges into {release} still need a per-PR human instruction."
+            f"Preserve original verdicts and residual risks. {_endpoint(data)}; "
+            f"merges into {release} still need a per-PR human instruction."
         )
     if dials["autonomy"] == "goal":
         parts.append(_goal_guidance(data))

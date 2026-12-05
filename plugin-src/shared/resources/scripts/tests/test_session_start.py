@@ -216,7 +216,7 @@ class SessionStartStateTests(unittest.TestCase):
                 self.assertIn(str(session_start.BOUNDARY_REQUIREMENTS), context)
                 for mode_text in ("slice.integrate", "Final FEATURE retains hosted delivery", "No intermediate PR", "delivery-local-slice.md",
                                   "delivery-hosted.md", "SLICE PRs into", "open or keep the PR", "goal.park", "PR watcher", "warren handoff",
-                                  "Continue to a ready final PR"):
+                                  "Continue to a ready final PR", "PR description", "host's acknowledgement", "Warren-managed"):
                     self.assertNotIn(mode_text, context)
 
     def test_new_run_guidance_defaults_to_local(self) -> None:
