@@ -36,3 +36,11 @@
   a child with an unknown PID). F-001 and RV-002 were fixed with process-group
   cleanup. The load proof is now a Verification check over committed logs and
   hosted job logs. F-003 is disputed: CI is qualified after convergence.
+- 2026-12-05: Boundary review round 2 (a fresh initial round, because round
+  1 was not complete): Claude PASS, with lows RV2-001 (source attribution
+  of the loops) and RV2-002 (PR fields). Codex UNAVAILABLE: the load-proof
+  document and its source attribution were not exposed, and exact-head CI was
+  pending. Fixed: the check now proves every loop ran on source identical to
+  HEAD for the files it exercised, and prints verification-load.md in its
+  receipt; issues name PR #237. Round 3 consumes a `ci` Verification bound to
+  the exact-head Plugin CI run.
