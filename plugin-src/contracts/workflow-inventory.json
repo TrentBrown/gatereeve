@@ -320,6 +320,7 @@
       "current/warren-review-host.js",
       "current/warren-review-transport.js",
       "current/warren-ci-host.js",
+      "current/warren-hosted-sets.js",
       "current/warren-continuation-evidence.js",
       "current/warren-finalize.js",
       "current/warren-host-receipts.js",

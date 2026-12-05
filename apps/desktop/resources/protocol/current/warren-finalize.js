@@ -16,6 +16,8 @@ import { defaultDecision,followUpRecords,followUpSummary } from './follow-ups.js
 import { gh } from './actions.js';
 import { HOST_RECEIPT_PATH } from './warren-host-receipts.js';
 import { qualifyHistoricalWarrenReview } from './warren-review-host.js';
+import { executionEnvironment,environmentChanges } from './environment.js';
+import { recordLatestHostedSet } from './warren-hosted-sets.js';
 
 // The scoped marker may predate the current ledger handback (e.g. a
 // partial body patch before a continuation). Inspect the exact current PR
@@ -32,9 +34,13 @@ export function clearWarrenReadyHandback(ledger,workflowId,lifecycle,readyEvent,
   return ledger.clearHandback(workflowId,'clear-handback-'+identity(receipt).slice(7),receipt);
 }
 // An interrupted/in-flight attempt is reconciled under its original ID.
-// Only a genuinely completed nonpassing result permits a new execution;
-// every prior result remains in the source journal.
-export async function warrenFinalVerificationOperation(store,events,base){
+// A completed nonpassing result permits a new execution, and so does a PASS
+// that no longer applies to the live host execution context (#212 R13): the
+// candidate and CI runs are the same (they form the base identity), but the
+// recorded environment or runtime changed, so acceptance would refuse the
+// old PASS. Every prior result remains in the source journal, and an
+// applicable PASS still replays under its original identity.
+export async function warrenFinalVerificationOperation(store,events,base,applicable=async()=>true){
   let op=base;
   for(;;){
     const event=events.find(row=>row.type==='JOB_FINISHED'&&row.operation.id===op);
@@ -42,9 +48,17 @@ export async function warrenFinalVerificationOperation(store,events,base){
     requireThat(event.payload.results.length===1,'Unexpected hosted Verification result count');
     const result=await store.json(event.payload.results[0]);
     requireThat(result.gate==='verification','Unexpected hosted Verification result');
-    if(result.outcome==='PASS')return op;
+    if(result.outcome==='PASS'&&await applicable(result))return op;
     op=base+'-'+identity(event.hash).slice(7,27);
   }
+}
+
+// Compare only what acceptance compares for a host runner result: the
+// recorded execution environment and runtime against the live ones.
+export async function finalVerificationApplies(core,candidate,result){
+  const input=await core.store.json(result.input);
+  const live=await executionEnvironment(core.context,candidate,input.configuration,true,process.env);
+  return environmentChanges(input.environment,live).length===0;
 }
 
 // Traverse only results the host already qualified as part of the frozen
@@ -180,12 +194,14 @@ export function parkFollowUpAnswer(lifecycle){
   const option=park.record.options.find(item=>item.id===park.answer.optionId);
   return {parkId:park.parkId,questionId:park.answer.questionId??null,fragment:option.authorizes,authority:park.effect.authority};
 }
-export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourceRoot,checkpointRoot,reviewRoot,run,attempt,fetchRun}){
+export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourceRoot,checkpointRoot,reviewRoot,run,attempt,fetchRun},{observeSet=observeWarrenHostedSet}={}){
   const options={ledger,workflowId,client,...(tracker?{tracker}:{}),run,attempt,...(fetchRun?{fetchRun}:{})};
-  const observation=await observeWarrenHostedSet(options);
+  const observation=await observeSet(options);
   if(run!==undefined)requireThat(observation.rows.some(row=>row.run===String(run)&&row.attempt===String(attempt)),'Explicit CI attempt differs from current exact-head inventory');
+  // #212 R14: every completed observation is recorded, red ones too, so the
+  // latest set stays current between explicit finalize calls (A, B, A).
+  if(!observation.pending)recordLatestHostedSet(ledger,workflowId,observation);
   if(observation.blocker||observation.uncovered.some(row=>!row.safeSameTreeCheck))return {ready:false,observation};
-  ledger.recordHostedSet(workflowId,'ci-set-'+identity({head:observation.commit,rows:observation.rows,checks:observation.checks,...(observation.retainedCodeHealth?{retainedCodeHealth:observation.retainedCodeHealth}:{})}).slice(7),observation);
   const checks=[...new Map(observation.uncovered.map(row=>[identity(row.safeSameTreeCheck),row.safeSameTreeCheck])).values()];
   const exact=await observeWarrenFinalDelivery(options),{admission,lifecycle,store,state,handoff,candidate,proof,pr}=exact;
   requireThat(pr.head===observation.commit&&proof.checkpointId===observation.checkpointId,'Final CI observation no longer binds the delivered source');
@@ -226,7 +242,7 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
           qualify:(resultRef,candidateRef)=>qualifyHistoricalWarrenReview({ledger,workflowId,reviewRoot,resultRef,candidateRef})}:null)}};
     const core=new CurrentCore(context,new CurrentStore(context.featureHome,restored.directory),runtime);
     const baseOp='host-ci-'+identity({candidate:proof.candidate.hash,runs:observation.requests,...(observation.retainedCodeHealth?{retainedCodeHealth:observation.retainedCodeHealth}:{}),...(checks.length?{checks}:{})}).slice(7);
-    const op=await warrenFinalVerificationOperation(store,events,baseOp);
+    const op=await warrenFinalVerificationOperation(store,events,baseOp,result=>finalVerificationApplies(core,candidate,result));
     let prior=lifecycle.checkpoint.checkpointId,retainedCount=state.eventCount;
     const flush=async id=>{
       const current=(await core.state()).state;

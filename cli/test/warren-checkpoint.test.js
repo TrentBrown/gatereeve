@@ -9,7 +9,6 @@ import { CurrentStore } from '../../plugin-src/shared/resources/protocol/current
 import { exportWorkflowCheckpoint, restoreWorkflowCheckpoint, retainWarrenCheckpoint } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint.js';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { CurrentCore,project } from '../../plugin-src/shared/resources/protocol/current/core.js';
-import { recordWarrenCodeHealthOptOut } from '../../plugin-src/shared/resources/protocol/current/warren-controller.js';
 import { workflowAdmission } from '../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
 import { restoreWarrenWorkload, withWarrenCheckpointRuntime } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-runtime.js';
 import { openCheckpointTransport, checkpointTransportClient } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-transport.js';
@@ -122,8 +121,10 @@ test('host ledger publishes only verified generations for the active writer and 
   await assert.rejects(afterRestart.publish(next.operationId,next.prior,checkpoint),/HTTP 409/);
   await assert.rejects(retainWarrenCheckpoint({...next,ledger}),/not the active/);
 });
-test('trusted host records exact human decision on retained generation before continuation leases, without rewriting history',async t=>{
-  const {f,store,root,options}=await setup(t,{github:'example/policy-fixture'});
+// #216 option B: the code-health opt-out is decided before dispatch. An
+// extension cannot carry it, and a retained grant that did is never applied.
+test('extension refuses a code-health opt-out; a retained grant carrying one never changes code-health policy',async t=>{
+  const {store,root,options}=await setup(t,{github:'example/policy-fixture'});
   const stable={tracker:'github',host:'github.com',repositoryId:'repo-id',issueId:'issue-policy',number:1};
   const snapshot={stable,repository:'example/policy-fixture',title:'Fixture',body:null,state:'open',updatedAt:'2026-12-02T00:00:00Z'};
   const prepared={schemaVersion:1,kind:'gatereeve-issue-preparation',featureId:'feature',repository:'example/policy-fixture',
@@ -139,22 +140,28 @@ test('trusted host records exact human decision on retained generation before co
   const seeded=await retainWarrenCheckpoint({ledger,root,workflowId,operationId:'seed',checkpoint:await exportWorkflowCheckpoint(store.area,options)});
   ledger.reserve(workflowId,'first');ledger.observe(workflowId,'seen-first','first',{instanceId:'fixture',projectId:'prj_fixture',runId:'run_first'});
   ledger.ended(workflowId,'ended','run_first','succeeded');
+  const checkpointId=seeded.state.checkpoint.checkpointId;
   const decisionAuthority={kind:'human-confirmed',instruction:'Pilot only opt-out and one continuation',context:'Fixture approval'};
-  ledger.extendContinuationAllowance(workflowId,'grant',{previousAllowance:0,newAllowance:1,checkpointId:seeded.state.checkpoint.checkpointId,authority:decisionAuthority,codeHealthOptOut:true});
+  const before=structuredClone(ledger.status(workflowId).lifecycle);
+  for(const codeHealthOptOut of [true,false])
+    assert.throws(()=>ledger.extendContinuationAllowance(workflowId,'grant-'+codeHealthOptOut,{previousAllowance:0,newAllowance:1,checkpointId,authority:decisionAuthority,codeHealthOptOut}),
+      /cannot carry codeHealthOptOut; record the code-health opt-out before dispatch \(gatereeve decide opt-out-code-health/);
+  assert.deepEqual(ledger.status(workflowId).lifecycle,before,'A refused extension records nothing');
+  // A ledger written before #216 may retain such a grant. Keep its bytes; it
+  // authorizes nothing, and a later valid extension still works.
+  const legacy={previousAllowance:0,newAllowance:1,checkpointId,authority:decisionAuthority,codeHealthOptOut:true};
+  ledger.db.prepare('UPDATE workflows SET state=? WHERE id=?').run(JSON.stringify({...before,allowance:1,continuationGrants:[legacy]}),workflowId);
   ledger.reserve(workflowId,'retry',{failure:identity('code health'),progress:identity('progress'),remedy:'explicit decision',remediable:true});
   ledger.observe(workflowId,'seen-retry','retry',{instanceId:'fixture',projectId:'prj_fixture',runId:'run_retry'});
-  const writer={runId:'run_retry',requestId:'retry'};
-  const args={ledger,workflowId,writer,checkpointRoot:root,context:f.core.sourceContext,operationId:'opt-out',decisionAuthority};
-  await assert.rejects(recordWarrenCodeHealthOptOut({...args,decisionAuthority:human}),/exact operator grant/);
-  const recorded=await recordWarrenCodeHealthOptOut(args);
-  assert.equal(recorded.event.type,'DECIDED');assert.equal(recorded.event.payload.authority.instruction,decisionAuthority.instruction);
-  const before=await new CurrentStore(seeded.state.checkpoint.directory,seeded.state.checkpoint.directory).events(options.runId);
-  const after=await new CurrentStore(recorded.state.checkpoint.directory,recorded.state.checkpoint.directory).events(options.runId);
-  assert.deepEqual(after.slice(0,-1),before);
-  assert.equal(project(after).optionalGates.includes('code-health'),false);
-  assert.equal(project(before).optionalGates.includes('code-health'),true);
-  assert.equal((await recordWarrenCodeHealthOptOut(args)).replayed,true);
-  assert.equal(ledger.status(workflowId).correlation.at(-1).eventId,recorded.event.hash);
+  ledger.ended(workflowId,'retry-ended','run_retry','failed');
+  const extended=ledger.extendContinuationAllowance(workflowId,'later',{previousAllowance:1,newAllowance:2,checkpointId,authority:decisionAuthority});
+  assert.equal(extended.state.allowance,2);
+  assert.deepEqual(extended.state.continuationGrants[0],legacy,'The retained grant keeps its bytes');
+  const events=await new CurrentStore(extended.state.checkpoint.directory,extended.state.checkpoint.directory).events(options.runId);
+  assert.equal(project(events).optionalGates.includes('code-health'),true,'No code path applied the retained opt-out');
+  assert.equal(extended.state.checkpoint.checkpointId,checkpointId,'No new generation records a decision');
+  const controller=await import('../../plugin-src/shared/resources/protocol/current/warren-controller.js');
+  assert.equal('recordWarrenCodeHealthOptOut' in controller,false,'The unwired recovery path is gone');
 });
 
 test('identity, digest, object closure and prior provenance fail closed',async t=>{
