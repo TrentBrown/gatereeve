@@ -271,3 +271,28 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 **Answered by:** agent
 **Decision:** The three findings were incomplete fail columns. That whole class is closed: every rubric row's Fail column now reads "One of the pass conditions is unmet, including: …", with the named examples kept, so each row is binary.
 **Reversibility:** High.
+
+## S23 — Sibling runs executed by foreground subagents
+
+**Answered by:** agent
+**Context:** `delegate_task` can't target another project from this thread, and the Warren and Fleet runs (S7) are large and self-contained.
+**Decision:**
+- Run each sibling as a foreground subagent in its own worktree, with its own GateReeve full-rigor goal run.
+- **Warren:** TrentBrown/warren#13 is ready and both reviewers passed it.
+- **Fleet:** TrentBrown/fleet#55 is a draft.
+- **What blocks them:** both are blocked only on decisions that need a human. Neither repository has Habit Hooks code health, and the opt-out refuses goal authority. Warren also needs its UI-baseline label; Fleet has a CI-plan finding because it has no hosted CI.
+**Reversibility:** High.
+
+## S24 — Gates at the FEATURE boundary only
+
+**Answered by:** agent
+**Context:** The plan named local slices A–D.
+**Decision:** Treat slices A–D as commit milestones and run the mandatory gates once, on the FEATURE candidate, instead of a separate `slice.integrate` for each slice. One paired review then covers the cross-module answer path as a whole, and the slices don't each pay for a review.
+**Reversibility:** High.
+
+## S25 — Code-health findings fixed by refactoring, not waived
+
+**Answered by:** agent
+**Context:** The first FEATURE Verification's code-health receipt failed. First the tools were missing; after `npm ci`, it reported 14 new findings: complexity, file size, parameter count and unused variables.
+**Decision:** Split the sweep into `warren-sweep-notify.js` and `warren-sweep-answer.js`, break up the long functions, and keep `warren-lifecycle.js` under 500 lines. There is no behaviour change, and the tests are unchanged and pass.
+**Reversibility:** High.
