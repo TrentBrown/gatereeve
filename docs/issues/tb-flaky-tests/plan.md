@@ -56,7 +56,13 @@ rounds, and the exact-head hosted Plugin CI run is the final Verification.
   `cli/test/test-shards.test.js` and the hosted-evidence section in
   `docs/libuv-abort.md`. **Advances:** R5.
 - **P5.** Load proof: loops (a) to (e) per AC6, run in the background
-  alongside P1 to P4 and rerun on the final source where it changed.
+  alongside P1 to P4 and rerun on the final source where it changed:
+  - (a) and (b) on the Mac;
+  - (b) and (c) in the local Linux container;
+  - (b), (d) and (e) on GitHub-hosted `ubuntu-24.04`, through a temporary
+    workflow on the never-merged branch `tb-flaky-tests-load-proof`
+    (scratchpad S1).
+
   Write `verification-load.md`. **Advances:** R6.
 - **P6.** Delivery and reporting:
   - push, and open the PR into `main` (ready, unmerged);
