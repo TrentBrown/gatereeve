@@ -239,3 +239,10 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **F3:** the R2 and R3 fail columns are complete.
 - **F4:** the Summary states the C1 snippet scope.
 **Reversibility:** High.
+
+## S19 — Planning review round 9 disposition
+
+**Answered by:** agent
+**Decision:** F1 (high, a regression of S18) is fixed. Warren and the CLI screen notes, withdrawals and outcomes for secret patterns at entry and refuse them with 422, so Warren never stores a secret-like note. R15 checks this against real Warren.
+**Alternatives:** have Warren redact notes on storage. Rejected: the answer would silently change from what the human typed.
+**Reversibility:** High.
