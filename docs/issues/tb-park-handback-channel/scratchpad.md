@@ -193,3 +193,12 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 | F4 | The sweep and coordinator read only the dispatch snapshot; only dispatch reads and validates the live file |
 
 **Reversibility:** High.
+
+## S14 — Planning review round 4 dispositions
+
+**Answered by:** agent
+**Decision:**
+- **F1 (high):** Warren validates note-required options and unknown options at entry (422, the question stays open). The CLI validates the same way. The sweep keeps `answer-rejected` as a defence, with a correction path: withdraw and replace, up to 3 times, then flag "needs T3".
+- **F2 (high):** R5 now checks one outcome and one follow-up comment per answer kind.
+- **F3 (medium, non-blocking in round 4):** fixed anyway. I-6 now owns R17's live round trip.
+**Reversibility:** High.

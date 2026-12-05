@@ -69,8 +69,10 @@ A separate full-rigor GateReeve run in a Warren worktree. It adds the questions 
 - **Status:** open
 - **Estimate:** 0.5 day
 - **Plan steps:** after the GateReeve release
-- **Rubric criteria:** R16
+- **Rubric criteria:** R16, R17
 - **Depends on:** the released GateReeve with `warren sweep`
 - **PR:** -
 
-Add `resources/dagu/gatereeve-warren-sweep.yaml` (every 5 minutes, `overlap_policy: skip`, Slack environment, crash handler) with a pinned-text test, and update `validate-dagu-template.sh` and the docs. Installing it on Playpen is a separately authorized deployment (R16, R17).
+Add `resources/dagu/gatereeve-warren-sweep.yaml` (every 5 minutes, `overlap_policy: skip`, Slack environment, crash handler) with a pinned-text test, and update `validate-dagu-template.sh` and the docs. Installing it on Playpen is a separately authorized deployment.
+- **R16:** after installation, check `dagu validate` and collect the first scheduled run's redacted log.
+- **R17:** deliberately park a test workflow on Playpen, collect the inbox question, the GitHub comment URL and the DM timestamp, answer it in the inbox, and record the resume from its checkpoint.
