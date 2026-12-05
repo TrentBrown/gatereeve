@@ -27,6 +27,7 @@
 | R18 | Sweep covers the ledger within budget | NOT YET | - | P6 / I-3 |
 | R19 | Warren console works on phone and desktop | NOT YET | - | I-5 |
 | R20 | Human false-block reclassification | NOT YET | - | P7, P9 / I-3, I-4 |
+| R21 | No secrets on park surfaces | NOT YET | - | P5–P7 / I-3 |
 | R16 | After merge: sweep runs on Playpen | NOT YET | - | I-6, deployment |
 | R17 | After merge: live round trip | NOT YET | - | deployment |
 

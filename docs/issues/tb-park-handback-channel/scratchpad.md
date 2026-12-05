@@ -220,3 +220,12 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **F3:** the digest includes "needs T3" parks.
 **Round 6 status:** this was the sixth spec review, so GateReeve's round policy needs a human `review-rounds` decision (continue or split) before another review can qualify. The goal run parks for it.
 **Reversibility:** High.
+
+## S17 — Planning review round 7 dispositions
+
+**Answered by:** agent
+**Decision:**
+- **F1 (high):** an inbox question is reconciled after a CLI answer: an `answered-elsewhere` outcome, then a controller withdrawal.
+- **F3 (high):** the design's secret rule is now an AC8 requirement, tested by R21 with seeded secrets across every surface.
+- **F2 (medium, not a regression, so non-blocking in this band):** fixed anyway. R3 checks the normal comment's content.
+**Reversibility:** High.
