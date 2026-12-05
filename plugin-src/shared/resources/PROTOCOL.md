@@ -1517,7 +1517,12 @@ mode itself.
   `SLICE` and `FEATURE` `candidate.prepare` inputs (a SLICE from the latest
   hosted integration or local checkpoint, a hosted SLICE against the
   integration branch and a FEATURE from the feature base against the release
-  branch, each as the local remote-tracking ref last saw it); `actor: human` marks a step for the human;
+  branch, each as the local remote-tracking ref last saw it; a scope whose
+  hosted target is not known locally is not offered, since an omitted target
+  would default to the base); `ci-failed` names the repair candidate, which
+  keeps the failed candidate's repositories, bases, targets and criteria and
+  moves only the head; a `ci` Verification counts as a repository's push only
+  when its run is on that repository's exact candidate head; `actor: human` marks a step for the human;
   `verification` is the `ci` step's Verification operation. Derived from recorded events and local
   Git refs only, never the network. Steps: `prepare`; `requirements` (the
   acceptance items still missing other than hosted CI, with the operation for

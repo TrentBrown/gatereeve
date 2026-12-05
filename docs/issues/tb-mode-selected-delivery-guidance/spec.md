@@ -219,7 +219,7 @@ silent best effort:
   bootstrap/admission pass (updated only where #209 removes closed-PR
   behaviour). The Desktop projection is regenerated and the inventory lists
   the new command files; plugin lint and build pass.
-- **AC11. Delivered endpoint.** The feature ends at a ready (not draft),
+- **AC11. Delivered endpoint.** (Amended: see Changes.) The feature ends at a ready (not draft),
   open, unmerged PR from `tb-mode-selected-delivery-guidance` into `main`
   whose head is the accepted candidate head, whose description closes #220
   and carries the published review summary, and a comment on #219 names the
@@ -237,8 +237,22 @@ silent best effort:
 | R6 | AC8 — Closed-PR retirement | Tests: `true` refused by JS and Python resolvers with the retirement message, a non-boolean value refused, `false`/absent accepted; Warren bootstrap refuses an admitted configuration carrying `true`; a retained prepared action recording `keepClosed: true` is refused at re-preparation; `merge.prepare` refuses a closed PR; `merge.execute` and merge recovery never reopen or close a PR; `review.publish` refuses a closed PR whose head differs; writers and Warren admission omit the key; bootstrap accepts absent/`false`; open-PR prepared actions keep `keepClosed: false`, and candidate repository identity and standing-authorization scope keep `keepPullRequestsClosed: false` (a candidate and a standing grant recorded before the change still match); no live guidance mentions closed-PR delivery. | One of the pass conditions is not met: a JS or Python resolver accepts `true` or a non-boolean, bootstrap accepts an admitted `true`, a retained closed-PR action is executed, a closed-PR code path remains reachable, a writer emits the key, bootstrap refuses a configuration without the key, retained `false` configurations stop resolving, or an open-PR action's, candidate's or standing scope's identity changes. | Focused JS, Python and parity tests on the candidate; a grep of live guidance. |
 | R7 | AC9 — USER-GUIDE (#203) | USER-GUIDE.md says "open PR (draft or ready)" for the boundary and nowhere requires a draft PR. | One of the pass conditions is not met: USER-GUIDE.md lacks the "open PR (draft or ready)" wording, or still says the boundary needs or creates a draft PR. | Diff review and a grep receipt. |
 | R8 | AC10 — Standalone unchanged and sync | Affected suites (current core, delivery targets, local slices, goal, workspace config, context parity, Warren bootstrap/admission/checkpoint/controller, publication, SessionStart, plugin lint/build, desktop projection) pass on the candidate; projection and inventory are in sync. | One of the pass conditions is not met: a listed suite fails, or the projection or inventory differs from the source. | Local Verification receipts on the candidate; hosted CI on the final head. |
-| R9 | AC11 — Delivered endpoint | Before acceptance, a Verification check reads the PR with `gh pr view` and passes only when it is open, ready, unmerged, from `tb-mode-selected-delivery-guidance`, into `main`, on the candidate head and closes #220. After acceptance qualifies, `review.publish` succeeds for that PR and head (it verifies the published section itself) and `status` reports `goal.terminal` `ready-pr`; then the #219 comment with the PR link and head SHA exists. | One of the pass conditions is not met: the PR is draft, merged, closed, from another branch, into another base, on another head or does not close #220; publication fails or `goal.terminal` is not `ready-pr`; or the #219 comment is missing. | PR-state receipt in the final Verification; the `review.publish` result and `status` goal record; the #219 comment URL. |
+| R9 | AC11 — Delivered endpoint (boundary part) | Before acceptance, Verification checks pass on the candidate head: the PR (read with `gh pr view`) is open, ready, unmerged, from `tb-mode-selected-delivery-guidance`, into `main`, on the candidate head and closes #220; the PR description carries the GateReeve review-summary section for that head; and a #219 comment names the PR link and the head SHA. | One of the pass conditions is not met: the PR is draft, merged, closed, from another branch, into another base, on another head or does not close #220; the summary section for the head is missing; or no #219 comment names the PR and head. | PR-state, summary-section and #219-comment receipts in the final Verification. |
 
 ## Changes
 
 Append spec amendments here. Do not remove or weaken original criteria.
+
+### Amendment 1 - R9 is checked at the boundary only through pre-acceptance receipts
+
+- **Old R9:** also required, after acceptance qualifies, a successful
+  `review.publish` for the PR and head and `goal.terminal` `ready-pr`.
+- **New R9:** the boundary row checks what can exist before acceptance: the PR
+  state, the published review-summary section for the head, and the #219
+  comment. The post-acceptance publication and `goal.terminal` `ready-pr`
+  remain the goal endpoint (AC11), which the core itself enforces through
+  `status.goal.terminal`; they are not a boundary rubric condition, because a
+  boundary review must pass before either can exist.
+- **Why:** with the old wording no boundary review could evidence R9; Codex
+  rated it UNAVAILABLE in rounds 5 and 6.
+

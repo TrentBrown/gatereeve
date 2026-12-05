@@ -11,8 +11,9 @@ async function localGit(core, repository, args) {
   try { return (await configuredGit(core)(repository.path, args)).trim(); } catch { return null; }
 }
 // The candidate's latest Verification when it is a hosted ci validation: the
-// repositories it covers and whether it failed.
-export async function ciVerification(core, acceptance) {
+// repositories whose CI ran on their exact candidate head (content-equivalent
+// proof from another head never counts as this head's push) and whether it failed.
+export async function ciVerification(core, acceptance, candidate) {
   const none = { covered: new Set(), failed: false };
   const outcome = (acceptance.outcomes ?? []).find(item => item.id === 'verification');
   if (!outcome?.result) return none;
@@ -20,7 +21,8 @@ export async function ciVerification(core, acceptance) {
     const report = await core.store.json(outcome.result);
     const runner = report.runner ? await core.store.json(report.runner) : null;
     if (runner?.validation?.kind !== 'ci') return none;
-    return { covered: new Set(runner.validation.runs.map(run => run.alias)), failed: report.outcome === 'FAIL' };
+    const heads = new Map((candidate?.repositories ?? []).map(repo => [repo.alias, repo.head]));
+    return { covered: new Set(runner.validation.runs.filter(run => heads.get(run.alias) === run.head).map(run => run.alias)), failed: report.outcome === 'FAIL' };
   } catch { return none; }
 }
 

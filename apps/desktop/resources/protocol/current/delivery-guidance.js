@@ -95,7 +95,7 @@ async function nextStep(ctx, mode) {
   if (mode === 'unsupported') return step('unsupported', ctx.reason);
   const missing = (ctx.acceptance.missing ?? []).filter(item => !HOSTED_CI.some(pattern => pattern.test(item)));
   if (mode === 'hosted') {
-    ctx.ci = await ciVerification(ctx.core, ctx.acceptance);
+    ctx.ci = await ciVerification(ctx.core, ctx.acceptance, ctx.candidate);
     if (ctx.ci.failed) return step('ci-failed', 'Hosted CI failed on this candidate: fix locally as a new candidate, run one paired delta round on the fix, then push and rerun CI. For a failure attributed to a flaky job, record a rerun of hosted CI as a new ci Verification on the same head.',
       await repairRun(ctx));
   }

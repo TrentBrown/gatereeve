@@ -191,3 +191,21 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
   real).
 - **Reversibility:** Code and tests only; the park is cleared by a human
   `run.continue` with a `review-rounds` decision.
+
+## S12 - Round-6 continuation: exact-head CI coverage and the R9 amendment
+
+- **Context:** After Trent's `review-rounds continue`, the round-6 re-review
+  found a high defect: a `ci` Verification marked a repository as pushed by
+  alias alone, so content-equivalent CI from an earlier head could skip the new
+  head's push. Codex also kept R9 UNAVAILABLE: R9 required the post-acceptance
+  `review.publish` result and `goal.terminal ready-pr`, which no boundary
+  review can see.
+- **Decision:** CI counts as a repository's push only when the run's head is
+  that repository's candidate head. R9 is drafted as Amendment 1 (boundary
+  receipts only; publication and `ready-pr` stay the goal endpoint the core
+  enforces); it needs the human's amendment approval, which the run parked to
+  ask for.
+- **Answered by:** agent (fix); amendment pending the human
+- **Alternatives:** waive R9 (keeps a criterion no boundary can evidence).
+- **Reversibility:** Code change reversible; the amendment retains the old
+  wording in Changes.

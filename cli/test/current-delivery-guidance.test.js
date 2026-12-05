@@ -403,3 +403,12 @@ test('a repair after failed hosted CI keeps the failed candidate selection and m
   assert.deepEqual(failed.next.input, { repositories: [{ alias: 'app', base: 'f'.repeat(40), head: HEAD, target: 'e'.repeat(40) }], scope: 'SLICE', criteria: ['R2'] });
   assert.equal(failed.next.command, `gatereeve candidate --scope SLICE --pin app=${'f'.repeat(40)}..${HEAD} --target app=${'e'.repeat(40)} --criterion R2`);
 });
+
+test('a ci Verification counts as pushed only for the exact candidate head', async () => {
+  const report = { hash: `sha256:${'d'.repeat(64)}` }, runner = { hash: `sha256:${'e'.repeat(64)}` };
+  const results = head => ({ [report.hash]: { outcome: 'PASS', runner }, [runner.hash]: { validation: { kind: 'ci', runs: [{ alias: 'app', head }] } } });
+  const data = recorded({ acceptance: { allowed: false, missing: [HOSTED_CI], outcomes: [{ id: 'verification', result: report }] } });
+  // Content-equivalent proof from an earlier head: this head still needs its own push.
+  assert.equal((await status(fakeCore({ results: results(HEAD2) }), data)).next.step, 'push');
+  assert.equal((await status(fakeCore({ results: results(HEAD) }), data)).next.step, 'ci');
+});
