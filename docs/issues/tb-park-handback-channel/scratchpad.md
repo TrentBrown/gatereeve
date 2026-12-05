@@ -1,0 +1,140 @@
+# Decision Scratchpad - tb-park-handback-channel
+
+**Feature start:** 2026-12-04
+
+Working record of decisions made during this feature's lifetime. Append entries
+across delivery branches and sessions. Triage at each PR boundary; promoted
+entries are appended to `decisions.md`.
+
+Each entry records **Answered by:** `human | agent`. Agent entries also record
+their alternatives and **Reversibility:**; goal runs publish them on the PR.
+
+## S0 — Design approval re-bound after the status-line edit
+
+**Answered by:** agent
+**Context:** Trent approved `design.md` (sha256:7be8efc2…3eed). Design-gate step 6 then marks the status line approved, which changes the bytes the approval is bound to.
+**Decision:** Edit only the status line to `approved (gate passed 2026-12-04)` and record a second `approve-design` against the new hash. It cites the same quoted instruction, and its context states that the status line is the only change.
+**Alternatives:** Leave the status line as `draft`. Rejected: the procedure and the feature brief both ask for it to be marked approved.
+**Reversibility:** High. Both decisions are retained, and the content is unchanged.
+
+## S1 — The questions inbox is a core addition to the Warren fork, shaped as an ingest surface
+
+**Answered by:** agent
+**Context:** The design asked whether Warren's extension seam can host the inbox (Open risks).
+**Evidence:**
+- Warren `origin/main` 8338d735 has no extension loader, package format or route-registration hook. Extensions are compiled into `lifecycle-bus-wiring.ts` (`docs/design/extensions.md:28-42`).
+- The console nav and routes are fixed constants (`src/ui/src/components/console/console-nav.ts:29-47`, `src/ui/src/app.tsx:96-188`).
+- Extensions may not store data in Warren tables (`extensions.md:159-160`).
+- Warren's own design names an acceptable shape: an "ingest-surface promotion", where core owns a typed table and a POST endpoint and an external producer posts to it (`docs/design/corpus-flywheel.md:309+`). That shape needs a conscious PHILOSOPHY amendment.
+**Decision:**
+- Add the inbox to Warren core as a generic "questions" ingest surface: a table, API routes, console "Needs input" pages and a capability flag.
+- Record it in Warren with a design record plus the PHILOSOPHY amendment the corpus-flywheel section calls for.
+- Warren learns nothing about GateReeve. The poster supplies the options, and an answer is `{optionId, note}`.
+**Alternatives:**
+- (a) A separate controller UI or proxy service. Rejected: a new process to run and secure, which is what D5 avoided.
+- (b) Waiting for an extension loader and UI slots. Rejected: unscheduled upstream work much larger than the inbox.
+**Reversibility:** Medium. It's a fork-local migration plus routes. Upstream is archived, so divergence costs little.
+
+## S2 — Answer provenance is the Warren operator, not a named user
+
+**Answered by:** agent
+**Context:** The design said answer provenance includes the "Warren user". Warren is single-user: every bearer holds `OPERATOR_ACTOR` (`src/server/auth.ts:56-75`), and named tokens are descoped (`ROADMAP.md:104`).
+**Decision:** Provenance records the question ID, the answer revision, `answeredAt`, the Warren instance ID and `actor: "operator"`. The D6 v1 trust model is unchanged: reaching Warren over the tailnet counts as the human.
+**Alternatives:** Add named identities to Warren first. Rejected: out of scope, and descoped upstream.
+**Reversibility:** High. A later identity field is additive.
+
+## S3 — Park-reason taxonomy: five classes, host-assigned with an agent proposal, human-correctable
+
+**Answered by:** agent
+**Context:** The design left open who assigns the park reason, the agent or the sweep.
+**Decision:**
+- **Classes:** `authority`, `judgment`, `clarification`, `external`, `false-block`.
+- **The host assigns the class** when it records the park, deterministically from the handback cause (spec table).
+- **An agent-raised park** (a `goal.park` question from the workload) carries the agent's proposed class, limited to `authority`, `judgment`, `clarification` or `external`. The host keeps it as `proposedBy: agent`.
+- **`false-block` is never assigned at park time.** A GateReeve false block is only known in hindsight, so only the answering human sets it, through an optional reclassification on the answer. The record keeps the original class too.
+**Alternatives:**
+- (a) The sweep alone classifies. Rejected: it can't see why the agent stopped.
+- (b) The agent alone classifies. Rejected: host-originated parks (CI, allowance, delivery) have no agent at that point.
+**Reversibility:** High. Classes are data; D2 counting reads them.
+
+## S4 — In-workload parks use `goal.park` with a structured question and no PR
+
+**Answered by:** agent
+**Context:**
+- Warren workload agents may not open PRs (`warren-controller.js:56`). Today they "report the blocker truthfully and end".
+- `goal.park` requires an open PR, so no structured question reaches the host.
+- Every core append in a managed workload flushes the checkpoint (`core.js:1519-1521`), so a `PARKED` event reaches the host's checkpoint.
+**Decision:**
+- `goal.park` takes a required `question` record (the D1 shape) in every goal run.
+- Inside a managed Warren workload it takes no `pr`, because the host owns delivery.
+- The host reads the latest unresolved `PARKED` event from the workflow's checkpoint and uses its question. Otherwise it builds the question from the handback cause.
+**Alternatives:**
+- (a) A new `park.ask` operation. Rejected: two park paths to keep consistent.
+- (b) Keep `question` optional for T3. Rejected: D1 says every park produces the record.
+**Reversibility:** Medium. This is a protocol input change, documented in PROTOCOL.md and the goal skill.
+
+## S5 — Policy file: host-config key, private JSON, snapshotted at dispatch, explicit input wins
+
+**Answered by:** agent
+**Context:** The design left open the policy file's location, format, validation and precedence.
+**Decision:**
+- **Location:** an optional `policyFile` path in the host config. Host config validation is exact-key (`warren-operator.js:47-79`), so the key is added there.
+- **Format:** private JSON (mode 0600, one link, under 64 KiB), `schemaVersion: 1`, validated with exact keys. A human `authority` statement in the file is the provenance of every decision it pre-authorizes.
+- **Snapshot:** dispatch records the policy's digest and content in the workflow ledger as a separate record. It stays outside the admission identity, because the grant is part of `admissionId` (`warren-lifecycle.js:22-54,105-107`).
+- **Edits:** a later edit to the file does not change a dispatched workflow; a fresh dispatch reads the new file.
+- **Precedence:** an explicit per-run human input wins for the same kind and scope: the dispatch grant's allowance, `--ci-remedy-policy`, or a recorded opt-out. The policy fills only kinds the per-run input leaves unset. Policy never revokes or narrows an explicit grant.
+- **Invalid files:** an invalid policy file fails dispatch and sweep with an error naming the key. It is never partly applied.
+**Alternatives:**
+- (a) YAML. Rejected: adds a dependency, and the other host files are JSON.
+- (b) Merge the policy into the grant bytes. Rejected: that changes the admission identity and breaks replay.
+- (c) The policy overrides explicit input. Rejected: the more specific human decision should win.
+**Reversibility:** High. The schema is versioned.
+
+## S6 — The fourth policy kind (accept-risk on low follow-ups) adds no key
+
+**Answered by:** agent
+**Context:** D9 lists accept-risk for low follow-ups as a policy kind.
+**Evidence:**
+- Lows already default to accept-risk (`follow-ups.js:53-58`).
+- Warren finalize already applies the defaults with `policy-default` authority (`warren-finalize.js:239-249`).
+- Follow-up parks come only from open highs (`warren-operator.js:506-509`), which have no default by protocol rule.
+**Decision:** The policy file has three keys. The spec records the fourth D9 kind as already satisfied by the built-in default. There's no high-severity policy, because PROTOCOL forbids a default for highs.
+**Alternatives:** A redundant `followUps.low: "accept-risk"` key. Rejected: it would do nothing and suggest the default is opt-in.
+**Reversibility:** High. A key can be added in a later schema version.
+
+## S7 — One GateReeve run per repository, with the Warren contract owned by this spec
+
+**Answered by:** agent
+**Context:** The work spans GateReeve, the Warren fork and Fleet.
+- A multi-repository GateReeve workspace needs every repository path relative to the workspace root and unable to escape it (`WORKSPACE-CONTEXT.md`, Workspace resolution).
+- This run's workspace root is the GateReeve worktree, already started. The Warren and Fleet clones are siblings outside it.
+**Decision:**
+- **This run (GateReeve repo)** owns the design, this spec and the cross-repo contract. It is delivered as one GateReeve FEATURE PR.
+- **The Warren inbox** is a separate full-rigor GateReeve run in a `tb-park-handback-channel` worktree of the Warren fork. Its spec restates the Warren half of this spec's contract (R10–R12). It is delivered as one Warren PR.
+- **The Fleet Dagu job** is a separate run in Fleet, delivered as one Fleet PR. It follows the GateReeve release that ships `warren sweep`.
+- **Cross-repo proof:** this run's Verification includes a contract test of GateReeve's questions client against a real local Warren server built from the Warren PR head.
+- **Authority:** each run cites Trent's grant ("I grant you goal autonomy to continue the work"), which covers this feature's work in all three repositories.
+**Alternatives:**
+- (a) One run with a parent workspace holding all three repositories. Rejected: the run is already rooted in the GateReeve worktree, and moving its feature home would orphan the retained run store.
+- (b) Vendor the Dagu template into GateReeve. Rejected: Fleet owns its DAGs and their pinned-text tests.
+**Reversibility:** Medium.
+
+## S8 — Sweep launches coordinators detached, and stays bounded
+
+**Answered by:** agent
+**Context:** `coordinate` blocks for up to an hour. The sweep runs every few minutes under Dagu with `overlap_policy: skip`.
+**Decision:**
+- The sweep never waits on a coordinator. To resume or recover, it records the protocol effect (extension, continuation dispatch or cancel), then starts `gatereeve warren coordinate <wf> --recover-controller` as a detached process logging to a private file.
+- It skips a workflow whose controller lock has a live owner.
+- The sweep's own run is bounded by a time budget (default 240 s).
+**Reversibility:** High.
+
+## S9 — Channel retry semantics
+
+**Answered by:** agent
+**Decision:**
+- **Warren post:** the idempotency key is the park ID, so a retry is safe.
+- **GitHub comment:** a hidden marker per park ID is searched before posting, so a retry is safe.
+- **Slack DM:** a pending receipt is written before sending. `failed` is retried at most 3 times. `uncertain` is not retried, so the message goes out at most once (Fleet's `SlackNotifier` pattern).
+- **Missing Slack environment:** recorded as `not-configured`, with no state change.
+**Reversibility:** High.
