@@ -104,3 +104,20 @@ Decision log for this run. Goal autonomy: decisions made for the human carry
 - **Answered by:** agent
 - **Reversibility:** high.
 
+## S8 — Post-endpoint loops, E13, and two more Pilot A operator steps
+
+- **Decision:**
+  - The post-merge Stop-hook loops count as instances only when a human
+    acted. That is G13 (E8), where Trent interrupted the turn. The other
+    seven are listed as non-instances.
+  - E13 (the Playpen deployment scope decision) gets cause C15.
+  - C11 and C12 get their own fit rows.
+  - The complete #213 record shows two more Pilot A operator steps: the
+    bootstrap descriptor remedy (I26) and the `gh` publication retry
+    (I27). Both are added, and #233 now covers them.
+- **Why:** boundary review round 5 showed that the earlier count broke the
+  report's own instance rule, that one post-endpoint row had no cause, and
+  that the pilot receipt was truncated.
+- **Answered by:** agent
+- **Reversibility:** high.
+
