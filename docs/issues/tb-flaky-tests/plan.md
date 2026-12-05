@@ -20,8 +20,10 @@ files, plus one doc update. Each step ships with its own focused test.
 
 Load proof runs in parallel with implementation:
 - on the Mac for #184;
-- in a local Linux container (Docker, overlayfs, `stress-ng`) for #184,
-  #190 and #196.
+- in a local Linux container (Docker, overlayfs, `stress-ng`) for #184 and
+  #190;
+- on GitHub-hosted `ubuntu-24.04` for #184, #196 and the full suite
+  (design Changes, scratchpad S1).
 
 Its counts go into `verification-load.md`. The work is one FEATURE candidate.
 Local Verification of the focused and affected suites runs during review
@@ -38,8 +40,9 @@ rounds, and the exact-head hosted Plugin CI run is the final Verification.
 - **P2.** #184 tests in `cli/test/performance.test.js`:
   - the gated pre-spawn driver test and the gated post-exit driver test
     (AC2);
-  - the hardened "wrapper forwards termination" test with a bounded `exit`
-    wait, a PID-gone assertion and `t.after` cleanup (AC3).
+  - the hardened "wrapper forwards termination" test for each of SIGTERM,
+    SIGINT and SIGHUP, with a bounded `exit` wait, a PID-gone assertion and
+    `t.after` cleanup, plus a handled-signal test (child exits 3) (AC3).
 
   Record once:
   - the driver against the unfixed `run.js` (`PASS` plus marker);

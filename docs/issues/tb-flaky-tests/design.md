@@ -134,3 +134,12 @@ counts as Verification evidence.
   delay is bounded by that setup.
 
 ## Changes
+
+- **2026-12-05 (spec review rounds 1 and 3).** The #196 load proof (Chosen
+  shape 5) moves from the local container to a GitHub-hosted `ubuntu-24.04`
+  runner. The libuv positive control did not abort in 3 local container
+  runs (linuxkit kernel 6.12). A positive control that does not abort cannot
+  show that the mitigation is effective, so the proof runs on the image where
+  #196 occurred, through a temporary workflow on a never-merged branch.
+  #184 and #190 loops stay as designed. The full-suite runs (spec AC6 (e))
+  run there too. Recorded as scratchpad S1.
