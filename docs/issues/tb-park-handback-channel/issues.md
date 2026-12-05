@@ -58,7 +58,7 @@ Add the amendment prompt and publication section, `warren answer`, the Warren co
 - **Status:** open
 - **Estimate:** 2.5 days
 - **Plan steps:** P10 (contract counterpart)
-- **Rubric criteria:** R15
+- **Rubric criteria:** R15, R19
 - **Depends on:** this run's implementation authorization
 - **PR:** -
 

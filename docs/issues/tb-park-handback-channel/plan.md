@@ -30,7 +30,7 @@ Existing modules change only at their seams:
 |---|---|
 | `goal.js` / `core.js` | `goal.park` `question`, and the managed no-PR park |
 | `warren-lifecycle.js` | `list()`, plus `policy-snapshot`, `park-recorded`, `notification`, `answer` and `digest` records through the existing idempotent `change()` |
-| `warren-operator.js` | Host-config `policyFile`; dispatch applies the policy; coordinate consults policy CI remedies and the auto-extension; `blockedHandback` records the park record |
+| `warren-operator.js` | Host-config `policyFile`; dispatch applies the policy; coordinate consults the dispatch snapshot (never the live file) for CI remedies and the auto-extension; `blockedHandback` records the park record |
 | `warren-controller.js` | The continuation prompt carries the answer, and the workload agent is told to use `goal.park` with a question |
 | `publication.js` | The "Requirements changed mid-run by human answer" section |
 | `cli/src/commands/warren.js` | `sweep` and `answer` subcommands |
@@ -107,6 +107,7 @@ Existing modules change only at their seams:
   **Advances:** R5, R6, R7, R12.
 - **P8.** Amendment path:
   - the continuation prompt carries the verbatim note and IDs, with the clarity-first instruction;
+  - `context.followsQuestion` on a clarification park links the new park record to the earlier question;
   - the publication section listing human-answer amendments, found from `amend` decisions whose context carries question provenance;
   - the sweep posts one "amendment recorded" comment and outcome once the checkpoint holds the `amend` naming the question.
 
@@ -118,5 +119,5 @@ Existing modules change only at their seams:
 
 - **Focused:** new `cli/test/warren-park.test.js`, `warren-policy.test.js`, `warren-questions.test.js`, `warren-sweep.test.js`, plus additions to `current-goal` (or the existing goal tests), `warren-lifecycle`, `warren-operator`, `warren-admission` and the publication tests.
 - **Broad:** the CLI `npm test` suite and the protocol parity test, through GateReeve Verification receipts. The `code-health` and `dependency-scan` gates (no manifest change is expected).
-- **Contract:** the R15 check against the Warren sibling PR head.
+- **Contract and console:** the R15 check, and the R19 console screenshots and answer/withdraw run, against the Warren sibling PR head.
 - **Final step:** run full rubric evaluation and produce the completion report. R16–R17 are post-merge, owned by the Fleet sibling run and the deployment authorization.

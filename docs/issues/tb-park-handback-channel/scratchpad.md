@@ -179,3 +179,17 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **F4:** R2 now covers host-cause rows only.
 **Alternatives for F1:** invent a high-follow-up policy key. Rejected: PROTOCOL forbids defaults for highs.
 **Reversibility:** High.
+
+## S13 — Planning review round 3 dispositions
+
+**Answered by:** agent
+**Decision:** All four findings are accepted and fixed:
+
+| Finding | Fix |
+|---|---|
+| F1 | R2 now checks the question, context and recommendation fields |
+| F2 | The clarity-first prompt instruction and `context.followsQuestion` linkage are testable in R8 |
+| F3 | New R19 for the Warren console, with cross-repo evidence from the Warren PR head |
+| F4 | The sweep and coordinator read only the dispatch snapshot; only dispatch reads and validates the live file |
+
+**Reversibility:** High.
