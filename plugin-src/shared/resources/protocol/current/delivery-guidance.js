@@ -8,9 +8,9 @@
 import { access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { identity } from './contracts.js';
-import { step, prepareRun, requirementStep, localSliceNext, managedNext } from './delivery-steps.js';
+import { step, prepareRun, requirementStep, localSliceNext, managedNext, ciVerification } from './delivery-steps.js';
 import { repairRun } from './delivery-prepare.js';
-import { hostedNext, ciVerification } from './delivery-hosted.js';
+import { hostedNext } from './delivery-hosted.js';
 
 export const DELIVERY_MODES = Object.freeze(['local-slice', 'hosted', 'warren-managed', 'unsupported']);
 export const PROCEDURES = Object.freeze({

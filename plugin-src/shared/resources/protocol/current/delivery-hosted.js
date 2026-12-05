@@ -10,22 +10,6 @@ const GITHUB = /^(?:git@github\.com:|https:\/\/github\.com\/)([^/]+\/[^/]+?)(?:\
 async function localGit(core, repository, args) {
   try { return (await configuredGit(core)(repository.path, args)).trim(); } catch { return null; }
 }
-// The candidate's latest Verification when it is a hosted ci validation: the
-// repositories whose CI ran on their exact candidate head (content-equivalent
-// proof from another head never counts as this head's push) and whether it failed.
-export async function ciVerification(core, acceptance, candidate) {
-  const none = { covered: new Set(), failed: false };
-  const outcome = (acceptance.outcomes ?? []).find(item => item.id === 'verification');
-  if (!outcome?.result) return none;
-  try {
-    const report = await core.store.json(outcome.result);
-    const runner = report.runner ? await core.store.json(report.runner) : null;
-    if (runner?.validation?.kind !== 'ci') return none;
-    const heads = new Map((candidate?.repositories ?? []).map(repo => [repo.alias, repo.head]));
-    return { covered: new Set(runner.validation.runs.filter(run => heads.get(run.alias) === run.head).map(run => run.alias)), failed: report.outcome === 'FAIL' };
-  } catch { return none; }
-}
-
 // What is recorded for one repository and candidate. Integration implies
 // authorized and published; authorization implies published (its prepared
 // action names the PR); publication or goal-ready implies pushed.
