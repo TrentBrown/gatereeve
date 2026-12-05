@@ -138,7 +138,7 @@ function within(ms,message,wait){
 }
 const alive=pid=>{try{process.kill(pid,0);return true;}catch(error){return error.code==='EPERM';}};
 async function gone(pid,ms){for(const end=Date.now()+ms;Date.now()<end;await new Promise(r=>setTimeout(r,25)))if(!alive(pid))return true;return !alive(pid);}
-test('wrapper forwards termination and preserves terminal signal',{timeout:60000},async t=>{
+for(const signal of ['SIGTERM','SIGINT','SIGHUP'])test(`wrapper forwards termination and preserves terminal signal (${signal})`,{timeout:60000},async t=>{
   const {store}=await fixture(t);
   const p=spawn(process.execPath,[join(repositoryRoot,'cli/bin/workflow.js'),'metrics','run','--',process.execPath,'-e',"console.log('ready '+process.pid);setInterval(()=>{},1000)"],{env:{...process.env,GATEREEVE_METRICS_DIR:store.root},stdio:['ignore','pipe','pipe']});
   let wrapped=null;
@@ -151,12 +151,24 @@ test('wrapper forwards termination and preserves terminal signal',{timeout:60000
     p.stdout.on('data',chunk=>{output+=chunk;const ready=/ready (\d+)/u.exec(output);if(ready)resolve(Number(ready[1]));});
     p.once('error',reject);exited.then(({code,signal})=>reject(new Error(`Wrapper exited before readiness: ${code??signal}`)));
   }));
-  p.kill('SIGTERM');
+  p.kill(signal);
   // 'exit', not 'close': a surviving grandchild holding the pipes must fail below, not hang here.
-  const result=await within(30000,'Wrapper did not exit within 30 s of SIGTERM',exited);
-  assert.equal(result.signal,'SIGTERM');
+  const result=await within(30000,`Wrapper did not exit within 30 s of ${signal}`,exited);
+  assert.equal(result.signal,signal);
   assert.ok(await gone(wrapped,5000),`wrapped child ${wrapped} survived its wrapper's termination (orphaned, holding the test's pipes)`);
   assert.equal((await report({},store)).records[0].outcome,'CANCELLED');
+});
+// A child that handles the forwarded signal and exits on its own keeps its
+// exit code: the wrapper stays transparent and does not end by the signal.
+test('a child that handles a forwarded signal keeps its exit code',{timeout:60000},async t=>{
+  const {store}=await fixture(t);
+  const p=spawn(process.execPath,[join(repositoryRoot,'cli/bin/workflow.js'),'metrics','run','--',process.execPath,'-e',"process.on('SIGTERM',()=>process.exit(3));console.log('ready');setInterval(()=>{},1000)"],{env:{...process.env,GATEREEVE_METRICS_DIR:store.root},stdio:['ignore','pipe','pipe']});
+  t.after(()=>{p.stdout.destroy();p.stderr.destroy();if(p.exitCode===null&&p.signalCode===null)p.kill('SIGKILL');});
+  const exited=new Promise(resolve=>p.once('exit',(code,signal)=>resolve({code,signal})));
+  await within(30000,'Wrapper did not become ready within 30 s',new Promise((resolve,reject)=>{p.stdout.once('data',resolve);p.once('error',reject);}));
+  p.kill('SIGTERM');
+  assert.deepEqual(await within(30000,'Wrapper did not exit within 30 s of SIGTERM',exited),{code:3,signal:null});
+  assert.equal((await report({},store)).records[0].outcome,'FAIL');
 });
 // Issue #184 root cause: a signal that arrives before the child exists must
 // cancel the launch, never meet Node's default handler. The injected store
@@ -175,15 +187,39 @@ let signalled; const dispatched = new Promise(resolve => { signalled = resolve; 
 const real = new MetricsStore(${JSON.stringify(store.root)});
 const gated = Object.create(real);
 gated.config = async () => { await dispatched; return real.config(); };
+process.on('SIGTERM', () => signalled());
+const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'], base = signals.map(signal => process.listenerCount(signal));
 const pending = runMeasured(process.execPath, ['-e', ${JSON.stringify(`require('node:fs').writeFileSync(${JSON.stringify(marker)},'')`)}], { store: gated, execution: 'early-signal' });
-process.once('SIGTERM', () => signalled());
 process.kill(process.pid, 'SIGTERM');
-process.stdout.write(JSON.stringify(await pending));`;
+const result = await pending;
+process.stdout.write(JSON.stringify({ result, leaked: signals.filter((signal, index) => process.listenerCount(signal) !== base[index]) }));`;
   const result=await within(30000,'Driver did not finish within 30 s',child(['--input-type=module','-e',driver]));
   assert.equal(result.signal,null,`driver must not die by the signal: ${result.stderr}`);
-  assert.deepEqual(JSON.parse(result.stdout),{outcome:'CANCELLED',code:null,signal:'SIGTERM'});
+  assert.deepEqual(JSON.parse(result.stdout),{result:{outcome:'CANCELLED',code:null,signal:'SIGTERM'},leaked:[]});
   await assert.rejects(readFile(marker),{code:'ENOENT'},'the command must not have been launched');
   const records=(await report({},store)).records;assert.equal(records.length,1);assert.equal(records[0].outcome,'CANCELLED');
+});
+// The cancellation does not depend on the metrics store: with an enabled
+// store that fails (config and writes), a pre-spawn signal still cancels the
+// launch; the lost record follows the existing capture-loss contract.
+test('a termination signal before the child exists cancels the launch when the metrics store fails',{timeout:60000},async t=>{
+  const {parent}=await fixture(t);const marker=join(parent,'launched');
+  const run=new URL('../../plugin-src/shared/resources/performance/run.js',import.meta.url).href;
+  const driver=`import { runMeasured } from ${JSON.stringify(run)};
+const hold = setInterval(() => {}, 1000);
+let signalled; const dispatched = new Promise(resolve => { signalled = resolve; }).finally(() => clearInterval(hold));
+const failing = { config: async () => { await dispatched; throw new Error('metrics store unavailable'); }, put: async () => { throw new Error('metrics store unavailable'); }, markIncomplete: async () => {} };
+process.on('SIGTERM', () => signalled());
+const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'], base = signals.map(signal => process.listenerCount(signal));
+const pending = runMeasured(process.execPath, ['-e', ${JSON.stringify(`require('node:fs').writeFileSync(${JSON.stringify(marker)},'')`)}], { store: failing, execution: 'early-signal-failing-store' });
+process.kill(process.pid, 'SIGTERM');
+const result = await pending;
+process.stdout.write(JSON.stringify({ result, leaked: signals.filter((signal, index) => process.listenerCount(signal) !== base[index]) }));`;
+  const result=await within(30000,'Driver did not finish within 30 s',child(['--input-type=module','-e',driver],{GATEREEVE_METRICS:''}));
+  assert.equal(result.signal,null,`driver must not die by the signal: ${result.stderr}`);
+  assert.deepEqual(JSON.parse(result.stdout),{result:{outcome:'CANCELLED',code:null,signal:'SIGTERM'},leaked:[]});
+  await assert.rejects(readFile(marker),{code:'ENOENT'},'the command must not have been launched');
+  assert.match(result.stderr,/capture incomplete/u,'the lost record is reported as incomplete capture');
 });
 // The post-exit phase: a signal that arrives while the final record is being
 // written can no longer reach the child, so it is returned for the caller to
@@ -205,10 +241,12 @@ gated.put = async value => {
   return real.put(value);
 };
 process.on('SIGTERM', () => signalled());
-process.stdout.write(JSON.stringify(await runMeasured(process.execPath, ['-e', ''], { store: gated, execution: 'late-signal' })));`;
+const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'], base = signals.map(signal => process.listenerCount(signal));
+const result = await runMeasured(process.execPath, ['-e', ''], { store: gated, execution: 'late-signal' });
+process.stdout.write(JSON.stringify({ result, leaked: signals.filter((signal, index) => process.listenerCount(signal) !== base[index]) }));`;
   const result=await within(30000,'Driver did not finish within 30 s',child(['--input-type=module','-e',driver]));
   assert.equal(result.signal,null,`driver must not die by the signal: ${result.stderr}`);
-  assert.deepEqual(JSON.parse(result.stdout),{outcome:'PASS',code:0,signal:'SIGTERM'});
+  assert.deepEqual(JSON.parse(result.stdout),{result:{outcome:'PASS',code:0,signal:'SIGTERM'},leaked:[]});
   const records=(await report({},store)).records;assert.equal(records.length,1);assert.equal(records[0].outcome,'PASS');
 });
 test('poll observations accumulate without unbounded per-poll records',async t=>{

@@ -79,8 +79,10 @@ Outside the model, the feature fails with a clear message and never retries:
     stays transparent).
   - A signal received after the child's exit has been observed (while the
     final metrics record is written) is not forwarded. The recorded outcome
-    stays the child's own (`PASS`/`FAIL`), and the returned result carries
-    that signal in `signal`, so the caller still ends by it.
+    stays the child's own (`PASS`, `FAIL`, `UNAVAILABLE` or `CANCELLED`).
+    When the child's own result carries no signal, the returned result
+    carries the received signal in `signal`, so the caller still ends by it.
+    When the child itself died by a signal, its own signal is kept.
   - Callers re-raise `result.signal` after the listeners are removed. The
     wrapper therefore ends by the received signal when the launch was
     cancelled, when the child was killed by the forwarded signal, and when
@@ -89,32 +91,46 @@ Outside the model, the feature fails with a clear message and never retries:
     that exit code.
   - Results with no signal received are unchanged (`PASS`/`FAIL`/`UNAVAILABLE`
     and exit code).
-- **AC2. Deterministic pre-spawn regression test.** Within FM1, a test drives
+- **AC2. Deterministic pre-spawn and post-exit regression tests.** Within FM1, a test drives
   `runMeasured` in a separate process through the established ordering in
   design Chosen shape 2: an injected store whose `config()` resolves only
   after the driver's own SIGTERM listener has run. It asserts all of:
   - `CANCELLED` with signal `SIGTERM` and code `null`;
   - the command's marker file is absent;
-  - a metrics record with outcome `CANCELLED`.
+  - a metrics record with outcome `CANCELLED`;
+  - no SIGINT, SIGTERM or SIGHUP listener left behind by `runMeasured`
+    (listener counts equal the driver's baseline once it settles).
 
-  The same driver on the unfixed `run.js` produces `PASS` and the marker,
-  which is demonstrated once and recorded. A second gated test covers the
-  post-exit phase: the injected store's final (non-`RUNNING`) `put` sends the
-  driver SIGTERM and waits until the driver's own listener has run. It asserts
-  the result `{outcome: 'PASS', code: 0, signal: 'SIGTERM'}` and a metrics
-  record with outcome `PASS`.
+  A second gated test covers the post-exit phase. The injected store's final
+  (non-`RUNNING`) `put` sends the driver SIGTERM and waits until the driver's
+  own listener has run. It asserts the result `{outcome: 'PASS', code: 0,
+  signal: 'SIGTERM'}`, a metrics record with outcome `PASS`, and no listener
+  left behind.
+
+  Each driver is also run once against the unfixed `run.js`, and the result
+  is recorded: the pre-spawn driver produces `PASS` and the marker, and the
+  post-exit driver returns no signal. The drivers use SIGTERM. SIGINT and
+  SIGHUP share the same listener in `run.js` and are exercised end to end
+  by AC3.
 - **AC3. The #184 test cannot hang (FM2).** "wrapper forwards termination and
-  preserves terminal signal":
+  preserves terminal signal" runs once for each of SIGTERM, SIGINT and
+  SIGHUP. For each signal it:
   - waits for the wrapper's `exit`, bounded at 30 s, with a failure message
     that names the hang;
-  - asserts the wrapper ended by SIGTERM and the recorded outcome is
+  - asserts the wrapper ended by that signal and the recorded outcome is
     `CANCELLED`;
   - asserts within a bounded 5 s that the wrapped child's PID no longer
     exists, failing with a message naming the surviving PID;
   - in `t.after`, destroys the pipes and SIGKILLs the wrapper and the
     child if they are still running (FM2).
+
+  A further test covers the transparent case: a wrapped child that handles
+  SIGTERM and exits with code 3 makes the wrapper exit with code 3, not by
+  the signal, and the recorded outcome is `FAIL`.
 - **AC4. R5 names its refusal (#190).** Within FM3, a worker that exits
-  non-zero fails the test with `worker <tag> exited <code>: <stderr tail>`.
+  non-zero, or dies by a signal, fails the test with `worker <tag> exited
+  <code or signal>: <stderr tail>`. The tail is the last 20 lines of its
+  stderr, or `(no stderr)`.
   Expected refusals are still counted and asserted as today, and the exact
   40-event chain check is unchanged. No retry is added.
 - **AC5. Shard signal deaths name themselves (#196).** Within FM4, when an
@@ -136,18 +152,28 @@ Outside the model, the feature fails with a clear message and never retries:
   - failures.
 
   It meets these thresholds:
-  - **(a) #184 race, Mac, 42 CPU hogs.** At least 800 scenario repetitions
-    with 0 orphans on the fix, alongside the recorded unfixed baseline
-    (53 in 400).
-  - **(b) #184 test file.** At least 50 runs of `performance.test.js` under
-    CPU stress, on the Mac and on Linux (the local container or a
-    GitHub-hosted `ubuntu-24.04` runner), with 0 failures and no hang.
-  - **(c) #190 R5.** At least 200 runs in the Linux container on overlayfs
-    under `stress-ng` with 0 failures. The pre-#213 strict-check control is
-    run the same way and its failures recorded.
+  - **(a) #184 race, Mac, 42 `yes` CPU hogs (3 per core).** The scenario is
+    the #184 test's own: `metrics run` wraps `node -e
+    "console.log('ready '+process.pid); setInterval(…)"`, SIGTERM goes to the
+    wrapper as soon as `ready` arrives, and 16 run in parallel. An orphan is
+    a child PID still alive 1 s after the wrapper exits. The fix needs at
+    least 800 repetitions with 0 orphans. The unfixed baseline (53 in 400)
+    uses the same scenario. The harness is kept in the feature folder
+    (`load-proof/wrapper-race.mjs`).
+  - **(b) #184 test file.** At least 50 runs of the final
+    `performance.test.js` on the Mac (42 hogs) and 50 on GitHub-hosted
+    `ubuntu-24.04` (`stress-ng --cpu $(nproc)`, one stressor per core), with
+    0 failures and no hang.
+  - **(c) #190 R5.** At least 200 runs in the local Linux container on
+    overlayfs (`stress-ng --cpu 14`, one stressor per core), with 0 failures.
+    The pre-#213 strict-check control is run the same way. It is a temporary
+    edit inside the container's copy that restores the `nlink === 1` check;
+    it is never committed. The control must fail at least once with `Unsafe
+    workflow database sidecar`; a control with no failures makes (c) FAIL.
   - **(d) #196.** These run in one environment, where the libuv positive
-    control (`docs/libuv-abort-repro.mjs`) aborts with SIGABRT in at least
-    one of its runs. A control that never aborts makes (d) FAIL. The local
+    control (`docs/libuv-abort-repro.mjs`, 10 runs of at most 120 s each,
+    all recorded) aborts with SIGABRT in at least one run. A control that
+    never aborts makes (d) FAIL. The local
     container did not abort in 3 runs (scratchpad S1), so the environment is
     a GitHub-hosted `ubuntu-24.04` runner, the image where #196 occurred.
     That environment also runs:
@@ -156,18 +182,24 @@ Outside the model, the feature fails with a clear message and never retries:
       a background `lsof -nP -F0fDin` loop, the pre-#186 trigger. Its
       signal deaths are recorded; this arm has no threshold;
     - a mitigated arm with no `lsof` loop: at least 20 runs of each of the
-      three files under `stress-ng`, with 0 file-level signal deaths.
+      three files under `stress-ng --cpu $(nproc)`, with 0 file-level signal
+      deaths.
   - **(e) Full suite.** At least 2 full CLI suite runs on GitHub-hosted
-    `ubuntu-24.04` under `stress-ng`, with no failure of the three target
+    `ubuntu-24.04` under `stress-ng --cpu $(nproc)`, with no failure of the three target
     tests and no file-level signal death. Every other failure (outside
     FM1–FM4) is listed with its cause.
-- **AC7. Invariants.** These are unchanged at the final candidate head:
-  - the CLI contract of `metrics run` (exit code or re-raised signal);
-  - the staged Desktop copy;
-  - every other test.
-
-  The affected suites pass locally, and hosted Plugin CI passes on the exact
-  head.
+- **AC7. Invariants.** At the final candidate head:
+  - the CLI contract of `metrics run` (exit code or re-raised signal) is
+    unchanged except as AC1 defines;
+  - the staged Desktop copy matches the canonical `performance/` source;
+  - the branch diff against its merge base with `main` (`git diff
+    --name-only origin/main...HEAD`) touches only the files named in plan
+    P1 to P4 and this feature folder;
+  - no pre-existing test or assertion is removed or weakened. The one
+    replaced test, the #184 termination test, keeps every earlier assertion
+    (SIGTERM ending, `CANCELLED` record) and adds bounds;
+  - the plan's Focused and Affected checks pass on the Mac, and hosted
+    Plugin CI passes on the exact head.
 
 ## Rubric
 
@@ -178,13 +210,13 @@ status) follow acceptance and are deliberately not rubric rows.
 
 | # | Criterion | Pass | Fail | Evidence |
 |---|-----------|------|------|----------|
-| R1 | (within FM1) AC1: no orphan on early termination | A pre-spawn signal yields `CANCELLED`/signal/`code: null` with no launch. A signal while the child runs is forwarded, and the result is the child's own (killed: `CANCELLED` and the CLI ends by the signal; handled: the child's exit code). A post-exit signal keeps the child's recorded outcome and returns that signal, so the CLI ends by it. Listeners are removed after settlement. Results with no signal are unchanged. | Any phase leaves no listener, the launch proceeds after a received signal, a post-exit signal is lost or changes the recorded outcome, listeners leak, or a no-signal result changes. | `run.js` diff; AC2 (pre-spawn and post-exit) and AC3 tests; existing `performance.test.js` cases pass. |
-| R2 | (within FM1) AC2: deterministic pre-spawn and post-exit regression tests | Both gated driver tests pass on the fix. Run against the unfixed `run.js`, the pre-spawn driver reports `PASS` with the marker present (recorded once). | The test depends on scheduling (no gate), passes on the unfixed code, or is flaky in AC6 loops. | Test source; recorded unfixed-code run in `verification-load.md`; AC6 (b) loop counts. |
-| R3 | (within FM2) AC3: the #184 test cannot hang | The bounded `exit` wait, the SIGTERM and `CANCELLED` assertions, the PID-gone assertion with a named failure and the `t.after` cleanup are all present. A simulated leak (child that survives) fails within the bounds instead of hanging. | Any wait is unbounded, a leaked child goes unreported, or cleanup leaves a process running. | Test source; one recorded run against a deliberately leaking variant (`verification-load.md`). |
-| R4 | (within FM3) AC4: R5 names its refusal | A non-zero worker exit fails with tag, code and stderr tail. Expected refusals and the 40-event chain assertions are unchanged, and there is no retry. | The failure omits stderr, a refusal is swallowed or retried, or the existing assertions are weakened. | Test diff; the strict-check control failure message quoted in `verification-load.md`. |
-| R5 | (within FM4) AC5: shard signal deaths name themselves | The harness failure names shard, file and signal (plus `docs/libuv-abort.md` for SIGABRT). A unit test drives the parser and message on a TAP sample with and without a signal. Non-signal failures are unchanged. `docs/libuv-abort.md` has the hosted counts. | No signal detail, a retry, changed counting, or missing doc evidence. | Helper diff; unit test in `cli/test/test-shards.test.js`; doc diff. |
-| R6 | AC6: load proof recorded as Verification | Every loop (a) to (e) in `verification-load.md` meets its threshold, with environment and command recorded. | A threshold is missed, a loop is missing, or counts lack command or environment. | `verification-load.md`; container and host logs summarized there. |
-| R7 | (within FM1 to FM4) AC7: invariants | Affected suites (`performance`, `run-store-lifecycle`, `test-shards`, `current-measurement` copy match, `scratch-cleanup`) pass locally, and hosted Plugin CI is green on the exact head. No #223/#225 non-test file is touched. | A suite fails, copies differ, CI is red, or a protected file is edited. | Verification receipts; hosted CI run; `git diff --name-only` against the #223/#225 file lists. |
+| R1 | (within FM1) AC1: no orphan on early termination | A pre-spawn signal yields `CANCELLED`/signal/`code: null` with no launch. A signal while the child runs is forwarded, and the result is the child's own (killed: `CANCELLED`, and the CLI ends by the signal; handled: the child's exit code). A post-exit signal keeps the child's recorded outcome and is returned unless the child's own result already carries a signal, so the CLI ends by it. Listeners are removed after settlement. Results with no signal received are unchanged. Pre-spawn and post-exit are tested with SIGTERM; the running phase is tested with each of SIGINT, SIGTERM and SIGHUP; one listener serves all three. | Any Pass condition does not hold. Examples: a phase with no listener, a launch after a received signal, a signal not forwarded to a running child, a handled signal whose exit code is replaced, a post-exit signal lost or changing the recorded outcome, leaked listeners, separate per-signal code paths, or a changed no-signal result. | `run.js` diff; AC2 tests (pre-spawn and post-exit, both with listener-count checks); AC3 tests (three signals, handled-signal exit code); existing `performance.test.js` cases pass. |
+| R2 | (within FM1) AC2: deterministic pre-spawn and post-exit regression tests | Both gated driver tests pass on the fix, each asserting every AC2 field, including no leaked listener. Run against the unfixed `run.js`, the pre-spawn driver reports `PASS` with the marker present, and the post-exit driver reports no signal (each recorded once). | Any Pass condition does not hold: a test is missing, depends on scheduling (no gate), omits an AC2 assertion, passes on the unfixed code, or fails in any AC6 loop. | Test source; recorded unfixed-code runs in `verification-load.md`; AC6 (b) loop counts. |
+| R3 | (within FM2) AC3: the #184 test cannot hang | For each of the three signals: the bounded `exit` wait, the signal-ending and `CANCELLED` assertions, the PID-gone assertion with a named failure and the `t.after` cleanup are all present. The handled-signal test asserts exit code 3 and `FAIL`. A simulated leak (a child that survives) fails within the bounds instead of hanging, and afterwards neither the wrapper nor the child PID is alive. | Any Pass condition does not hold: an assertion or the cleanup is missing, a wait is unbounded, a signal is not exercised, a leaked child goes unreported, a process survives cleanup, or the simulated leak hangs. | Test source; one recorded run against a deliberately leaking variant, with the post-run PID check (`verification-load.md`). |
+| R4 | (within FM3) AC4: R5 names its refusal | A worker that exits non-zero or dies by a signal fails with its tag, its code or signal, and the last 20 stderr lines (or `(no stderr)`). The expected-refusal counting and the 40-event chain assertions are unchanged, and there is no retry. | Any Pass condition does not hold: the failure omits the tag, the code or signal, or the stderr tail; a refusal is swallowed or retried; or an existing assertion is removed or weakened. | Test diff; the strict-check control's `Unsafe workflow database sidecar` failure message quoted in `verification-load.md`. |
+| R5 | (within FM4) AC5: shard signal deaths name themselves | The harness failure names the shard, the file and the signal (and `docs/libuv-abort.md` for SIGABRT). A unit test drives the parser and the message on TAP with and without a signal, and an end-to-end fixture shard killed by a signal is named. Non-signal failures, results and case counting are unchanged, there is no retry, and `docs/libuv-abort.md` has the hosted counts. | Any Pass condition does not hold: any one of the shard, file, signal or (for SIGABRT) doc reference is missing; the unit or end-to-end test is missing; a non-signal failure, result or count changes; a retry exists; or the doc evidence is missing. | Helper diff; unit and end-to-end tests in `cli/test/test-shards.test.js`; doc diff. |
+| R6 | AC6: load proof recorded as Verification | Every loop (a) to (e) in `verification-load.md` meets its threshold, including the (d) positive control aborting at least once, with command, environment, iterations and failures recorded for each. | Any Pass condition does not hold: a threshold is missed, the control never aborts, a loop is missing, or a loop lacks its command, environment, iterations or failures. | `verification-load.md`; the hosted run, container and host logs summarized there. |
+| R7 | (within FM1 to FM4) AC7: invariants | The plan's Focused and Affected checks pass on the Mac, and hosted Plugin CI is green on the exact head. `git diff --name-only origin/main...HEAD` lists only the P1 to P4 files and this feature folder, and no #223/#225 non-test file. No pre-existing test or assertion is removed or weakened (the replaced #184 test keeps its earlier assertions). | Any Pass condition does not hold: a check fails, the copies differ, CI is red, an unlisted or protected file is changed, or a pre-existing test or assertion is removed or weakened. | Verification receipts; hosted CI run; the scope-check result and the test-diff review recorded in `verification-load.md`. |
 
 ## Changes
 

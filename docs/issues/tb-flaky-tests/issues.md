@@ -18,8 +18,12 @@ Operational task breakdown derived from the plan.
 
 The listeners in `runMeasured` are registered before the first await, a
 launch is cancelled when its signal arrived before spawn, and the staged
-Desktop copy is updated. Tests: the gated pre-spawn and post-exit drivers
-and the hardened termination test.
+Desktop copy is updated. Tests:
+- the gated pre-spawn and post-exit drivers, each also recorded once against
+  the unfixed `run.js`;
+- the hardened termination test for SIGTERM, SIGINT and SIGHUP;
+- the handled-signal test;
+- one recorded run against a leaking variant.
 
 ## I-2 - R5 names its refusal (#190)
 
@@ -42,8 +46,9 @@ assertions are unchanged.
 - **Depends on:** none
 - **PR:** -
 
-A failed shard's signal is parsed from its TAP and named in the failure,
-with a unit test. `docs/libuv-abort.md` gets the hosted evidence.
+A failed shard's signal is parsed from its TAP and named in the failure.
+Tests: a parser and message unit test, and an end-to-end fixture shard
+killed by SIGTERM. `docs/libuv-abort.md` gets the hosted evidence.
 
 ## I-4 - Load proof and delivery
 
@@ -51,8 +56,9 @@ with a unit test. `docs/libuv-abort.md` gets the hosted evidence.
 - **Estimate:** medium
 - **Plan steps:** P5, P6
 - **Rubric criteria:** R6, R7
-- **Depends on:** I-1, I-2, I-3
+- **Depends on:** none for the first loops; the final reruns and delivery depend on I-1, I-2 and I-3
 - **PR:** -
 
-The AC6 loops are recorded in `verification-load.md`. Then: local and
-hosted Verification, a ready unmerged PR, and the issue and #219 comments.
+The AC6 loops and the R7 scope check are recorded in
+`verification-load.md`. Then: local and hosted Verification, a ready
+unmerged PR, and the issue and #219 comments.
