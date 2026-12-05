@@ -35,3 +35,42 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** drop the key (every in-flight candidate, standing grant and
   merge authorization would go stale on upgrade).
 - **Reversibility:** The key can be dropped in a later contract version.
+
+## S3 - The Warren bootstrap prompt is not changed
+
+- **Context:** The managed agent's prompt (`managedWarrenBootstrap`) already
+  says the host owns Git delivery and to hand off with `warren handoff`. It is
+  part of the deterministic dispatch request identity used to reconcile a
+  reserved, unresolved dispatch across restarts.
+- **Decision:** Leave the prompt text unchanged. It already points the agent at
+  WORKFLOW.md and PROTOCOL.md, which now direct delivery to the procedure
+  `next` names; `status.delivery` carries the managed procedure and step.
+- **Answered by:** agent
+- **Alternatives:** add a pointer line to the prompt (would change the request
+  identity of dispatches reserved before an upgrade).
+- **Reversibility:** A later change can add the pointer with a versioned prompt.
+
+## S4 - Host finalization accepts the publication record
+
+- **Context:** Warren host finalization runs `review.publish`, which now records
+  `REVIEW_PUBLISHED`. The host checkpoint validator allows only a fixed list of
+  post-handoff event types.
+- **Decision:** Allow `REVIEW_PUBLISHED` in host finalization, bound to the exact
+  delivered candidate and commit, like `GOAL_READY`.
+- **Answered by:** agent
+- **Alternatives:** record the publication only outside managed workloads (a
+  mode branch inside `review.publish`).
+- **Reversibility:** One allow-list entry.
+
+## S5 - Closed PRs are refused, not tolerated
+
+- **Context:** With closed-PR delivery retired, `review.publish` used to publish
+  on any closed same-repository PR whose pushed branch matched, and Python
+  `pr_context` read live branch refs for closed PRs.
+- **Decision:** `review.publish`, `merge.prepare` and the Python PR context
+  require an open PR (draft or ready) and refuse a closed one with a clear
+  message. A bootstrap check is extracted to `retiredClosedPolicyAbsent` so it
+  can be tested.
+- **Answered by:** agent
+- **Alternatives:** keep the closed-PR read path for a PR closed by hand.
+- **Reversibility:** Reversible; no data is changed.

@@ -102,6 +102,8 @@ export function project(events) {
     reviewerSelection: null, reviewRounds: [], boundaryReviewHistory: [], adjudications: [], reviewScopes: {}, reviewScopeHistory: [],
     // Runs predating the selector retain the hosted policy, including on resume.
     sliceDelivery: sliceDeliveryPolicy(first.sliceDelivery === undefined ? 'hosted' : first.sliceDelivery), localSlices: [], localSliceReferences: [],
+    // Delivery guidance (issue #220): the recorded Warren admission and review publications.
+    warren: null, publications: [],
     // Workspace configuration observed or written at run start (spec AC6), or later by workspace.configure.
     workspace: first.workspace ? { ...first.workspace, at: events[0].recordedAt, event: events[0].hash } : null };
   state.dials = Object.fromEntries(Object.keys(DIALS).map(dial => [dial,
@@ -189,6 +191,10 @@ export function project(events) {
       case 'OBSERVATION': break; // Agent memory; never grants authority.
       case 'WARREN_REVIEW_INTENT': break; // Scoped host transport request, not a gate outcome.
       case 'WARREN_DELIVERY_READY': state.warrenHandoff={...value,event:event.hash,at:event.recordedAt}; break;
+      // The verified Warren admission this run executes under (issue #220).
+      case 'WARREN_ADMITTED': state.warren={...value,event:event.hash,at:event.recordedAt}; break;
+      // A review summary published on a hosted PR; drives delivery guidance only.
+      case 'REVIEW_PUBLISHED': state.publications.push({...value,event:event.hash,at:event.recordedAt}); break;
       case 'WORKSPACE_CONFIGURED': state.workspace = { ...value, at: event.recordedAt, event: event.hash }; break;
       case 'DIAL_SET': {
         const recorded = { ...normalizedDial(value), at: event.recordedAt, event: event.hash };
@@ -1395,6 +1401,21 @@ export class CurrentCore {
     return { name, runId: state.runId, eventCount: state.eventCount, allowed: missing.length === 0, missing, candidate: state.candidate, outcomes, liveInputs,
       ...(tripwires ? { tripwires: { hits: tripwires.hits, subject: tripwires.subject, skipped: tripwires.skipped, coveredByStayLight: Boolean(tripwires.hits.length && stayLightCovers(state, tripwires.hits)) } } : {}) };
   }
+  // Record the verified Warren admission this run executes under (issue #220).
+  // Only warren bootstrap calls it, after verifying the host admission, and
+  // only the scoped admitted workload runtime is accepted.
+  async warrenBind(input, operation) {
+    requireThat(this.runtime.warrenCheckpoint&&this.runtime.warrenReview,'Warren binding requires the scoped admitted workload');
+    requireThat(input&&typeof input==='object'&&Object.keys(input).sort().join()==='admissionId,preparationId,workflowId','Warren binding accepts exactly admissionId, workflowId and preparationId');
+    requireThat(/^sha256:[0-9a-f]{64}$/u.test(input.admissionId)&&/^sha256:[0-9a-f]{64}$/u.test(input.preparationId)&&/^wf-[0-9a-f]{32}$/u.test(input.workflowId),'Invalid Warren admission identity');
+    const {state}=await this.state();
+    if(state.warren){
+      requireThat(state.warren.admissionId===input.admissionId&&state.warren.workflowId===input.workflowId&&state.warren.preparationId===input.preparationId,
+        'This run is already bound to another Warren admission');
+      return {event:null,state,replayed:true};
+    }
+    return this.append(state,'WARREN_ADMITTED',{admissionId:input.admissionId,workflowId:input.workflowId,preparationId:input.preparationId},operation);
+  }
   async warrenHandoff(operation) {
     requireThat(this.runtime.warrenCheckpoint&&this.runtime.warrenReview,'Warren handoff requires the scoped admitted workload');
     const {state}=await this.state();
@@ -1706,7 +1727,12 @@ export class CurrentCore {
         if (publicationState.candidate && isLocalSlice(publicationState, await this.store.json(publicationState.candidate)))
           throw new ContractError('Local SLICE delivery uses a retained local checkpoint, not PR publication');
         const published = await publishReview(this, input);
-        const { state } = await this.state();
+        let { state } = await this.state();
+        // Every run records the publication so delivery guidance can advance (issue #220).
+        const record = { repository: published.repository, number: published.number, head: published.head, candidate: state.candidate.hash, review: published.review };
+        if (!state.publications.some(item => item.candidate === record.candidate && item.repository === record.repository && item.number === record.number
+          && item.head === record.head && identity(item.review) === identity(record.review)))
+          state = (await this.append(state, 'REVIEW_PUBLISHED', record, { id: `${operation.id}-published`, hash: identity(record) })).state;
         const ready = readyRecord(state, { scope: published.scope }, published, published.observed ?? {}, isGoal(state) ? await agentDecisions(this.context.featureHome) : []);
         if (ready && JSON.stringify(state.goalReady && { ...state.goalReady, at: undefined, event: undefined }) !== JSON.stringify({ ...ready, at: undefined, event: undefined }))
           await this.append(state, 'GOAL_READY', ready, { id: `${operation.id}-goal-ready`, hash: identity(ready) });
@@ -1720,6 +1746,7 @@ export class CurrentCore {
         requireThat(!Object.keys(input).length, 'followup.render accepts no input');
         return renderFollowUps(this);
       case 'warren.handoff': requireThat(!Object.keys(input).length,'Warren handoff accepts no asserted candidate or verdict'); return this.warrenHandoff(operation);
+      case 'warren.bind': return this.warrenBind(input, operation);
       case 'goal.park': {
         const { observePullRequest } = await import('./publication.js');
         return parkGoal(this, input, operation, observePullRequest);

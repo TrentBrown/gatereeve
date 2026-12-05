@@ -148,17 +148,27 @@ class SessionStartStateTests(unittest.TestCase):
                     self.assertIn(LIGHT_PROCEDURE, context)
                     self.assertNotIn(FULL_WORKFLOW_SKILL, context)
 
-    def test_slice_delivery_guidance_uses_retained_policy_in_both_rigors(self) -> None:
+    @staticmethod
+    def delivery(slice_procedure: str, *, managed: bool = False, mode: str | None = None, step: str = "prepare",
+                 command: str | None = "gatereeve candidate --help") -> dict[str, object]:
+        return {"mode": mode, "basis": {"sliceDelivery": "local", "managed": managed, "managedBy": "binding" if managed else None},
+                "procedures": {"SLICE": slice_procedure, "FEATURE": "delivery-warren-managed.md" if managed else "delivery-hosted.md"},
+                "procedure": {"path": f"resources/commands/{slice_procedure}"} if mode else None,
+                "next": {"step": step, "command": command}, "reason": None}
+
+    def test_delivery_guidance_names_the_core_selected_procedures_in_both_rigors(self) -> None:
         for rigor in ("full", "light"):
             for autonomy in ("supervised", "delegated", "mandated", "goal"):
                 with self.subTest(rigor=rigor, autonomy=autonomy):
                     data = governed(rigor, autonomy)
                     data["current"]["sliceDelivery"] = "local"
+                    data["delivery"] = self.delivery("delivery-local-slice.md")
                     local = render_context(data)
                     self.assertIn("sliceDelivery=local", local)
-                    self.assertIn("slice.integrate", local)
-                    self.assertIn("No intermediate PR", local)
-                    self.assertIn("Final FEATURE retains hosted delivery", local)
+                    self.assertIn("never choose it yourself", local)
+                    self.assertIn(str(session_start.RESOURCES / "commands" / "delivery-local-slice.md"), local)
+                    self.assertIn(str(session_start.RESOURCES / "commands" / "delivery-hosted.md"), local)
+                    self.assertIn(str(session_start.BOUNDARY_REQUIREMENTS), local)
                     self.assertNotIn("delegated only for SLICE PRs", local)
                     if autonomy == "delegated":
                         self.assertIn("every required gate PASS and current delegated authority", local)
@@ -168,14 +178,40 @@ class SessionStartStateTests(unittest.TestCase):
                         self.assertIn("For hosted CI or review bots on an existing PR, wait with a PR watcher", local)
                         self.assertIn("Do not create an intermediate PR to wait for local work", local)
                     data["current"]["sliceDelivery"] = "hosted"
+                    data["delivery"] = self.delivery("delivery-hosted.md")
                     hosted = render_context(data)
                     self.assertIn("sliceDelivery=hosted", hosted)
-                    self.assertNotIn("No intermediate PR", hosted)
+                    self.assertIn("SLICE uses " + str(session_start.RESOURCES / "commands" / "delivery-hosted.md"), hosted)
                     if autonomy == "delegated":
                         self.assertIn("delegated only for SLICE PRs into fixture-integration", hosted)
         legacy = render_context(governed("light", "delegated"))
         self.assertIn("sliceDelivery=hosted", legacy)
         self.assertIn("delegated only for SLICE PRs", legacy)
+
+    def test_delivery_guidance_reports_the_current_step_and_managed_goal_rules(self) -> None:
+        data = governed("full", "goal")
+        data["delivery"] = self.delivery("delivery-local-slice.md", managed=True, mode="warren-managed",
+                                         step="handoff", command="gatereeve warren handoff --cwd '/workspace'")
+        context = render_context(data)
+        self.assertIn("Current candidate: warren-managed", context)
+        self.assertIn("next step handoff: gatereeve warren handoff --cwd '/workspace'", context)
+        self.assertIn("the host owns Git delivery. Never push or open a PR", context)
+        self.assertIn("do not record goal.park", context)
+        self.assertNotIn("open or keep the PR", context)
+        self.assertNotIn("wait with a PR watcher", context)
+
+    def test_missing_delivery_field_reports_unavailable_guidance_without_mode_text(self) -> None:
+        for slice_delivery in ("local", "hosted"):
+            with self.subTest(slice_delivery=slice_delivery):
+                data = governed("full", "supervised")
+                data["current"]["sliceDelivery"] = slice_delivery
+                data.pop("delivery", None)
+                context = render_context(data)
+                self.assertIn("does not report the delivery procedure", context)
+                self.assertIn("update GateReeve before delivery", context)
+                self.assertIn(str(session_start.BOUNDARY_REQUIREMENTS), context)
+                for mode_text in ("slice.integrate", "Final FEATURE retains hosted delivery", "No intermediate PR", "delivery-local-slice.md", "delivery-hosted.md"):
+                    self.assertNotIn(mode_text, context)
 
     def test_new_run_guidance_defaults_to_local(self) -> None:
         self.assertIn("sliceDelivery=local (explicit hosted opt-out)", render_context(NO_RUN))
@@ -313,7 +349,9 @@ class SessionStartHookTests(unittest.TestCase):
             context = discover_status_context(root)
             self.assertIn("GateReeve current run:", context)
             self.assertIn("rigor=full; autonomy=supervised; sliceDelivery=local; phase=DESIGNING", context)
-            self.assertIn("slice.integrate", context)
+            self.assertIn("SLICE uses " + str(session_start.RESOURCES / "commands" / "delivery-local-slice.md"), context)
+            # No candidate yet: both scope procedures are named, no current step.
+            self.assertNotIn("Current candidate", context)
             self.assertIn(FULL_WORKFLOW_SKILL, context)
             # No GitHub remote: nothing was written, and the run is told what delivery needs.
             self.assertFalse((repository / ".agentic-workflow.json").exists())

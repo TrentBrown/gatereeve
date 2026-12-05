@@ -272,6 +272,7 @@
       "current/coverage.js",
       "current/delegation.js",
       "current/delivery.js",
+      "current/delivery-guidance.js",
       "current/dependency-scan.js",
       "current/diagnostics.js",
       "current/entry-point.js",

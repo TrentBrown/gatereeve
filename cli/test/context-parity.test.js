@@ -56,7 +56,8 @@ test('JavaScript and Python resolve the same configured multi-repository context
         remote: 'origin',
         integrationBranch: 'development-client',
         releaseBranch: 'main',
-        keepPullRequestsClosed: true,
+        // Retained configurations carry false; closed-PR delivery is retired (#209).
+        keepPullRequestsClosed: false,
       },
       backend: {
         path: 'services/backend',
@@ -199,6 +200,13 @@ test('JavaScript rejects the same unsafe configured contexts as Python', async (
     },
   ];
 
+  cases.push({
+    expected: /keepPullRequestsClosed is retired/u,
+    value: {
+      schemaVersion: 1, featureId: 'feature',
+      repositories: { product: { path: '.', integrationBranch: 'main', keepPullRequestsClosed: true } },
+    },
+  });
   for (const invalid of [null, 1, 'true', []]) {
     cases.push({
       expected: /keepPullRequestsClosed/u,

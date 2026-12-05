@@ -1,0 +1,279 @@
+import './helpers/private-scratch.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { deliveryStatus, selectMode, recordedWarren, workflowIdFor, PROCEDURES, BOOTSTRAP_GRANT_PREFIX } from '../../plugin-src/shared/resources/protocol/current/delivery-guidance.js';
+import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
+
+// Delivery guidance chosen by recorded run state (issue #220). These tests
+// drive the pure progress function with recorded state and a local Git double.
+const HEAD = 'a'.repeat(40), HEAD2 = 'b'.repeat(40), CANDIDATE = `sha256:${'c'.repeat(64)}`;
+const ENTRY = { cli: '/usr/local/bin/gatereeve', adapter: '/plugin/resources/protocol/plugin-adapter.js' };
+const HOSTED_CI = 'verification: this repository has hosted CI (.github/workflows); acceptance needs a passing ci Verification on the exact candidate head; local evidence alone never satisfies acceptance (interview D35)';
+
+function fakeCore({ scope = 'FEATURE', repositories = ['app'], tracking = {}, runtime = {}, results = {} } = {}) {
+  const heads = { app: HEAD, lib: HEAD2 };
+  const candidate = { scope, repositories: repositories.map(alias => ({ alias, head: heads[alias] })) };
+  const objects = { [CANDIDATE]: candidate, ...results };
+  const configured = repositories.map(alias => ({ alias, path: `/work/${alias}`, remote: 'origin', integrationBranch: 'topic-int', releaseBranch: 'main' }));
+  return {
+    runtime: { ...runtime, git: async (path, args) => {
+      const alias = path.split('/').at(-1);
+      if (args[0] === 'symbolic-ref') return `topic-${alias}\n`;
+      if (args[0] === 'config') return `https://github.com/fixture/${alias}.git\n`;
+      if (args[0] === 'rev-parse') { if (tracking[alias]) return `${tracking[alias]}\n`; throw new Error('unknown ref'); }
+      throw new Error(`unexpected git ${args.join(' ')}`);
+    } },
+    store: { json: async ref => { if (!(ref.hash in objects)) throw new Error('missing'); return objects[ref.hash]; } },
+    context: { repositories: configured },
+  };
+}
+function recorded({ sliceDelivery = 'local', candidate = true, autonomy = 'supervised', acceptance = { allowed: false, missing: [] }, ...rest } = {}) {
+  return { sliceDelivery, candidate: candidate ? { hash: CANDIDATE } : null, decisions: [], localSlices: [], publications: [], integrations: {},
+    goalReady: null, warren: null, dials: { autonomy: { value: autonomy } }, milestones: [{ name: 'acceptance', outcomes: [], ...acceptance }],
+    followUps: { undecided: [] }, ...rest };
+}
+const status = (core, data, events = []) => deliveryStatus(core, data, { events, entry: ENTRY, cwd: '/work/app' });
+
+test('selection uses the recorded policy, scope and Warren admission only', () => {
+  assert.equal(selectMode({ scope: null, sliceDelivery: 'local', managed: false }).mode, null);
+  assert.equal(selectMode({ scope: 'SLICE', sliceDelivery: 'local', managed: false }).mode, 'local-slice');
+  assert.equal(selectMode({ scope: 'SLICE', sliceDelivery: 'local', managed: true }).mode, 'local-slice');
+  assert.equal(selectMode({ scope: 'SLICE', sliceDelivery: 'hosted', managed: false }).mode, 'hosted');
+  assert.equal(selectMode({ scope: 'FEATURE', sliceDelivery: 'local', managed: false }).mode, 'hosted');
+  assert.equal(selectMode({ scope: 'FEATURE', sliceDelivery: 'local', managed: true }).mode, 'warren-managed');
+  assert.match(selectMode({ scope: 'SLICE', sliceDelivery: 'hosted', managed: true }).reason, /cannot push or open slice PRs/);
+  assert.equal(selectMode({ scope: 'FEATURE', sliceDelivery: 'local', managed: true, repositories: 2 }).mode, 'unsupported');
+});
+
+test('no run reports null; no candidate names each scope procedure and the prepare step', async () => {
+  assert.equal(await status(fakeCore(), null), null);
+  const result = await status(fakeCore(), recorded({ candidate: false }));
+  assert.equal(result.mode, null);
+  assert.deepEqual(result.procedures, { SLICE: PROCEDURES['local-slice'], FEATURE: PROCEDURES.hosted });
+  assert.match(result.reason, /No candidate is pinned/);
+  assert.equal(result.next.step, 'prepare');
+  assert.deepEqual(result.basis, { sliceDelivery: 'local', managed: false, managedBy: null, executable: false });
+  assert.equal(result.requirements.path, 'resources/commands/pr-boundary.md');
+  assert.match(result.requirements.absolutePath, /resources\/commands\/pr-boundary\.md$/);
+  // Historical runs without the selector replay as hosted (core.js project).
+  assert.equal((await status(fakeCore(), recorded({ candidate: false, sliceDelivery: 'hosted' }))).procedures.SLICE, PROCEDURES.hosted);
+  assert.equal((await status(fakeCore(), recorded({ candidate: false, sliceDelivery: null }))).procedures.SLICE, PROCEDURES.hosted);
+});
+
+test('requirements step lists what acceptance misses and names the operation for the first item', async () => {
+  const core = fakeCore({ scope: 'SLICE' });
+  const ready = await status(core, recorded({ acceptance: { allowed: false, missing: ['candidate readiness declaration', 'review: missing evidence'] } }));
+  assert.equal(ready.mode, 'local-slice');
+  assert.equal(ready.procedure.path, 'resources/commands/delivery-local-slice.md');
+  assert.equal(ready.next.step, 'requirements');
+  assert.equal(ready.next.operation, 'candidate.ready');
+  assert.equal(ready.next.command, 'gatereeve ready');
+  assert.deepEqual(ready.next.missing, ['candidate readiness declaration', 'review: missing evidence']);
+  assert.equal((await status(core, recorded({ acceptance: { allowed: false, missing: ['review: missing evidence'] } }))).next.command, 'gatereeve review-boundary');
+  const scan = await status(core, recorded({ acceptance: { allowed: false, missing: ['dependency-scan: missing evidence'] } }));
+  assert.deepEqual([scan.next.operation, scan.next.command, scan.next.input], ['gate.execute', 'gatereeve evaluate dependency-scan', { gates: ['dependency-scan'] }]);
+  // Without the CLI the same step renders the bundled adapter request.
+  const adapter = await deliveryStatus(core, recorded({ acceptance: { allowed: false, missing: ['dependency-scan: missing evidence'] } }), { entry: { cli: null, adapter: ENTRY.adapter }, cwd: '/work/app' });
+  assert.equal(adapter.next.entryPoint, 'adapter');
+  assert.deepEqual(adapter.next.request, { operation: 'gate.execute', cwd: '/work/app', input: { gates: ['dependency-scan'] } });
+});
+
+test('local slice: supervised accept, integrate, then next slice', async () => {
+  const core = fakeCore({ scope: 'SLICE' });
+  const qualified = { acceptance: { allowed: true, missing: [] } };
+  const accept = await status(core, recorded(qualified));
+  assert.deepEqual([accept.next.step, accept.next.actor, accept.next.command], ['accept', 'human', `gatereeve decide accept --subject ${CANDIDATE}`]);
+  const accepted = await status(core, recorded({ ...qualified, decisions: [{ kind: 'accept', subject: CANDIDATE }] }));
+  assert.deepEqual([accepted.next.step, accepted.next.command], ['integrate', `gatereeve slice integrate --candidate ${CANDIDATE}`]);
+  const unattended = await status(core, recorded({ ...qualified, autonomy: 'goal' }));
+  assert.equal(unattended.next.step, 'integrate');
+  const done = await status(core, recorded({ autonomy: 'goal', acceptance: { allowed: false, missing: ['current candidate'] }, localSlices: [{ candidate: { hash: CANDIDATE } }] }));
+  assert.equal(done.next.step, 'next-slice');
+});
+
+test('hosted: push records the tracking ref, then candidate-wide ci with an idempotent ensure-PR command', async () => {
+  const onlyCi = { sliceDelivery: 'local', acceptance: { allowed: false, missing: [HOSTED_CI] } };
+  const push = await status(fakeCore(), recorded(onlyCi));
+  assert.equal(push.mode, 'hosted');
+  assert.equal(push.procedure.path, 'resources/commands/delivery-hosted.md');
+  assert.equal(push.next.step, 'push');
+  assert.equal(push.next.command, `git -C '/work/app' push 'origin' ${HEAD}:refs/heads/topic-app && git -C '/work/app' update-ref refs/remotes/origin/topic-app ${HEAD}`);
+  const ci = await status(fakeCore({ tracking: { app: HEAD } }), recorded(onlyCi));
+  assert.equal(ci.next.step, 'ci');
+  assert.equal(ci.next.commands[0], "test \"$(gh pr list --repo 'fixture/app' --head 'topic-app' --base 'main' --state open --json number --jq length)\" != 0 || gh pr create --repo 'fixture/app' --base 'main' --head 'topic-app' --fill");
+  assert.match(ci.next.commands.at(-1), /^gatereeve evaluate verification --configuration/);
+  assert.deepEqual(ci.next.verification.input, { gates: ['verification'] });
+  // A SLICE under hosted delivery targets the integration branch.
+  const slice = await status(fakeCore({ scope: 'SLICE', tracking: { app: HEAD } }), recorded({ ...onlyCi, sliceDelivery: 'hosted' }));
+  assert.match(slice.next.commands[0], /--base 'topic-int'/);
+});
+
+test('hosted multi-repository progress takes the earliest unfinished step and lists every repository', async () => {
+  const onlyCi = { acceptance: { allowed: false, missing: [HOSTED_CI] } };
+  const both = await status(fakeCore({ repositories: ['app', 'lib'] }), recorded(onlyCi));
+  assert.equal(both.next.step, 'push');
+  assert.deepEqual(both.next.repositories.map(row => [row.alias, row.step, row.commands.length]), [['app', 'push', 1], ['lib', 'push', 1]]);
+  assert.equal(both.next.commands.length, 2);
+  const one = await status(fakeCore({ repositories: ['app', 'lib'], tracking: { app: HEAD } }), recorded(onlyCi));
+  assert.equal(one.next.step, 'push');
+  assert.deepEqual(one.next.repositories.map(row => row.alias), ['lib']);
+});
+
+test('hosted after acceptance: publish, then authorize and merge from recorded steps, then complete', async () => {
+  const core = fakeCore({ tracking: { app: HEAD } });
+  const qualified = { acceptance: { allowed: true, missing: [] } };
+  const publish = await status(core, recorded(qualified));
+  assert.equal(publish.next.step, 'publish');
+  assert.deepEqual(publish.next.repositories[0].commands.slice(1), ['gatereeve publish-review --source-repository app']);
+  const published = { ...qualified, publications: [{ repository: 'app', candidate: CANDIDATE, number: 7 }] };
+  const authorize = await status(core, recorded(published));
+  assert.deepEqual([authorize.next.step, authorize.next.command], ['authorize', 'gatereeve merge prepare --number 7 --source-repository app']);
+  const authorized = { ...published, decisions: [{ kind: 'authorize-merge', subject: CANDIDATE, action: { repository: 'app', number: 7 } }] };
+  assert.equal((await status(core, recorded(authorized))).next.command, 'gatereeve merge execute --number 7 --source-repository app');
+  const integrated = { ...authorized, integrations: { app: { candidate: { hash: CANDIDATE } } }, followUps: { undecided: ['F1'] } };
+  assert.equal((await status(core, recorded(integrated))).next.step, 'follow-ups');
+  assert.deepEqual((await status(core, recorded({ ...integrated, followUps: { undecided: [] } }))).next.command, 'gatereeve milestone pass completion');
+  const slice = await status(fakeCore({ scope: 'SLICE', tracking: { app: HEAD } }), recorded({ ...integrated, sliceDelivery: 'hosted' }));
+  assert.equal(slice.next.step, 'next-slice');
+});
+
+test('a later recorded step supersedes earlier ones, even after the branch was deleted and pruned', async () => {
+  const core = fakeCore(); // No remote-tracking ref at all.
+  const qualified = { acceptance: { allowed: true, missing: [] } };
+  // Published and authorized before the upgrade: no REVIEW_PUBLISHED record.
+  const legacy = await status(core, recorded({ ...qualified, decisions: [{ kind: 'authorize-merge', subject: CANDIDATE, action: { repository: 'app', number: 9 } }] }));
+  assert.deepEqual([legacy.next.step, legacy.next.command], ['merge', 'gatereeve merge execute --number 9 --source-repository app']);
+  const integrated = await status(core, recorded({ ...qualified, integrations: { app: { candidate: { hash: CANDIDATE } } } }));
+  assert.equal(integrated.next.step, 'complete');
+});
+
+test('goal FEATURE decides follow-ups before publishing, then ends at ready', async () => {
+  const core = fakeCore({ tracking: { app: HEAD } });
+  const goal = { autonomy: 'goal', acceptance: { allowed: true, missing: [] } };
+  const followUps = await status(core, recorded({ ...goal, followUps: { undecided: ['F1'] } }));
+  assert.equal(followUps.next.step, 'follow-ups');
+  assert.deepEqual(followUps.next.input, { select: { status: 'undecided' }, defaults: true, reason: 'Goal run policy defaults', authority: { kind: 'policy-default' } });
+  assert.equal((await status(core, recorded(goal))).next.step, 'publish');
+  const ready = await status(core, recorded({ ...goal, publications: [{ repository: 'app', candidate: CANDIDATE, number: 3 }],
+    goalReady: { candidate: CANDIDATE, repository: 'app', number: 3 } }));
+  assert.deepEqual([ready.next.step, ready.next.command], ['ready', null]);
+});
+
+test('a failed hosted ci Verification reports ci-failed', async () => {
+  const report = { hash: `sha256:${'d'.repeat(64)}` }, runner = { hash: `sha256:${'e'.repeat(64)}` };
+  const core = fakeCore({ tracking: { app: HEAD }, results: { [report.hash]: { outcome: 'FAIL', runner }, [runner.hash]: { validation: { kind: 'ci', runs: [{ alias: 'app' }] } } } });
+  const failed = await status(core, recorded({ acceptance: { allowed: false, missing: ['verification: FAIL'], outcomes: [{ id: 'verification', result: report }] } }));
+  assert.equal(failed.next.step, 'ci-failed');
+  assert.match(failed.next.label, /one paired delta round/);
+});
+
+test('Warren-managed: recorded binding selects the managed procedure; handoff, await-delivery and host', async () => {
+  const warren = { admissionId: `sha256:${'1'.repeat(64)}`, workflowId: `wf-${'2'.repeat(32)}` };
+  const workload = { warrenCheckpoint: {}, warrenReview: {} };
+  const onlyCi = { autonomy: 'goal', warren, acceptance: { allowed: false, missing: [HOSTED_CI] } };
+  const handoff = await status(fakeCore({ runtime: workload }), recorded(onlyCi));
+  assert.equal(handoff.mode, 'warren-managed');
+  assert.equal(handoff.procedure.path, 'resources/commands/delivery-warren-managed.md');
+  assert.deepEqual(handoff.basis, { sliceDelivery: 'local', managed: true, managedBy: 'binding', executable: true, workflowId: warren.workflowId });
+  assert.deepEqual([handoff.next.step, handoff.next.command], ['handoff', "gatereeve warren handoff --cwd '/work/app'"]);
+  const handedOff = { ...onlyCi, warrenHandoff: { candidate: { hash: CANDIDATE }, event: 'sha256:handoff', commit: HEAD } };
+  const wait = await status(fakeCore({ runtime: workload }), recorded(handedOff));
+  assert.equal(wait.next.command, `gatereeve warren await-delivery --lease-file "$GATEREEVE_WARREN_CHECKPOINT_LEASE" --event sha256:handoff --commit ${HEAD}`);
+  const outside = await status(fakeCore(), recorded(onlyCi));
+  assert.deepEqual([outside.mode, outside.basis.executable, outside.next.step, outside.next.command], ['warren-managed', false, 'host', `gatereeve warren status ${warren.workflowId}`]);
+  const delivered = await status(fakeCore({ runtime: workload }), recorded({ ...onlyCi, goalReady: { candidate: CANDIDATE, repository: 'app' } }));
+  assert.equal(delivered.next.step, 'ready');
+  // A local SLICE in a managed run still integrates locally; a hosted SLICE
+  // or a multi-repository FEATURE is unsupported, with no command.
+  assert.equal((await status(fakeCore({ scope: 'SLICE', runtime: workload }), recorded({ ...onlyCi, acceptance: { allowed: true, missing: [] } }))).next.step, 'integrate');
+  for (const [core, data] of [[fakeCore({ scope: 'SLICE', runtime: workload }), recorded({ ...onlyCi, sliceDelivery: 'hosted' })],
+    [fakeCore({ repositories: ['app', 'lib'], runtime: workload }), recorded(onlyCi)]]) {
+    const unsupported = await status(core, data);
+    assert.deepEqual([unsupported.mode, unsupported.next.step, unsupported.next.command], ['unsupported', 'unsupported', null]);
+    assert.ok(unsupported.reason);
+  }
+});
+
+test('runs admitted before the binding are recognised from the bootstrap Goal grant', async () => {
+  const issue = { stable: { tracker: 'github', repositoryId: 42, issueId: 7 } };
+  const expected = `wf-${identity({ tracker: 'github', repositoryId: 42, issueId: 7 }).slice(7, 39)}`;
+  assert.equal(workflowIdFor(issue), expected);
+  assert.equal(workflowIdFor({}), null);
+  const grant = { type: 'DIAL_SET', hash: 'sha256:grant', operation: { id: `${BOOTSTRAP_GRANT_PREFIX}abc` }, payload: { dial: 'autonomy', value: 'goal' } };
+  const ordinary = { ...grant, operation: { id: 'goal' } };
+  assert.equal(recordedWarren(recorded(), [ordinary]), null);
+  assert.equal(recordedWarren(recorded(), [grant]).managedBy, 'bootstrap-grant');
+  const result = await deliveryStatus(fakeCore(), recorded({ autonomy: 'goal', acceptance: { allowed: false, missing: [HOSTED_CI] } }),
+    { events: [grant], entry: ENTRY, cwd: '/work/app', issue });
+  assert.deepEqual([result.mode, result.basis.managedBy, result.next.command], ['warren-managed', 'bootstrap-grant', `gatereeve warren status ${expected}`]);
+});
+
+// End to end through the real core and snapshot.
+test('warren.bind records the admission only inside the scoped workload, idempotently; status then reports managed delivery', async t => {
+  const { fixture } = await import('./helpers/lightweight-fixture.js');
+  const { currentSnapshot } = await import('../../plugin-src/shared/resources/protocol/current/adapter.js');
+  const f = await fixture(t, { rigor: 'full', sliceDelivery: 'local' });
+  const binding = { admissionId: `sha256:${'1'.repeat(64)}`, workflowId: `wf-${'2'.repeat(32)}`, preparationId: `sha256:${'3'.repeat(64)}` };
+  await assert.rejects(f.request('warren.bind', binding, 'outside'), /scoped admitted workload/);
+  f.core.runtime.warrenCheckpoint = { flush: async () => {} }; f.core.runtime.warrenReview = {}; // Policy fixture, not a transport.
+  await assert.rejects(f.request('warren.bind', { ...binding, extra: true }, 'extra'), /exactly admissionId, workflowId and preparationId/);
+  await assert.rejects(f.request('warren.bind', { ...binding, workflowId: 'wf-short' }, 'invalid'), /Invalid Warren admission identity/);
+  const bound = await f.request('warren.bind', binding, 'bind');
+  assert.equal(bound.event.type, 'WARREN_ADMITTED');
+  assert.equal((await f.request('warren.bind', binding, 'bind-again')).replayed, true);
+  await assert.rejects(f.request('warren.bind', { ...binding, admissionId: `sha256:${'4'.repeat(64)}` }, 'other'), /already bound to another Warren admission/);
+  const { events } = await f.core.state();
+  assert.equal(events.filter(event => event.type === 'WARREN_ADMITTED').length, 1);
+  const entryPoints = { adapter: '/plugin/resources/protocol/plugin-adapter.js', cli: null };
+  const inside = await currentSnapshot(f.context, {}, { ...f.core.runtime, entryPoints });
+  assert.deepEqual([inside.delivery.basis.managed, inside.delivery.basis.managedBy, inside.delivery.basis.executable], [true, 'binding', true]);
+  assert.equal(inside.delivery.procedures.FEATURE, 'delivery-warren-managed.md');
+  const outside = await currentSnapshot(f.context, {}, { entryPoints });
+  assert.deepEqual([outside.delivery.basis.managed, outside.delivery.basis.executable], [true, false]);
+});
+
+test('status and next carry the same delivery field through the bundled adapter; no run reports null', async t => {
+  const { mkdtemp, realpath, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const adapter = fileURLToPath(new URL('../../plugin-src/shared/resources/protocol/plugin-adapter.js', import.meta.url));
+  const scratch = await realpath(await mkdtemp(join(tmpdir(), 'gatereeve-delivery-')));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+  // The run-store root must lie outside every checkout.
+  const root = join(scratch, 'repo');
+  await (await import('node:fs/promises')).mkdir(root);
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GATEREEVE_RUN_STORE_ROOT: join(scratch, 'stores') };
+  const git = (...args) => execFileSync('git', args, { cwd: root, env });
+  git('init', '-q', '-b', 'tb-delivery'); git('config', 'user.email', 'f@example.test'); git('config', 'user.name', 'F');
+  git('commit', '-q', '--allow-empty', '-m', 'init');
+  const call = request => JSON.parse(execFileSync(process.execPath, [adapter], { cwd: root, env, input: JSON.stringify({ cwd: root, ...request }) }).toString());
+  assert.equal(call({ operation: 'status' }).data.delivery, null);
+  assert.equal(call({ operation: 'run.start', input: { implementers: ['delivery-test'] }, operationId: 'start' }).ok, true);
+  const status = call({ operation: 'status' }).data.delivery, next = call({ operation: 'next' }).data.delivery;
+  assert.deepEqual(next, status);
+  assert.deepEqual([status.basis.sliceDelivery, status.next.step, status.procedures.SLICE], ['local', 'prepare', 'delivery-local-slice.md']);
+});
+
+test('an installation without commands/ (the Desktop projection) reports no absolute procedure path', async () => {
+  const desktop = await import('../../apps/desktop/resources/protocol/current/delivery-guidance.js');
+  const result = await desktop.deliveryStatus(fakeCore(), recorded({ candidate: false }), { entry: ENTRY, cwd: '/work/app' });
+  assert.equal(result.requirements.path, 'resources/commands/pr-boundary.md');
+  assert.equal(result.requirements.absolutePath, null);
+});
+
+test('closed-PR retirement keeps recorded identities and refuses an admitted closed policy', async () => {
+  const { repositoryIdentity } = await import('../../plugin-src/shared/resources/protocol/current/evidence.js');
+  const { retiredClosedPolicyAbsent } = await import('../../plugin-src/shared/resources/protocol/current/warren-bootstrap.js');
+  const repository = { alias: 'app', path: '/work/app', remote: 'origin', integrationBranch: 'main', releaseBranch: 'main', featureBaseSha: HEAD };
+  // A candidate recorded before the retirement carried keepPullRequestsClosed: false.
+  const recordedBefore = { ...repositoryIdentity(repository), keepPullRequestsClosed: false };
+  for (const value of [undefined, false, true]) {
+    assert.deepEqual(repositoryIdentity(value === undefined ? repository : { ...repository, keepPullRequestsClosed: value }), recordedBefore);
+  }
+  assert.equal(retiredClosedPolicyAbsent({}), true);
+  assert.equal(retiredClosedPolicyAbsent({ keepPullRequestsClosed: false }), true);
+  assert.equal(retiredClosedPolicyAbsent({ keepPullRequestsClosed: true }), false);
+  assert.equal(retiredClosedPolicyAbsent({ keepPullRequestsClosed: 'false' }), false);
+});

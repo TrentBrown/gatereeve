@@ -11,9 +11,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Callable, Mapping, Sequence
-from urllib.parse import quote
 
-from workflow_context import RepositoryContext, resolve_workflow_context
+from workflow_context import RepositoryContext, refuse_closed_policy, resolve_workflow_context
 
 
 SCHEMA_VERSION = 1
@@ -139,7 +138,6 @@ class PullRequestContext:
     merge_base_sha: str
     evaluated_source_sha: str
     feature_base_sha: str | None = None
-    keep_pull_requests_closed: bool = False
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -152,7 +150,6 @@ class PullRequestContext:
             "mergeBaseSha": self.merge_base_sha,
             "evaluatedSourceSha": self.evaluated_source_sha,
             "featureBaseSha": self.feature_base_sha,
-            **({"keepPullRequestsClosed": True} if self.keep_pull_requests_closed else {}),
         }
 
     @classmethod
@@ -161,9 +158,7 @@ class PullRequestContext:
             raise PullRequestContextError(
                 f"PR context schemaVersion must be {SCHEMA_VERSION}"
             )
-        policy = value.get("keepPullRequestsClosed", False)
-        if not isinstance(policy, bool):
-            raise PullRequestContextError("keepPullRequestsClosed must be boolean")
+        refuse_closed_policy(value, PullRequestContextError)
         source = _required_string(value.get("source"), "source")
         if source not in {"github", "explicit"}:
             raise PullRequestContextError(f"Unsupported PR context source: {source}")
@@ -194,7 +189,6 @@ class PullRequestContext:
             merge_base_sha=_required_sha(value.get("mergeBaseSha"), "mergeBaseSha"),
             evaluated_source_sha=evaluated_source_sha,
             feature_base_sha=feature_base_sha,
-            keep_pull_requests_closed=policy,
         )
 
 
@@ -365,21 +359,6 @@ class GitHubPullRequestProvider(PullRequestProvider):
                 ]
             )
             payload = json.loads(self.gh(*args))
-            if payload.get("state") == "CLOSED":
-                # GitHub freezes a closed PR's reported refs and native diff.
-                # Review the live branches, while retaining what GitHub reports.
-                head_repository = payload.get("headRepository") or {}
-                head_name = _required_string(head_repository.get("nameWithOwner"), "PR head repository")
-                for field, repo, branch, reported in [
-                    ("headRefOid", head_name, payload["headRefName"], "githubReportedHeadSha"),
-                    ("baseRefOid", repository, payload["baseRefName"], "githubReportedBaseSha"),
-                ]:
-                    payload[reported] = payload[field]
-                    ref = quote(branch, safe="")
-                    payload[field] = _required_sha(
-                        self.gh("api", f"repos/{repo}/git/ref/heads/{ref}", "--jq", ".object.sha"),
-                        f"Live {field}",
-                    )
         except json.JSONDecodeError as error:
             raise PullRequestContextError(f"gh returned invalid JSON: {error}") from error
         payload["repository"] = repository
@@ -390,10 +369,10 @@ def _validate_snapshot_identity(
     snapshot: PullRequestSnapshot,
     repository: GitRepository,
 ) -> None:
-    required_state = "CLOSED" if repository.context.keep_pull_requests_closed else "OPEN"
-    if snapshot.state != required_state:
+    # Closed-PR delivery is retired (#209): the PR must be open.
+    if snapshot.state != "OPEN":
         raise PullRequestContextError(
-            f"Pull request #{snapshot.number} is {snapshot.state}, not {required_state}"
+            f"Pull request #{snapshot.number} is {snapshot.state}, not OPEN"
         )
     # Draft status is no precondition: an open draft or ready PR is accepted.
     configured_repository = _github_repository_from_remote(
@@ -457,7 +436,6 @@ def resolve_pull_request_context(
         merge_base_sha=merge_base,
         evaluated_source_sha=snapshot.head_sha,
         feature_base_sha=repository_context.feature_base_sha,
-        keep_pull_requests_closed=repository_context.keep_pull_requests_closed,
     )
 
 
@@ -468,14 +446,11 @@ def _repository_for_context(context: PullRequestContext) -> RepositoryContext:
         remote=context.remote,
         integration_branch=context.pull_request.base_branch,
         feature_base_sha=context.feature_base_sha,
-        keep_pull_requests_closed=context.keep_pull_requests_closed,
     )
 
 
 def require_current_policy(context: PullRequestContext) -> None:
     workflow = resolve_workflow_context(context.repository_root)
-    if workflow.repository.keep_pull_requests_closed != context.keep_pull_requests_closed:
-        raise PullRequestContextError("keepPullRequestsClosed changed after context resolution; rerun the boundary")
     if workflow.mode == "configured" and (
         workflow.repository.alias != context.repository_alias
         or workflow.repository.remote != context.remote
@@ -500,7 +475,7 @@ def verify_context_is_current(
     )
     current = provider.snapshot(str(context.pull_request.number))
     require_current_policy(context)
-    _require_same_pull_request(context.pull_request, current, context.keep_pull_requests_closed)
+    _require_same_pull_request(context.pull_request, current)
     if repository.branch() != context.pull_request.head_branch:
         raise PullRequestContextError("Local branch changed after PR context resolution")
     if current.head_sha != context.evaluated_source_sha:
@@ -541,8 +516,6 @@ def verify_boundary_context_is_current(
             raise PullRequestContextError(str(error)) from error
         if context.transport == "pull-request":
             legacy = PullRequestContext.from_dict(context.to_legacy_pr_dict())
-            if legacy.keep_pull_requests_closed != repository_context.keep_pull_requests_closed:
-                raise PullRequestContextError("keepPullRequestsClosed changed after context resolution")
             verify_context_is_current(
                 legacy,
                 provider,
@@ -552,11 +525,9 @@ def verify_boundary_context_is_current(
             )
             return {**context.to_dict(), "status": "current"}
         raise PullRequestContextError(
-            "Synthetic review is retired; create a new PR boundary with keepPullRequestsClosed"
+            "Synthetic review is retired; create a new PR boundary"
         )
-    policy = value.get("keepPullRequestsClosed", False)
-    if not isinstance(policy, bool) or policy != repository_context.keep_pull_requests_closed:
-        raise PullRequestContextError("keepPullRequestsClosed differs from the pinned boundary policy")
+    refuse_closed_policy(value, PullRequestContextError)
     repository_name = _required_string(value.get("repository"), "repository")
     number = _required_number(value.get("pullRequest"), "pullRequest")
     url = _required_string(value.get("url"), "url")
@@ -616,14 +587,12 @@ def verify_boundary_context_is_current(
         merge_base_sha=merge_base_sha,
         evaluated_source_sha=evaluated_source_sha,
         feature_base_sha=feature_base_sha,
-        keep_pull_requests_closed=policy,
     ).to_dict()
 
 
 def _require_same_pull_request(
     expected: PullRequestSnapshot,
     current: PullRequestSnapshot,
-    keep_pull_requests_closed: bool = False,
 ) -> None:
     comparisons = (
         ("repository", expected.repository, current.repository),
@@ -637,10 +606,9 @@ def _require_same_pull_request(
             raise PullRequestContextError(
                 f"Pull-request {label} changed after context resolution: {old!r} -> {new!r}"
             )
-    required_state = "CLOSED" if keep_pull_requests_closed else "OPEN"
-    if current.state != required_state:
+    if current.state != "OPEN":
         raise PullRequestContextError(
-            f"Pull request #{current.number} is no longer {required_state} ({current.state})"
+            f"Pull request #{current.number} is no longer OPEN ({current.state})"
         )
     if current.base_sha != expected.base_sha:
         raise PullRequestContextError("PR base became stale; rerun affected gates")
@@ -681,7 +649,7 @@ def finalize_pull_request_context(
     )
     current = provider.snapshot(str(context.pull_request.number))
     require_current_policy(context)
-    _require_same_pull_request(context.pull_request, current, context.keep_pull_requests_closed)
+    _require_same_pull_request(context.pull_request, current)
     repository.require_clean()
     if repository.branch() != context.pull_request.head_branch:
         raise PullRequestContextError("Local branch changed after PR context resolution")

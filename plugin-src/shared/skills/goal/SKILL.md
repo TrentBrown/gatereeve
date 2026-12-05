@@ -101,6 +101,13 @@ last approval, an amendment must pin it before milestones pass.
 
   A human `run.continue` resumes the run. Never bypass a protection or change
   the mandate.
+
+  These blocker and endpoint steps are the hosted delivery procedure. Follow
+  the delivery procedure `status`/`next` names (`delivery.procedure`): inside
+  a recorded Warren admission (`delivery-warren-managed.md`) the host owns Git
+  delivery, so never push or open a PR, report a blocker and end without
+  claiming delivery, and end after the host acknowledges your
+  `warren handoff`.
 - **Follow-ups.** Before publishing the final summary, apply the policy
   defaults to every undecided follow-up (`followup.decide` with
   `select: {status: "undecided"}`, `defaults: true` and
@@ -109,6 +116,6 @@ last approval, an amendment must pin it before milestones pass.
   default: park (PROTOCOL.md, Follow-up records).
 - **Endpoint.** Stop at a ready, unmerged final PR: acceptance qualifies,
   every follow-up is decided and `review.publish` has published the current
-  summary. Do not merge into the
+  summary (`delivery.next` reports step `ready`). Do not merge into the
   release branch. That needs the human's per-PR instruction, and deployment
   is separately authorized.

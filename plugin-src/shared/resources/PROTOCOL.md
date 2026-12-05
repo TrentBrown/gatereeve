@@ -21,7 +21,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 
 | Operation | Input and purpose |
 | --- | --- |
-| `status`, `snapshot`, `next` | Current phase, commitment hashes, obligations, applicability, exceptions and milestone blockers |
+| `status`, `snapshot`, `next` | Current phase, commitment hashes, obligations, applicability, exceptions and milestone blockers, and `delivery`: the delivery procedure and next step chosen from the run's recorded state (see Delivery procedures) |
 | `read` | Top-level `kind` = artifact/events/model/result/activity; artifact/result `id` must come from status. `activity` takes a review record hash (a review result, a planning review, or a failed planning review attempt linked by an `artifact` observation) and rebuilds that review from the run store alone (see Review progress and retained activity) |
 | `review.progress` | Optional `job` (a review job or planning review operation ID). Read-only: one row per review attempt with provider, model, elapsed time, files read, current activity, tokens and state (see Review progress and retained activity) |
 | `run.start` | `implementers`: actual implementing context IDs; optional `runId`, `sliceDelivery: local|hosted` (new run default local, retained runs preserve policy), `optionalGates: ["whiteboard"]`, `rigor`/`autonomy` choices `{value, authority?, reason?}` (defaults `full`/`supervised`; every explicit choice needs `authority` or `reason`, and a non-default value needs an observed human `authority`; `delegated` and `autonomous` also need the protected release branch; autonomous additionally needs a fixed human mandate); optional `codeHealth: {optOut: true, authority}` (a human opt-out of the default-on code-health check; see Code health); optional `workspace: {confirmFeature, authority}` or `{replace: true, authority}` (see Workspace configuration). In a repository with a GitHub remote and no workspace configuration it writes a minimal one and records it in `STARTED.workspace` |
@@ -43,11 +43,12 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `job.abandon` | `jobId`, `reason`: records `JOB_ABANDONED` for a pending verification or acceptance-assessment job whose owning process is verifiably gone (its recorded process identity no longer matches). An abandoned job no longer invalidates proof recorded before it. Refused for a live process, a job with a retained outcome (reconcile it), a job without an owner record, and delivery (completion) jobs |
 | `milestone.check` | `name: implementation|acceptance|merge|completion`; reports missing proof/authority without writing |
 | `milestone.pass` | Record an allowed milestone; merge must use its protected action |
-| `merge.prepare` | `repository`, PR `number`, `method`; derive the exact source/target action, including `deliveryTarget: integration|release`, to present for authorization. In default open delivery the PR must be open; a draft and a PR ready for review are both accepted, and draft status is not part of the action. Rejects a PR whose candidate scope does not match its target (see Delivery targets). Without a workspace configuration it fails naming `workspace.configure` |
+| `merge.prepare` | `repository`, optional PR `number`, `method`; derive the exact source/target action, including `deliveryTarget: integration|release`, to present for authorization. Without `number` it selects the single open same-repository PR whose head is the checked-out delivery branch, and refuses none or several. The PR must be open; a draft and a PR ready for review are both accepted, and draft status is not part of the action (closed-PR delivery is retired; actions keep `keepClosed: false`). Rejects a PR whose candidate scope does not match its target (see Delivery targets). Without a workspace configuration it fails naming `workspace.configure` |
 | `review.select` | `observations`, exactly two `reviewers`, `reason`, optional developer `instruction` and replacement `previous` selection event. Record runtime discovery and daily-driver/high-effort choices after applying configured reviewer preferences |
 | `review.execute` | Run the selected pair in parallel; optional `consumed`, bounded `history`/`claims`, `coverageClaims`, per-provider `prior` and shared non-identity `configuration`. Requires a current passing verification: order `candidate.prepare` → `gate.execute ["verification"]` → `review.execute`; without one it refuses with `VERIFICATION_REQUIRED` and records nothing (see Paired review outcomes). Individual `gate.execute review` results alone do not satisfy acceptance |
 | `review.adjudicate` | Autonomous authority (`mandated` or `goal`) only: exact `candidate` hash and `pair` identity, complete material-finding `dispositions`, `reason`, retained `evidence`, optional `stopReason`; preserves original reviewer outcomes |
-| `review.publish` | `repository`, PR `number`; write the current independent `review` summary for the candidate head into a delimited section of the PR description. Idempotent; refuses without a current qualifying review result or when the PR head differs from the candidate head |
+| `review.publish` | `repository`, optional PR `number` (default: the single open PR from the delivery branch, as for `merge.prepare`); write the current independent `review` summary for the candidate head into a delimited section of the open PR's description and record `REVIEW_PUBLISHED` (repository, number, head, candidate, review). Idempotent; refuses without a current qualifying review result, on a closed PR, or when the PR head differs from the candidate head |
+| `warren.handoff`, `warren.bind` | Warren-managed workload only (the scoped admitted runtime). `warren.handoff` takes no input and records the qualified local FEATURE handoff (`WARREN_DELIVERY_READY`); `warren.bind` takes exactly `admissionId`, `workflowId` and `preparationId` and records `WARREN_ADMITTED`. Only `warren bootstrap` calls `warren.bind`, after verifying the host admission; it is idempotent per admission |
 | `merge.execute` | Same action selector; requires current proof, human acceptance, authorization bound to the prepared action and the current review summary on the PR. A hosting-rule refusal fails with `EXTERNAL_BLOCKER`, not a gate failure |
 | `integration.observe` | `repository`, optional configured `branch`; fetch and verify actual reviewed-content integration, independent of acceptance |
 | `run.pause`, `run.continue` | Actual `authority` instruction; continuation never follows merely from elapsed time. A human `run.continue` also clears a goal park |
@@ -1446,7 +1447,7 @@ WORKSPACE-CONTEXT.md); there is no configuration-free delivery path.
   repos/{owner}/{repo}`, non-admin) and writes, atomically and never over an
   existing file, `{schemaVersion: 1, featureId: <current branch>, repositories:
   {repository: {path: ".", remote, integrationBranch: <default>, releaseBranch:
-  <default>, keepPullRequestsClosed: false, featureBaseSha}}}`, then adds
+  <default>, featureBaseSha}}}`, then adds
   `/.agentic-workflow.json` to the repository's local `info/exclude`. The feature
   home does not move. `featureBaseSha` is the merge base of `HEAD` with
   `refs/remotes/<remote>/<default>`, else `refs/heads/<default>` (no fetch), so
@@ -1480,6 +1481,54 @@ A configuration written for a request that then fails without recording it is
 removed again. `status` reports `workspace: {mode, configPath, configured,
 recorded, message}` (and, for a configured workspace, whether the current branch
 belongs to it) and offers a `configure-workspace` action for an unconfigured run.
+
+## Delivery procedures
+
+`commands/pr-boundary.md` states the requirements every review boundary shares.
+How a qualified candidate is delivered depends on the run's recorded mode, and
+the core reports it: `status`, `snapshot` and `next` carry `delivery` (null with
+no current run). The agent follows the procedure it names and never chooses the
+mode itself.
+
+- `mode`: `local-slice`, `hosted`, `warren-managed`, `unsupported`, or null
+  with no pinned candidate (then `reason` says so). `scope` is the candidate's.
+- `basis`: `sliceDelivery` (the recorded policy; runs that predate it replay as
+  `hosted`), `managed` and `managedBy` (`binding` for a recorded
+  `WARREN_ADMITTED`; `bootstrap-grant` for a run admitted before the binding
+  existed, recognised by the bootstrap's own Goal grant operation
+  `warren-goal-<admission>`), `executable` (whether this caller runs inside the
+  scoped admitted workload) and, for a managed run, `workflowId` (from the
+  binding, or derived from the approval-bound issue snapshot exactly as
+  admission derives it).
+- `procedure` and `requirements`: `{id, path, absolutePath}`, the path relative
+  to the resources root and the absolute path only when this installation ships
+  the file (the Desktop projection ships no `commands/`). `procedures` names
+  the procedure for each scope.
+- Selection: a `SLICE` under local slice delivery → `delivery-local-slice.md`
+  (managed or not); in a managed run, a `SLICE` under hosted slice delivery or
+  a multi-repository `FEATURE` → `unsupported` with a reason; otherwise a
+  managed run → `delivery-warren-managed.md`, a standalone run →
+  `delivery-hosted.md`.
+- `next`: `{step, label, operation, entryPoint, command, input?, request?,
+  commands?, repositories?, missing?}`, derived from recorded events and local
+  Git refs only, never the network. Steps: `prepare`; `requirements` (the
+  acceptance items still missing other than hosted CI, with the operation for
+  the first); local slice `accept` (supervised, for the human), `integrate`,
+  `next-slice`; hosted `push` (the named command also updates the
+  remote-tracking ref it reads), `ci` (an idempotent ensure-open-PR command per
+  repository, then the `ci` Verification), `ci-failed`, `publish`,
+  `follow-ups` (a goal run decides them before publishing), `ready` (goal
+  endpoint), `authorize`, `merge`, `next-slice` or `complete`; Warren-managed
+  `handoff`, `await-delivery`, `ready`, or `host` outside the workload;
+  `unsupported` (no command). For a multi-repository candidate the overall
+  step is the earliest any repository has not finished, `repositories` lists
+  each repository's own step and commands, and a later recorded step for a
+  repository (its `ci` Verification, `REVIEW_PUBLISHED`, an `authorize-merge`
+  naming it, its integration) supersedes earlier ones.
+
+SessionStart names the procedures from `status.delivery`; without the field it
+says the core does not report the procedure and to update GateReeve before
+delivery.
 
 ## Delivery targets and release merges
 
@@ -1533,7 +1582,8 @@ prepared action to that PR's number, head, base and method. With it, the agent
 runs `merge.execute`, which keeps every protected-merge safeguard. Light runs use
 the same path. No standing grant authorizes a release merge.
 
-**Review summary on the PR.** In both rigors, before the PR is presented for human
+**Review summary on the PR.** For hosted delivery, in both rigors (a Warren-managed
+workload's host publishes it after delivery), before the PR is presented for human
 review or merge authorization, run `review.publish`. It renders the latest
 qualifying `review` result (PASS or FAIL) for the current candidate and writes it
 between `<!-- gatereeve:review-summary:start -->` and
@@ -1543,11 +1593,8 @@ reviewed head, candidate, result identity, evaluator and basis (rubric or brief)
 then the summary, criteria, dimensions and findings. For an accepted candidate,
 the operation also retains the exact-head HTML explainer and any advisory mutation
 report. Human `authorize-merge`, standing merge application and `merge.execute`
-require the retained handoff and the current hosted summary. A closed same-repository
-PR can still display the old head. When its pushed branch matches the prepared
-head, the retained local handoff supports authorization. After reopening inside
-the authorized merge window, `merge.execute` verifies the host's exact head and
-base, publishes the summary and checks it again before attempting the merge.
+require the retained handoff and the current hosted summary. Publication needs an
+open PR (draft or ready); closed-PR delivery is retired.
 
 **External blockers.** When GitHub refuses an authorized merge because of a hosting
 rule (for example a required approving review the author cannot give, or a base
@@ -1559,7 +1606,7 @@ protected merge reports an external blocker. The result fails with error code
 `externalBlockers`) and a snapshot blocker; `delivery.resume` returns status
 `external-blocker` with next action `human`. Gate proof, acceptance and
 authorization are unchanged. An open PR stays open and ready (draft status is
-never restored); closed delivery closes the PR again. After the
+never restored). After the
 rule is satisfied on the host, run `merge.execute` again; a new candidate or
 integration clears the current blocker. Any other merge error keeps its original
 failure.
@@ -1621,9 +1668,12 @@ Expiry, revocation, changed approval/requirements, repository/remote drift and
 out-of-scope delivery block further use, including already prepared merges.
 Pause blocks use; continuing preserves only still-valid authority. Repeat the
 same operation ID and input after interruption; the journal retains the original
-application. Status exposes grants, scope and inactive reasons. Open PRs
-are the default (a draft or ready for review; draft status is no precondition);
-`keepPullRequestsClosed: true` is a per-repository opt-in.
+application. Status exposes grants, scope and inactive reasons. PRs stay open
+(a draft or ready for review; draft status is no precondition). Closed-PR
+delivery is retired: a configuration with `keepPullRequestsClosed: true` is
+refused, a retained `false` is ignored, and recorded identities (prepared
+actions, candidate repositories, standing scopes) keep the value `false` so
+evidence recorded before the retirement still matches.
 
 A default-open merge marks a draft PR ready, because GitHub cannot merge a
 draft. If the merge then aborts, the PR stays open and ready; draft status is
@@ -1827,14 +1877,18 @@ that authority, `goal` adds attendance rules for a human who is not watching.
   open PR (draft or ready for review) whose description lists every blocker. It then records
   `goal.park`, pauses the native goal, and asks through the harness question
   tool. A human `run.continue` clears the park, and the run stays `goal`.
-  Leaving goal autonomy also clears it.
+  Leaving goal autonomy also clears it. In a Warren-managed workload (see
+  Delivery procedures) there is no PR to park behind: the agent reports the
+  blocker and ends without claiming delivery.
 - **Testing permission.** A goal grant covers the test methods needed to prove
   the change, even where project files say to ask first. Each method used is
   listed in the PR description. Production, data deletion and harness or
   system approval prompts are excluded.
-- **Endpoint.** Success is a ready, unmerged final PR. The release merge still
-  needs the per-PR human instruction, and deployment remains separately
-  authorized.
+- **Endpoint.** Success is a ready, unmerged final PR. In a Warren-managed
+  workload the agent's part ends at the host's acknowledgement of its
+  `warren handoff`; the host pushes, opens the PR, qualifies hosted CI and
+  publishes. The release merge still needs the per-PR human instruction, and
+  deployment remains separately authorized.
 
 Grant a goal run with the `goal` skill. For a new run, it creates a fresh
 topic branch, starts the run and raises it. For an existing run, including

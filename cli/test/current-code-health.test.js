@@ -420,6 +420,14 @@ test('Warren final CI retains the exact independently reviewed code-health recei
   assert.equal(await warrenFinalVerificationOperation(retainedStore,await retainedStore.events(opts.runId),baseOp),retryOp);
   assert.equal((await retainedStore.json(interrupted.event.payload.results[0])).outcome,'UNAVAILABLE');
   assert(published.state.checkpoint.histories[opts.runId].length>locked.state.checkpoint.histories[opts.runId].length);
+  // The host's review.publish also records REVIEW_PUBLISHED for the exact
+  // delivered candidate and commit (issue #220); finalization retains it.
+  const publishedState=(await f.core.state()).state;
+  await f.core.append(publishedState,'REVIEW_PUBLISHED',{repository:'app',number:12,head,candidate:publishedState.candidate.hash,review:finalRef},
+    {id:'host-publication-record',hash:identity({head,review:finalRef})});
+  const recorded=await retainWarrenHostFinalCheckpoint({ledger,root,workflowId,operationId:'host-publication',
+    prior:published.state.checkpoint.checkpointId,proof:proofPin,checkpoint:await exportWorkflowCheckpoint(f.core.store.area,opts)});
+  assert.equal(recorded.state.hostFinalization.commit,head);
 
   const check=await f.request('milestone.check',{name:'acceptance'});
   const outcome=check.outcomes.find(r=>r.id==='verification');
@@ -434,7 +442,7 @@ test('Warren final CI retains the exact independently reviewed code-health recei
   const wrong=await f.request('gate.execute',{gates:['verification'],configuration:{checks:[],validation:{kind:'ci',runs:[{alias:'app',repository:'fixture/project',run:7,attempt:1,requiredChecks:['test']}]}}},'wrong-retained-final');
   assert.equal((await f.core.store.json(wrong.event.payload.results[0])).outcome,'PASS');
   await assert.rejects(retainWarrenHostFinalCheckpoint({ledger,root,workflowId,operationId:'reject-wrong-health',
-    prior:published.state.checkpoint.checkpointId,proof:proofPin,checkpoint:await exportWorkflowCheckpoint(f.core.store.area,opts)}),/exactly the qualified original code-health reference/);
-  assert.equal(ledger.status(workflowId).lifecycle.checkpoint.checkpointId,published.state.checkpoint.checkpointId);
+    prior:recorded.state.checkpoint.checkpointId,proof:proofPin,checkpoint:await exportWorkflowCheckpoint(f.core.store.area,opts)}),/exactly the qualified original code-health reference/);
+  assert.equal(ledger.status(workflowId).lifecycle.checkpoint.checkpointId,recorded.state.checkpoint.checkpointId);
 
 });

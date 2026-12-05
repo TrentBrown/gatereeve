@@ -164,7 +164,8 @@ A boundary qualifies a candidate; it does not necessarily open a pull request. T
 feature documents, verifies the intended code, evaluates the applicable
 rubric, obtains two complete independent reviews from different model providers,
 explains the change, reconciles material decisions and assembles the evidence
-into the retained workflow store (and the PR when hosted delivery applies). Both reviewers assess code, requirements, validation, scope
+into the retained workflow store (and, when hosted delivery applies, the open PR,
+draft or ready; the boundary never needs a draft PR). Both reviewers assess code, requirements, validation, scope
 and findings. Initial reviews normally run in parallel; subsequent work addresses
 their findings and refreshes affected proof. Extra Judge or Pattern Review
 sessions remain available when useful.
@@ -194,12 +195,20 @@ when you start, or after you have led the interview yourself. The agent then:
 - may use the test methods it needs, and lists them on the PR.
 
 It ends in one of two states:
-- **Ready:** a ready, unmerged final PR.
+- **Ready:** a ready, unmerged final PR. In a Warren-managed workload the agent
+  hands the converged feature to the host, which pushes it, opens the PR and
+  publishes the review.
 - **Parked:** at a real blocker, an open PR that lists the blockers, followed
-  by a question to you.
+  by a question to you. A Warren-managed workload reports the blocker instead.
 
 Confirm or override any agent entry when you return. A park resumes with your
 `run.continue`.
+
+The agent does not decide how a qualified candidate is delivered. GateReeve's
+`status` (and `next`) reports `delivery`: the procedure for this run, chosen from
+its recorded state, and the exact next command. There are three procedures:
+local slice, hosted, and Warren-managed. The requirements every boundary shares
+stay in one place.
 
 The boundary deliberately refuses to evaluate an ambiguous local state. New
 runs default to local slice delivery: commit the intended slice, pin the exact

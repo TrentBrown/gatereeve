@@ -85,7 +85,7 @@ async function excludes(f) {
   return (await readFile(join(f.root, common, 'info/exclude'), 'utf8')).split('\n').filter(line => line === `/${CONFIG}`);
 }
 const minimal = (featureId, base = null, branch = 'main') => ({ schemaVersion: 1, featureId,
-  repositories: { repository: { path: '.', remote: 'origin', integrationBranch: branch, releaseBranch: branch, keepPullRequestsClosed: false, ...(base ? { featureBaseSha: base } : {}) } } });
+  repositories: { repository: { path: '.', remote: 'origin', integrationBranch: branch, releaseBranch: branch, ...(base ? { featureBaseSha: base } : {}) } } });
 
 test('absent: run start writes the minimal configuration, excludes it locally, records and reports it', async t => {
   const f = await repository(t);

@@ -20,7 +20,13 @@ export const PROCEDURES = Object.freeze({
 export const REQUIREMENTS = 'pr-boundary.md';
 // The bootstrap's own Goal grant carries this operation prefix (warren-bootstrap.js).
 export const BOOTSTRAP_GRANT_PREFIX = 'warren-goal-';
-const COMMANDS = new URL('../../commands/', import.meta.url);
+// Exact package-local files; an installation may omit commands/ (Desktop).
+const RESOURCE_URLS = Object.freeze({
+  'pr-boundary.md': new URL('../../commands/pr-boundary.md', import.meta.url),
+  'delivery-local-slice.md': new URL('../../commands/delivery-local-slice.md', import.meta.url),
+  'delivery-hosted.md': new URL('../../commands/delivery-hosted.md', import.meta.url),
+  'delivery-warren-managed.md': new URL('../../commands/delivery-warren-managed.md', import.meta.url),
+});
 // Acceptance items that belong to hosted delivery rather than the boundary
 // requirements (core.js checkObserved, hosted CI requirement).
 const HOSTED_CI = [/^verification: this repository has hosted CI/u, /^verification: CI ran on /u];
@@ -28,7 +34,7 @@ const HOSTED_CI = [/^verification: this repository has hosted CI/u, /^verificati
 const quote = value => `'${String(value).replaceAll("'", "'\\''")}'`;
 
 async function resource(name) {
-  const path = fileURLToPath(new URL(name, COMMANDS));
+  const path = fileURLToPath(RESOURCE_URLS[name]);
   let absolutePath = null;
   try { await access(path); absolutePath = path; } catch { /* Not shipped here (the Desktop projection omits commands/). */ }
   return { id: name.replace(/\.md$/u, ''), path: `resources/commands/${name}`, absolutePath };

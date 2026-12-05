@@ -347,7 +347,7 @@ export async function retainWarrenHostFinalCheckpoint({ledger,root,workflowId,op
   // No new candidate, requirements, authority, local gate decisions or
   // implementation may be fabricated by the post-delivery host.
   for(const event of suffix){
-    requireThat(['JOB_STARTED','JOB_OUTCOME_READY','JOB_FINISHED','FOLLOW_UP_DECIDED','MILESTONE','GOAL_READY'].includes(event.type),
+    requireThat(['JOB_STARTED','JOB_OUTCOME_READY','JOB_FINISHED','FOLLOW_UP_DECIDED','MILESTONE','REVIEW_PUBLISHED','GOAL_READY'].includes(event.type),
       'Unapproved host finalization event: '+event.type);
     if(event.type==='JOB_STARTED'){
       const input=await store.json(event.payload.input);
@@ -377,6 +377,9 @@ export async function retainWarrenHostFinalCheckpoint({ledger,root,workflowId,op
       'Host finalization may not pass a different milestone or candidate');
     if(event.type==='GOAL_READY')requireThat(event.payload.candidate===proof.candidate.hash&&event.payload.head===proof.commit,
       'Host readiness must bind the exact delivered candidate');
+    // review.publish records the publication it performs (issue #220).
+    if(event.type==='REVIEW_PUBLISHED')requireThat(event.payload.candidate===proof.candidate.hash&&event.payload.head===proof.commit,
+      'Host publication must bind the exact delivered candidate');
   }
   requireThat(equal(state.candidate,proof.candidate),'Host finalization changed candidate');
   verified.sourceArchives=current.sourceArchives??{};

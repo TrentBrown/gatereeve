@@ -20,6 +20,7 @@ from typing import Any
 RESOURCES = Path(__file__).resolve().parents[1]
 ADAPTER = RESOURCES / "protocol" / "plugin-adapter.js"
 LIGHT_PROCEDURE = RESOURCES / "commands" / "light-run.md"
+BOUNDARY_REQUIREMENTS = RESOURCES / "commands" / "pr-boundary.md"
 FULL_WORKFLOW = RESOURCES / "policy" / "WORKFLOW.md"
 DEFAULT_DIALS = {"rigor": "full", "autonomy": "supervised"}
 TIMEOUT_SECONDS = 5
@@ -84,6 +85,50 @@ def _dials(data: dict[str, Any]) -> dict[str, str]:
     return {"rigor": rigor, "autonomy": autonomy}
 
 
+def _delivery(data: dict[str, Any]) -> dict[str, Any] | None:
+    delivery = data.get("delivery")
+    return delivery if isinstance(delivery, dict) else None
+
+
+def _procedure_path(name: Any) -> str:
+    return str(RESOURCES / "commands" / name) if isinstance(name, str) and name else "none"
+
+
+def _delivery_guidance(data: dict[str, Any]) -> str:
+    """Name the delivery procedure the core selected from recorded run state."""
+    delivery = _delivery(data)
+    if delivery is None:
+        return (
+            "This GateReeve core does not report the delivery procedure (status.delivery is absent). "
+            f"The boundary requirements are in {BOUNDARY_REQUIREMENTS}; update GateReeve before delivery."
+        )
+    procedures = delivery.get("procedures") if isinstance(delivery.get("procedures"), dict) else {}
+    parts = [
+        "Delivery: the core selects the procedure from recorded run state; never choose it yourself. "
+        f"Boundary requirements: {BOUNDARY_REQUIREMENTS}. "
+        f"SLICE uses {_procedure_path(procedures.get('SLICE'))}; FEATURE uses {_procedure_path(procedures.get('FEATURE'))}."
+    ]
+    mode = delivery.get("mode")
+    nxt = delivery.get("next") if isinstance(delivery.get("next"), dict) else {}
+    if isinstance(mode, str):
+        procedure = delivery.get("procedure") if isinstance(delivery.get("procedure"), dict) else {}
+        step = _text(nxt.get("step"), "unknown")
+        command = nxt.get("command")
+        parts.append(
+            f"Current candidate: {mode} ({_text(procedure.get('absolutePath') or procedure.get('path'), 'no procedure')}); "
+            f"next step {step}" + (f": {command}" if isinstance(command, str) and command else "") + "."
+        )
+        if isinstance(delivery.get("reason"), str) and delivery["reason"]:
+            parts.append(delivery["reason"])
+    return " ".join(parts)
+
+
+def _managed(data: dict[str, Any]) -> bool:
+    delivery = _delivery(data)
+    basis = delivery.get("basis") if delivery and isinstance(delivery.get("basis"), dict) else {}
+    return basis.get("managed") is True
+
+
 def _goal_guidance(data: dict[str, Any]) -> str:
     goal = data.get("goal") if isinstance(data.get("goal"), dict) else {}
     condition = _text(goal.get("condition"), "status reports goal.terminal ready-pr or parked")
@@ -98,11 +143,17 @@ def _goal_guidance(data: dict[str, Any]) -> str:
         "and list each method in the PR description; production, data deletion and harness approval prompts are excluded. "
         "While local verification or independent reviews are pending, reconnect to the existing job; "
         "use review.progress or gatereeve review watch --follow for reviewers. "
-        "For hosted CI or review bots on an existing PR, wait with a PR watcher instead of ending the turn. "
         "Do not create an intermediate PR to wait for local work. "
-        "At a real blocker, open or keep the PR (draft or ready) with every blocker in its description, record goal.park, pause "
-        "the native goal, then ask through the question tool; a human run.continue resumes. "
-        "The endpoint is a ready, unmerged final PR; never merge it."
+        + (
+            "This run's Warren admission is recorded: the host owns Git delivery. Never push or open a PR; "
+            "hand off with warren handoff and wait for the host acknowledgement, as the Warren-managed procedure says. "
+            "At a real blocker, report it truthfully and end without claiming delivery; do not record goal.park."
+            if _managed(data) else
+            "For hosted CI or review bots on an existing PR, wait with a PR watcher instead of ending the turn. "
+            "At a real blocker, open or keep the PR (draft or ready) with every blocker in its description, record goal.park, pause "
+            "the native goal, then ask through the question tool; a human run.continue resumes. "
+            "The endpoint is a ready, unmerged final PR; never merge it."
+        )
     )
 
 
@@ -181,12 +232,7 @@ def run_context(data: dict[str, Any]) -> str:
         f"phase={_text(current.get('phase'))}; blockers={_blockers(data)}; "
         f"blocked milestones={_blocked_milestones(data)}."
     ]
-    if slice_delivery == "local":
-        parts.append(
-            "For a local SLICE, qualify mandatory proof and record the accepted commit with "
-            "slice.integrate; inspect it via slice.read. No intermediate PR, review.publish, "
-            "merge.prepare or hosted CI applies to that slice. Final FEATURE retains hosted delivery."
-        )
+    parts.append(_delivery_guidance(data))
     if dials["rigor"] == "light":
         parts.append(
             f"This is a light run: follow the light-run procedure at {LIGHT_PROCEDURE}. "

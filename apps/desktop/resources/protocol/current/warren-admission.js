@@ -142,7 +142,7 @@ export async function qualifyWarrenAdmission(input,{context,client,tracker=githu
   'Managed first-slice admission requires one configured repository at the workspace root');
   const workspace={schemaVersion:1,featureId:p.featureId,repositories:{[configured.alias]:{path:'.',remote:'origin',
     integrationBranch:configured.integrationBranch,releaseBranch:configured.releaseBranch,
-    keepPullRequestsClosed:configured.keepPullRequestsClosed??false,featureBaseSha:configured.featureBaseSha}}};
+    featureBaseSha:configured.featureBaseSha}}};
   const authorization={schemaVersion:1,kind:'warren-admission-proof',admissionId:admission.admissionId,preparationId:p.preparationId,workspace,
     protection,instance:{id:observedInstanceId,version:instance.version,capabilities},project:{id:project.id,repository:p.repository,target:project.defaultBranch},
     package:installed,native};

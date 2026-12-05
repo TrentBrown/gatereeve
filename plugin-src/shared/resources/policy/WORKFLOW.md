@@ -42,12 +42,17 @@ not launch review. Explicit execution requests do. Review rounds follow the roun
 policy (PROTOCOL.md): rounds 1-3 block non-low findings, rounds 4-5 only high
 findings and medium regressions of the previous fix, and round 6 hands back to the
 human (a goal run parks). Iterate rounds on local commits with local Verification.
-New runs default to local slice delivery (`sliceDelivery: local`); for a local
-SLICE record an exact accepted checkpoint with `slice.integrate`, without a
-hosted CI requirement or intermediate PR. Hosted slices and final FEATURE
-candidates retain push once after the reviews qualify, then the exact-head
-hosted CI requirement; after a CI failure, run one paired delta round on the
-fix and rerun CI. Change approach when repeating a failure and respect human stop rules.
+Delivery follows the procedure that `next` (or `status`) names in
+`delivery.procedure`, with the command for the next step in `delivery.next`.
+The core chooses it from the run's recorded state, never the agent:
+`delivery-local-slice.md` for a `SLICE` under local slice delivery (the
+default for new runs: `slice.integrate`, no intermediate PR or hosted CI),
+`delivery-hosted.md` for a standalone hosted `SLICE` or final `FEATURE` (push
+once after the reviews qualify, then exact-head hosted CI, one paired delta
+round after a CI failure) and `delivery-warren-managed.md` inside a recorded
+Warren admission (the host delivers after `warren handoff`).
+`commands/pr-boundary.md` holds the requirements every mode shares. Change
+approach when repeating a failure and respect human stop rules.
 Keep issues, tracker and decision notes useful without generating ceremony on
 each commit. Ordinary commits do not require milestone passage.
 
@@ -97,9 +102,10 @@ scope needs fresh/wider evidence. Generate mechanical records through operations
   merge always needs a per-PR human `authorize-merge`, in any rigor; the agent may
   then execute it through the protected merge. Respect PR closure and
   branch-direction policy; never reopen to help a reviewer.
-- PR presentation: in both rigors, publish the current independent review summary
-  on the PR with `review.publish` before presenting it for human review or merge
-  authorization. Authorization is refused without it.
+- PR presentation: for hosted delivery, in both rigors, publish the current
+  independent review summary on the PR with `review.publish` before presenting it
+  for human review or merge authorization. Authorization is refused without it.
+  In a Warren-managed workload the host publishes it after delivery.
 - Merge path: never merge with a shell `gh pr merge` or `gh api` merge call, or
   `git push` to the integration or release branch. The PreToolUse guard denies the
   common forms and names the installed entry points (bundled adapter, or the CLI
@@ -158,9 +164,8 @@ same human question. It never covers the release branch: the final PR needs a
 per-PR human instruction, and with integration equal to release no standing grant
 exists.
 Keep merge permission explicit and deployment separately authorized. Revocation,
-expiry and changed scope invalidate further use. Open PRs remain the default (draft
-or ready for review; draft status is never a precondition); client-specific
-closed PRs are an explicit repository setting.
+expiry and changed scope invalidate further use. PRs stay open, draft or ready for
+review; draft status is never a precondition. Closed-PR delivery is retired.
 
 ## Delegated autonomy
 
@@ -232,8 +237,12 @@ native goal, or the Stop hook, keeps the run active. For pending local
 verification or independent reviews, reconnect to the existing job and use
 `review.progress` or `gatereeve review watch --follow` for reviewers. For hosted
 CI or review bots on an existing PR, wait with a PR watcher. Do not create an
-intermediate PR to wait for local work. A real blocker gets an open PR listing it, then
-`goal.park`, then a question; a human `run.continue` resumes the run. The grant
+intermediate PR to wait for local work. Blockers and the endpoint follow the
+delivery procedure `next` names: in hosted delivery a real blocker gets an open PR
+listing it, then `goal.park`, then a question, and a human `run.continue` resumes
+the run; in a Warren-managed workload the agent reports the blocker and ends
+without claiming delivery, and the endpoint is the host's acknowledgement of the
+handoff. The grant
 also covers the test methods needed to prove the change, even where project
 files say to ask first. List each method in the PR. Production, data deletion
 and harness approvals are excluded. Use the `goal` skill to grant a new goal run or

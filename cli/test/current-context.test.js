@@ -29,6 +29,7 @@ test('live context guard follows original discovery and rejects actual policy ed
     value => { value.repositories.app.integrationBranch = 'development'; },
     value => { value.repositories.app.releaseBranch = 'release'; },
     value => { value.repositories.app.remote = 'upstream'; },
+    // A retired closed-PR setting no longer resolves (#209).
     value => { value.repositories.app.keepPullRequestsClosed = true; },
     value => { value.repositories.app.featureBaseSha = 'a'.repeat(40); },
     value => { delete value.repositories.app; },
@@ -36,7 +37,7 @@ test('live context guard follows original discovery and rejects actual policy ed
     value => { value.repositories.app.path = '.'; },
   ]) {
     const next = structuredClone(f.value); change(next); await f.save(next);
-    await assert.rejects(f.guard(), /Workspace configuration changed|repository/i);
+    await assert.rejects(f.guard(), /Workspace configuration changed|repository|keepPullRequestsClosed is retired/i);
     await f.save(f.value); await f.guard();
   }
   await rm(f.path); await assert.rejects(f.guard()); await f.save(f.value);
@@ -63,7 +64,7 @@ test('cached core blocks mutations and reports milestone drift without switching
   const f = await currentFixture(t);
   await f.core.execute({ operation: 'run.start', input: { runId: 'live-config', implementers: ['implementer'] } });
   const path = join(f.root, '.agentic-workflow.json'); const original = await readFile(path, 'utf8');
-  const next = JSON.parse(original); next.repositories.app.keepPullRequestsClosed = true;
+  const next = JSON.parse(original); next.repositories.app.releaseBranch = 'release-drift';
   await writeFile(path, JSON.stringify(next));
   await assert.rejects(f.core.execute({ operation: 'pause', input: { reason: 'stale request' } }), /Workspace configuration changed/);
   const check = await f.core.check('implementation');

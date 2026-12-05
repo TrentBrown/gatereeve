@@ -15,6 +15,11 @@ import { workloadCheckpointConfig,restoreWarrenWorkload,withWarrenCheckpointRunt
 import { excludeConfiguration } from './workspace.js';
 import { readSafe } from './store.js';
 
+// Closed-PR delivery is retired (#209): admissions retained from before carry
+// keepPullRequestsClosed false, newer ones omit it; true is refused.
+export function retiredClosedPolicyAbsent(repository){
+  return repository?.keepPullRequestsClosed===undefined||repository.keepPullRequestsClosed===false;
+}
 export async function observeMountedWarrenRuntime(runtime,{packageRoot,nodePath=process.execPath}={}){
   requireThat(runtime&&Array.isArray(runtime.fileDigests)&&runtime.fileDigests.length===runtime.files
     &&identity(runtime.fileDigests)===runtime.inventoryDigest,'Missing exact host-admitted package inventory');
@@ -67,9 +72,7 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
       &&/^[A-Za-z0-9][A-Za-z0-9_-]*$/u.test(entries[0][0])&&entries[0][1].path==='.'&&entries[0][1].remote==='origin'
       &&entries[0][1].releaseBranch===p.source.target&&entries[0][1].featureBaseSha===p.source.base
       &&[p.source.target,p.source.branch].includes(entries[0][1].integrationBranch)
-      // Closed-PR delivery is retired (#209); admissions retained from before
-      // carry false, newer ones omit the key.
-      &&[undefined,false].includes(entries[0][1].keepPullRequestsClosed),
+      &&retiredClosedPolicyAbsent(entries[0][1]),
     'Host workspace policy differs from admitted source/target');
     const path=join(cwd,'.agentic-workflow.json');
     try{
