@@ -35,3 +35,5 @@ Design-phase decisions are in [interview.md](interview.md) Q1–Q12.
   applied. Fail safe: the opt-out must be recorded before dispatch.
 - **Options:** let exact replays through; refuse.
 - **Reversibility:** Reversible.
+
+S2 and S3 were promoted to decisions.md on 2026-12-04 (with S4).
