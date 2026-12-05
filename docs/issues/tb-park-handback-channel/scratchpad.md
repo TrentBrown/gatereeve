@@ -375,3 +375,14 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Carrying the answer:** that extension carries the refused answer into the continuation (`refusedAnswer`, `markCarried`), so the human's direction, amendment or CI remedy is not lost. The same routing serves delivered workflows (a CI continuation).
 - **Tests:** the full R21 cycle now also captures the coordinator log and asserts the redaction markers, that the instruction equals the redacted note, and that the stored digest binds the unredacted note (codex/review/new-2).
 **Reversibility:** High.
+
+## S31 — Boundary review round 6 fixes, made before the hand-back
+
+**Answered by:** agent
+**Decision:**
+- **codex/review/new-4 and claude-code/CR6-1 (a high regression of S30):** a carried answer is marked carried only after its continuation is admitted, so a transient dispatch failure retries with it.
+- **claude-code/CR6-2:** an exhausted allowance is asked as the ledger's extension question, even while an answered in-workload park is still in the checkpoint.
+- **codex/review/new-5 and claude-code/CR6-3:** non-blocking; left to the follow-up defaults.
+- **Round 6 hand-back:** under the round policy, a human `review-rounds` decision is needed before round 7 can qualify. The run parks for it.
+
+**Reversibility:** High.

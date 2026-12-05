@@ -38,7 +38,9 @@ export async function impliedPark(ctx, workflowId, admission, lifecycle) {
   if (!blockers || lifecycle.active || lifecycle.pending || !lifecycle.checkpoint) return null;
   const context = parkContext(workflowId, admission, lifecycle);
   const agent = await ctx.deps.checkpointPark(lifecycle, admission);
-  if (agent?.record) return { ...agent.record, context: { ...agent.record.context, ...context } };
+  // An exhausted allowance is the ledger's own question, even while an answered
+  // in-workload park is still in the checkpoint (review CR6-2).
+  if (agent?.record && lifecycle.blocker !== 'continuation allowance exhausted') return { ...agent.record, context: { ...agent.record.context, ...context } };
   return hostParkRecord({ ...context, phase: lifecycle.handback ? (lifecycle.phase ?? null) : 'parked', blockers,
     allowance: lifecycle.allowance, ci: failedCi(lifecycle), evidence: lifecycle.blockedDraft?.url ? [lifecycle.blockedDraft.url] : [] });
 }

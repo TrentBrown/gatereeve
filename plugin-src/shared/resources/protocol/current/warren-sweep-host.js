@@ -129,15 +129,18 @@ export function resumer(host, { observeBlocked = observeWarrenBlockedDelivery, c
       // An explicit extension carries the answer the ledger refused for lack of
       // allowance, so its direction or remedy is not lost (decision S29).
       const prior = refusedAnswer(host.ledger.status(workflowId).lifecycle);
-      if (prior) { fragment = prior.fragment; answer = prior; markCarried(host.ledger, workflowId, prior.parkId, park.parkId); }
+      if (prior) { fragment = prior.fragment; answer = prior; }
     }
+    // Marked carried only once its continuation was admitted, so a transient
+    // dispatch failure retries with the same carried answer (review new-4).
+    const carry = async effect => { if (answer && answer !== given && !effect.refused) markCarried(host.ledger, workflowId, answer.parkId, park.parkId); return effect; };
     const lifecycle = host.ledger.status(workflowId).lifecycle;
     const work = lifecycle.workloads.at(-1), delivered = work?.delivery?.result?.outcome === 'delivered';
     const requestId = `park-${tag({ park: park.parkId, kind: fragment.kind })}`;
     const remedy = answer?.remedy ?? `Continue from the checkpoint after the policy allowance extension (${fragment.by}).`;
-    if (delivered) return resumeDelivered(host, ops, { workflowId, lifecycle, work, fragment, answer, requestId, remedy });
+    if (delivered) return carry(await resumeDelivered(host, ops, { workflowId, lifecycle, work, fragment, answer, requestId, remedy }));
     await continueEnd({ host, workflowId, requestId, remedy, answer });
-    return dispatched(host, workflowId, { kind: fragment.kind, summary: `Continuation dispatched from checkpoint ${lifecycle.checkpoint.checkpointId}`, requestId, coordinate: true });
+    return carry(dispatched(host, workflowId, { kind: fragment.kind, summary: `Continuation dispatched from checkpoint ${lifecycle.checkpoint.checkpointId}`, requestId, coordinate: true }));
   };
 }
 

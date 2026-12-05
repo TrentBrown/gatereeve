@@ -235,7 +235,9 @@ test('no seeded secret reaches any surface across park, notify, amend, amendment
   const redact = sweepRedactor({ credentialToken: secrets.warren, config: { tokenFile: paths[0], policyFile: paths[1] } },
     { SLACK_BOT_TOKEN: secrets.slack, BILLING_SERVICE_API_KEY: secrets.env });
   const all = [...Object.values(secrets), ...paths];
-  const fx = await ledgerFixture(t);
+  // An external handback, so the seeded agent question is the park asked.
+  const fx = await ledgerFixture(t, { allowance: 1, parked: false });
+  fx.ledger.recordHandback(fx.workflowId, 'hb-r21', { runId: 'run_issue-one', checkpointId: fx.ledger.status(fx.workflowId).lifecycle.checkpoint.checkpointId, blockers: ['No exact governed delivery'] });
   let amend = null;
   const h = harness(fx, { amendmentFor: async () => amend,
     checkpointPark: async () => ({ record: { question: `Blocked reading ${paths[0]}`, context: { blockers: [`saw ${secrets.github} and ${secrets.aws} with ${secrets.env}`], evidence: [] },
@@ -433,4 +435,37 @@ test('a policy auto-extension refused by the repeated-failure guard asks the jud
   const second = park(fx);
   assert.equal(second.record.reasonClass, 'judgment', 'the repeated failure is asked as a judgment question');
   assert.equal(h.deps.questions.rows.size, 1);
+});
+
+test('a carried answer survives a transient dispatch failure after the extension (review new-4, CR6-1)', async t => {
+  const fx = await afterOneContinuation(t, 1);
+  const lifecycle = fx.ledger.status(fx.workflowId).lifecycle;
+  fx.ledger.recordHandback(fx.workflowId, 'hb', { runId: 'run_2', checkpointId: lifecycle.checkpoint.checkpointId, blockers: ['No exact governed delivery'] });
+  let down = false;
+  const reserve = reserving(fx);
+  const h = harness(fx, { resume: resumer({ ledger: fx.ledger }, { continueEnd: async args => { if (down) throw new Error('Warren unreachable'); return reserve(args); } }) });
+  await h.run();
+  await h.deps.questions.answer(lastQuestion(h).id, { optionId: 'direction', note: 'Keep this direction.' });
+  await h.run(); await h.run();
+  await h.deps.questions.answer(lastQuestion(h).id, { optionId: 'extend-2' });
+  down = true;
+  const failed = await h.run();
+  assert.equal(failed.failures.length, 1);
+  assert.equal(fx.ledger.status(fx.workflowId).lifecycle.parks[0].carriedBy, undefined, 'not carried before admission');
+  down = false;
+  await h.run();
+  const state = fx.ledger.status(fx.workflowId).lifecycle;
+  assert.match(state.pending.continuation.answer.remedy, /Keep this direction/u);
+  assert.equal(state.allowance, 3, 'extended once');
+});
+
+test('an exhausted allowance is asked as the extension question even with an answered agent park in the checkpoint (review CR6-2)', async t => {
+  const fx = await ledgerFixture(t);
+  const agent = { record: { question: 'Agent question?', context: { blockers: ['agent blocker'], evidence: [] },
+    options: withStandardOptions([{ id: 'retry', label: 'Retry', consequences: 'c', authorizes: { kind: 'retry' } }]),
+    recommended: { option: 'retry', reason: 'r' }, reasonClass: 'judgment', classifiedBy: 'agent', parkId: 'sha256:' + 'a'.repeat(64) } };
+  const h = harness(fx, { checkpointPark: async () => agent });
+  await h.run();
+  assert.equal(park(fx).record.cause, 'allowance-exhausted');
+  assert.ok(park(fx).record.options.some(option => option.authorizes.kind === 'extend-allowance'));
 });
