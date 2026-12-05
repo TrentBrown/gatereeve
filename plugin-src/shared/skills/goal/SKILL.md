@@ -117,8 +117,10 @@ last approval, an amendment must pin it before milestones pass.
   pre-existing conditions are filed as issues. An open high follow-up has no
   default: park, or in a Warren-managed workload report it as a blocker
   (PROTOCOL.md, Follow-up records).
-- **Endpoint.** Stop at a ready, unmerged final PR: acceptance qualifies,
-  every follow-up is decided and `review.publish` has published the current
-  summary (`delivery.next` reports step `ready`). Do not merge into the
+- **Endpoint.** In hosted delivery, stop at a ready, unmerged final PR:
+  acceptance qualifies, every follow-up is decided and `review.publish` has
+  published the current summary (`delivery.next` reports step `ready`). In a
+  Warren-managed workload, end after the host acknowledges your
+  `warren handoff`; the host publishes. Do not merge into the
   release branch. That needs the human's per-PR instruction, and deployment
   is separately authorized.

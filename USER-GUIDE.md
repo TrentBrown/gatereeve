@@ -192,7 +192,8 @@ when you start, or after you have led the interview yourself. The agent then:
   entry, which both reviewers assess and the PR lists under "Decisions made
   for you";
 - keeps going through the harness's native `/goal` or GateReeve's Stop hook;
-- may use the test methods it needs, and lists them on the PR.
+- may use the test methods it needs, and lists them on the PR (in a
+  Warren-managed workload, in its final report; the host writes the PR).
 
 It ends in one of two states:
 - **Ready:** a ready, unmerged final PR. In a Warren-managed workload the agent

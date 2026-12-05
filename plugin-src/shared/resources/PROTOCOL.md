@@ -1839,7 +1839,8 @@ Protected SLICE delivery into a distinct integration branch may apply autonomous
 authority when mandatory proof and any eligible adjudication qualify and the
 current summary is published. Final release-branch merge always needs the
 per-PR human instruction; deployment remains separately authorized. The
-unattended endpoint is a ready final PR, not fabricated post-merge completion.
+unattended endpoint is a ready final PR (in a Warren-managed workload, the host's
+acknowledgement of the handoff), not fabricated post-merge completion.
 External blockers may prevent completion; exhaust authorized alternatives and
 report them truthfully rather than bypassing protections or changing the goal.
 

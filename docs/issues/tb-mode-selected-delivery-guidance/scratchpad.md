@@ -244,3 +244,18 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
   same-round re-review.
 - **Answered by:** agent
 - **Reversibility:** Text and tests only.
+
+## S15 - Round-6 wording fixes after the amendment
+
+- **Context:** Round 6 (after Amendment 1 reset the counter) left WORKFLOW's
+  round-six "a goal run parks", the USER-GUIDE's "lists them on the PR", the
+  goal skill's endpoint bullet and PROTOCOL's unattended endpoint sentence
+  unqualified for Warren-managed workloads. The R9 summary receipt was again
+  absent from the consumed Verification by construction.
+- **Decision:** Qualify each passage by mode. The scope is at round 6, so the
+  next revision needs the human's `review-rounds` decision; the run parks once
+  more with the planned sequence (pre-publication Verification and review,
+  publication, full `ci` Verification with the summary receipt, same-round
+  re-review).
+- **Answered by:** agent
+- **Reversibility:** Text only.

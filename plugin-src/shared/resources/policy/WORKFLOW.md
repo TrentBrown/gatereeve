@@ -41,7 +41,8 @@ remediation and delegation consistent with user/host instructions. Readiness doe
 not launch review. Explicit execution requests do. Review rounds follow the round
 policy (PROTOCOL.md): rounds 1-3 block non-low findings, rounds 4-5 only high
 findings and medium regressions of the previous fix, and round 6 hands back to the
-human (a goal run parks). Iterate rounds on local commits with local Verification.
+human (a goal run parks; a Warren-managed workload reports the hand-back as a
+blocker and ends). Iterate rounds on local commits with local Verification.
 Delivery follows the procedure that `next` (or `status`) names in
 `delivery.procedure`, with the command for the next step in `delivery.next`.
 The core chooses it from the run's recorded state, never the agent:
