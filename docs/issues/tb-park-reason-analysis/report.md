@@ -213,7 +213,7 @@ runs (G7, G8, G10, G13).
 | E11 | P11 | G8 | 11-27 | Round 6 during the merge catch-up. "Continue one round (Recommended)". | C1 | authority / — (in-workload park) | FB-p (4) | 16 min | store, thread |
 | E12 | P12 | G10 | 12-02 | "Protected merge refused: GateReeve merge.execute requires every PR check green, but the human-waived design-review check run ... cannot be cleared". Trent squash-merged in GitHub. | C12 | external / "blocked-delivery" (nearest; its "retry" option cannot help) | FB (3: mechanical) | 14 min | store, thread |
 | E13 | P12 | G10 | 12-02 | Same park: Playpen deployment needed a scope decision (two Playpen-only patches not on main). | C15 | judgment / — | G (2: deployment) | 14 min (shared) | store |
-| E14 | P13 | G10 | 12-03 | After returning to supervised, completion waited on a release observation that the fork, with no release process, can never produce. Trent: "Yes, you may skip the release check for the delivery feature." | C18 | authority / — (gate waiver) | FB (3: mechanical; no release process to observe) | ≈6 min (relayed question 00:11 in T3, decision 00:17 in the store) | store, thread |
+| E14 | P13 | G10 | 12-03 | After returning to supervised, completion waited on a release observation that the fork, with no release process, can never produce. Trent: "Yes, you may skip the release check for the delivery feature." | C18 | authority / — (gate waiver) | FB (3: mechanical; no release process to observe) | unknown (the stop was not recorded; Trent's answer is at 00:11 in T3 and 00:17 in the store) | store, thread |
 | E15 | P14 | G10 | 12-03 | Completion then refused a Codex review FAIL that had been settled under goal but no longer counted under supervised. Trent: "Yes, waive it (Recommended)". | C11 | authority / — (review waiver) | FB (3: procedure, #230) | 11 min (ask 00:18 in the transcript, decision 00:29 in the store) | store, transcript |
 
 **Post-merge Stop-hook loops that are not instances.** In G1, G3, G4, G5, G8, G9 and G11, the Stop hook kept demanding
@@ -280,8 +280,8 @@ and then cause number.
 | 2 | C11 Leaving goal autonomy drops authority or settled findings | 2 (E10, E15) | 2 | 12 min | #230 (clearing a park without dropping authority) |
 | 3 | C12 Protected merge refuses a human-waived red check | 1 (E12) | 1 | 14 min | — |
 | 4 | C15 Deployment scope after the merge | 1 (E13) | 1 | 14 min (shared) | — (a genuine deployment decision) |
-| 5 | C18 Release observation on a repository with no release process | 1 (E14) | 1 | ≈6 min | — |
-| 6 | C10 Run stuck after its PR merged, needing a human | 1 (E8) | 1 | unknown | #199 (open) |
+| 5 | C10 Run stuck after its PR merged, needing a human | 1 (E8) | 1 | unknown | #199 (open) |
+| 6 | C18 Release observation on a repository with no release process | 1 (E14) | 1 | unknown | — |
 
 C10 is the most widespread *symptom* after the endpoint: 8 of the 12 merged
 goal runs looped in the Stop hook after their PR merged. Only one loop
@@ -446,7 +446,7 @@ report had to make by hand.
 | G7 | tb-convergence-sweep-records `tb-conve` | 2026-11-27 06:51 | full | #168 | `mcp:launch:b0effb369de4a14c136dd9367cbfb93d85baef210cb5e2b1303530a7baea5b00` | store, thread | — | E9, E10 |
 | G6 | tb-convergence-severity-calibration `tb-conve` | 2026-11-27 06:52 | full | #171 | `mcp:launch:231148e01809da6b26bc5da1773291e667dafd0c0d22387ff54eb4bac5f8abc3` | store, thread | — | — |
 | G8 | tb-metrics-remainder `d8a93770` | 2026-11-27 07:24 | full | #169 | `mcp:launch:d46808eb354a036089bbeb319a6e59c7596fe9b881583c162e2564f5ecc01278` | store, thread | I5, I6 | E11 |
-| G10 | warren tb-governed-delivery-workspace-hygiene `cf191de7` | 2026-12-02 18:04 | full | warren#3 | `mcp:launch:1373dc8638eb0fc4b2bb840df8bbce0fdddbb29e4ff7a8ff01f44789de93bcb3` | store, thread | I7–I9, I25 | E12–E14 |
+| G10 | warren tb-governed-delivery-workspace-hygiene `cf191de7` | 2026-12-02 18:04 | full | warren#3 | `mcp:launch:1373dc8638eb0fc4b2bb840df8bbce0fdddbb29e4ff7a8ff01f44789de93bcb3` | store, thread | I7–I9, I25 | E12–E15 |
 | PA | Warren Stage B Pilot A (gatereeve-warren-pilot-20261202, Warren runs `run_hcye76zb6b2a`, `run_5garxxaejhyn`, `run_787cxhgvv60c`) | 2026-12-03 00:41 (first workload `run_hcye76zb6b2a` restored in Goal) | full | pilot PR #2 | in M1 (#213 thread) | #213 record (+ M1 thread) | I19, I20, I26, I27 | — |
 | PB | Warren Stage B Pilot B (workflow `wf-d3e6d445…`, runs `run_8nysfsjvqvjf`, `run_5mfr30xafa02`, `run_pywydbhaz0dk`) | 2026-12-03, before 02:57 (the record gives only its first workload's reap time) | full | pilot PR #5 | in M1 (#213 thread) | #213 record (+ M1 thread) | I21–I24 | — |
 | G13 | warren tb-warren-token-and-model `a5e25ea7` | 2026-12-05 00:45 | full¹ | warren#12 | `mcp:7f9a27fa-c11f-427e-804b-2cad73a1bd7b` | store, thread | — | E8 |
@@ -499,7 +499,7 @@ run at the candidate head. Their output is retained as receipts.
 |---|---|---|
 | Report content | The head SHA, the blob ID of `report.md` at that head, and the committed text | All sections |
 | Run-store extraction | For the 16 local goal runs, every `STARTED`, autonomy `DIAL_SET`, `PARKED` (with blockers and PR), asked `DECISION_PENDING`, `RESUMED` and human `DECIDED` (with the instruction), and `GOAL_READY`. Each line carries the timestamp, and park-to-answer waits are computed from the event times. It reads every store with SQLite `mode=ro`. | §2 store rows, waits, appendix A |
-| T3 thread extraction | For the 14 top-level goal threads: human and relayed messages, question-tool asks and answers, "Stop hook asked Claude to continue" notices, and errors. Read from the T3 state database with `mode=ro`. | §2 thread rows, E8–E14 |
+| T3 thread extraction | For the 14 top-level goal threads: human and relayed messages, question-tool asks and answers, "Stop hook asked Claude to continue" notices, and errors. Read from the T3 state database with `mode=ro`. | §2 thread rows, E8–E15 |
 | Pilot record | The complete Pilot A and Pilot B sections of `stage-b-preflight.md` (from the initial Pilot A dispatch through the final corrective continuation), and decisions B17–B19 of the #213 scratchpad, at the head | I19–I24, I26, I27 |
 | Cited issues | #199, #213, #222, #224 and #229–#234, with state and body, plus the #213 and #222 merge commits | §3 issue mapping, AC6 |
 | Claude transcripts | For the population's Claude transcripts on this machine: Stop-hook blocks, stall admissions (3 or more blocks with no new protocol event), question-tool asks and human messages, read-only | The post-merge loops and other non-instances in §2.2, pre-2026-12-02 Stop-hook evidence |
