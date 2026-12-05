@@ -17,7 +17,7 @@ Decision log for this run. Goal autonomy: decisions made for the human carry
 - **Reversibility:** high; merging them changes instance counts but no
   overall run-level rate.
 
-## S2 — Classify the #223 R9 amendment parks (I11, I12) as false blocks
+## S2 — Classify the #223 post-acceptance-row amendment parks (I11, I12) as false blocks
 
 - **Decision:** false block (spec-authoring defect), not a genuine park.
 - **Options:** genuine (requirements change, verdict rule 2); false block
