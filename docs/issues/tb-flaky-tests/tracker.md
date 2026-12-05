@@ -1,0 +1,32 @@
+# Branch Tracker - tb-flaky-tests
+
+**Spec:** [`spec.md`](spec.md)
+**Plan:** [`plan.md`](plan.md)
+**Issues:** [`issues.md`](issues.md)
+**Created:** 2026-12-05
+
+## Rubric Status
+
+| # | Criterion (short) | Status | Review | Notes |
+|---|-------------------|--------|----|-------|
+| R1 | No orphan on early termination | IMPLEMENTED | pending | `run.js` listeners before first await; pre-spawn cancel, forward, post-exit return; tests pass locally |
+| R2 | Deterministic pre-spawn and post-exit regression tests | IMPLEMENTED | pending | Gated pre-spawn, post-exit and failing-store drivers; unfixed-code runs recorded |
+| R3 | The #184 test cannot hang | IMPLEMENTED | pending | Bounded exit wait, PID-gone assertion, cleanup; three signals; leak variant recorded |
+| R4 | R5 names its refusal | IMPLEMENTED | pending | Worker stderr in the failure; strict control message recorded |
+| R5 | Shard signal deaths name themselves | IMPLEMENTED | pending | Shard signal deaths named; unit and end-to-end tests; doc evidence |
+| R6 | Load proof recorded as Verification | IN PROGRESS | pending | (a), (b), (c), (d) control done; (d) arms and (e) running on Hosted |
+| R7 | Invariants | IMPLEMENTED | pending | Scope check passes; affected suites pass locally; hosted CI pending |
+
+## Review Log
+
+- 2026-12-05: Design planning review round 1 FAIL (D-001 scheduling-dependent
+  pre-spawn test, D-002 endpoint comments); both fixed; round 2 PASS;
+  `approve-design` recorded under autonomous-evaluator authority.
+- 2026-12-05: Spec planning reviews rounds 1 to 4 FAIL. Fixed: post-exit
+  signal semantics, the positive control must abort, a transparent handled
+  signal, complete Fail columns, scheduled evidence, and the #196 environment.
+  Two design Changes entries were re-reviewed (PASS) and re-approved.
+- 2026-12-05: Spec review round 5 FAIL (S-001, failing-store record wording;
+  mandate PASS). `authorize-implementation` was recorded under
+  autonomous-evaluator authority with judgment (scratchpad S2), and a
+  failing-store test was added.
