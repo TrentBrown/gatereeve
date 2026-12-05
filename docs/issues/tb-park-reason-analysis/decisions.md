@@ -3,7 +3,7 @@
 Permanent decision record, promoted from [scratchpad.md](scratchpad.md) at the
 PR boundary.
 
-All four entries were made by the agent under the goal grant and are
+All entries were made by the agent under the goal grant and are
 reversible; the report keeps the facts needed to recount under the other
 option.
 
@@ -87,6 +87,24 @@ option.
   separate blocker, and that rule 4 cannot be shown because the #213
   record does not say which option was recommended. Rule 3 comes earlier
   and holds on the record.
+- **Answered by:** agent
+- **Reversibility:** high.
+
+## S7 — Reclassify I5 and I16, and add I25
+
+- **Decision:**
+  - I5 (confirming the #148 sequencing) is a false block under rule 3. The
+    answer kept the planned scope; the reviewer lacked the sequencing
+    record, a review-packet defect filed as #234.
+  - I16 (accepting local CI over Codex's medium finding) is genuine under
+    rule 5. Waiving a medium finding is not reserved under rule 2, and the
+    #224 policy kinds cover accept-risk on lows only, so rule 4 does not
+    hold.
+  - G10's first park also asked a scope question that Trent settled as a
+    human `amend`. It is added as I25 (cause C14, genuine under rule 2).
+- **Options:** keep the earlier rule-2 labels; apply the rules as written.
+- **Why:** boundary review round 4 showed the earlier labels named rules
+  that do not hold on the rows' facts.
 - **Answered by:** agent
 - **Reversibility:** high.
 

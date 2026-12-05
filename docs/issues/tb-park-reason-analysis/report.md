@@ -8,18 +8,18 @@
 - **Park rate: 50% (9 of 18 goal runs)** came back to the human at least once
   before reaching a ready PR. That is the #224 D2 "faulty" threshold (≥50%).
   By verdict:
-  - **39% (7/18) had a false block**;
+  - **44% (8/18) had a false block**;
   - **28% (5/18) had a genuine park** (up to 39% allowing for the two
     single-source pilot runs);
   - **6% (1/18) had a crash or infrastructure stop** (up to 11%).
 
-  There were 24 blocker instances (1.3 per run) across 20 human or operator
+  There were 25 blocker instances (1.4 per run) across 20 human or operator
   touches.
-- **Most returns were not judgment calls.** 15 of the 24 instances were
+- **Most returns were not judgment calls.** 16 of the 25 instances were
   false blocks:
   - 9 were policy-settleable stops (round 6, code-health opt-out) that the
     human answered with the recommended option and nothing added;
-  - 6 were mechanical stops or defects, 5 of them on the Warren pilots.
+  - 7 were mechanical stops or defects, 5 of them on the Warren pilots.
 
   Stops containing a round-6, code-health or post-acceptance-row blocker
   account for 42.4 of the 46.1 hours of known wait.
@@ -28,7 +28,8 @@
   - hosted CI not set up in the target repository: 4 instances, genuine;
   - no code-health setup: 3 instances, 12.3 h;
   - the spec row that needed post-acceptance evidence: 2 instances, 8.4 h;
-  - scope already sequenced to other issues: 2 instances, genuine.
+  - scope already sequenced to other issues, reopened by a reviewer: 2
+    instances.
 - **After the endpoint**, 8 of the 12 merged goal runs got stuck in a
   Stop-hook loop once their PR merged (#199). That is 14 post-endpoint
   instances in 10 runs. Counting those, 16 of 18 runs needed the human for
@@ -151,7 +152,7 @@ The number after the code is the Q7 rule that decided it.
 
 **Stop** names the stop and its one resolving human or operator action. Rows
 that share a stop share its wait and its touch. There are 20 stops, so 20
-touches.
+touches. There are 25 instances.
 
 | ID | Stop | Run | Date | What stopped it | Cause | #225 class / row | Verdict | Wait | Source |
 |---|---|---|---|---|---|---|---|---|---|
@@ -159,7 +160,7 @@ touches.
 | I2 | S2 | G9 | 11-26 | Slice 2 review round 6. "Continue (Recommended)". | C1 | authority / — | FB-p (4) | 65 min | store, thread |
 | I3 | S3 | G9 | 11-26 | Slice 3 review round 6. "Continue (Recommended)". | C1 | authority / — | FB-p (4) | 267 min | store, thread |
 | I4 | S4 | G9 | 11-27 | Slice 6 review round 6. "Continue (Recommended)". | C1 | authority / — | FB-p (4) | 567 min | store, thread |
-| I5 | S5 | G8 `d8a93770` | 11-27 | Parked at round 2, blocker 1: "Please confirm the #148 sequencing". Codex wanted half of measure 2 shipped here instead of with #148. Answer: "Confirm #148 + amend AC6 (Recommended)". | C5 | clarification / — | G (2: moving work between issues changes the mandate's scope) | 202 min | store, thread |
+| I5 | S5 | G8 `d8a93770` | 11-27 | Parked at round 2, blocker 1: "Please confirm the #148 sequencing". Codex wanted half of measure 2 shipped here instead of with #148. Answer: "Confirm #148 + amend AC6 (Recommended)". | C5 | clarification / — | FB (3: the answer kept the planned sequencing; the reviewer lacked it, a review-packet defect filed as #234) | 202 min | store, thread |
 | I6 | S5 | G8 | 11-27 | Same park, blocker 2: "The waiver rule differs from AC6". Approving it amended AC6, a requirements change. | C5 | clarification / — | G (2: requirements change) | 202 min (shared with I5) | store, thread |
 | I7 | S6 | G10 `cf191de7` | 12-02 | "Hosted CI cannot run: TrentBrown/warren is a fork with GitHub Actions workflows never enabled." | C3 | external / — | G (2: repository setting) | 9 min | store, thread |
 | I8 | S7 | G10 | 12-02 | Parked again on the same blocker until Trent confirmed "Enabled now". | C3 | external / — | G (2: repository setting) | 9 min | store, thread |
@@ -170,7 +171,7 @@ touches.
 | I13 | S11 | G14 `tb-park-` | 12-05 | Spec planning review round 6. "Continue (Recommended)". | C1 | authority / — | FB-p (4) | 103 min | store, thread |
 | I14 | S12 | G14 | 12-05 | Feature-final review round 6. "Continue (Recommended)". | C1 | authority / — | FB-p (4) | 297 min | store, thread |
 | I15 | S13 | G16 `fleet-pa` | 12-05 | "code-health is UNAVAILABLE": Fleet has no Habit Hooks config. Answer: "Opt out and accept local CI (Recommended)". | C2 | authority / — | FB-p (4) | 442 min | store, thread |
-| I16 | S13 | G16 | 12-05 | Same park, blocker 2: a Codex FAIL on one medium finding, `codex/review-ci-plan`. Fleet has no hosted CI; the same answer accepted local CI. | C3 | external / — | G (2: repository CI setup) | 442 min (shared with I15) | store, thread |
+| I16 | S13 | G16 | 12-05 | Same park, blocker 2: a Codex FAIL on one medium finding, `codex/review-ci-plan`. Fleet has no hosted CI; the same answer accepted local CI. | C3 | external / — | G (5: waiving a medium review finding is not reserved under rule 2, and no policy kind covers it under rule 4, since accept-risk covers lows only) | 442 min (shared with I15) | store, thread |
 | I17 | S14 | G15 `warren-p` | 12-05 | Warren has no Habit Hooks config, and only the human can opt a run out. Asked through G14's question. Answer: "Opt this run out (Recommended)". | C2 | authority / — | FB-p (4) | ≈298 min¹ | store, thread |
 | I18 | S14 | G15 | 12-05 | Same question, blocker 2: the UI golden images needed a human `ui-baseline-approved` label. | C9 | judgment / — | G (5) | ≈298 min¹ (shared with I17) | thread |
 | I19 | S15 | PA | 12-03 | Code-health UNAVAILABLE (no committed `.habit-hooks/config.toml`). The slice was not accepted and the single continuation was used up. Trent approved a run-specific opt-out and one more continuation. | C2 | authority / "continuation allowance exhausted" | FB (3: admission gap, #213 B18, fixed in 207098c7, plus #216 in 4a5e87c3)² | unknown (≤61 min to the next dispatch) | #213 record |
@@ -179,6 +180,7 @@ touches.
 | I22 | S18 | PB | 12-03 | Reviewers found evidence gaps. The Claude harness refused live steering (HTTP 409), so the operator placed the host receipt into the run's scratchpad. | C7 | external / — | CI (1: harness) | unknown | #213 record |
 | I23 | S19 | PB | 12-03 | Delivery withheld: "the original pinned package's local handoff accepted a content-equivalent dependency-scan result without binding it to that exact candidate". The allowance was used up and Trent extended it. | C4 | authority / "continuation allowance exhausted" | FB (3: fixed by branch commit 5a93e1ed, squash-merged in 207098c7) | unknown (same day) | #213 record |
 | I24 | S20 | PB | 12-03 | The finalizer recorded green CI but refused acceptance on a historical coverage record (absolute `node` path against literal `node`). The operator ran a host-only corrected finalizer. | C4 | external / "blocked-finalization" | FB (3: fixed by #214 part 2, merged in 4a5e87c3) | unknown | #213 record |
+| I25 | S6 | G10 | 12-02 | Same park as I7, question 2: "Should I add an explicit read-only capabilities.governedDelivery field to the operator GET /instance as a small addition to PR #3?" Answer: "Yes, add it (Recommended)", recorded as a human `amend`. Listed last to keep earlier IDs stable. | C14 | clarification / — | G (2: requirements change) | 9 min (shared with I7) | store, thread |
 
 ¹ The store shows `GOAL_READY` for G15 at 07:38, before the question. The
 thread shows that the opt-out and the label were still needed before
@@ -193,24 +195,24 @@ setup before dispatch. That product gap is fixed: in #213 (207098c7) and in
 
 ### 2.2 After the endpoint (listed, not in the park rate)
 
-None of these is a park, so none has a #225 class.
+Rows E1–E8 are not parks, so no #225 class fits them. E9–E14 came from parks or human decisions and are classed.
 
-| ID | Stop | Run | Date | What happened | Cause | Verdict | Wait | Source |
-|---|---|---|---|---|---|---|---|---|
-| E1 | P1 | G1 | 11-27 | After "merge" and the merge of #158, the post-merge Stop hook kept blocking; the agent switched the run to supervised. | C10 | FB (3: #199) | — | thread |
-| E2 | P2 | G3 | 11-27 | Phase COMPLETE, but the hook still demanded `ready-pr`; admitted after 5 blocks. | C10 | FB (3: #199) | — | thread |
-| E3 | P3 | G4 | 11-27 | Same loop; admitted after 3 blocks. | C10 | FB (3: #199) | — | thread |
-| E4 | P4 | G5 | 11-27 | After the merge, at INTEGRATED (18:01), the stop was admitted after blocking. | C10 | FB (3: #199) | — | thread |
-| E5 | P5 | G8 | 11-27 | After the merge, admitted after 5 blocks at INTEGRATED. | C10 | FB (3: #199) | — | thread |
-| E6 | P6 | G9 | 11-27 | Trent merged #15 himself; the hook "still sees the old goal run, which doesn't know you merged #15". Cleared after 1 block. | C10 | FB (3: #199) | — | thread |
-| E7 | P7 | G11 | 12-05 | After Trent's merge instruction, the post-merge stop was admitted after 3 blocks. | C10 | FB (3: #199) | — | thread |
-| E8 | P8 | G13 | 12-05 | After "merge #12", the post-merge loop ran 4 or more blocks until Trent interrupted the turn. | C10 | FB (3: #199) | — | thread |
-| E9 | P9 | G7 `tb-conve` | 11-27 | After "merge if ready", main moved; the catch-up reviews found real bugs and hit round 6. "Continue". | C1 | FB-p (4) | 3 min | store, thread |
-| E10 | P10 | G7 | 11-27 | To clear that park the agent set autonomy to supervised, which dropped implementation authority; round 7 was refused until Trent re-authorized. | C11 | FB (3: procedure, #230) | 14 min | store, thread |
-| E11 | P11 | G8 | 11-27 | Round 6 during the merge catch-up. "Continue one round (Recommended)". | C1 | FB-p (4) | 16 min | store, thread |
-| E12 | P12 | G10 | 12-02 | "Protected merge refused: GateReeve merge.execute requires every PR check green, but the human-waived design-review check run ... cannot be cleared". Trent squash-merged in GitHub. | C12 | FB (3: mechanical) | 14 min | store, thread |
-| E13 | P12 | G10 | 12-02 | Same park: Playpen deployment needed a scope decision (two Playpen-only patches not on main). | — | G (2: deployment) | 14 min (shared) | store |
-| E14 | P13 | G10 | 12-03 | After returning to supervised, completion refused a Codex FAIL that had been settled under goal; Trent waived it and skipped the release check. | C11 | FB (3: procedure, #230) | — | store, thread |
+| ID | Stop | Run | Date | What happened | Cause | #225 class / row | Verdict | Wait | Source |
+|---|---|---|---|---|---|---|---|---|---|
+| E1 | P1 | G1 | 11-27 | After "merge" and the merge of #158, the post-merge Stop hook kept blocking; the agent switched the run to supervised. | C10 | does not fit (not a park; #199) | FB (3: #199) | — | thread |
+| E2 | P2 | G3 | 11-27 | Phase COMPLETE, but the hook still demanded `ready-pr`; admitted after 5 blocks. | C10 | does not fit (not a park; #199) | FB (3: #199) | — | thread |
+| E3 | P3 | G4 | 11-27 | Same loop; admitted after 3 blocks. | C10 | does not fit (not a park; #199) | FB (3: #199) | — | thread |
+| E4 | P4 | G5 | 11-27 | After the merge, at INTEGRATED (18:01), the stop was admitted after blocking. | C10 | does not fit (not a park; #199) | FB (3: #199) | — | thread |
+| E5 | P5 | G8 | 11-27 | After the merge, admitted after 5 blocks at INTEGRATED. | C10 | does not fit (not a park; #199) | FB (3: #199) | — | thread |
+| E6 | P6 | G9 | 11-27 | Trent merged #15 himself; the hook "still sees the old goal run, which doesn't know you merged #15". Cleared after 1 block. | C10 | does not fit (not a park; #199) | FB (3: #199) | — | thread |
+| E7 | P7 | G11 | 12-05 | After Trent's merge instruction, the post-merge stop was admitted after 3 blocks. | C10 | does not fit (not a park; #199) | FB (3: #199) | — | thread |
+| E8 | P8 | G13 | 12-05 | After "merge #12", the post-merge loop ran 4 or more blocks until Trent interrupted the turn. | C10 | does not fit (not a park; #199) | FB (3: #199) | — | thread |
+| E9 | P9 | G7 `tb-conve` | 11-27 | After "merge if ready", main moved; the catch-up reviews found real bugs and hit round 6. "Continue". | C1 | authority / — (in-workload park) | FB-p (4) | 3 min | store, thread |
+| E10 | P10 | G7 | 11-27 | To clear that park the agent set autonomy to supervised, which dropped implementation authority; round 7 was refused until Trent re-authorized. | C11 | authority / — (re-authorization) | FB (3: procedure, #230) | 14 min | store, thread |
+| E11 | P11 | G8 | 11-27 | Round 6 during the merge catch-up. "Continue one round (Recommended)". | C1 | authority / — (in-workload park) | FB-p (4) | 16 min | store, thread |
+| E12 | P12 | G10 | 12-02 | "Protected merge refused: GateReeve merge.execute requires every PR check green, but the human-waived design-review check run ... cannot be cleared". Trent squash-merged in GitHub. | C12 | external / "blocked-delivery" (nearest) | FB (3: mechanical) | 14 min | store, thread |
+| E13 | P12 | G10 | 12-02 | Same park: Playpen deployment needed a scope decision (two Playpen-only patches not on main). | — | judgment / — | G (2: deployment) | 14 min (shared) | store |
+| E14 | P13 | G10 | 12-03 | After returning to supervised, completion refused a Codex FAIL that had been settled under goal; Trent waived it and skipped the release check. | C11 | authority / — (review waiver) | FB (3: procedure, #230) | — | store, thread |
 
 Not counted as instances, because no human acted: Stop-hook stall
 admissions while a run waited on its own background work (G1, G5, G11,
@@ -237,12 +239,13 @@ touch per cause.
 | 2 | **C3 Target repository's hosted CI not set up** (Actions disabled, missing secret, no hosted CI) | 4 (I7–I9, I16) | 2 | 4 | 462 min ≈ 7.7 h (0) | G ×4 | no | yes | **new: #231** (check at the grant) |
 | 3 | **C2 Target repository has no code-health setup**; only a human can opt out | 3 (I15, I17, I19) | 3 | 3 | 740 min ≈ 12.3 h (1) | FB-p ×2, FB ×1 | yes: wait | yes | Warren: #224 (open) decides the opt-out before dispatch. Standalone goal runs: **new: #231** |
 | 4 | **C6 Spec rubric row needs post-acceptance evidence** | 2 (I11, I12) | 1 | 2 | 501 min ≈ 8.4 h (0) | FB ×1, G ×1 | yes: wait | yes | **new: #232** |
-| 5 | **C5 Scope already sequenced to another issue**, reopened by a reviewer | 2 (I5, I6) | 1 | 1 | 202 min (0) | G ×2 | no | yes | **new: #234** |
+| 5 | **C5 Scope already sequenced to another issue**, reopened by a reviewer | 2 (I5, I6) | 1 | 1 | 202 min (0) | FB ×1, G ×1 | no | yes | **new: #234** |
 | 6 | **C4 Stale or historical proof refused** on the exact head | 2 (I23, I24) | 1 | 2 | 0 (2) | FB ×2 | yes: operator | yes | Fixed: #213 squash merge 207098c7 (branch commit 5a93e1ed) and #222 merge 4a5e87c3 (#214 part 2). **New: #233** confirms in live runs |
 | 7 | C9 UI golden approval needs a human label | 1 (I18) | 1 | 1 | ≈298 min (0) | G ×1 | no | no | — |
-| 8 | **C7 Harness refuses live steering** (409) | 1 (I22) | 1 | 1 | 0 (1) | CI ×1 | yes: operator | yes | Fixed in #213 (207098c7) by typed continuation-evidence transport. **New: #233** confirms |
-| 9 | **C8 Scratch preflight fails closed** on a new empty directory | 1 (I21) | 1 | 1 | 0 (1) | FB ×1 | yes: operator | yes | Fixed in #213 (207098c7). **New: #233** confirms |
-| 10 | **C13 Host controller context refused after a controller update** | 1 (I20) | 1 | 1 | 0 (1) | FB ×1 | yes: operator | yes | **New: #233** (not known to be fixed) |
+| 8 | C14 Agent-proposed in-scope addition needing a human amendment | 1 (I25) | 1 | 1 | 9 min (0) | G ×1 | no | no | — |
+| 9 | **C7 Harness refuses live steering** (409) | 1 (I22) | 1 | 1 | 0 (1) | CI ×1 | yes: operator | yes | Fixed in #213 (207098c7) by typed continuation-evidence transport. **New: #233** confirms |
+| 10 | **C8 Scratch preflight fails closed** on a new empty directory | 1 (I21) | 1 | 1 | 0 (1) | FB ×1 | yes: operator | yes | Fixed in #213 (207098c7). **New: #233** confirms |
+| 11 | **C13 Host controller context refused after a controller update** | 1 (I20) | 1 | 1 | 0 (1) | FB ×1 | yes: operator | yes | **New: #233** (not known to be fixed) |
 
 C4 has the same instance and run counts as C5 but less known wait, so no
 cause ties C5 on all three keys. C7, C8 and C13 tie on all three keys and on
@@ -273,7 +276,8 @@ endpoint. #199 already covers it.
   - Stops containing one of these blockers account for 42.4 of the 46.1
     hours of known wait. In two of those stops (G15, G16) a genuine blocker
     was also present.
-- **The genuine top causes, C3 and C5, are knowable before the run starts.**
+- **C3 and C5, the top causes that involve genuine parks, are knowable before
+  the run starts.**
   Repository CI setup can be checked at the grant, the way release
   protection already is (#231). Cross-issue sequencing can be put in the
   review packet (#234).
@@ -306,10 +310,10 @@ AC3). Each rate is a range:
 | Measure | Runs (observed – with marked runs) | Rate |
 |---|---|---|
 | **Came back before the endpoint (any verdict)** | **9 / 18** (both marked runs already count) | **50%** |
-| … with at least one false block (incl. policy) | 7 / 18 (both already count) | 39% |
+| … with at least one false block (incl. policy) | 8 / 18 (both already count) | 44% |
 | … with at least one genuine park | 5 – 7 / 18 | 28% – 39% |
 | … with at least one crash or infrastructure stop | 1 – 2 / 18 | 6% – 11% |
-| Instances before the endpoint | 24 | 1.33 per run; 2.67 per run that came back |
+| Instances before the endpoint | 25 | 1.39 per run; 2.78 per run that came back |
 | Without C1 (round 6) | 7 / 18 (both already count) | 39% |
 | Without C1, C2 and C6 (settled by policy or a spec rule) | 6 / 18 (both already count) | 33% |
 | … and without the already-fixed C4, C7, C8 | 5 – 6 / 18 | 28% – 33% |
@@ -318,7 +322,7 @@ AC3). Each rate is a range:
 
 Runs in each row:
 - Any verdict: G8, G9, G10, G12, G14, G15, G16, PA, PB.
-- False block: G9, G12, G14, G15, G16, PA, PB.
+- False block: G8, G9, G12, G14, G15, G16, PA, PB.
 - Genuine: G8, G10, G12, G15, G16.
 - Crash or infrastructure: PB.
 - Without C1, C2 and C6: G8, G10, G15, G16, PA, PB.
@@ -353,6 +357,7 @@ was avoidable. Its cause table and policy kinds miss most of the top causes:
 | C3 Hosted CI not set up | Nearest row: `blocked-ci-unavailable` (`external`). | Its default option is "retry", which cannot help. The real options are "fix the repository setting" or "waive the check". |
 | C4 Stale or historical proof | `blocked-finalization` (`external`), or allowance exhausted (`authority`). | A GateReeve defect is labelled `external`, so a park count by class would hide it as an outside failure. |
 | C5 Scope already sequenced elsewhere | `clarification` fits, with the agent's options. | Avoidable upstream: the reviewer lacked the sequencing record (#234). |
+| C14 Agent-proposed in-scope addition | `clarification` fits, with the agent's options; the standard "Amend requirements" option covers the approval. | — |
 | C6 Post-acceptance rubric row | Arrives as an in-workload question. The standard "Amend requirements" option fits the approval (I12, genuine under rule 2). | The UNAVAILABLE review that forced it (I11) has no class or row. Avoidable upstream by the spec rule in #232. |
 | C7 Harness refuses steering | `external` at best. | Not a GateReeve park; an operator action with no record. |
 | C8 Scratch preflight | Outside #225: before dispatch, so no run and no park. | — |
@@ -449,6 +454,8 @@ run at the candidate head. Their output is retained as receipts.
 | T3 thread extraction | For the 14 top-level goal threads: human and relayed messages, question-tool asks and answers, "Stop hook asked Claude to continue" notices, and errors. Read from the T3 state database with `mode=ro`. | §2 thread rows, E1–E14 |
 | Pilot record | The Pilot A and Pilot B sections of `stage-b-preflight.md` and decisions B18–B19 of the #213 scratchpad, at the head | I19–I24 |
 | Cited issues | #199, #213, #222, #224 and #229–#234, with state and body, plus the #213 and #222 merge commits | §3 issue mapping, AC6 |
+| Claude transcripts | For the population's Claude transcripts on this machine: Stop-hook blocks, stall admissions (3 or more blocks with no new protocol event), question-tool asks and human messages, read-only | E1–E8, the non-instances in §2.2, pre-2026-12-02 Stop-hook evidence |
+| #225 categories | The #225 spec's AC1 reason classes and its handback-cause table, read from the `tb-park-handback-channel` branch head | §2 class/row columns, §5 |
 
 The G15 and G16 sibling runs ran as subagents of G14. Their human answers
 appear in G14's thread and in their own run stores. Stop-hook notices before
