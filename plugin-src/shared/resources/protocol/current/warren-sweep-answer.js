@@ -73,7 +73,9 @@ export async function applyAnswer(ctx, workflowId, admission, park) {
   let effect;
   try { effect = await effectOf(ctx, { workflowId, admission, park, fragment, authority, carried }); }
   catch (error) {
-    // An answer the workflow cannot act on is rejected and re-asked (spec R6).
+    // Only an answer the workflow cannot act on is rejected and re-asked (spec
+    // R6); a transient failure keeps the answer for the next sweep.
+    if (error?.code !== 'ANSWER_NOT_APPLICABLE') throw error;
     reject(ctx, { workflowId, park: currentOf(ctx, workflowId, park.parkId), key: answer.key, questionId: answer.questionId,
       answer: { optionId: answer.optionId, revision: answer.revision }, reason: ctx.redact(String(error.message)).slice(0, 300) });
     return;
@@ -111,7 +113,7 @@ export function reconcileLedgerAnswer(ctx, workflowId, park) {
     if (!questionId) continue;
     reports.push(...outcomeReport(questionId, 'answered-elsewhere',
       `Answered on the host with \`gatereeve warren answer\`: ${park.answer.optionId}. ${park.answer.provenance ?? ''}`),
-    ...withdrawReport(questionId, `Answered elsewhere (${key})`));
+    ...withdrawReport(questionId, `Answered elsewhere (${key})`, `outcome:${questionId}:answered-elsewhere`));
   }
   if (reports.length) queueReports(ctx, workflowId, park, reports);
 }

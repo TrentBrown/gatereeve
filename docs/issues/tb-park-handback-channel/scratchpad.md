@@ -320,3 +320,23 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 
 **Found while fixing:** the R21 test exposed a real cross-workflow hazard. Warren's idempotency key was the bare park ID, so two workflows with equal park IDs could share a question and its answer. The key is now workflow-scoped.
 **Reversibility:** High.
+
+## S27 — Boundary review round 2 dispositions
+
+**Answered by:** agent
+**Fixed:**
+
+| Finding | Fix |
+|---|---|
+| codex/N1, claude-code/CR2-3 | Only an `ANSWER_NOT_APPLICABLE` error rejects and re-asks. A transient dispatch failure keeps the answer; the sweep reports the visit failure, exits 1 and retries next time. A policy auto-extension whose dispatch failed is retried with the recorded extension, and is never turned into a question or closed as resolved. |
+| codex/N2, claude-code/CR2-4 | A resolved park queues its controller withdrawal in the report queue, which retries it within the budget. |
+| codex/N3 | The redactor covers the values of every secret-named environment variable (`*TOKEN*`, `*SECRET*`, `*KEY*`, `*PASSW*`, `*CREDENTIAL*`, `*AUTH*`), for the sweep and for coordinator logs. |
+| claude-code/CR2-1 | A park closed for T3, by cancellation or by withdrawal stays answered while its handback persists. It is not re-asked. |
+| claude-code/CR2-2 | Report channels fail independently. Only a withdrawal waits for its outcome report. |
+| claude-code/CR2-5 (low) | The console check receipt now keeps the full console-run output (no `tail`). |
+
+**Disputed:**
+- **codex/N4:** the Warren UI source and image bytes belong to TrentBrown/warren#13. That PR's own GateReeve run had both reviewers inspect them, and its hosted `ui-visual` golden check passes at the head this check pins. R19's evidence row names exactly that evidence: the Warren PR's `ui-visual` CI plus the console run. This repository can't carry the Warren UI source.
+- **codex/N5:** the R15 and R19 checks need the sibling Warren checkout, so no GateReeve Plugin CI job can run them. Under the CI-after-convergence rules, they carry no `ciCheck` and are rerun as same-tree checks in the final `ci` Verification.
+
+**Reversibility:** High.

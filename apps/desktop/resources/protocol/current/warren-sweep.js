@@ -12,7 +12,7 @@ import { listWorkflows, terminalWorkflow, recordPark, recordEffect, closePark, c
 import { autoExtendedAllowance, policyAuthority } from './warren-policy.js';
 import { redactDeep } from './warren-questions.js';
 import { answerRecorder } from './warren-answer.js';
-import { iso, impliedPark, notify, digest, flushReports } from './warren-sweep-notify.js';
+import { iso, impliedPark, notify, digest, flushReports, queueReports, withdrawReport } from './warren-sweep-notify.js';
 import { handleAnswer, applyAnswer, amendmentRecorded, reconcileLedgerAnswer } from './warren-sweep-answer.js';
 
 export { checkpointPark } from './warren-sweep-notify.js';
@@ -30,17 +30,21 @@ async function syncPark(ctx, workflowId, admission, lifecycle) {
 // A park resolved outside the sweep (for example in T3) is closed, and its
 // inbox question withdrawn as the controller.
 async function closeResolved(ctx, workflowId, park) {
-  closePark(ctx.ledger, workflowId, { parkId: park.parkId, reason: 'resolved elsewhere', at: iso(ctx.now) });
   const questionId = park.posts[questionKey(park)]?.warren?.questionId;
-  if (questionId) try { await ctx.deps.questions.withdraw(questionId, { by: 'controller', note: 'The park was resolved elsewhere.' }); } catch { /* best effort */ }
+  if (questionId) queueReports(ctx, workflowId, park, withdrawReport(questionId, 'The park was resolved elsewhere.'));
+  closePark(ctx.ledger, workflowId, { parkId: park.parkId, reason: 'resolved elsewhere', at: iso(ctx.now) });
+  await flushReports(ctx, workflowId);
 }
 // Policy auto-extension instead of a question (spec AC6, R11). True when applied.
 async function autoExtend(ctx, workflowId, admission, lifecycle, park) {
   if (park.record.cause !== 'allowance-exhausted' || park.answer || park.effect) return false;
-  const snapshot = policySnapshot(lifecycle), total = autoExtendedAllowance(snapshot, lifecycle.allowance);
+  // A recorded extension (a dispatch that failed after it) is retried as is.
+  const snapshot = policySnapshot(lifecycle);
+  const total = park.extension ? park.extension.to : autoExtendedAllowance(snapshot, lifecycle.allowance);
   if (total === null) return false;
   if (!ctx.canCall(60000)) return true; // Eligible but out of time: deferred, never asked instead.
-  const effect = await ctx.deps.resume({ workflowId, admission, park, fragment: { kind: 'extend-allowance', by: total - lifecycle.allowance },
+  const by = park.extension ? park.extension.to - park.extension.from : total - lifecycle.allowance;
+  const effect = await ctx.deps.resume({ workflowId, admission, park, fragment: { kind: 'extend-allowance', by },
     answer: null, policyAuthority: policyAuthority(snapshot) });
   recordEffect(ctx.ledger, workflowId, { parkId: park.parkId, effect: { ...effect, policy: snapshot.digest } });
   acknowledgeHandback(ctx.ledger, workflowId, park.parkId);
@@ -59,7 +63,8 @@ export async function visitWorkflow(ctx, workflowId) {
   await flushReports(ctx, workflowId);
   const { park, implied } = await syncPark(ctx, workflowId, admission, lifecycle);
   if (!park || park.closed) return;
-  if (!implied && !park.answer) { await closeResolved(ctx, workflowId, park); return; }
+  // A recorded extension without its effect is pending work, not a resolution.
+  if (!implied && !park.answer && !park.extension) { await closeResolved(ctx, workflowId, park); return; }
   if (await autoExtend(ctx, workflowId, admission, lifecycle, park)) return;
   const open = !park.answer && !park.needsT3;
   if (open) await notify(ctx, workflowId, admission, park);

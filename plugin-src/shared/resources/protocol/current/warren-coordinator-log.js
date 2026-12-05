@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process';
 import { open, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { hostRedactor } from './warren-questions.js';
+import { hostRedactor, environmentSecrets } from './warren-questions.js';
 
 export const COORDINATOR_LOG_ENTRY = fileURLToPath(import.meta.url);
 
@@ -14,7 +14,7 @@ export async function coordinatorRedactor(hostConfig, env = process.env) {
   const config = JSON.parse(await readFile(hostConfig, 'utf8'));
   let token = null;
   try { token = JSON.parse(await readFile(config.tokenFile, 'utf8')).token ?? null; } catch { token = null; }
-  return hostRedactor({ values: [token, env.SLACK_BOT_TOKEN, env.GH_TOKEN, env.GITHUB_TOKEN].filter(Boolean),
+  return hostRedactor({ values: [token, ...environmentSecrets(env)].filter(Boolean),
     paths: [hostConfig, config.tokenFile, config.policyFile, config.ledgerRoot, config.checkpointRoot, config.dataRoot].filter(Boolean) });
 }
 

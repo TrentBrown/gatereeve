@@ -20,6 +20,12 @@ export function secretPatternClass(value) {
   for (const [name, pattern] of SECRET_PATTERNS) { pattern.lastIndex = 0; if (pattern.test(String(value ?? ''))) return name; }
   return null;
 }
+// Values of secret-named environment variables (spec AC8): *TOKEN*, *SECRET*,
+// *KEY*, *PASSWORD*, *CREDENTIAL*, *AUTH*.
+export function environmentSecrets(env = process.env) {
+  return Object.entries(env).filter(([name, value]) => /TOKEN|SECRET|KEY|PASSW|CREDENTIAL|AUTH/iu.test(name) && typeof value === 'string' && value.length >= 6)
+    .map(([, value]) => value);
+}
 // Host redactor: exact secret values and private paths, then patterns.
 export function hostRedactor({ values = [], paths = [] } = {}) {
   const exact = [...values.map(value => [value, '[redacted]']), ...paths.map(value => [value, '<private-path>'])]

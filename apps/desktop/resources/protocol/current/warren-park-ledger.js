@@ -132,6 +132,9 @@ export function occurrenceId(lifecycle, baseId) {
   const same = (lifecycle.parks ?? []).filter(item => (item.baseParkId ?? item.parkId) === baseId);
   const open = same.find(item => !item.effect && !item.closed);
   if (open) return open.parkId;
+  // A park left for T3 (or cancelled) stays answered while its handback persists.
+  const held = same.findLast(item => ['handle-in-t3', 'withdrawn', 'cancel'].includes(item.closed?.reason));
+  if (held && held === same.at(-1)) return held.parkId;
   return same.length ? identity({ base: baseId, occurrence: same.length }) : baseId;
 }
 export function closePark(ledger, workflowId, { parkId, reason, at }) {

@@ -117,19 +117,21 @@ async function sendReport(ctx, park, report) {
     ?? await ctx.deps.github.post(target.repository, target.number, report.body);
   return { url };
 }
-// Flush every park's pending reports in order (spec AC3). A park's queue
-// stops at its first failure, so a withdrawal never precedes its outcome.
+// Flush every park's pending reports in order (spec AC3). Each report fails
+// on its own; a withdrawal waits for its outcome report.
 export async function flushReports(ctx, workflowId) {
   for (const park of ctx.ledger.status(workflowId).lifecycle.parks ?? []) {
     for (const report of pendingReports(park)) {
       if (!ctx.canCall(31000)) return;
+      // A report waits only for the report it depends on (a withdrawal for its outcome).
+      if (report.after && park.reports.find(item => item.key === report.after)?.status !== 'sent') continue;
       try {
         const detail = await sendReport(ctx, park, report);
         markReport(ctx.ledger, workflowId, { parkId: park.parkId, key: report.key, status: 'sent', detail, at: iso(ctx.now) });
       } catch (error) {
         markReport(ctx.ledger, workflowId, { parkId: park.parkId, key: report.key, status: 'failed', detail: failure(ctx, error), at: iso(ctx.now) });
-        break;
       }
+      park.reports = ctx.ledger.status(workflowId).lifecycle.parks.find(item => item.parkId === park.parkId).reports;
     }
   }
 }
@@ -137,7 +139,7 @@ export async function flushReports(ctx, workflowId) {
 export const outcomeReport = (questionId, outcomeKey, body) => questionId
   ? [{ key: `outcome:${questionId}:${outcomeKey}`, channel: 'warren', questionId, outcomeKey, body }] : [];
 export const commentReport = (marker, body) => [{ key: `comment:${marker}`, channel: 'github', marker, body }];
-export const withdrawReport = (questionId, note) => [{ key: `withdraw:${questionId}`, channel: 'withdraw', questionId, body: note }];
+export const withdrawReport = (questionId, note, after = null) => [{ key: `withdraw:${questionId}`, channel: 'withdraw', questionId, body: note, ...(after ? { after } : {}) }];
 export function queueReports(ctx, workflowId, park, reports) {
   enqueueReports(ctx.ledger, workflowId, park.parkId, reports.map(report => ({ ...report, body: ctx.redact(report.body) })));
 }

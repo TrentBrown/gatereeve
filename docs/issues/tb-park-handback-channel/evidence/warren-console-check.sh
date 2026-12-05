@@ -19,4 +19,4 @@ for name in ui-visual ci ci-postgres; do
 done
 test -d "$warren/src/ui/dist" || (cd "$warren" && bun run build:ui >/dev/null)
 out=$(mktemp -d)
-cd "$warren" && docs/issues/tb-park-handback-channel/evidence/run-console.sh "$out" | tail -40
+cd "$warren" && docs/issues/tb-park-handback-channel/evidence/run-console.sh "$out"

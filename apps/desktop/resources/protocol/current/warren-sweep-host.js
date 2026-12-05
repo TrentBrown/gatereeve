@@ -12,9 +12,12 @@ import { observeWarrenBlockedDelivery } from './warren-ci-host.js';
 import { checkpointPark, sweepWarren } from './warren-sweep.js';
 import { COORDINATOR_LOG_ENTRY } from './warren-coordinator-log.js';
 import { recordExtension } from './warren-park-ledger.js';
-import { warrenQuestionsClient, githubComments, slackSender, hostRedactor } from './warren-questions.js';
+import { warrenQuestionsClient, githubComments, slackSender, hostRedactor, environmentSecrets } from './warren-questions.js';
 
 const tag = value => identity(value).slice(7, 39);
+// An answer the workflow cannot act on (rejected and re-asked), as opposed to
+// a transient failure (retried by the next sweep with the answer kept).
+export const notApplicable = message => Object.assign(new Error(message), { code: 'ANSWER_NOT_APPLICABLE' });
 
 // One sweep at a time per ledger (alongside Dagu overlap_policy: skip). A
 // lock left by a dead sweep is replaced; a live one makes this sweep skip.
@@ -92,8 +95,8 @@ async function resumeDelivered(host, ops, { workflowId, lifecycle, work, fragmen
     await ops.continueCi({ host, workflowId, requestId, run: failed.run, attempt: failed.attempt, remedy, answer });
     return { kind: fragment.kind, summary: `CI continuation dispatched for attempt ${failed.run}/${failed.attempt}`, requestId, coordinate: true };
   }
-  requireThat(['retry', 'extend-allowance'].includes(fragment.kind),
-    'A delivered PR without a CI failure or target drift cannot start a continuation; choose Retry or Handle in T3');
+  if (!['retry', 'extend-allowance'].includes(fragment.kind))
+    throw notApplicable('A delivered PR without a CI failure or target drift cannot start a continuation; choose Retry or Handle in T3');
   return { kind: fragment.kind, summary: 'Coordination retried for the delivered PR', coordinate: true };
 }
 
@@ -147,6 +150,6 @@ export function sweepDependencies(host, { cli, hostConfig, env = process.env }) 
   };
 }
 export function sweepRedactor(host, env = process.env) {
-  return hostRedactor({ values: [host.credentialToken, env.SLACK_BOT_TOKEN, env.GH_TOKEN, env.GITHUB_TOKEN].filter(Boolean),
+  return hostRedactor({ values: [host.credentialToken, ...environmentSecrets(env)].filter(Boolean),
     paths: [host.config.tokenFile, host.config.policyFile, host.config.ledgerRoot, host.config.checkpointRoot, host.config.dataRoot].filter(Boolean) });
 }

@@ -264,3 +264,82 @@ test('the warren status command formats each park line (review PH-R6)', async t 
   assert.match(parkLine(park(fx)), /^Park [0-9a-f]{12}: authority \(host\) open: The workflow used its whole continuation allowance/u);
   assert.match(parkLine({ ...park(fx), reclassifiedAs: 'false-block', answer: { optionId: 'retry' } }), /authority -> false-block \(host\) answered: retry/u);
 });
+
+test('a transient resume failure keeps the answer for the next sweep; only a not-applicable answer is rejected (review N1)', async t => {
+  const fx = await ledgerFixture(t);
+  let fail = true;
+  const h = harness(fx, { resume: async args => { if (fail) throw new Error('Warren HTTP 503'); simulateResume(fx.ledger, args.workflowId, 'ok'); return { kind: args.fragment.kind, summary: 'ok', coordinate: true }; } });
+  await h.run();
+  await h.deps.questions.answer(lastQuestion(h).id, { optionId: 'extend-2' });
+  const failed = await h.run();
+  assert.equal(failed.failures.length, 1, 'the transient failure is reported');
+  assert.equal(park(fx).rejections.length, 0, 'no rejection');
+  assert.equal(park(fx).answer.optionId, 'extend-2', 'the answer is kept');
+  fail = false;
+  await h.run();
+  assert.equal(park(fx).effect.kind, 'extend-allowance');
+  const two = await ledgerFixture(t, { issueId: 'issue-two', root: fx.root });
+  const notApplicable = Object.assign(new Error('cannot start a continuation'), { code: 'ANSWER_NOT_APPLICABLE' });
+  const h2 = harness(two, { resume: async () => { throw notApplicable; } });
+  await h2.run();
+  await h2.deps.questions.answer(lastQuestion(h2).id, { optionId: 'extend-2' });
+  await h2.run();
+  assert.equal(currentPark(two.ledger.status(two.workflowId).lifecycle).rejections.length, 1);
+});
+
+test('a park left for T3 is not re-asked while its blocker persists (review CR2-1)', async t => {
+  const fx = await ledgerFixture(t), h = harness(fx);
+  await h.run();
+  await h.deps.questions.answer(lastQuestion(h).id, { optionId: 'handle-in-t3' });
+  await h.run(); await h.run(); await h.run();
+  assert.equal(h.deps.questions.rows.size, 1, 'no new question');
+  assert.equal(fx.ledger.status(fx.workflowId).lifecycle.parks.length, 1);
+  assert.equal(park(fx).closed.reason, 'handle-in-t3');
+});
+
+test('a policy auto-extension whose dispatch failed is retried with the recorded extension, never asked (review CR2-3)', async t => {
+  const { recordPolicySnapshot } = await import('../../plugin-src/shared/resources/protocol/current/warren-park-ledger.js');
+  const fx = await ledgerFixture(t, { allowance: 0 });
+  recordPolicySnapshot(fx.ledger, fx.workflowId, { digest: 'sha256:' + '8'.repeat(64), policy: { schemaVersion: 1,
+    authority: { instruction: 'Extend.', context: 'Trent' }, continuationAllowance: { autoExtendBy: 2, maxTotal: 4 } } });
+  let attempts = 0;
+  const resume = resumer({ ledger: fx.ledger }, { continueEnd: async () => { if (attempts++ === 0) throw new Error('Warren down'); simulateResume(fx.ledger, fx.workflowId, 'x'); } });
+  const h = harness(fx, { resume: args => resume(args).then(effect => effect) });
+  await h.run();
+  assert.equal(fx.ledger.status(fx.workflowId).lifecycle.allowance, 2, 'extended once');
+  await h.run();
+  assert.equal(attempts, 2, 'the dispatch is retried');
+  assert.equal(fx.ledger.status(fx.workflowId).lifecycle.allowance, 2, 'not extended again');
+  assert.equal(h.deps.questions.rows.size, 0, 'never asked');
+});
+
+test('a resolved park queues its withdrawal and retries it (review N2, CR2-4)', async t => {
+  const fx = await ledgerFixture(t), h = harness(fx);
+  await h.run();
+  simulateResume(fx.ledger, fx.workflowId, 'elsewhere');
+  failing(h.deps.questions, 'withdraw', 1);
+  await h.run();
+  assert.equal(park(fx).closed.reason, 'resolved elsewhere');
+  assert.equal(lastQuestion(h).state, 'open', 'the first withdrawal failed');
+  await h.run();
+  assert.equal(lastQuestion(h).state, 'withdrawn');
+  assert.equal(lastQuestion(h).withdrawal.by, 'controller');
+});
+
+test('each report channel fails on its own; only a withdrawal waits for its outcome (review CR2-2)', async t => {
+  const fx = await ledgerFixture(t), h = harness(fx);
+  await h.run();
+  h.deps.questions.isAvailable = false;
+  await answerFromCli({ ledger: fx.ledger, workflowId: fx.workflowId, optionId: 'extend-2', questions: h.deps.questions, redact: v => v });
+  h.deps.questions.isAvailable = true;
+  failing(h.deps.questions, 'outcome', 5);
+  await h.run();
+  assert.equal(h.deps.github.comments.filter(row => row.body.includes(':answer -->')).length, 1, 'the GitHub comment is not blocked by the Warren outcome');
+  assert.equal(lastQuestion(h).state, 'open', 'the withdrawal waits for its outcome');
+});
+
+test('values of secret-named environment variables are redacted (review N3)', () => {
+  const custom = secret(['custom-', 'api-', 'value-9876']);
+  const redact = sweepRedactor({ credentialToken: 'tok-value-1', config: {} }, { MY_SERVICE_API_KEY: custom, DEPLOY_PASSWORD: 'pw-value-12345', PATH: '/usr/bin' });
+  assert.equal(redact(`k=${custom} p=pw-value-12345 path=/usr/bin`), 'k=[redacted] p=[redacted] path=/usr/bin');
+});
