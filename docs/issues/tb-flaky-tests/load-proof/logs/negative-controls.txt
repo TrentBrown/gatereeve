@@ -1,0 +1,22 @@
+# R2 and R3 one-off runs (verification-load.md).
+
+## R2: gated drivers against the unfixed run.js (origin/main 4a5e87c3), test file at b46ab4de
+== unfixed run.js (origin/main 4a5e87c3)
+    actual: { result: { outcome: 'PASS', code: 0, signal: null }, leaked: [] },   (identical for both drivers; deduplicated)
+✖ a termination signal after the child exited keeps its outcome and is returned (59.957166ms)
+✖ a termination signal before the child exists cancels the launch (61.995916ms)
+
+## R2: pre-spawn driver against the unfixed run.js, with a real marker file
+{"outcome":"PASS","code":0,"signal":null}
+marker: present (-rw-r--r-- 0 bytes, written by the command after the signal)
+
+## R3: leaking variant against the final test file
+== leaking variant on the final test file (a141d67f + group-kill change)
+elapsed 5s
+  AssertionError [ERR_ASSERTION]: wrapped child 9244 survived its wrapper's termination (orphaned, holding the test's pipes)
+✖ wrapper forwards termination and preserves terminal signal (SIGTERM) (5364.253542ms)
+post-run: child 9244 alive? no; processes running the wrapped script: 0
+
+## Review round 1 RV-002: a wrapped child that never reports its PID dies with the wrapper's process group
+(pgrep counts the wrapper and the child, both carrying the marker)
+{"silentChildrenBefore":2,"afterGroupKill":0}

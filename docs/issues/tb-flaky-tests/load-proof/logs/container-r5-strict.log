@@ -1,0 +1,32 @@
+source bb3ebdf2617a5cbc1dc91e5600157d2ee6d07081
+1
+--- failure 62
+  Error: worker two exited 3: GateReeve metrics: capture incomplete; underlying work continues.
+  Unsafe workflow database sidecar
+        const error = new Error(`Scratch command failed (${timedOut ? 'timeout' : outputLimited ? 'output limit' : outcome.signal ?? outcome.code})${options.capture ? '' : `: ${tail}`}`);
+Error: Scratch command failed (1): ✖ R5: 2 linked worktrees share 1 store and run; 2 concurrent processes append 40 new events with an intact chain (10659.040755ms)
+  Error: worker two exited 3: GateReeve metrics: capture incomplete; underlying work continues.
+--- failure 78
+  Error: worker two exited 3: Unsafe workflow database sidecar
+        const error = new Error(`Scratch command failed (${timedOut ? 'timeout' : outputLimited ? 'output limit' : outcome.signal ?? outcome.code})${options.capture ? '' : `: ${tail}`}`);
+Error: Scratch command failed (1): ✖ R5: 2 linked worktrees share 1 store and run; 2 concurrent processes append 40 new events with an intact chain (2902.730502ms)
+  Error: worker two exited 3: Unsafe workflow database sidecar
+--- failure 130
+  Error: worker two exited 3: GateReeve metrics: capture incomplete; underlying work continues.
+  Unsafe workflow database sidecar
+        const error = new Error(`Scratch command failed (${timedOut ? 'timeout' : outputLimited ? 'output limit' : outcome.signal ?? outcome.code})${options.capture ? '' : `: ${tail}`}`);
+Error: Scratch command failed (1): ✖ R5: 2 linked worktrees share 1 store and run; 2 concurrent processes append 40 new events with an intact chain (4349.124294ms)
+  Error: worker two exited 3: GateReeve metrics: capture incomplete; underlying work continues.
+--- failure 158
+  Error: worker two exited 3: GateReeve metrics: capture incomplete; underlying work continues.
+  Unsafe workflow database sidecar
+        const error = new Error(`Scratch command failed (${timedOut ? 'timeout' : outputLimited ? 'output limit' : outcome.signal ?? outcome.code})${options.capture ? '' : `: ${tail}`}`);
+Error: Scratch command failed (1): ✖ R5: 2 linked worktrees share 1 store and run; 2 concurrent processes append 40 new events with an intact chain (4259.147168ms)
+  Error: worker two exited 3: GateReeve metrics: capture incomplete; underlying work continues.
+--- failure 200
+  Error: worker one exited 3: GateReeve metrics: capture incomplete; underlying work continues.
+  Unsafe workflow database sidecar
+        const error = new Error(`Scratch command failed (${timedOut ? 'timeout' : outputLimited ? 'output limit' : outcome.signal ?? outcome.code})${options.capture ? '' : `: ${tail}`}`);
+Error: Scratch command failed (1): ✖ R5: 2 linked worktrees share 1 store and run; 2 concurrent processes append 40 new events with an intact chain (4512.817627ms)
+  Error: worker one exited 3: GateReeve metrics: capture incomplete; underlying work continues.
+RESULT variant=strict stress=14 iterations=200 pass=195 fail=5

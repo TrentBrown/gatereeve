@@ -1,0 +1,3 @@
+commit 23f1f36fb2d1544831f14b32e7abf3e47e40aed4 node v24.15.0 Darwin 25.5.0 arm64 cpus 14
+RACE {"iterations":800,"orphans":0,"wrapperSignalOk":800,"other":0}
+RESULT performance.test.js runs=50 passed=50 failed=0

@@ -14,7 +14,7 @@
 | R3 | The #184 test cannot hang | IMPLEMENTED | pending | Bounded exit wait, PID-gone assertion, cleanup; three signals; leak variant recorded |
 | R4 | R5 names its refusal | IMPLEMENTED | pending | Worker stderr in the failure; strict control message recorded |
 | R5 | Shard signal deaths name themselves | IMPLEMENTED | pending | Shard signal deaths named; unit and end-to-end tests; doc evidence |
-| R6 | Load proof recorded as Verification | IN PROGRESS | pending | (a), (b), (c), (d) control done; (d) arms and (e) running on Hosted |
+| R6 | Load proof recorded as Verification | IMPLEMENTED | pending | All loops (a) to (e) meet their thresholds; `load-proof/check-load-proof.mjs` re-derives them in Verification |
 | R7 | Invariants | IMPLEMENTED | pending | Scope check passes; affected suites pass locally; hosted CI pending |
 
 ## Review Log
@@ -30,3 +30,9 @@
   mandate PASS). `authorize-implementation` was recorded under
   autonomous-evaluator authority with judgment (scratchpad S2), and a
   failing-store test was added.
+- 2026-12-05: Boundary review round 1. Codex FAIL: F-001 (handled-signal test
+  cleanup), F-002 (load proof not visible), F-003 (hosted CI not yet run).
+  Claude UNAVAILABLE: RV-001 (load proof not visible), RV-002 low (cleanup of
+  a child with an unknown PID). F-001 and RV-002 were fixed with process-group
+  cleanup. The load proof is now a Verification check over committed logs and
+  hosted job logs. F-003 is disputed: CI is qualified after convergence.
