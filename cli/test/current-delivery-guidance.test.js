@@ -340,7 +340,7 @@ test('closed-PR retirement keeps recorded identities and refuses an admitted clo
 
 test('prepare names the exact candidate input: checkpoint or feature base, checked-out head and the boundary rubric rows', async () => {
   const spec = '# Spec\n\n## Acceptance Criteria\n\n- **AC1.** One.\n- **AC2.** Two.\n\n## Rubric\n\n| # | Criterion | Pass | Fail | Evidence |\n|---|---|---|---|---|\n| R1 | AC1 | a | b | c |\n| R2 | After merge: AC2 | a | b | c |\n';
-  const core = fakeCore();
+  const core = fakeCore({ tracking: { app: 'd'.repeat(40) } });
   core.context.repositories[0].featureBaseSha = HEAD2;
   core.store.localBytes = async name => { if (name !== 'spec.md') throw new Error('missing'); return Buffer.from(spec); };
   const git = core.runtime.git;
@@ -348,7 +348,15 @@ test('prepare names the exact candidate input: checkpoint or feature base, check
   const autonomy = { autonomy: 'goal' };
   const first = await status(core, recorded({ ...autonomy, candidate: false }));
   assert.equal(first.next.command, `gatereeve candidate --scope SLICE --pin app=${HEAD2}..${HEAD} --criterion R1`);
-  assert.deepEqual(first.next.variants.FEATURE.input, { repositories: [{ alias: 'app', base: HEAD2, head: HEAD }], scope: 'FEATURE', criteria: ['R1'] });
+  assert.deepEqual(first.next.variants.FEATURE.input, { repositories: [{ alias: 'app', base: HEAD2, head: HEAD, target: 'd'.repeat(40) }], scope: 'FEATURE', criteria: ['R1'] });
+  // Without a locally known release target the FEATURE variant is not offered (never left to default).
+  const untracked = fakeCore();
+  Object.assign(untracked.context.repositories[0], { featureBaseSha: HEAD2 });
+  untracked.store.localBytes = core.store.localBytes;
+  const untrackedGit = untracked.runtime.git;
+  untracked.runtime.git = async (path, args) => args[0] === 'rev-parse' && args[1] === 'HEAD' ? `${HEAD}\n` : untrackedGit(path, args);
+  const noTarget = await status(untracked, recorded({ ...autonomy, candidate: false }));
+  assert.deepEqual(Object.keys(noTarget.next.variants), ['SLICE']);
   // After a local checkpoint the next slice starts from its head.
   const checkpoint = recorded({ ...autonomy, localSlices: [{ candidate: { hash: CANDIDATE }, repositories: [{ alias: 'app', base: HEAD2, head: 'c'.repeat(40) }] }],
     acceptance: { allowed: true, missing: [] } });
@@ -379,4 +387,19 @@ test('after a hosted slice merges, the next SLICE starts from the integration co
   assert.equal(next.step, 'next-slice');
   assert.deepEqual(next.input.repositories, [{ alias: 'app', base: 'f'.repeat(40), head: HEAD, target: 'e'.repeat(40) }]);
   assert.match(next.command, new RegExp(`--target app=${'e'.repeat(40)}`));
+});
+
+test('a repair after failed hosted CI keeps the failed candidate selection and moves only the head', async () => {
+  const report = { hash: `sha256:${'d'.repeat(64)}` }, runner = { hash: `sha256:${'e'.repeat(64)}` };
+  const core = fakeCore({ scope: 'SLICE', repositories: ['app', 'lib'], tracking: { app: HEAD },
+    results: { [report.hash]: { outcome: 'FAIL', runner }, [runner.hash]: { validation: { kind: 'ci', runs: [{ alias: 'app' }] } } } });
+  // The failed slice selected only app, from slice 1's integration, against the integration branch, for R2.
+  core.store.json = (json => async ref => ref.hash === CANDIDATE
+    ? { scope: 'SLICE', criteria: ['R2'], repositories: [{ alias: 'app', base: 'f'.repeat(40), head: HEAD2, target: 'e'.repeat(40) }] } : json(ref))(core.store.json);
+  const git = core.runtime.git;
+  core.runtime.git = async (path, args) => args[0] === 'rev-parse' && args[1] === 'HEAD' ? `${HEAD}\n` : git(path, args);
+  const failed = await status(core, recorded({ sliceDelivery: 'hosted', acceptance: { allowed: false, missing: ['verification: FAIL'], outcomes: [{ id: 'verification', result: report }] } }));
+  assert.equal(failed.next.step, 'ci-failed');
+  assert.deepEqual(failed.next.input, { repositories: [{ alias: 'app', base: 'f'.repeat(40), head: HEAD, target: 'e'.repeat(40) }], scope: 'SLICE', criteria: ['R2'] });
+  assert.equal(failed.next.command, `gatereeve candidate --scope SLICE --pin app=${'f'.repeat(40)}..${HEAD} --target app=${'e'.repeat(40)} --criterion R2`);
 });

@@ -39,12 +39,17 @@ async function criteriaOf(core, state) {
     return facts.criteria.map(row => row.id).filter(id => !afterMerge.has(id));
   } catch { return null; }
 }
+const needsTarget = (ctx, scope) => scope === 'FEATURE' || ctx.state.sliceDelivery !== 'local';
 async function pinsFor(ctx, scope) {
   return Promise.all(ctx.core.context.repositories.map(async repo => {
     const target = await targetOf(ctx, repo, scope);
-    return { alias: repo.alias, base: baseOf(ctx.state, repo, scope), head: await headOf(ctx.core, repo), ...(target ? { target } : {}) };
+    return { alias: repo.alias, base: baseOf(ctx.state, repo, scope), head: await headOf(ctx.core, repo),
+      ...(target ? { target } : needsTarget(ctx, scope) ? { target: null } : {}) };
   }));
 }
+// A pin is exact when its base and head are known and, for a hosted target,
+// the target is known; an unknown hosted target is never left to default.
+const exact = pins => pins.every(row => row.base && row.head && row.target !== null);
 function variant(ctx, scope, repositories, criteria) {
   const input = { repositories, scope, criteria };
   const cli = ['gatereeve candidate', `--scope ${scope}`, ...repositories.map(row => `--pin ${row.alias}=${row.base}..${row.head}`),
@@ -53,11 +58,22 @@ function variant(ctx, scope, repositories, criteria) {
 }
 // `scopes` lists the scopes to offer; a SLICE may narrow the criteria to the
 // rows it covers, a FEATURE covers every row reviewed at the boundary.
+// A repair after failed hosted CI keeps the failed candidate's selection:
+// its repositories, bases, targets and criteria; only the head moves.
+export async function repairRun(ctx) {
+  const repositories = await Promise.all(ctx.candidate.repositories.map(async pin => {
+    const repo = ctx.core.context.repositories.find(item => item.alias === pin.alias) ?? { path: null };
+    return { alias: pin.alias, base: pin.base, head: await headOf(ctx.core, repo), ...(pin.target && pin.target !== pin.base ? { target: pin.target } : {}) };
+  }));
+  const criteria = ctx.candidate.criteria;
+  if (!Array.isArray(criteria) || !criteria.length || repositories.some(row => !row.head))
+    return render(ctx.entry, { operation: 'candidate.prepare', cwd: ctx.cwd, cli: 'gatereeve candidate --help' });
+  return variant(ctx, ctx.candidate.scope, repositories, criteria);
+}
 export async function prepareRun(ctx, scopes = ['SLICE', 'FEATURE']) {
   const criteria = await criteriaOf(ctx.core, ctx.state);
   // A scope whose pins cannot be named exactly (no recorded base) is not offered.
-  const buildable = (await Promise.all(scopes.map(async scope => [scope, await pinsFor(ctx, scope)])))
-    .filter(([, pins]) => pins.every(row => row.base && row.head));
+  const buildable = (await Promise.all(scopes.map(async scope => [scope, await pinsFor(ctx, scope)]))).filter(([, pins]) => exact(pins));
   if (!criteria || !buildable.length) return render(ctx.entry, { operation: 'candidate.prepare', cwd: ctx.cwd, cli: 'gatereeve candidate --help' });
   const variants = Object.fromEntries(buildable.map(([scope, pins]) => [scope, variant(ctx, scope, pins, criteria)]));
   return { ...variants[buildable[0][0]], ...(scopes.length > 1 ? { variants } : {}) };

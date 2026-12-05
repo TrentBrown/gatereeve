@@ -9,6 +9,7 @@ import { access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { identity } from './contracts.js';
 import { step, prepareRun, requirementStep, localSliceNext, managedNext } from './delivery-steps.js';
+import { repairRun } from './delivery-prepare.js';
 import { hostedNext, ciVerification } from './delivery-hosted.js';
 
 export const DELIVERY_MODES = Object.freeze(['local-slice', 'hosted', 'warren-managed', 'unsupported']);
@@ -96,7 +97,7 @@ async function nextStep(ctx, mode) {
   if (mode === 'hosted') {
     ctx.ci = await ciVerification(ctx.core, ctx.acceptance);
     if (ctx.ci.failed) return step('ci-failed', 'Hosted CI failed on this candidate: fix locally as a new candidate, run one paired delta round on the fix, then push and rerun CI. For a failure attributed to a flaky job, record a rerun of hosted CI as a new ci Verification on the same head.',
-      await prepareRun(ctx, [ctx.candidate.scope]));
+      await repairRun(ctx));
   }
   const outsideWorkload = mode === 'warren-managed' && !ctx.executable;
   if (missing.length && !pastRequirements(mode, ctx.state, ctx.candidate) && !outsideWorkload) return requirementStep(ctx, missing);

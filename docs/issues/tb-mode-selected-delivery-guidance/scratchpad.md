@@ -170,3 +170,24 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Answered by:** agent
 - **Alternatives:** accept the network call in status (contradicts AC2).
 - **Reversibility:** Code, tests and docs only.
+
+## S11 - Round-5 boundary review fixes and the round-6 hand-back
+
+- **Context:** Round 5 (and its same-candidate re-run after the #219 comment and
+  summary publication were made available) left medium findings in the
+  `ci-failed` repair prepare (it ignored the failed candidate's base, target,
+  repositories and criteria) and in hosted targets that cannot be read locally
+  (the variant was offered with the target left to default). Adjudication was
+  refused: Codex's evidence dimension stayed UNAVAILABLE because R9's
+  publication and ready-pr steps can only exist after acceptance.
+- **Decision:** A repair keeps the failed candidate's selection and moves only
+  the head; a hosted variant whose target is unknown is not offered; a paused
+  run's standing grant no longer reports `merge`. These fixes make a new
+  candidate, which is round 6: by the round policy the goal run parks for the
+  human's `review-rounds` decision.
+- **Answered by:** agent
+- **Alternatives:** adjudicate round 5 (refused for an UNAVAILABLE evidence
+  dimension); stay on the round-5 candidate without fixing (the findings are
+  real).
+- **Reversibility:** Code and tests only; the park is cleared by a human
+  `run.continue` with a `review-rounds` decision.

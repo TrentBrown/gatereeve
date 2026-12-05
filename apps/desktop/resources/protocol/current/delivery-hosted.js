@@ -175,7 +175,7 @@ async function afterIntegration(ctx) {
 // revoked nor expired. merge.execute re-observes targets and protection live.
 function grantInForce(state, item) {
   const grant = state.decisions.find(entry => entry.event === item.standingGrant);
-  return Boolean(grant) && !state.decisions.some(entry => entry.kind === 'revoke-standing' && entry.subject === grant.event)
+  return Boolean(grant) && !state.paused && !state.decisions.some(entry => entry.kind === 'revoke-standing' && entry.subject === grant.event)
     && ((grant.scope?.expiresAt ?? null) === null || Date.parse(grant.scope.expiresAt) > Date.now());
 }
 function recordedAuthorizations(ctx) {
