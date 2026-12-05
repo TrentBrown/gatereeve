@@ -73,8 +73,8 @@ other than the two Stage B pilots. The report states this limit.
   unanswered stop is measured to the analysis time and marked "open". A
   missing time gives "unknown". Causes are ranked by instance count, then
   runs affected, then total known wait. A wait shared by two instances of
-  one stop counts toward each instance's cause, but only once in the overall
-  total. The ranking table gives, for each cause, its instances, runs,
+  one stop counts once toward each distinct cause among them (once in a
+  cause both belong to) and only once in the overall total. The ranking table gives, for each cause, its instances, runs,
   human touches (human or operator answers or actions resolving its
   instances; a shared answer counts once per cause), total known wait,
   count of unknown waits, verdicts, high-cost flag with its reason
@@ -89,10 +89,12 @@ other than the two Stage B pilots. The report states this limit.
   the population by start time (all of them if fewer than 20; at least 10).
   The report lists the cohort with start times (appendix), and for each
   cohort run which sources covered it. A run whose sources are incomplete
-  (FM1, FM2) is marked. For every marked run, each rate (overall and each
-  verdict split) is given as a range: the low end counts only observed
-  instances, and the high end assumes the missing source could hold one
-  more pre-endpoint instance of that verdict for the run. It gives the rate
+  (FM1, FM2) is marked. When one or more runs are marked (FM1, FM2), each cohort-level rate
+  (overall, each verdict split, and each cause-removed rate) is given as a
+  range. The low end counts only observed instances. The high end adds, to
+  that row's numerator, every marked run not already counted in it, all
+  marked runs together, as if each had one more unobserved pre-endpoint
+  instance of the row's kind. It gives the rate
   of cohort runs that came back before their endpoint, overall and split by
   verdict (runs with ≥1 false block, ≥1 genuine park, ≥1
   crash/infrastructure), with numerators and denominators. It also gives
@@ -123,8 +125,8 @@ boundary review can assess them.
 | # | Criterion | Pass | Fail | Evidence |
 |---|-----------|------|------|----------|
 | R1 | AC1 — Instance table is complete, faithful and classified by the test | The table holds one row per blocker under the AC1 rule for each of these: every `PARKED` event and every stop the human resolved before the endpoint in the goal runs' stores; every return found in the T3 sweep, including T3-only ones; and every operator step in the #213 Pilot A and B record that needed the human or operator. Each row has every AC1 field. Each verdict names its Q7 rule, and that rule is the first one in Q7 order that holds on the row's stated facts. Spot-checked rows match their source. Post-endpoint instances are in their own table. | One of the pass conditions is unmet, including: a store stop, T3-only return or pilot stop missing; a stop and its answer counted as two instances; two independent blockers of one stop merged into one; a pre-grant approval or merge instruction counted; a field missing; a verdict whose named rule does not hold, or where an earlier rule holds; or a row contradicting its source. | Run-store queries cited in the report; #213 `verification/stage-b-preflight.md`; T3 thread IDs |
-| R2 | AC2 — Cost, ranking and issue mapping | Waits follow the Cost rule, including open, unknown and shared waits. The ranking table has every AC2 column, its order matches the stated keys, the touch counts and high-cost flags match the instance table, the top group follows the rule, ties broken as stated, and every top-group cause names an open issue that covers it or a new issue filed by this run (with the closed issue and merge commit when a fix shipped). | One of the pass conditions is unmet, including: a wait not following the rule; an unknown or open wait silently dropped; a shared wait double-counted in the overall total; a missing or wrong touch count or stop ID; a wrong high-cost flag; an order that contradicts the counts; a tie broken another way; or a top cause mapped to nothing, to only a closed issue, or to an issue that does not cover it. | Report ranking table against the instance table; `gh issue view` of each cited issue |
-| R3 | AC3 — Baseline is computed as defined | The cohort follows the AC3 selection rule and is listed with start times and source coverage. The overall, split and leading-cause-removed rates match the instance table, with numerators and denominators shown, ranges for marked runs as AC3 requires, and post-endpoint instances separate. | One of the pass conditions is unmet, including: a cohort that breaks the selection rule; source coverage not shown; a missing range; arithmetic that does not match the table; or a definition that differs from interview Q9. | Report baseline section and appendix A against the table and the run stores |
+| R2 | AC2 — Cost, ranking and issue mapping | Waits follow the Cost rule, including open, unknown and shared waits. The ranking table has every AC2 column, and every per-cause number (instances, runs affected, touches, total known wait, unknown-wait count, verdict counts) and high-cost flag recomputes from the instance table. Its order matches the stated keys, the top group follows the rule, ties broken as stated, and every top-group cause names an open issue that covers it or a new issue filed by this run (with the closed issue and merge commit when a fix shipped). | One of the pass conditions is unmet, including: a per-cause number that does not recompute from the instance table; a wait not following the rule; an unknown or open wait silently dropped; a shared wait double-counted in the overall total; a missing or wrong touch count or stop ID; a wrong high-cost flag; an order that contradicts the counts; a tie broken another way; or a top cause mapped to nothing, to only a closed issue, or to an issue that does not cover it. | Report ranking table against the instance table; `gh issue view` of each cited issue |
+| R3 | AC3 — Baseline is computed as defined | The cohort follows the AC3 selection rule and is listed with start times and source coverage. The overall, split and cause-removed rates and the instances-per-run figure recompute from the instance table, with numerators and denominators shown, cohort-level ranges aggregated over all marked runs as AC3 requires, and post-endpoint instances separate. | One of the pass conditions is unmet, including: a cohort that breaks the selection rule; source coverage not shown; a missing or wrongly aggregated range; a missing instances-per-run figure; arithmetic that does not match the table; or a definition that differs from interview Q9. | Report baseline section and appendix A against the table and the run stores |
 | R4 | AC4 — #225 fit is reported | Every cause in the ranking appears in the fit section, mapped to a #225 class and row or listed as not fitting with what is missing. | One of the pass conditions is unmet, including: a ranked cause absent from the fit section, or a cause forced into a class without comment. | Report fit section; #225 spec handback-cause table |
 | R5 | AC5 — Method and limits | Sources, contributions, population rules, verdict test and limits are stated. | One of them is missing or contradicts the interview. | Report method section; interview.md |
 | R6 | AC6 — New issues filed | Each top-group cause with no open covering issue has a filed issue that cites its instances, and the report links it. | One of the pass conditions is unmet, including: a missing issue, an issue without evidence, or an unlinked issue. | `gh issue view` of each new issue |

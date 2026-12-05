@@ -101,7 +101,8 @@ after it. "unknown" means one of the two times was not recorded.
 
 Columns: **#225 class** is the `reasonClass` (`authority | judgment |
 clarification | external`); **row** is the #225 handback-cause row, or "—"
-when no row fits (section 5). Run IDs are prefixes.
+when no row fits (section 5). Run IDs are prefixes. Each run key (G1–G16,
+PA, PB) resolves to its T3 thread ID in appendix A.
 
 Thread keys: G1 PR 2 verdict normalization (#141) ·
 G2 publish byte check (#155) · G3 storage root identity (#159) ·
@@ -261,7 +262,7 @@ for each marked run.
 | … with at least one genuine park | 4 – 6 / 18 | 22% – 33% |
 | … with at least one crash or infrastructure stop | 1 – 2 / 18 | 6% – 11% |
 | Instances before the endpoint | 23 | 1.28 per run; 2.6 per run that came back |
-| Without C1 (round 6) | 7 / 18 | 39% |
+| Without C1 (round 6) | 7 / 18 (both marked runs already count) | 39% |
 | Without C1, C2 and C6 (settled by policy or a spec rule) | 5 – 6 / 18 | 28% – 33% |
 | … and without the already-fixed C4, C7, C8 | 4 – 6 / 18 | 22% – 33% (genuine parks only) |
 | **Including post-endpoint returns** (C10–C12, round 6 in merge catch-up) | **16 / 18** | **89%** |
