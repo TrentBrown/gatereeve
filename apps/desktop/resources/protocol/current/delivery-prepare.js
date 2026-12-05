@@ -9,20 +9,26 @@ import { render } from './delivery-render.js';
 async function headOf(core, repository) {
   try { return (await configuredGit(core)(repository.path, ['rev-parse', 'HEAD'])).trim(); } catch { return null; }
 }
-// A SLICE starts from the repository's latest local checkpoint; a FEATURE
-// always reviews from the configured feature base.
+// A SLICE starts from the repository's latest accepted slice: its hosted
+// integration, else its latest local checkpoint, else the feature base. A
+// FEATURE always reviews from the configured feature base.
 function baseOf(state, repository, scope) {
   if (scope === 'FEATURE') return repository.featureBaseSha ?? null;
+  const integrated = state.integrations?.[repository.alias]?.integrationSha;
+  if (integrated) return integrated;
   const checkpoint = (state.localSlices ?? []).findLast(item => item.repositories?.some(row => row.alias === repository.alias));
   return checkpoint?.repositories.find(row => row.alias === repository.alias).head ?? repository.featureBaseSha ?? null;
 }
-// A FEATURE is assessed against the release branch as the local
-// remote-tracking ref last saw it (an advanced target is captured; no fetch).
-async function targetOf(core, repository, scope) {
-  if (scope !== 'FEATURE') return null;
-  const release = repository.releaseBranch || repository.integrationBranch;
-  if (!release) return null;
-  try { return (await configuredGit(core)(repository.path, ['rev-parse', '--verify', '--quiet', `refs/remotes/${repository.remote ?? 'origin'}/${release}`])).trim() || null; }
+// The branch a hosted candidate is merged into, as the local remote-tracking
+// ref last saw it (an advanced target is captured; no fetch): the release
+// branch for a FEATURE, the integration branch for a hosted SLICE. A local
+// SLICE is assessed against its base.
+async function targetOf(ctx, repository, scope) {
+  const hostedSlice = scope === 'SLICE' && ctx.state.sliceDelivery !== 'local';
+  if (scope !== 'FEATURE' && !hostedSlice) return null;
+  const branch = scope === 'FEATURE' ? repository.releaseBranch || repository.integrationBranch : repository.integrationBranch;
+  if (!branch) return null;
+  try { return (await configuredGit(ctx.core)(repository.path, ['rev-parse', '--verify', '--quiet', `refs/remotes/${repository.remote ?? 'origin'}/${branch}`])).trim() || null; }
   catch { return null; }
 }
 async function criteriaOf(core, state) {
@@ -35,7 +41,7 @@ async function criteriaOf(core, state) {
 }
 async function pinsFor(ctx, scope) {
   return Promise.all(ctx.core.context.repositories.map(async repo => {
-    const target = await targetOf(ctx.core, repo, scope);
+    const target = await targetOf(ctx, repo, scope);
     return { alias: repo.alias, base: baseOf(ctx.state, repo, scope), head: await headOf(ctx.core, repo), ...(target ? { target } : {}) };
   }));
 }

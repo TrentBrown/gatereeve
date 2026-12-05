@@ -4,7 +4,7 @@
 // the command for its next step. The mode is never inferred by the agent:
 // it comes from the recorded slice delivery policy, the candidate scope and
 // the recorded Warren admission. Progress comes from recorded events and the
-// local Git refs only; this module makes no network call.
+// local Git refs only; this module and its step modules make no network call.
 import { access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { identity } from './contracts.js';

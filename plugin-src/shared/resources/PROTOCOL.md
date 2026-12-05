@@ -1515,8 +1515,9 @@ mode itself.
   adapter request; `humanInput` lists the input fields only the human supplies
   (their words and context), shown as placeholders; `variants` offers the
   `SLICE` and `FEATURE` `candidate.prepare` inputs (a SLICE from the latest
-  local checkpoint, a FEATURE from the feature base against the release branch
-  as last seen locally); `actor: human` marks a step for the human;
+  hosted integration or local checkpoint, a hosted SLICE against the
+  integration branch and a FEATURE from the feature base against the release
+  branch, each as the local remote-tracking ref last saw it); `actor: human` marks a step for the human;
   `verification` is the `ci` step's Verification operation. Derived from recorded events and local
   Git refs only, never the network. Steps: `prepare`; `requirements` (the
   acceptance items still missing other than hosted CI, with the operation for
@@ -1533,8 +1534,9 @@ mode itself.
   each repository's own step and commands, and a later recorded step for a
   repository (its `ci` Verification, `REVIEW_PUBLISHED`, an `authorize-merge`
   naming it, its integration) supersedes earlier ones. Only an `authorize-merge`
-  the core still qualifies (no revoked or expired grant) and that names the
-  published PR counts, and it implies publication only when no publication was
+  the records still qualify (a current decision, a delegation in force, a
+  standing grant neither revoked nor expired; `merge.execute` re-observes the
+  target and protection live) and that names the published PR counts, and it implies publication only when no publication was
   ever recorded for the candidate; a publication stops counting after any event
   that changes the published summary other than acceptance and merge
   authority.

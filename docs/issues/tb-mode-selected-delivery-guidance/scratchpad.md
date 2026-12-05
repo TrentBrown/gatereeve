@@ -153,3 +153,20 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Answered by:** agent
 - **Alternatives:** none material.
 - **Reversibility:** Code, tests and docs only.
+
+## S10 - Round-4 boundary review fixes
+
+- **Context:** The fourth paired review found that qualifying merge authority
+  through `qualifyingDecisions` runs `git ls-remote` for standing grants, a
+  network call in `status`; and that after a hosted SLICE merged, the next
+  SLICE variant still started from the feature base with no target.
+- **Decision:** Merge authority is qualified from records only (current
+  decisions, a delegation in force, a standing grant neither revoked nor
+  expired); `merge.execute` keeps the live target and protection checks. A
+  SLICE starts from its hosted integration commit, else its local checkpoint,
+  else the feature base; a hosted SLICE targets the integration branch's local
+  remote-tracking ref. A Verification check now observes `delivery` on this
+  run through `status` and `next` (R1 evidence).
+- **Answered by:** agent
+- **Alternatives:** accept the network call in status (contradicts AC2).
+- **Reversibility:** Code, tests and docs only.

@@ -152,6 +152,12 @@ test('hosted after acceptance: publish, then authorize and merge from recorded s
   // A publication made stale after the authorization must be repeated before the merge.
   const stale = await status(core, recorded({ ...authorized, publications: [], publicationHistory: [{ repository: 'app', candidate: CANDIDATE, number: 7 }] }));
   assert.equal(stale.next.step, 'publish');
+  // A standing grant that was revoked or has expired no longer authorizes; no remote is observed.
+  const grant = { kind: 'authorize-standing', event: 'sha256:grant', scope: { expiresAt: null } };
+  const applied = { kind: 'accept', actions: ['authorize-merge'], subject: CANDIDATE, standingGrant: 'sha256:grant', action: { repository: 'app', number: 7, method: 'merge' } };
+  assert.equal((await status(core, recorded({ ...published, decisions: [grant, applied] }))).next.step, 'merge');
+  assert.equal((await status(core, recorded({ ...published, decisions: [grant, applied, { kind: 'revoke-standing', subject: 'sha256:grant' }] }))).next.step, 'authorize');
+  assert.equal((await status(core, recorded({ ...published, decisions: [{ ...grant, scope: { expiresAt: '2020-01-01T00:00:00Z' } }, applied] }))).next.step, 'authorize');
   // Authority recorded for another PR does not cover the PR now published.
   const otherPr = await status(core, recorded({ ...published, publications: [{ repository: 'app', candidate: CANDIDATE, number: 8 }],
     decisions: [{ kind: 'authorize-merge', subject: CANDIDATE, action: { repository: 'app', number: 7, method: 'merge' } }] }));
@@ -359,4 +365,18 @@ test('prepare names the exact candidate input: checkpoint or feature base, check
   assert.match(after.command, new RegExp(`--pin app=${'c'.repeat(40)}\\.\\.${HEAD}`));
   assert.deepEqual(after.variants.FEATURE.input.repositories, [{ alias: 'app', base: HEAD2, head: HEAD, target: 'd'.repeat(40) }]);
   assert.match(after.variants.FEATURE.command, new RegExp(`--target app=${'d'.repeat(40)}`));
+});
+
+test('after a hosted slice merges, the next SLICE starts from the integration commit against the integration branch', async () => {
+  const spec = '# Spec\n\n## Acceptance Criteria\n\n- **AC1.** One.\n\n## Rubric\n\n| # | Criterion | Pass | Fail | Evidence |\n|---|---|---|---|---|\n| R1 | AC1 | a | b | c |\n';
+  const core = fakeCore({ scope: 'SLICE', tracking: { app: 'e'.repeat(40) } });
+  core.context.repositories[0].featureBaseSha = HEAD2;
+  core.store.localBytes = async () => Buffer.from(spec);
+  const git = core.runtime.git;
+  core.runtime.git = async (path, args) => args[0] === 'rev-parse' && args[1] === 'HEAD' ? `${HEAD}\n` : git(path, args);
+  const merged = recorded({ sliceDelivery: 'hosted', acceptance: { allowed: true, missing: [] }, integrations: { app: { candidate: { hash: CANDIDATE }, integrationSha: 'f'.repeat(40) } } });
+  const next = (await status(core, merged)).next;
+  assert.equal(next.step, 'next-slice');
+  assert.deepEqual(next.input.repositories, [{ alias: 'app', base: 'f'.repeat(40), head: HEAD, target: 'e'.repeat(40) }]);
+  assert.match(next.command, new RegExp(`--target app=${'e'.repeat(40)}`));
 });

@@ -1,6 +1,7 @@
 // Hosted delivery steps (issue #220): per-repository progress from recorded
 // events and local Git refs only. A later recorded step supersedes earlier ones.
-import { deliveryBranches, configuredGit, qualifyingDecisions } from './authorization.js';
+import { deliveryBranches, configuredGit, delegationValidity } from './authorization.js';
+import { currentAuthorityDecisions, decisionHas } from './contracts.js';
 import { quote, render, step, humanFollowUps } from './delivery-render.js';
 import { prepareRun } from './delivery-prepare.js';
 
@@ -169,8 +170,22 @@ async function afterIntegration(ctx) {
 }
 
 // The overall step is the earliest one a repository has not finished.
+// Merge authority the records still qualify, without any remote observation:
+// current decisions, a delegation still in force, a standing grant neither
+// revoked nor expired. merge.execute re-observes targets and protection live.
+function grantInForce(state, item) {
+  const grant = state.decisions.find(entry => entry.event === item.standingGrant);
+  return Boolean(grant) && !state.decisions.some(entry => entry.kind === 'revoke-standing' && entry.subject === grant.event)
+    && ((grant.scope?.expiresAt ?? null) === null || Date.parse(grant.scope.expiresAt) > Date.now());
+}
+function recordedAuthorizations(ctx) {
+  const { state, candidate } = ctx;
+  return currentAuthorityDecisions(state).filter(item => decisionHas(item, 'authorize-merge') && item.subject === state.candidate.hash
+    && (!item.delegation || delegationValidity(state, item, candidate).allowed) && (!item.standingGrant || grantInForce(state, item)));
+}
+
 export async function hostedNext(ctx) {
-  ctx.authorizations = await qualifyingDecisions(ctx.core, ctx.state, 'authorize-merge', ctx.state.candidate.hash, ctx.candidate).catch(() => []);
+  ctx.authorizations = recordedAuthorizations(ctx);
   const repos = await Promise.all(ctx.candidate.repositories.map(repo => hostedRepository(ctx, repo)));
   Object.assign(ctx, { repos, goal: ctx.state.dials.autonomy.value === 'goal' && ctx.candidate.scope === 'FEATURE' });
   const early = beforeAcceptance(ctx, repos);
