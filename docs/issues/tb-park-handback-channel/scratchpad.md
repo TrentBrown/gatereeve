@@ -246,3 +246,12 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 **Decision:** F1 (high, a regression of S18) is fixed. Warren and the CLI screen notes, withdrawals and outcomes for secret patterns at entry and refuse them with 422, so Warren never stores a secret-like note. R15 checks this against real Warren.
 **Alternatives:** have Warren redact notes on storage. Rejected: the answer would silently change from what the human typed.
 **Reversibility:** High.
+
+## S20 — Planning review round 10 dispositions
+
+**Answered by:** agent
+**Decision:** All three findings are fixed:
+- **F1:** the AC3 label-plus-note rule covers the sweep's own records. The agent's later `amend` uses the note alone (AC4). R5 and R8 now split the same way.
+- **F2:** R3 checks the inbox link.
+- **F3:** R14 checks the withdrawal's human authority and provenance.
+**Reversibility:** High.
