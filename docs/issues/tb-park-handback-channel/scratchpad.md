@@ -229,3 +229,13 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **F3 (high):** the design's secret rule is now an AC8 requirement, tested by R21 with seeded secrets across every surface.
 - **F2 (medium, not a regression, so non-blocking in this band):** fixed anyway. R3 checks the normal comment's content.
 **Reversibility:** High.
+
+## S18 — Planning review round 8 dispositions
+
+**Answered by:** agent
+**Decision:** All four findings are fixed:
+- **F1 (high, a regression of S17):** "verbatim" means verbatim after secret redaction, with a digest of the unredacted note in the ledger.
+- **F2 (high):** the grant allowance is the initial allowance, and the policy is standing extension authority. Both apply, with explicit arithmetic in R11.
+- **F3:** the R2 and R3 fail columns are complete.
+- **F4:** the Summary states the C1 snippet scope.
+**Reversibility:** High.
