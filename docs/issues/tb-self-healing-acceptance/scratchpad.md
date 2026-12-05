@@ -37,3 +37,24 @@ Design-phase decisions are in [interview.md](interview.md) Q1–Q12.
 - **Reversibility:** Reversible.
 
 S2 and S3 were promoted to decisions.md on 2026-12-04 (with S4).
+
+## S5 — Round 1 boundary review dispositions
+
+- **Answered by:** agent
+- **Fixed:** codex/SH-01 (supersession requires a converged PASS pair);
+  codex/SH-02 and claude-code/CI-PLAN-1 (the push-only "Retain complete
+  source acceptance" job is no longer in the planned CI scope); codex/SH-03
+  (planning-lint receipts no longer claim a CI job; the final `ci`
+  Verification re-runs them as same-tree receipts); codex/SH-04 (plugin
+  validate and build receipts added); codex/SH-05 and
+  claude-code/TEST-R2-FINALIZE (the R2 test drives the production
+  finalize recording and status projection); claude-code/TEST-R4-RERUN (a
+  re-run passing check test); claude-code/EVID-SUITES (milestone, goal,
+  delegation, light and follow-up suites added to local Verification).
+- **Accepted low:** claude-code/HOSTED-SET-RACE. Two concurrent host writers
+  of one workflow are outside the single-writer model; the ledger refuses a
+  conflicting operation identity and the coordinator hands back visibly.
+- **Process:** the PR is open early so a PR-state receipt check proves the
+  mandate's ready-unmerged endpoint; the candidate targets the current main
+  tip (release metadata only moved).
+- **Reversibility:** Reversible.
