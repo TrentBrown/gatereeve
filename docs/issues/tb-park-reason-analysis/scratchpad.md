@@ -121,3 +121,14 @@ Decision log for this run. Goal autonomy: decisions made for the human carry
 - **Answered by:** agent
 - **Reversibility:** high.
 
+## S9 — Split the post-merge waivers on Warren PR #3, and widen discovery
+
+- **Decision:** E14 (skip the release check) and E15 (waive the Codex FAIL
+  settled under goal) are two instances, with separate asks and decisions.
+  The discovery receipt also matches question-tool answers and goal-run
+  branches, so G1 and G10, whose grants came through the question tool,
+  appear in it.
+- **Why:** boundary review round 6.
+- **Answered by:** agent
+- **Reversibility:** high.
+

@@ -31,9 +31,9 @@
   - scope already sequenced to other issues, reopened by a reviewer: 2
     instances.
 
-  Six single-instance Warren-pilot causes join the top group for their
+  Five single-instance Warren-pilot causes join the top group for their
   operator cost.
-- **After the endpoint** there were 7 more instances in 4 runs. Counting
+- **After the endpoint** there were 8 more instances in 4 runs. Counting
   those, 11 of 18 runs needed the human for something other than the merge
   itself. 8 of the 12 merged goal runs also looped in the Stop hook after
   their PR merged (#199), but only one of those loops needed a human; the
@@ -202,18 +202,19 @@ setup before dispatch. That product gap is fixed: in #213 (207098c7) and in
 ### 2.2 After the endpoint (listed, not in the park rate)
 
 The same instance rule applies: a recorded stop for the human, or a human
-action that unblocked the run. Seven post-endpoint instances meet it, in 4
+action that unblocked the run. Eight post-endpoint instances meet it, in 4
 runs (G7, G8, G10, G13).
 
 | ID | Stop | Run | Date | What happened | Cause | #225 class / row | Verdict | Wait | Source |
 |---|---|---|---|---|---|---|---|---|---|
 | E8 | P8 | G13 | 12-05 | After "merge #12", the post-merge Stop-hook loop ran 4 or more blocks until Trent interrupted the turn. | C10 | does not fit (not a park; #199) | FB (3: #199) | unknown | thread |
 | E9 | P9 | G7 `tb-conve` | 11-27 | After "merge if ready", main moved; the catch-up reviews found real bugs and hit round 6. "Continue". | C1 | authority / — (in-workload park) | FB-p (4) | 3 min | store, thread |
-| E10 | P10 | G7 | 11-27 | To clear that park the agent set autonomy to supervised, which dropped implementation authority. Round 7 was refused until Trent re-authorized. | C11 | authority / — (re-authorization) | FB (3: procedure, #230) | 14 min | store, thread |
+| E10 | P10 | G7 | 11-27 | To clear that park the agent set autonomy to supervised, which dropped implementation authority. Round 7 was refused until Trent re-authorized. | C11 | authority / — (re-authorization) | FB (3: procedure, #230) | 1 min (ask 20:07 in the transcript, decision 20:08 in the store) | store, transcript |
 | E11 | P11 | G8 | 11-27 | Round 6 during the merge catch-up. "Continue one round (Recommended)". | C1 | authority / — (in-workload park) | FB-p (4) | 16 min | store, thread |
 | E12 | P12 | G10 | 12-02 | "Protected merge refused: GateReeve merge.execute requires every PR check green, but the human-waived design-review check run ... cannot be cleared". Trent squash-merged in GitHub. | C12 | external / "blocked-delivery" (nearest; its "retry" option cannot help) | FB (3: mechanical) | 14 min | store, thread |
 | E13 | P12 | G10 | 12-02 | Same park: Playpen deployment needed a scope decision (two Playpen-only patches not on main). | C15 | judgment / — | G (2: deployment) | 14 min (shared) | store |
-| E14 | P13 | G10 | 12-03 | After returning to supervised, completion refused a Codex FAIL that had been settled under goal; Trent waived it and skipped the release check. | C11 | authority / — (review waiver) | FB (3: procedure, #230) | unknown (the stop time was not recorded) | store, thread |
+| E14 | P13 | G10 | 12-03 | After returning to supervised, completion waited on a release observation that the fork, with no release process, can never produce. Trent: "Yes, you may skip the release check for the delivery feature." | C18 | authority / — (gate waiver) | FB (3: mechanical; no release process to observe) | ≈6 min (relayed question 00:11 in T3, decision 00:17 in the store) | store, thread |
+| E15 | P14 | G10 | 12-03 | Completion then refused a Codex review FAIL that had been settled under goal but no longer counted under supervised. Trent: "Yes, waive it (Recommended)". | C11 | authority / — (review waiver) | FB (3: procedure, #230) | 11 min (ask 00:18 in the transcript, decision 00:29 in the store) | store, transcript |
 
 **Post-merge Stop-hook loops that are not instances.** In G1, G3, G4, G5, G8, G9 and G11, the Stop hook kept demanding
 `ready-pr` after the PR merged:
@@ -270,13 +271,17 @@ once, is 2764 min (46.1 h) over the 14 stops with a known wait.
 
 ### 3.2 After the endpoint
 
-| Rank | Cause | Instances | Runs | Issue |
-|---|---|---|---|---|
-| 1 | C1 Round 6 during the merge catch-up after main moved | 2 (E9, E11) | 2 | #230 |
-| 2 | C11 Leaving goal autonomy drops authority or settled findings | 2 (E10, E14) | 2 | #230 (clearing a park without dropping authority) |
-| 3 | C12 Protected merge refuses a human-waived red check | 1 (E12) | 1 | — |
-| 4 | C15 Deployment scope after the merge | 1 (E13) | 1 | — (a genuine deployment decision) |
-| 5 | C10 Run stuck after its PR merged, needing a human | 1 (E8) | 1 | #199 (open) |
+Same keys as §3.1 (instances, runs, known wait), with ties broken by touches
+and then cause number.
+
+| Rank | Cause | Instances | Runs | Known wait | Issue |
+|---|---|---|---|---|---|
+| 1 | C1 Round 6 during the merge catch-up after main moved | 2 (E9, E11) | 2 | 19 min | #230 |
+| 2 | C11 Leaving goal autonomy drops authority or settled findings | 2 (E10, E15) | 2 | 12 min | #230 (clearing a park without dropping authority) |
+| 3 | C12 Protected merge refuses a human-waived red check | 1 (E12) | 1 | 14 min | — |
+| 4 | C15 Deployment scope after the merge | 1 (E13) | 1 | 14 min (shared) | — (a genuine deployment decision) |
+| 5 | C18 Release observation on a repository with no release process | 1 (E14) | 1 | ≈6 min | — |
+| 6 | C10 Run stuck after its PR merged, needing a human | 1 (E8) | 1 | unknown | #199 (open) |
 
 C10 is the most widespread *symptom* after the endpoint: 8 of the 12 merged
 goal runs looped in the Stop hook after their PR merged. Only one loop
@@ -334,7 +339,7 @@ AC3). Each rate is a range:
 | Without C1 (round 6) | 7 / 18 (both already count) | 39% |
 | Without C1, C2 and C6 (settled by policy or a spec rule) | 6 / 18 (both already count) | 33% |
 | … and without the already-fixed C4, C7, C8, C16 | 5 – 6 / 18 | 28% – 33% |
-| Post-endpoint instances (E8–E14, separate from the rate) | 7 in 4 runs | — |
+| Post-endpoint instances (E8–E15, separate from the rate) | 8 in 4 runs | — |
 | **Runs with any instance, before or after the endpoint** | **11 / 18** | **61%** |
 
 Runs in each row:
@@ -384,6 +389,7 @@ was avoidable. Its cause table and policy kinds miss most of the top causes:
 | C11 Leaving goal drops authority or settled findings | `authority` fits (re-authorization, review waiver). | No row: the run had left goal autonomy, so it is not a goal park (#230). |
 | C12 Protected merge refuses a waived red check | Nearest row `blocked-delivery` (`external`). | Its "retry" option cannot clear a red check the human waived; the real options are "merge outside GateReeve" or "re-run the check". |
 | C15 Deployment scope after the merge | `judgment` fits. | Post-endpoint deployment is outside the goal run's scope; no row needed. |
+| C18 Release observation with no release process | `authority` fits (a gate waiver). | No row: it is a completion-time obligation after the run left goal. |
 | C16 Bootstrap omitted reviewer descriptors | `external` at best. | An operator remedy, not a park; fixed (#213 B17). |
 | C17 Host `gh` publication failure | `external` at best. | An operator retry with no park record (#233). |
 
@@ -421,7 +427,8 @@ report had to make by hand.
   unfinished runs that had already stopped are in (G12, G14, G15, G16). The
   rate is therefore conditioned on what was observable on 2026-12-05 and may
   overstate the eventual rate across all recently started runs.
-- **Small sample:** 18 runs, and 9 causes with one or two instances. The
+- **Small sample:** 18 runs, and 10 of the 13 pre-endpoint causes have one
+  or two instances. The
   ranks below the top three are not meaningful.
 - **Analyst bias:** a GateReeve agent classified GateReeve's stops. The
   written test (section 1) and the facts per row let a reader reclassify.
@@ -440,8 +447,8 @@ report had to make by hand.
 | G6 | tb-convergence-severity-calibration `tb-conve` | 2026-11-27 06:52 | full | #171 | `mcp:launch:231148e01809da6b26bc5da1773291e667dafd0c0d22387ff54eb4bac5f8abc3` | store, thread | — | — |
 | G8 | tb-metrics-remainder `d8a93770` | 2026-11-27 07:24 | full | #169 | `mcp:launch:d46808eb354a036089bbeb319a6e59c7596fe9b881583c162e2564f5ecc01278` | store, thread | I5, I6 | E11 |
 | G10 | warren tb-governed-delivery-workspace-hygiene `cf191de7` | 2026-12-02 18:04 | full | warren#3 | `mcp:launch:1373dc8638eb0fc4b2bb840df8bbce0fdddbb29e4ff7a8ff01f44789de93bcb3` | store, thread | I7–I9, I25 | E12–E14 |
-| PA | Warren Stage B Pilot A (gatereeve-warren-pilot-20261202, Warren runs `run_5garxxaejhyn`, `run_787cxhgvv60c`) | 2026-12-02 (date only) | full | pilot PR #2 | in M1 (#213 thread) | #213 record (+ M1 thread) | I19, I20, I26, I27 | — |
-| PB | Warren Stage B Pilot B (workflow `wf-d3e6d445…`, runs `run_8nysfsjvqvjf`, `run_5mfr30xafa02`, `run_pywydbhaz0dk`) | 2026-12-03 (date only) | full | pilot PR #5 | in M1 (#213 thread) | #213 record (+ M1 thread) | I21–I24 | — |
+| PA | Warren Stage B Pilot A (gatereeve-warren-pilot-20261202, Warren runs `run_hcye76zb6b2a`, `run_5garxxaejhyn`, `run_787cxhgvv60c`) | 2026-12-03 00:41 (first workload `run_hcye76zb6b2a` restored in Goal) | full | pilot PR #2 | in M1 (#213 thread) | #213 record (+ M1 thread) | I19, I20, I26, I27 | — |
+| PB | Warren Stage B Pilot B (workflow `wf-d3e6d445…`, runs `run_8nysfsjvqvjf`, `run_5mfr30xafa02`, `run_pywydbhaz0dk`) | 2026-12-03, before 02:57 (the record gives only its first workload's reap time) | full | pilot PR #5 | in M1 (#213 thread) | #213 record (+ M1 thread) | I21–I24 | — |
 | G13 | warren tb-warren-token-and-model `a5e25ea7` | 2026-12-05 00:45 | full¹ | warren#12 | `mcp:7f9a27fa-c11f-427e-804b-2cad73a1bd7b` | store, thread | — | E8 |
 | G11 | tb-self-healing-acceptance `self-hea` | 2026-12-05 00:45 | full | #222 | `mcp:2736bdc9-652f-47c4-88b1-9ea68b08c4dc` | store, thread | — | — |
 | G12 | tb-mode-selected-delivery-guidance `delivery` | 2026-12-05 00:46 | full | #223 | `mcp:8c2ec41f-850d-4241-aa8d-81141b1513c4` | store, thread | I10–I12 | — |
@@ -450,20 +457,24 @@ report had to make by hand.
 | G16 | fleet tb-park-handback-channel `fleet-pa` | 2026-12-05 07:45 | full | fleet#55 | `thread:subagent:d50565d96a3b4143` (in G14) | store, thread | I15, I16 | — |
 
 Of the post-merge Stop-hook loops (G1, G3, G4, G5, G8, G9, G11, G13), only
-G13's (E8) is an instance; see §2.2. ¹ G13 started light and was raised to full. Pilot start dates come from
-the #213 record, which gives no start time; ordering is unaffected because the
-cohort is all 18 runs.
+G13's (E8) is an instance; see §2.2. ¹ G13 started light and was raised to full. Pilot start times come from
+the #213 record. Pilot B's first dispatch time is not recorded; ordering
+does not matter because the cohort is all 18 runs.
 
-The discovery receipt (appendix C) matches 26 T3 threads. Of these:
-- 16 are the population's threads (two of them G14's subagents);
-- 3 are the in-progress exclusions;
-- 7 ran no goal run: the coordinator (`b4d166a9…`), the program manager
-  (`c62c9ab1…`) and its mapping subagent, a design-interview thread with no
-  run store, the mandated #148, dependency-scan and #213 threads, and this
-  run's own sweep subagent.
+The discovery receipt (appendix C) lists two sets of T3 threads:
+- every thread whose messages or question-tool answers mention a goal run
+  since 2026-11-20;
+- every thread on a goal run's branch.
 
-The same receipt lists every goal and mandated run in the stores, with
-start times.
+Every population thread appears in it. The other matches are not goal runs
+of their own:
+- coordinators and the program manager;
+- subagents;
+- mandated, supervised and design-interview threads;
+- the three in-progress exclusions.
+
+The T3 sweep found no goal run in a thread without a run store. The same
+receipt lists every goal and mandated run in the stores, with start times.
 
 ## Appendix B. Mandated runs (not in the population)
 
