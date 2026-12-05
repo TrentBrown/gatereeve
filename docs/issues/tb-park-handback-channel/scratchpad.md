@@ -210,3 +210,13 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **F1:** R5 counts answer outcomes and answer comments separately from the R8 "amendment recorded" pair.
 - **F2:** the correction path no longer withdraws an answered question. It appends the rejection as an outcome, which AC5 now accepts in every state, then posts the replacement.
 **Reversibility:** High.
+
+## S16 — Planning review round 6 dispositions
+
+**Answered by:** agent
+**Decision:** All three findings are valid and fixed:
+- **F1 (high):** the human's false-block reclassification is now concrete. Generic Warren `labels` are declared by the poster and ticked by the answerer. GateReeve declares `false-block`, and R20 tests it.
+- **F2:** outcomes are idempotent on a key.
+- **F3:** the digest includes "needs T3" parks.
+**Round 6 status:** this was the sixth spec review, so GateReeve's round policy needs a human `review-rounds` decision (continue or split) before another review can qualify. The goal run parks for it.
+**Reversibility:** High.

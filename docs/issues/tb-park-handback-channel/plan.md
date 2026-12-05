@@ -100,6 +100,8 @@ Existing modules change only at their seams:
   - the fragment kinds in the spec table map to existing effects: `extendWarrenOperator`, `continueWarrenAfterEnd`, CI and target continuations, `followup.decide`, cancel, and close;
   - checkpoint writes of `run.continue` and `followup.decide`, following the `recordWarrenCodeHealthOptOut` restore → decide → CAS-publish pattern;
   - provenance in the authority context;
+  - the `false-block` label recorded as `reclassifiedAs`, keeping the original class;
+  - keyed outcome posts (`answer`, `amendment`, `rejection-<n>`);
   - target refresh first for late answers;
   - `answer-rejected` on mismatch;
   - outcome post and follow-up comment with the snippet.
