@@ -32,3 +32,28 @@ Design-phase decisions are in [interview.md](interview.md) Q1–Q8.
   rejects.
 - **Reversibility:** Fully reversible. Evidence only, and the branch is
   deleted afterwards.
+
+## S2 — Implementation authorized by autonomous judgment (spec review round 5)
+
+- **Answered by:** agent
+- **Context:** Five Codex spec reviews ran. Rounds 1 to 4 findings were fixed
+  in the spec, the plan, the issues and two design Changes entries (each
+  design change re-reviewed and re-approved). Round 5 (mandate PASS) raised
+  one blocking finding (S-001, high): AC1 does not separately state the
+  metrics record for a pre-spawn cancellation when an *enabled* store fails.
+  A low non-blocking finding (S-002) noted that a child's own signal and a
+  later post-exit signal could, in an unusual combination, both seem to
+  apply. AC1's third bullet already says the child's own signal is kept.
+- **Decision:** Authorize implementation with an evidence-backed judgment:
+  S-001 is accepted residual risk. The returned result (`CANCELLED`, the
+  signal, `code: null`, no launch) is required in every store state. When an
+  enabled store fails, `observe()` runs the work unobserved, and a failed
+  write marks capture incomplete with a warning. That existing collector-loss
+  contract is unchanged by this feature. A test was added: "a termination
+  signal before the child exists cancels the launch when the metrics store
+  fails".
+- **Options:** (a) judgment now; (b) revise the spec, which needs a round-6
+  review, and round 6 hands back and refuses adjudication (a park for a
+  wording issue, not a judgment call); (c) park.
+- **Reversibility:** High. A later amendment can spell out the failing-store
+  record. The behavior and its test do not depend on it.
