@@ -26,3 +26,7 @@ Append review boundary entries here.
 - 2026-12-04: design approved by autonomous evaluator after five independent
   Codex design rounds (round 5: mandate PASS, scheduled PASS; two medium
   findings carried into spec AC2).
+- 2026-12-04: spec approved and implementation authorized by autonomous
+  evaluator after five independent Codex spec rounds (round 5 PASS).
+- 2026-12-04: FEATURE candidate pinned against main 6f83ea4f (release
+  metadata only since the feature base); PR #223 opened ready.
