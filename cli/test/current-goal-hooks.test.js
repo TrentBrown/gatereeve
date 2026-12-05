@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fixture, human, openPr } from './helpers/lightweight-fixture.js';
 import { preToolUse, questionGuard, QUESTION_TOOLS } from '../../plugin-src/shared/resources/protocol/current/pre-tool-use.js';
 import { stopHook, STALL_LIMIT } from '../../plugin-src/shared/resources/protocol/current/stop.js';
+const question = { question: 'Which provider should the second review use?', reasonClass: 'external', options: [{ id: 'retry', label: 'Retry', consequences: 'Retries discovery.', authorizes: { kind: 'retry' } }], recommended: { option: 'retry', reason: 'Transient.' } };
 
 const mandate = { goal: 'Export the constant answer.', constraints: [] };
 const goal = f => f.request('run.set-dial', { dial: 'autonomy', value: 'goal', actor: 'human', runId: 'run-one',
@@ -40,7 +41,7 @@ test('the question guard denies only a goal run without an active park and fails
   }
   assert.deepEqual(await preToolUse({ cwd: '/unused', tool_name: 'Bash', tool_input: { command: 'npm test' } }, runtime), {}, 'shell guard unchanged');
   openPr(f, 'topic', f.release, f.base, 'Blocked: Needs credentials.');
-  await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: ['Needs credentials.'], evidence: ['Deploy needs a secret.'] }, 'park');
+  await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: ['Needs credentials.'], evidence: ['Deploy needs a secret.'], question }, 'park');
   assert.deepEqual(await preToolUse(ask('AskUserQuestion'), runtime), {}, 'a recorded park admits the question');
   assert.deepEqual(await questionGuard(ask('AskUserQuestion'), { contextFor: async () => { throw new Error('unreadable'); } }), {});
 });
@@ -57,7 +58,7 @@ test('the Stop hook blocks a goal run until it reaches a terminal state, with a 
   for (let count = 2; count <= STALL_LIMIT; count += 1) assert.equal((await stopHook({ cwd: '/unused' }, runtime)).decision, 'block');
   assert.deepEqual(await stopHook({ cwd: '/unused' }, runtime), {}, 'repeated blocks with no recorded progress admit the stop');
   openPr(f, 'topic', f.release, f.base, 'Blocked: Needs credentials.');
-  await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: ['Needs credentials.'], evidence: ['Deploy needs a secret.'] }, 'park');
+  await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: ['Needs credentials.'], evidence: ['Deploy needs a secret.'], question }, 'park');
   assert.deepEqual(await stopHook({ cwd: '/unused' }, runtime), {}, 'a parked goal run may stop');
   await f.request('run.continue', { authority: { ...human, instruction: 'Carry on.' } }, 'continue');
   assert.equal((await stopHook({ cwd: '/unused' }, runtime)).decision, 'block', 'progress resets the stall valve');

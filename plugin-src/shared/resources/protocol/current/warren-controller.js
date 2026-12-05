@@ -57,7 +57,7 @@ export function managedWarrenBootstrap({nodePath,packageRoot,leaseDirectory,revi
     'After every candidate replacement, rerun each required runner gate (including dependency-scan) on the exact new candidate; content-equivalent earlier runner evidence is not sufficient for host delivery. Assess the final local Verification in both independent reviews.',
     'When full local FEATURE convergence is qualified, call '+g+' warren handoff --cwd /workspace',
     'Wait for the exact host acknowledgement using '+g+' warren await-delivery --lease-file '+cp+' --event <event returned by handoff> --commit <exact commit returned by handoff>',
-    'End the agent only after that acknowledgement; if blocked, report the blocker truthfully and end without claiming delivery or acceptance.'
+    'End the agent only after that acknowledgement. If blocked, record '+g+' run park <file> with blockers, evidence and a structured question (no pr; see PROTOCOL.md Park record) so the host can ask the human, then end without claiming delivery or acceptance.'
   ].join('\n');
 }
 function verified(ledger,id){

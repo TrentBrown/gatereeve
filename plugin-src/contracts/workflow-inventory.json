@@ -324,6 +324,7 @@
       "current/warren-finalize.js",
       "current/warren-host-receipts.js",
       "current/warren-operator.js",
+      "current/warren-park.js",
       "errors.js",
       "index.js",
       "json-schema.js",
