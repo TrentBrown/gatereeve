@@ -194,6 +194,12 @@ export function parkFollowUpAnswer(lifecycle){
   const option=park.record.options.find(item=>item.id===park.answer.optionId);
   return {parkId:park.parkId,questionId:park.answer.questionId??null,fragment:option.authorizes,authority:park.effect.authority};
 }
+// Delivered-PR Retry answers whose run.continue the checkpoint still needs
+// (#224 R5, review codex/F2): no workload starts, so finalization records it.
+export function parkRetryContinuations(lifecycle){
+  return (lifecycle.parks??[]).filter(item=>item.answer&&item.effect?.deliveredRetry&&item.effect.authority)
+    .map(item=>({operationId:'park-retry-continue-'+item.parkId.slice(7,23),authority:item.effect.authority}));
+}
 export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourceRoot,checkpointRoot,reviewRoot,run,attempt,fetchRun},{observeSet=observeWarrenHostedSet}={}){
   const options={ledger,workflowId,client,...(tracker?{tracker}:{}),run,attempt,...(fetchRun?{fetchRun}:{})};
   const observation=await observeSet(options);
@@ -254,6 +260,9 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
       const saved=await retainWarrenHostFinalCheckpoint({ledger,root:checkpointRoot,workflowId,operationId:id,prior,proof,checkpoint});
       prior=saved.state.checkpoint.checkpointId;retainedCount=current.eventCount;
     };
+    for(const retry of parkRetryContinuations(lifecycle))
+      await core.execute({operation:'run.continue',operationId:retry.operationId,input:{authority:retry.authority}});
+    await flush(op+'-park-retry');
     const verification=await core.execute({operation:'gate.execute',operationId:op,input:{gates:['verification'],
       configuration:{checks,...(checks.length?{environment:{publicValues:{PATH:HOST_RECEIPT_PATH}}}:{}),validation:{kind:'ci',runs:observation.requests}}}});
     await flush(op+'-verification');

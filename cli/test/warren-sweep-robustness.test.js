@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sweepWarren } from '../../plugin-src/shared/resources/protocol/current/warren-sweep.js';
 import { answerFromCli } from '../../plugin-src/shared/resources/protocol/current/warren-answer.js';
+import { parkRetryContinuations } from '../../plugin-src/shared/resources/protocol/current/warren-finalize.js';
+import { answerRemedy } from '../../plugin-src/shared/resources/protocol/current/warren-answer.js';
 import { resumer, acquireSweepLock, controllerLive, coordinatorSpawner, amendmentFor, sweepRedactor, runSweepCommand }
   from '../../plugin-src/shared/resources/protocol/current/warren-sweep-host.js';
 import { runLoggedCoordinator, COORDINATOR_LOG_ENTRY } from '../../plugin-src/shared/resources/protocol/current/warren-coordinator-log.js';
@@ -468,4 +470,43 @@ test('an exhausted allowance is asked as the extension question even with an ans
   await h.run();
   assert.equal(park(fx).record.cause, 'allowance-exhausted');
   assert.ok(park(fx).record.options.some(option => option.authorizes.kind === 'extend-allowance'));
+});
+
+test('a cancel answer whose reports failed still delivers them after the workflow is terminal (review codex/F1)', async t => {
+  const fx = await ledgerFixture(t), h = harness(fx);
+  await h.run();
+  await h.deps.questions.answer(lastQuestion(h).id, { optionId: 'cancel' });
+  failing(h.deps.questions, 'outcome', 1);
+  h.deps.github.failPost = true;
+  await h.run();
+  assert.equal(fx.ledger.status(fx.workflowId).lifecycle.cancelled, true);
+  assert.equal(lastQuestion(h).outcomes.length, 0, 'the first flush failed');
+  h.deps.github.failPost = false;
+  await h.run(); await h.run();
+  assert.equal(lastQuestion(h).outcomes.filter(item => item.key === 'answer').length, 1);
+  assert.equal(h.deps.github.comments.filter(row => row.body.includes(':answer -->')).length, 1);
+});
+
+test('a delivered-PR Retry is marked for its run.continue at host finalization (review codex/F2)', async t => {
+  const fx = await ledgerFixture(t, { parked: false, allowance: 1 });
+  const { lifecycle } = fx.ledger.status(fx.workflowId);
+  fx.ledger.change(fx.workflowId, 'fake-delivered', { kind: 'fake-delivered' }, state => {
+    state.workloads.at(-1).delivery = { result: { outcome: 'delivered', commit: 'c'.repeat(40) } };
+  });
+  const parkId = 'sha256:' + 'e'.repeat(64);
+  const authority = { kind: 'human-confirmed', instruction: 'Retry', context: 'Warren question q1' };
+  const resume = resumer({ ledger: fx.ledger }, { observeBlocked: async () => null });
+  const effect = await resume({ workflowId: fx.workflowId, park: { parkId }, fragment: { kind: 'retry' }, answer: { authority, remedy: 'r' } });
+  assert.equal(effect.deliveredRetry, true);
+  assert.match(effect.summary, /run\.continue is recorded at host finalization/u);
+  const parks = [{ parkId, answer: { optionId: 'retry' }, effect: { ...effect, authority } }, { parkId: 'sha256:' + 'f'.repeat(64), answer: { optionId: 'direction' }, effect: { kind: 'direction', authority } }];
+  const continuations = parkRetryContinuations({ ...lifecycle, parks });
+  assert.deepEqual(continuations, [{ operationId: 'park-retry-continue-' + parkId.slice(7, 23), authority }]);
+});
+
+test('the continuation remedy names the park, so a CLI amendment is matched (review CR8-2)', () => {
+  const text = answerRemedy({ note: 'Narrow R3', questionId: null, revision: 'cli-1', parkId: 'sha256:' + 'a'.repeat(64) },
+    { id: 'amend', label: 'Amend', authorizes: { kind: 'amend' } });
+  assert.match(text, /park sha256:a{64}/u);
+  assert.match(text, /CLI answer <revision> for park <park id>/u);
 });

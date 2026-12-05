@@ -69,7 +69,7 @@ export async function applyAnswer(ctx, workflowId, admission, park) {
   const authority = answerAuthority(answer, option);
   const questionUrl = park.posts[answer.key]?.warren?.url ?? null;
   const carried = { parkId: park.parkId, questionId: answer.questionId ?? null, optionId: option.id, fragment, note: answer.note,
-    authority, remedy: answerRemedy({ ...answer, questionUrl }, option) };
+    authority, remedy: answerRemedy({ ...answer, questionUrl, parkId: park.parkId }, option) };
   let effect;
   try { effect = await effectOf(ctx, { workflowId, admission, park, fragment, authority, carried }); }
   catch (error) {

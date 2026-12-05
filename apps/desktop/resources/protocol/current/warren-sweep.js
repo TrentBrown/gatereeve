@@ -57,7 +57,8 @@ const latestPark = (ctx, workflowId) => currentPark(ctx.ledger.status(workflowId
 // One workflow visit. Every effect is in the ledger.
 export async function visitWorkflow(ctx, workflowId) {
   const { admission, lifecycle } = ctx.ledger.status(workflowId);
-  if (terminalWorkflow(lifecycle)) return;
+  // A cancel answer makes the workflow terminal; its queued reports still go out (review codex/F1).
+  if (terminalWorkflow(lifecycle)) { await flushReports(ctx, workflowId); return; }
   if (lifecycle.active && !await ctx.deps.controllerLive(workflowId)) { await ctx.deps.spawnCoordinator(workflowId); return; }
   await amendmentRecorded(ctx, workflowId, admission, lifecycle);
   await flushReports(ctx, workflowId);

@@ -113,7 +113,9 @@ async function resumeDelivered(host, ops, { workflowId, lifecycle, work, fragmen
   }
   if (!['retry', 'extend-allowance'].includes(fragment.kind))
     throw notApplicable('A delivered PR without a CI failure or target drift cannot start a continuation; choose Retry or Handle in T3');
-  return { kind: fragment.kind, summary: 'Coordination retried for the delivered PR', coordinate: true };
+  // No workload starts; host finalization records this answer's run.continue
+  // in the checkpoint before acceptance (spec R5, review codex/F2).
+  return { kind: fragment.kind, summary: 'Coordination retried for the delivered PR; its run.continue is recorded at host finalization', deliveredRetry: true, coordinate: true };
 }
 
 // Resume after an answer or a policy auto-extension (spec AC3, R7, R11).

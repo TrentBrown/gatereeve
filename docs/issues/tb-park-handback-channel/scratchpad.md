@@ -386,3 +386,18 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Round 6 hand-back:** under the round policy, a human `review-rounds` decision is needed before round 7 can qualify. The run parks for it.
 
 **Reversibility:** High.
+
+## S32 — Main merge (#222) and the fresh round 8 review
+
+**Answered by:** agent, after Trent's approval to merge on 2026-12-05.
+**Decision:**
+- **Merge:** #222 merged into `main` first, so `main` was merged into this branch, keeping both sides of `warren-finalize.js`. `featureBaseSha` moved to `4a5e87c`. That changes the repository identity, so round 8 was a fresh full review with no history.
+- **claude-code/CR8-1 (high):** the coordinator's handback now keeps its `phase`, and the failing job and step when they are known. The sweep reads them, so a delivered CI failure is asked as the CI remedy question, not an external Retry.
+- **codex/F1 (high):** a terminal (cancelled) workflow still has its queued reports flushed.
+- **codex/F2 (high):** a delivered-PR Retry is marked `deliveredRetry`. Host finalization records its human `run.continue` in the checkpoint before acceptance. No workload starts for it.
+- **claude-code/CR8-2 (medium):** the continuation remedy names the park, so a CLI amendment is matched for its "amendment recorded" comment.
+- **codex/F3, codex/F4, CR8-3, CR8-4, CR8-5:** non-blocking; left to the follow-up defaults.
+  - F3 is already filed as #226–#228.
+  - F4 (a killed sweep leaves Slack `pending`) keeps at-most-once DMs, like `uncertain`.
+
+**Reversibility:** High.

@@ -42,11 +42,12 @@ export function answerAuthority(answer, option) {
 // note and the question identity. An amendment adds the clarity-first rule.
 export function answerRemedy(answer, option) {
   const fragment = option.authorizes, note = answer.note ? ` Human note (verbatim): """${answer.note}"""` : '';
-  const ids = ` Question ${answer.questionId ?? 'cli'}${answer.questionUrl ? ` (${answer.questionUrl})` : ''} answer revision ${answer.revision}.`;
+  // The park ID lets a CLI amendment be matched to its park (review CR8-2).
+  const ids = ` Question ${answer.questionId ?? 'cli'}${answer.questionUrl ? ` (${answer.questionUrl})` : ''} answer revision ${answer.revision}${answer.parkId ? `, park ${answer.parkId}` : ''}.`;
   switch (fragment.kind) {
     case 'amend': return `The human answered with a requirements amendment.${note}${ids} First check the amendment is clear enough to restate as an exact spec change. `
       + 'If it is not, record goal.park with a clarification question (reasonClass clarification, context.followsQuestion set to this question) and end. '
-      + 'Otherwise restate it as a spec diff in the spec ## Changes section and record human.decide amend with human-confirmed authority whose instruction is the note alone and whose context starts with "Warren question <id>" (or "CLI answer <revision>"), the question URL when there is one, and the answer revision.';
+      + 'Otherwise restate it as a spec diff in the spec ## Changes section and record human.decide amend with human-confirmed authority whose instruction is the note alone and whose context starts with "Warren question <id>" (or "CLI answer <revision> for park <park id>"), the question URL when there is one, and the answer revision.';
     case 'direction': return `The human gave direction; requirements are unchanged.${note}${ids}`;
     case 'remedy': return `${fragment.text}${note}${ids}`;
     case 'retry': return `Retry from the checkpoint after the recorded external failure.${note}${ids}`;
