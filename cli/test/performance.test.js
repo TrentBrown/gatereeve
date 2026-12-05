@@ -199,6 +199,28 @@ process.stdout.write(JSON.stringify({ result, leaked: signals.filter((signal, in
   await assert.rejects(readFile(marker),{code:'ENOENT'},'the command must not have been launched');
   const records=(await report({},store)).records;assert.equal(records.length,1);assert.equal(records[0].outcome,'CANCELLED');
 });
+// The cancellation does not depend on the metrics store: with an enabled
+// store that fails (config and writes), a pre-spawn signal still cancels the
+// launch; the lost record follows the existing capture-loss contract.
+test('a termination signal before the child exists cancels the launch when the metrics store fails',{timeout:60000},async t=>{
+  const {parent}=await fixture(t);const marker=join(parent,'launched');
+  const run=new URL('../../plugin-src/shared/resources/performance/run.js',import.meta.url).href;
+  const driver=`import { runMeasured } from ${JSON.stringify(run)};
+const hold = setInterval(() => {}, 1000);
+let signalled; const dispatched = new Promise(resolve => { signalled = resolve; }).finally(() => clearInterval(hold));
+const failing = { config: async () => { await dispatched; throw new Error('metrics store unavailable'); }, put: async () => { throw new Error('metrics store unavailable'); }, markIncomplete: async () => {} };
+process.on('SIGTERM', () => signalled());
+const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'], base = signals.map(signal => process.listenerCount(signal));
+const pending = runMeasured(process.execPath, ['-e', ${JSON.stringify(`require('node:fs').writeFileSync(${JSON.stringify(marker)},'')`)}], { store: failing, execution: 'early-signal-failing-store' });
+process.kill(process.pid, 'SIGTERM');
+const result = await pending;
+process.stdout.write(JSON.stringify({ result, leaked: signals.filter((signal, index) => process.listenerCount(signal) !== base[index]) }));`;
+  const result=await within(30000,'Driver did not finish within 30 s',child(['--input-type=module','-e',driver],{GATEREEVE_METRICS:''}));
+  assert.equal(result.signal,null,`driver must not die by the signal: ${result.stderr}`);
+  assert.deepEqual(JSON.parse(result.stdout),{result:{outcome:'CANCELLED',code:null,signal:'SIGTERM'},leaked:[]});
+  await assert.rejects(readFile(marker),{code:'ENOENT'},'the command must not have been launched');
+  assert.match(result.stderr,/capture incomplete/u,'the lost record is reported as incomplete capture');
+});
 // The post-exit phase: a signal that arrives while the final record is being
 // written can no longer reach the child, so it is returned for the caller to
 // re-raise and the recorded outcome stays the child's own. The injected store
