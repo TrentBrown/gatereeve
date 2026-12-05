@@ -44,8 +44,9 @@ rounds, and the exact-head hosted Plugin CI run is the final Verification.
     SIGINT and SIGHUP, with a bounded `exit` wait, a PID-gone assertion and
     `t.after` cleanup, plus a handled-signal test (child exits 3) (AC3).
 
-  Record once:
-  - the driver against the unfixed `run.js` (`PASS` plus marker);
+  Record once each, in `verification-load.md`:
+  - the pre-spawn driver against the unfixed `run.js` (`PASS` plus marker);
+  - the post-exit driver against the unfixed `run.js` (no signal returned);
   - the hardened test against a deliberately leaking variant (bounded
     failure, no hang).
 
@@ -56,9 +57,14 @@ rounds, and the exact-head hosted Plugin CI run is the final Verification.
   failure message. **Advances:** R4.
 - **P4.** #196: in `cli/test/helpers/isolated-tests.js`, parse file-level
   signals from a failed shard's TAP. The failure names the shard, the file
-  and the signal, plus `docs/libuv-abort.md` for SIGABRT. Add a unit test in
-  `cli/test/test-shards.test.js` and the hosted-evidence section in
-  `docs/libuv-abort.md`. **Advances:** R5.
+  and the signal, plus `docs/libuv-abort.md` for SIGABRT. In
+  `cli/test/test-shards.test.js` add:
+  - a unit test of the parser and message on TAP with and without a signal;
+  - an end-to-end fixture shard whose case kills its own file process with
+    SIGTERM, asserting the harness failure names the shard, file and signal.
+
+  Add the hosted-evidence section to `docs/libuv-abort.md`.
+  **Advances:** R5.
 - **P5.** Load proof: loops (a) to (e) per AC6, run in the background
   alongside P1 to P4 and rerun on the final source where it changed:
   - (a) and (b) on the Mac;
@@ -91,5 +97,9 @@ rounds, and the exact-head hosted Plugin CI run is the final Verification.
     harness end to end;
   - `plugin lint`.
 - **Load:** `verification-load.md` (AC6).
+- **Scope check (R7):** `git diff --name-only origin/main` is compared with
+  the P1 to P5 files and this feature folder, and with the #223/#225 file
+  lists. The test diffs are reviewed for any removed or weakened
+  pre-existing assertion. The result is recorded in `verification-load.md`.
 - **Final step:** hosted CI on the exact head as the final Verification, then
   full rubric evaluation and the completion report.
