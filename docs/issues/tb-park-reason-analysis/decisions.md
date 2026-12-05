@@ -21,20 +21,21 @@ option.
 - **Reversibility:** high; merging them changes instance counts but no
   overall run-level rate.
 
-## S2 — Classify the #223 post-acceptance-row amendment parks (I11, I12) as false blocks
+## S2 — The #223 post-acceptance row: the UNAVAILABLE review is a false block, the amendment is genuine
 
-- **Decision:** false block (spec-authoring defect), not a genuine park.
-- **Options:** genuine (requirements change, verdict rule 2); false block
-  (rule 3).
-- **Why:** rule 2 covers decisions the protocol reserves for the human, and
-  answers that changed what the run did (spec AC1: a non-recommended option
-  or added instructions). An in-mandate amendment can be recorded by the
-  autonomous evaluator (PROTOCOL.md, Mandated autonomy), so this one was not
-  reserved. Trent chose the recommended amendment with no additions. Rule 3
-  then holds: the row was a spec-authoring defect.
+- **Decision:** I11 (Codex UNAVAILABLE because the row needed
+  post-acceptance evidence) is a false block under rule 3, a spec-authoring
+  defect filed as #232. I12 (approving the amendment) is a genuine park
+  under rule 2, because it changed the requirements.
+- **Options:** classify both as false blocks, arguing that in-mandate
+  amendments are not reserved for the human; or follow the pinned Q7 text.
+- **Why:** an earlier draft called I12 a false block. Boundary review round
+  3 pointed out that Q7 rule 2 names "a change to the mandate or
+  requirements". An earlier rule that holds decides, so I12 is genuine. The
+  report still notes that #232 would have avoided the amendment.
 - **Answered by:** agent
-- **Reversibility:** high; reclassifying moves G12 from the false-block row to
-  the genuine row and leaves the overall rate unchanged.
+- **Reversibility:** high; G12 is in both the false-block and genuine rows
+  either way.
 
 ## S3 — Treat repository CI settings and secrets as genuine (I7–I9, I16)
 
@@ -71,3 +72,21 @@ option.
   itself a round-6 hand-back. (b) The receipt, with no spec change.
 - **Answered by:** agent
 - **Reversibility:** high; the report can move later with a one-line pointer.
+
+## S6 — Split Pilot A and decide its code-health stop by rule 3
+
+- **Decision:** Pilot A has two instances. I19 is the code-health stop,
+  which used up the allowance; Trent opted out and extended it. I20 is the
+  operator reconnecting the controller after a context-guard refusal. I19
+  is a false block under rule 3: #213 decision B18 records that admission
+  should have refused the missing setup, and that gap is fixed (207098c7,
+  4a5e87c3). The new cause C13 is added to #233.
+- **Options:** keep one Pilot A row under rule 4; split it and use rule 4;
+  split it and use rule 3.
+- **Why:** boundary review round 3 found that the operator step was a
+  separate blocker, and that rule 4 cannot be shown because the #213
+  record does not say which option was recommended. Rule 3 comes earlier
+  and holds on the record.
+- **Answered by:** agent
+- **Reversibility:** high.
+

@@ -7,31 +7,46 @@
 
 - **Park rate: 50% (9 of 18 goal runs)** came back to the human at least once
   before reaching a ready PR. That is the #224 D2 "faulty" threshold (≥50%).
-  By verdict: **39% (7/18) had a false block**, **22% (4/18) a genuine
-  park** (up to 33% allowing for the two single-source pilot runs), and
-  **6% (1/18) a crash or infrastructure stop**. There were 23
-  blocker instances (1.3 per run) in 19 human or operator touches.
-- **Most returns were not judgment calls.** 15 of the 23 instances were
-  false blocks. 10 were policy-settleable stops (round 6, code-health
-  opt-out) that the human answered with the recommended option and nothing
-  added. 2 came from a spec row that needed post-acceptance evidence. 3 were
-  Warren defects, since fixed, that needed operator work.
-- **The leading cause is the round-6 review hand-back** (7 instances, 3 runs,
-  21.7 h of wait). Next: hosted CI not set up in the target repository (4,
-  genuine), no code-health setup (3, 12.3 h), the post-acceptance spec row
-  (2, 8.4 h), and scope already sequenced to other issues (2, genuine).
+  By verdict:
+  - **39% (7/18) had a false block**;
+  - **28% (5/18) had a genuine park** (up to 39% allowing for the two
+    single-source pilot runs);
+  - **6% (1/18) had a crash or infrastructure stop** (up to 11%).
+
+  There were 24 blocker instances (1.3 per run) across 20 human or operator
+  touches.
+- **Most returns were not judgment calls.** 15 of the 24 instances were
+  false blocks:
+  - 9 were policy-settleable stops (round 6, code-health opt-out) that the
+    human answered with the recommended option and nothing added;
+  - 6 were mechanical stops or defects, 5 of them on the Warren pilots.
+
+  Stops containing a round-6, code-health or post-acceptance-row blocker
+  account for 42.4 of the 46.1 hours of known wait.
+- **The leading cause is the round-6 review hand-back:** 7 instances in 3
+  runs, 21.7 h of wait. The next causes are:
+  - hosted CI not set up in the target repository: 4 instances, genuine;
+  - no code-health setup: 3 instances, 12.3 h;
+  - the spec row that needed post-acceptance evidence: 2 instances, 8.4 h;
+  - scope already sequenced to other issues: 2 instances, genuine.
 - **After the endpoint**, 8 of the 12 merged goal runs got stuck in a
-  Stop-hook loop once their PR merged (#199). Counting those, 16 of 18 runs
-  needed the human for something other than the merge itself.
-- **What the fixes would buy:** settling round 6 and code-health by policy,
-  and fixing the spec rule, gives **28% (5/18)**, just above D2's
-  "bearable" 25%. With the shipped Warren fixes confirmed, it is **22%
-  (4/18)**, the genuine-park floor. Getting under that means checking
-  repository setup at the grant (#231).
-- **New issues:** #230 (round 6), #231 (grant preflight for repository
-  setup), #232 (post-acceptance rubric rows), #233 (confirm the Stage B fixes
-  live), #234 (settled sequencing reopened by reviewers). Already covered:
-  #199, #224.
+  Stop-hook loop once their PR merged (#199). That is 14 post-endpoint
+  instances in 10 runs. Counting those, 16 of 18 runs needed the human for
+  something other than the merge itself.
+- **What fixing the causes would buy:**
+  - Settling round 6 and code-health by policy, and fixing the spec rule:
+    **33% (6/18)**.
+  - Also confirming the shipped Warren fixes: **28% (5/18)**. That is
+    still above D2's "bearable" 25% until repository setup is checked at
+    the grant (#231) and sequencing is in the review packet (#234).
+- **New issues:**
+  - #230: round 6;
+  - #231: grant preflight for repository setup;
+  - #232: post-acceptance rubric rows;
+  - #233: confirm the Stage B fixes live;
+  - #234: settled sequencing reopened by reviewers.
+
+  Already covered: #199, #224.
 
 ## 1. Method
 
@@ -94,8 +109,17 @@ the stop's wait and its one human touch.
 | gatereeve-telemetry metrics store (`~/.local/share/gatereeve/performance/metrics.sqlite`, the store the harvester uploads) | Nothing usable: 2 `records` rows, and a reporting projection of 2834 workflows that is mostly test fixtures (#197) and holds **no park event**. See section 6. |
 
 Wait is measured from the stop (`PARKED`, or the T3 message where the run
-stopped) to the first human `RESUMED` or `DECIDED` event, or human message,
-after it. "unknown" means one of the two times was not recorded.
+stopped) to the human event or message that **resolves that stop**: the
+`RESUMED` or human `DECIDED` event recording the answer, or the human
+message giving the decision the run then acted on. A reply that only asks
+for more context does not end the wait. A stop never answered would be
+measured to the analysis time and marked "open"; none was open. "unknown"
+means a time was not recorded.
+
+Every fact in the instance tables can be checked against the Verification
+receipts listed in appendix C. They extract the run-store events, the T3
+thread messages, the #213 pilot record and the cited issues, read-only, at
+the candidate head.
 
 ## 2. Instances
 
@@ -117,11 +141,17 @@ appendix A.
 
 ### 2.1 Before the endpoint (these count toward the park rate)
 
-Verdict codes: **FB-p** false block (policy), **FB** false block, **G**
-genuine park, **CI** crash or infrastructure. The number is the Q7 rule
-that decided it. **Stop** names the stop and its one resolving human or
-operator action: rows that share a stop share its wait and its touch. There
-are 19 stops, so 19 touches.
+Verdict codes:
+- **FB-p:** false block (policy).
+- **FB:** false block.
+- **G:** genuine park.
+- **CI:** crash or infrastructure.
+
+The number after the code is the Q7 rule that decided it.
+
+**Stop** names the stop and its one resolving human or operator action. Rows
+that share a stop share its wait and its touch. There are 20 stops, so 20
+touches.
 
 | ID | Stop | Run | Date | What stopped it | Cause | #225 class / row | Verdict | Wait | Source |
 |---|---|---|---|---|---|---|---|---|---|
@@ -130,43 +160,57 @@ are 19 stops, so 19 touches.
 | I3 | S3 | G9 | 11-26 | Slice 3 review round 6. "Continue (Recommended)". | C1 | authority / — | FB-p (4) | 267 min | store, thread |
 | I4 | S4 | G9 | 11-27 | Slice 6 review round 6. "Continue (Recommended)". | C1 | authority / — | FB-p (4) | 567 min | store, thread |
 | I5 | S5 | G8 `d8a93770` | 11-27 | Parked at round 2, blocker 1: "Please confirm the #148 sequencing". Codex wanted half of measure 2 shipped here instead of with #148. Answer: "Confirm #148 + amend AC6 (Recommended)". | C5 | clarification / — | G (2: moving work between issues changes the mandate's scope) | 202 min | store, thread |
-| I6 | S5 | G8 | 11-27 | Same park, blocker 2: "The waiver rule differs from AC6"; AC6 needed narrowing. | C5 | clarification / — | G (5) | 202 min (shared with I5) | store, thread |
+| I6 | S5 | G8 | 11-27 | Same park, blocker 2: "The waiver rule differs from AC6". Approving it amended AC6, a requirements change. | C5 | clarification / — | G (2: requirements change) | 202 min (shared with I5) | store, thread |
 | I7 | S6 | G10 `cf191de7` | 12-02 | "Hosted CI cannot run: TrentBrown/warren is a fork with GitHub Actions workflows never enabled." | C3 | external / — | G (2: repository setting) | 9 min | store, thread |
-| I8 | S7 | G10 | 12-02 | Parked again on the same blocker until Trent confirmed "Enabled now". | C3 | external / — | G (2) | 9 min | store, thread |
+| I8 | S7 | G10 | 12-02 | Parked again on the same blocker until Trent confirmed "Enabled now". | C3 | external / — | G (2: repository setting) | 9 min | store, thread |
 | I9 | S8 | G10 | 12-02 | Hosted `design-review` check "fails closed ... because the fork has no ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN Actions secret". Trent waived it and disabled the workflow. | C3 | external / — | G (2: secret) | 2 min | store, thread |
 | I10 | S9 | G12 `delivery` | 12-05 | Feature-final review round 6. "Continue (Recommended)". | C1 | authority / — | FB-p (4) | 2 min | store, thread |
-| I11 | S9 | G12 | 12-05 | Same park, blocker 2: Codex boundary review UNAVAILABLE at round 6; its only open item was the post-acceptance evidence demanded by row 9 of #223's spec (quoted with the row number removed). UNAVAILABLE cannot be adjudicated. | C6 | judgment / — | FB (3: spec-authoring defect) | 2 min (shared with I10) | store, thread |
-| I12 | S10 | G12 | 12-05 | "[Row 9] amendment needs human approval": row 9 of #223's spec asked for `review.publish` and `goal.terminal ready-pr`, which no boundary review can see. Answer: "Approve amendment (Recommended)". An in-mandate amendment the autonomous evaluator may record. | C6 | judgment / — | FB (3) | 499 min | store, thread |
+| I11 | S9 | G12 | 12-05 | Same park, blocker 2: the Codex boundary review was UNAVAILABLE at round 6. Its only open item was the post-acceptance evidence demanded by row 9 of #223's spec; UNAVAILABLE cannot be adjudicated. | C6 | judgment / — | FB (3: spec-authoring defect, filed as #232) | 2 min (shared with I10) | store, thread |
+| I12 | S10 | G12 | 12-05 | "[Row 9] amendment needs human approval": row 9 of #223's spec asked for `review.publish` and `goal.terminal ready-pr`, which no boundary review can see. Answer: "Approve amendment (Recommended)". | C6 | judgment / — | G (2: requirements change; avoidable by #232) | 499 min | store, thread |
 | I13 | S11 | G14 `tb-park-` | 12-05 | Spec planning review round 6. "Continue (Recommended)". | C1 | authority / — | FB-p (4) | 103 min | store, thread |
 | I14 | S12 | G14 | 12-05 | Feature-final review round 6. "Continue (Recommended)". | C1 | authority / — | FB-p (4) | 297 min | store, thread |
 | I15 | S13 | G16 `fleet-pa` | 12-05 | "code-health is UNAVAILABLE": Fleet has no Habit Hooks config. Answer: "Opt out and accept local CI (Recommended)". | C2 | authority / — | FB-p (4) | 442 min | store, thread |
-| I16 | S13 | G16 | 12-05 | Same park, blocker 2: Codex FAIL on one medium finding, `codex/review-ci-plan`. Fleet has no hosted CI. The same answer accepted local CI. | C3 | external / — | G (2: repository CI setup) | 442 min (shared with I15) | store, thread |
+| I16 | S13 | G16 | 12-05 | Same park, blocker 2: a Codex FAIL on one medium finding, `codex/review-ci-plan`. Fleet has no hosted CI; the same answer accepted local CI. | C3 | external / — | G (2: repository CI setup) | 442 min (shared with I15) | store, thread |
 | I17 | S14 | G15 `warren-p` | 12-05 | Warren has no Habit Hooks config, and only the human can opt a run out. Asked through G14's question. Answer: "Opt this run out (Recommended)". | C2 | authority / — | FB-p (4) | ≈298 min¹ | store, thread |
 | I18 | S14 | G15 | 12-05 | Same question, blocker 2: the UI golden images needed a human `ui-baseline-approved` label. | C9 | judgment / — | G (5) | ≈298 min¹ (shared with I17) | thread |
-| I19 | S15 | PA | 12-03 | Code-health UNAVAILABLE (no committed `.habit-hooks/config.toml`). The slice was not accepted and the single continuation was used up. Trent approved a run-specific opt-out and one more continuation. The operator reconnected the controller by hand after a context guard refused the host's mixed-package context. | C2 | authority / "continuation allowance exhausted" | FB-p (4)² | unknown (≤61 min to the next dispatch) | #213 record |
-| I20 | S16 | PB | 12-03 | Before dispatch, a new empty scratch directory failed closed; the operator registered it. | C8 | external / — | FB (3: fixed in #213) | unknown | #213 record |
-| I21 | S17 | PB | 12-03 | Reviewers found evidence gaps. The Claude harness refused live steering (HTTP 409), so the operator placed the host receipt into the run's scratchpad. | C7 | external / — | CI (1: harness) | unknown | #213 record |
-| I22 | S18 | PB | 12-03 | Delivery withheld: "the original pinned package's local handoff accepted a content-equivalent dependency-scan result without binding it to that exact candidate". The allowance was used up and Trent extended it. | C4 | authority / "continuation allowance exhausted" | FB (3: fixed in #213 by 5a93e1ed) | unknown (same day) | #213 record |
-| I23 | S19 | PB | 12-03 | The finalizer recorded green CI but refused acceptance on a historical coverage record (absolute `node` path against literal `node`). The operator ran a host-only corrected finalizer. | C4 | external / "blocked-finalization" | FB (3: fixed by #214 part 2 in #222) | unknown | #213 record |
+| I19 | S15 | PA | 12-03 | Code-health UNAVAILABLE (no committed `.habit-hooks/config.toml`). The slice was not accepted and the single continuation was used up. Trent approved a run-specific opt-out and one more continuation. | C2 | authority / "continuation allowance exhausted" | FB (3: admission gap, #213 B18, fixed in 207098c7, plus #216 in 4a5e87c3)² | unknown (≤61 min to the next dispatch) | #213 record |
+| I20 | S16 | PA | 12-03 | After a host-only controller update, a module-private context guard refused the host's mixed-package context. The operator reconnected the live run by hand with the matching resolver. | C13 | external / — | FB (3: mechanical host step; #233) | unknown | #213 record |
+| I21 | S17 | PB | 12-03 | Before dispatch, a new empty scratch directory failed closed; the operator registered it. | C8 | external / — | FB (3: fixed in 207098c7) | unknown | #213 record |
+| I22 | S18 | PB | 12-03 | Reviewers found evidence gaps. The Claude harness refused live steering (HTTP 409), so the operator placed the host receipt into the run's scratchpad. | C7 | external / — | CI (1: harness) | unknown | #213 record |
+| I23 | S19 | PB | 12-03 | Delivery withheld: "the original pinned package's local handoff accepted a content-equivalent dependency-scan result without binding it to that exact candidate". The allowance was used up and Trent extended it. | C4 | authority / "continuation allowance exhausted" | FB (3: fixed by branch commit 5a93e1ed, squash-merged in 207098c7) | unknown (same day) | #213 record |
+| I24 | S20 | PB | 12-03 | The finalizer recorded green CI but refused acceptance on a historical coverage record (absolute `node` path against literal `node`). The operator ran a host-only corrected finalizer. | C4 | external / "blocked-finalization" | FB (3: fixed by #214 part 2, merged in 4a5e87c3) | unknown | #213 record |
 
 ¹ The store shows `GOAL_READY` for G15 at 07:38, before the question. The
 thread shows that the opt-out and the label were still needed before
 acceptance could stand, and verification and review re-ran after the answer.
 The wait runs from G14's question (10:35) to the answer (15:33).
-² The #213 record does not say which option was offered as recommended.
-The verdict relies on the other two code-health instances, I15 and I17.
+
+² The #213 record does not say which option was recommended, so rule 4
+cannot be shown for I19. Rule 3 decides it first anyway. #213's decision
+B18 records that admission should have refused the missing code-health
+setup before dispatch. That product gap is fixed: in #213 (207098c7) and in
+#216 option B (4a5e87c3).
 
 ### 2.2 After the endpoint (listed, not in the park rate)
 
-| ID | Run | Date | What happened | Cause | Verdict | Wait | Source |
-|---|---|---|---|---|---|---|---|
-| E1–E8 | G1, G3, G4, G5, G8, G9, G11, G13 | 11-27 to 12-05 | After the PR merged, the Stop hook kept demanding `ready-pr` for a run that no longer knew about the merge. The stop was admitted after 1–6 blocks; G13 needed Trent to interrupt the turn. | C10 | false block | — | thread |
-| E9 | G7 `tb-conve` | 11-27 | After "merge if ready", main moved; the catch-up reviews found real bugs and hit round 6. "Continue". | C1 | false block (policy) | 3 min | store, thread |
-| E10 | G7 | 11-27 | To clear that park the agent set autonomy to supervised, which dropped implementation authority; round 7 was refused until Trent re-authorized. | C11 | false block (procedure) | 14 min | store, thread |
-| E11 | G8 | 11-27 | Round 6 during the merge catch-up. "Continue one round (Recommended)". | C1 | false block (policy) | 16 min | store, thread |
-| E12 | G10 | 12-02 | "Protected merge refused: GateReeve merge.execute requires every PR check green, but the human-waived design-review check run ... cannot be cleared". Trent squash-merged in GitHub. | C12 | false block | 14 min | store, thread |
-| E13 | G10 | 12-02 | Playpen deployment needed a scope decision (two Playpen-only patches not on main). | — | genuine park (deployment) | 14 min (same park) | store |
-| E14 | G10 | 12-03 | After returning to supervised, completion refused a Codex FAIL that had been settled under goal; Trent waived it and skipped the release check. | C11 | false block | — | store, thread |
+None of these is a park, so none has a #225 class.
+
+| ID | Stop | Run | Date | What happened | Cause | Verdict | Wait | Source |
+|---|---|---|---|---|---|---|---|---|
+| E1 | P1 | G1 | 11-27 | After "merge" and the merge of #158, the post-merge Stop hook kept blocking; the agent switched the run to supervised. | C10 | FB (3: #199) | — | thread |
+| E2 | P2 | G3 | 11-27 | Phase COMPLETE, but the hook still demanded `ready-pr`; admitted after 5 blocks. | C10 | FB (3: #199) | — | thread |
+| E3 | P3 | G4 | 11-27 | Same loop; admitted after 3 blocks. | C10 | FB (3: #199) | — | thread |
+| E4 | P4 | G5 | 11-27 | After the merge, at INTEGRATED (18:01), the stop was admitted after blocking. | C10 | FB (3: #199) | — | thread |
+| E5 | P5 | G8 | 11-27 | After the merge, admitted after 5 blocks at INTEGRATED. | C10 | FB (3: #199) | — | thread |
+| E6 | P6 | G9 | 11-27 | Trent merged #15 himself; the hook "still sees the old goal run, which doesn't know you merged #15". Cleared after 1 block. | C10 | FB (3: #199) | — | thread |
+| E7 | P7 | G11 | 12-05 | After Trent's merge instruction, the post-merge stop was admitted after 3 blocks. | C10 | FB (3: #199) | — | thread |
+| E8 | P8 | G13 | 12-05 | After "merge #12", the post-merge loop ran 4 or more blocks until Trent interrupted the turn. | C10 | FB (3: #199) | — | thread |
+| E9 | P9 | G7 `tb-conve` | 11-27 | After "merge if ready", main moved; the catch-up reviews found real bugs and hit round 6. "Continue". | C1 | FB-p (4) | 3 min | store, thread |
+| E10 | P10 | G7 | 11-27 | To clear that park the agent set autonomy to supervised, which dropped implementation authority; round 7 was refused until Trent re-authorized. | C11 | FB (3: procedure, #230) | 14 min | store, thread |
+| E11 | P11 | G8 | 11-27 | Round 6 during the merge catch-up. "Continue one round (Recommended)". | C1 | FB-p (4) | 16 min | store, thread |
+| E12 | P12 | G10 | 12-02 | "Protected merge refused: GateReeve merge.execute requires every PR check green, but the human-waived design-review check run ... cannot be cleared". Trent squash-merged in GitHub. | C12 | FB (3: mechanical) | 14 min | store, thread |
+| E13 | P12 | G10 | 12-02 | Same park: Playpen deployment needed a scope decision (two Playpen-only patches not on main). | — | G (2: deployment) | 14 min (shared) | store |
+| E14 | P13 | G10 | 12-03 | After returning to supervised, completion refused a Codex FAIL that had been settled under goal; Trent waived it and skipped the release check. | C11 | FB (3: procedure, #230) | — | store, thread |
 
 Not counted as instances, because no human acted: Stop-hook stall
 admissions while a run waited on its own background work (G1, G5, G11,
@@ -191,19 +235,20 @@ touch per cause.
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | **C1 Round-6 review hand-back**, answered "Continue" every time | 7 (I1–I4, I10, I13, I14) | 3 | 7 | 1303 min ≈ 21.7 h (0) | FB-p ×7 | yes: wait | yes | **new: #230** |
 | 2 | **C3 Target repository's hosted CI not set up** (Actions disabled, missing secret, no hosted CI) | 4 (I7–I9, I16) | 2 | 4 | 462 min ≈ 7.7 h (0) | G ×4 | no | yes | **new: #231** (check at the grant) |
-| 3 | **C2 Target repository has no code-health setup**; only a human can opt out | 3 (I15, I17, I19) | 3 | 3 | 740 min ≈ 12.3 h (1) | FB-p ×3 | yes: wait, operator | yes | Warren: #224 (open) decides the opt-out before dispatch. Standalone goal runs: **new: #231** |
-| 4 | **C6 Spec rubric row needs post-acceptance evidence** | 2 (I11, I12) | 1 | 2 | 501 min ≈ 8.4 h (0) | FB ×2 | yes: wait | yes | **new: #232** |
+| 3 | **C2 Target repository has no code-health setup**; only a human can opt out | 3 (I15, I17, I19) | 3 | 3 | 740 min ≈ 12.3 h (1) | FB-p ×2, FB ×1 | yes: wait | yes | Warren: #224 (open) decides the opt-out before dispatch. Standalone goal runs: **new: #231** |
+| 4 | **C6 Spec rubric row needs post-acceptance evidence** | 2 (I11, I12) | 1 | 2 | 501 min ≈ 8.4 h (0) | FB ×1, G ×1 | yes: wait | yes | **new: #232** |
 | 5 | **C5 Scope already sequenced to another issue**, reopened by a reviewer | 2 (I5, I6) | 1 | 1 | 202 min (0) | G ×2 | no | yes | **new: #234** |
-| 6 | **C4 Stale or historical proof refused** on the exact head | 2 (I22, I23) | 1 | 2 | 0 (2) | FB ×2 | yes: operator | yes | Fixed in #213 (5a93e1ed) and in #222 (#214 part 2). **New: #233** confirms in live runs |
+| 6 | **C4 Stale or historical proof refused** on the exact head | 2 (I23, I24) | 1 | 2 | 0 (2) | FB ×2 | yes: operator | yes | Fixed: #213 squash merge 207098c7 (branch commit 5a93e1ed) and #222 merge 4a5e87c3 (#214 part 2). **New: #233** confirms in live runs |
 | 7 | C9 UI golden approval needs a human label | 1 (I18) | 1 | 1 | ≈298 min (0) | G ×1 | no | no | — |
-| 8 | **C7 Harness refuses live steering** (409) | 1 (I21) | 1 | 1 | 0 (1) | CI ×1 | yes: operator | yes | Fixed in #213 (typed continuation-evidence transport). **New: #233** confirms |
-| 9 | **C8 Scratch preflight fails closed** on a new empty directory | 1 (I20) | 1 | 1 | 0 (1) | FB ×1 | yes: operator | yes | Fixed in #213. **New: #233** confirms |
+| 8 | **C7 Harness refuses live steering** (409) | 1 (I22) | 1 | 1 | 0 (1) | CI ×1 | yes: operator | yes | Fixed in #213 (207098c7) by typed continuation-evidence transport. **New: #233** confirms |
+| 9 | **C8 Scratch preflight fails closed** on a new empty directory | 1 (I21) | 1 | 1 | 0 (1) | FB ×1 | yes: operator | yes | Fixed in #213 (207098c7). **New: #233** confirms |
+| 10 | **C13 Host controller context refused after a controller update** | 1 (I20) | 1 | 1 | 0 (1) | FB ×1 | yes: operator | yes | **New: #233** (not known to be fixed) |
 
-No cause ties C5 on all three keys: C4 has the same instance and run counts
-but less known wait. C7 and C8 tie on all three keys and on touches, so the
-lower cause number ranks first (spec AC2). Both are in the top group as
-high-cost causes. Overall known wait, counting each stop once, is 2764 min
-(46.1 h) over the 14 stops with a known wait.
+C4 has the same instance and run counts as C5 but less known wait, so no
+cause ties C5 on all three keys. C7, C8 and C13 tie on all three keys and on
+touches, so the lower cause number ranks first (spec AC2). All three are in
+the top group as high-cost causes. Overall known wait, counting each stop
+once, is 2764 min (46.1 h) over the 14 stops with a known wait.
 
 ### 3.2 After the endpoint
 
@@ -220,19 +265,21 @@ endpoint. #199 already covers it.
 
 ### 3.3 What the top causes have in common
 
-- **C1, C2 and C6 (12 instances) are all avoidable without weakening any
-  check.** Every time a C1 or C2 question was asked, the human chose the
-  recommended option and added nothing. A policy decided at the grant could
-  have answered it. C6 is a spec-writing rule. Stops containing one of
-  these blockers account for 42.4 of the 46.1 hours of known wait. In two of
-  those stops (G15, G16) a genuine blocker was also present.
+- **C1, C2 and C6 (12 instances) are avoidable without weakening any check.**
+  - Every C1 question, and every C2 question with a recorded
+    recommendation, was answered with the recommended option and nothing
+    added. A policy decided at the grant could have answered them.
+  - C6 is a spec-writing rule.
+  - Stops containing one of these blockers account for 42.4 of the 46.1
+    hours of known wait. In two of those stops (G15, G16) a genuine blocker
+    was also present.
 - **The genuine top causes, C3 and C5, are knowable before the run starts.**
   Repository CI setup can be checked at the grant, the way release
   protection already is (#231). Cross-issue sequencing can be put in the
   review packet (#234).
-- **C4, C7 and C8 are already fixed**, but only the Warren pilots exercised
-  them, and the Stage B rows are still NOT YET. #233 confirms them in live
-  runs.
+- **C4, C7 and C8 are already fixed, and C13 is not known to be fixed.**
+  Only the Warren pilots exercised them, and the Stage B rows are still NOT
+  YET. #233 confirms the fixes in live runs.
 
 ## Issues filed by this analysis
 
@@ -241,8 +288,8 @@ endpoint. #199 already covers it.
   hosted CI and required secrets (C2 standalone, C3).
 - #232: Goal-run specs: rubric rows that require post-acceptance evidence
   make reviews UNAVAILABLE and force a park (C6).
-- #233: Confirm the Stage B fixes in live Warren goal runs (C4, C7, C8, and
-  C2 on the Warren side).
+- #233: Confirm the Stage B fixes in live Warren goal runs (C4, C7, C8, C13,
+  and C2 on the Warren side).
 - #234: Record work assigned to other issues in the review packet (C5).
 
 ## 4. Baseline park rate (#224 D2)
@@ -251,27 +298,33 @@ Cohort: all 18 eligible runs (appendix A), from 2026-11-25 to 2026-12-05.
 A run counts once in each row where it has at least one instance before its
 endpoint. Source coverage is in appendix A. PA and PB rely on a single
 source, the #213 record (with the M1 thread), so they are marked (spec
-AC3). Each rate is a range: the low end counts observed instances, and the
-high end assumes the missing sources hold one more instance of that verdict
-for each marked run.
+AC3). Each rate is a range:
+- the low end counts observed instances;
+- the high end adds every marked run not already counted in that row, as
+  if it had one more unobserved instance of the row's kind.
 
 | Measure | Runs (observed – with marked runs) | Rate |
 |---|---|---|
 | **Came back before the endpoint (any verdict)** | **9 / 18** (both marked runs already count) | **50%** |
 | … with at least one false block (incl. policy) | 7 / 18 (both already count) | 39% |
-| … with at least one genuine park | 4 – 6 / 18 | 22% – 33% |
+| … with at least one genuine park | 5 – 7 / 18 | 28% – 39% |
 | … with at least one crash or infrastructure stop | 1 – 2 / 18 | 6% – 11% |
-| Instances before the endpoint | 23 | 1.28 per run; 2.6 per run that came back |
-| Without C1 (round 6) | 7 / 18 (both marked runs already count) | 39% |
-| Without C1, C2 and C6 (settled by policy or a spec rule) | 5 – 6 / 18 | 28% – 33% |
-| … and without the already-fixed C4, C7, C8 | 4 – 6 / 18 | 22% – 33% (genuine parks only) |
-| **Including post-endpoint returns** (C10–C12, round 6 in merge catch-up) | **16 / 18** | **89%** |
+| Instances before the endpoint | 24 | 1.33 per run; 2.67 per run that came back |
+| Without C1 (round 6) | 7 / 18 (both already count) | 39% |
+| Without C1, C2 and C6 (settled by policy or a spec rule) | 6 / 18 (both already count) | 33% |
+| … and without the already-fixed C4, C7, C8 | 5 – 6 / 18 | 28% – 33% |
+| Post-endpoint instances (E1–E14, separate from the rate) | 14 in 10 runs | — |
+| **Runs with any instance, before or after the endpoint** | **16 / 18** | **89%** |
 
 Runs in each row:
 - Any verdict: G8, G9, G10, G12, G14, G15, G16, PA, PB.
 - False block: G9, G12, G14, G15, G16, PA, PB.
-- Genuine: G8, G10, G15, G16.
+- Genuine: G8, G10, G12, G15, G16.
 - Crash or infrastructure: PB.
+- Without C1, C2 and C6: G8, G10, G15, G16, PA, PB.
+- Then also without C4, C7 and C8: G8, G10, G15, G16, PA. PA stays because
+  of C13.
+- Post-endpoint: G1, G3, G4, G5, G7, G8, G9, G10, G11, G13.
 
 Only G2 and G6 never needed the human for anything except the merge
 instruction.
@@ -300,11 +353,12 @@ was avoidable. Its cause table and policy kinds miss most of the top causes:
 | C3 Hosted CI not set up | Nearest row: `blocked-ci-unavailable` (`external`). | Its default option is "retry", which cannot help. The real options are "fix the repository setting" or "waive the check". |
 | C4 Stale or historical proof | `blocked-finalization` (`external`), or allowance exhausted (`authority`). | A GateReeve defect is labelled `external`, so a park count by class would hide it as an outside failure. |
 | C5 Scope already sequenced elsewhere | `clarification` fits, with the agent's options. | Avoidable upstream: the reviewer lacked the sequencing record (#234). |
-| C6 Post-acceptance rubric row | Arrives as an in-workload question; the standard "Amend requirements" option fits. | The protocol already lets the autonomous evaluator record an in-mandate amendment, so the park itself was avoidable (#232). |
+| C6 Post-acceptance rubric row | Arrives as an in-workload question. The standard "Amend requirements" option fits the approval (I12, genuine under rule 2). | The UNAVAILABLE review that forced it (I11) has no class or row. Avoidable upstream by the spec rule in #232. |
 | C7 Harness refuses steering | `external` at best. | Not a GateReeve park; an operator action with no record. |
 | C8 Scratch preflight | Outside #225: before dispatch, so no run and no park. | — |
 | C9 UI golden approval | `judgment` fits; "Direction" can carry the approval. | No option kind for "approve this artifact". |
 | C10 Stuck after merge | Not a park at all. | Not modelled; #199. |
+| C13 Host controller context refused | Not a park: an operator step on the host. Closest class: `external`. | No record of the operator's action (#233). |
 | C11, C12 | Not parks (supervised, or the merge step). | — |
 
 **Suggestion for #225:** record the stop's avoidability next to
@@ -331,7 +385,7 @@ report had to make by hand.
   dispatch and terminal times, not answer times.
 - **G15** has a `GOAL_READY` before its code-health question (footnote 1).
   Dropping I17 and I18 would take G15 out of the numerators: 8/18 = 44%
-  overall, 3/18 genuine.
+  overall, 4/18 genuine.
 - **Selection:** runs still in progress with no stop were excluded, while
   unfinished runs that had already stopped are in (G12, G14, G15, G16). The
   rate is therefore conditioned on what was observable on 2026-12-05 and may
@@ -355,8 +409,8 @@ report had to make by hand.
 | G6 | tb-convergence-severity-calibration `tb-conve` | 2026-11-27 06:52 | full | #171 | `mcp:launch:231148e01809da6b26bc5da1773291e667dafd0c0d22387ff54eb4bac5f8abc3` | store, thread | — | — |
 | G8 | tb-metrics-remainder `d8a93770` | 2026-11-27 07:24 | full | #169 | `mcp:launch:d46808eb354a036089bbeb319a6e59c7596fe9b881583c162e2564f5ecc01278` | store, thread | I5, I6 | E5, E11 |
 | G10 | warren tb-governed-delivery-workspace-hygiene `cf191de7` | 2026-12-02 18:04 | full | warren#3 | `mcp:launch:1373dc8638eb0fc4b2bb840df8bbce0fdddbb29e4ff7a8ff01f44789de93bcb3` | store, thread | I7–I9 | E12–E14 |
-| PA | Warren Stage B Pilot A (gatereeve-warren-pilot-20261202, Warren runs `run_5garxxaejhyn`, `run_787cxhgvv60c`) | 2026-12-02 (date only) | full | pilot PR #2 | in M1 (#213 thread) | #213 record (+ M1 thread) | I19 | — |
-| PB | Warren Stage B Pilot B (workflow `wf-d3e6d445…`, runs `run_8nysfsjvqvjf`, `run_5mfr30xafa02`, `run_pywydbhaz0dk`) | 2026-12-03 (date only) | full | pilot PR #5 | in M1 (#213 thread) | #213 record (+ M1 thread) | I20–I23 | — |
+| PA | Warren Stage B Pilot A (gatereeve-warren-pilot-20261202, Warren runs `run_5garxxaejhyn`, `run_787cxhgvv60c`) | 2026-12-02 (date only) | full | pilot PR #2 | in M1 (#213 thread) | #213 record (+ M1 thread) | I19, I20 | — |
+| PB | Warren Stage B Pilot B (workflow `wf-d3e6d445…`, runs `run_8nysfsjvqvjf`, `run_5mfr30xafa02`, `run_pywydbhaz0dk`) | 2026-12-03 (date only) | full | pilot PR #5 | in M1 (#213 thread) | #213 record (+ M1 thread) | I21–I24 | — |
 | G13 | warren tb-warren-token-and-model `a5e25ea7` | 2026-12-05 00:45 | full¹ | warren#12 | `mcp:7f9a27fa-c11f-427e-804b-2cad73a1bd7b` | store, thread | — | E8 |
 | G11 | tb-self-healing-acceptance `self-hea` | 2026-12-05 00:45 | full | #222 | `mcp:2736bdc9-652f-47c4-88b1-9ea68b08c4dc` | store, thread | — | E7 |
 | G12 | tb-mode-selected-delivery-guidance `delivery` | 2026-12-05 00:46 | full | #223 | `mcp:8c2ec41f-850d-4241-aa8d-81141b1513c4` | store, thread | I10–I12 | — |
@@ -381,3 +435,22 @@ slices), plus waivers re-asked after main moved. They also show more
 infrastructure stops than the goal runs did: a 10-minute and a 2-hour
 background-job limit, a revoked Codex token, a dedicated Codex login for
 the Warren sandbox, and "Server shut down" turn cancellations.
+
+## Appendix C. Evidence receipts and queries
+
+The feature folder is not part of GateReeve's reviewed source tree. The
+final Verification therefore carries these read-only extraction checks,
+run at the candidate head. Their output is retained as receipts.
+
+| Check | What it prints | Supports |
+|---|---|---|
+| Report content | The head SHA, the blob ID of `report.md` at that head, and the committed text | All sections |
+| Run-store extraction | For the 16 local goal runs, every `STARTED`, autonomy `DIAL_SET`, `PARKED` (with blockers and PR), asked `DECISION_PENDING`, `RESUMED` and human `DECIDED` (with the instruction), and `GOAL_READY`. Each line carries the timestamp, and park-to-answer waits are computed from the event times. It reads every store with SQLite `mode=ro`. | §2 store rows, waits, appendix A |
+| T3 thread extraction | For the 14 top-level goal threads: human and relayed messages, question-tool asks and answers, "Stop hook asked Claude to continue" notices, and errors. Read from the T3 state database with `mode=ro`. | §2 thread rows, E1–E14 |
+| Pilot record | The Pilot A and Pilot B sections of `stage-b-preflight.md` and decisions B18–B19 of the #213 scratchpad, at the head | I19–I24 |
+| Cited issues | #199, #213, #222, #224 and #229–#234, with state and body, plus the #213 and #222 merge commits | §3 issue mapping, AC6 |
+
+The G15 and G16 sibling runs ran as subagents of G14. Their human answers
+appear in G14's thread and in their own run stores. Stop-hook notices before
+2026-12-02 come from the Claude transcripts, as described in section 6.
+
