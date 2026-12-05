@@ -1,0 +1,102 @@
+name: Flake load proof (tb-flaky-tests, temporary)
+
+# Evidence for #184/#196 (docs/issues/tb-flaky-tests/verification-load.md).
+# Lives only on the never-merged branch tb-flaky-tests-load-proof.
+on:
+  push:
+    branches: [tb-flaky-tests-load-proof]
+
+permissions:
+  contents: read
+
+env:
+  FILES: cli/test/current-core.test.js cli/test/current-delivery-targets.test.js cli/test/current-delegation.test.js
+
+jobs:
+  libuv-control:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Positive control (docs/libuv-abort-repro.mjs), 10 runs
+        run: |
+          aborts=0
+          for i in $(seq 1 10); do
+            out=$(timeout 120 node docs/libuv-abort-repro.mjs 2>&1 | tail -2); echo "run $i: $out"
+            echo "$out" | grep -q "signal=SIGABRT" && aborts=$((aborts+1))
+          done
+          echo "RESULT label=libuv-control runs=10 aborts=$aborts node=$(node --version) libuv=$(node -p process.versions.uv) kernel=$(uname -r) cpus=$(nproc)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  trigger-arm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: cli/package-lock.json }
+      - run: sudo apt-get install -y stress-ng lsof >/dev/null
+      - run: npm ci --prefix cli
+      - name: Three affected files with a background lsof loop (pre-#186 trigger), 5 runs
+        run: bash load-proof/loop-files.sh trigger 5 1 $FILES
+
+  mitigated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: cli/package-lock.json }
+      - run: sudo apt-get install -y stress-ng >/dev/null
+      - run: npm ci --prefix cli
+      - name: Three affected files under stress-ng, 5 runs (part ${{ matrix.part }} of 4)
+        run: bash load-proof/loop-files.sh mitigated-${{ matrix.part }} 5 0 $FILES
+
+  wrapper-184:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: cli/package-lock.json }
+      - run: sudo apt-get install -y stress-ng >/dev/null
+      - run: npm ci --prefix cli
+      - name: '#184 race scenario (800) and performance.test.js (50) under stress-ng'
+        run: |
+          export GIT_CONFIG_GLOBAL="$(mktemp)"
+          stress-ng --cpu "$(nproc)" --timeout 0 -q & stress=$!
+          node load-proof/wrapper-race.mjs "$PWD" 800 16 | tail -3 | tee race.txt
+          pass=0 fail=0
+          for i in $(seq 1 50); do
+            if timeout 600 node cli/scripts/isolated-test.js cli/test/performance.test.js > "perf-$i.log" 2>&1; then pass=$((pass+1)); else fail=$((fail+1)); grep -E "^✖|Error" "perf-$i.log" | head -5; fi
+          done
+          kill $stress
+          echo "RESULT label=wrapper-race $(tail -1 race.txt) node=$(node --version) kernel=$(uname -r) cpus=$(nproc)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "RESULT label=performance-test runs=50 passed=$pass failed=$fail" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  full-suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: cli/package-lock.json }
+      - run: sudo apt-get install -y stress-ng >/dev/null
+      - run: npm ci --prefix cli
+      - name: Full CLI suite under stress-ng (run ${{ matrix.run }})
+        run: |
+          export GIT_CONFIG_GLOBAL="$(mktemp)"; git config --global user.name Lab; git config --global user.email lab@example.invalid
+          export GATEREEVE_RUN_STORE_ROOT="$(mktemp -d)/run-stores"
+          stress-ng --cpu "$(nproc)" --timeout 0 -q & stress=$!
+          set +e; npm test --prefix cli -- --test-concurrency=2 > suite.log 2>&1; code=$?; set -e
+          kill $stress
+          grep -E "^✖ |^  signal: 'SIG|died by|^ℹ (tests|pass|fail)" suite.log | sort | uniq -c | head -40
+          echo "RESULT label=full-suite-${{ matrix.run }} exit=$code signalDeaths=$(grep -c "^  signal: 'SIG" suite.log) $(grep -E '^ℹ (pass|fail) ' suite.log | tr '\n' ' ')" | tee -a "$GITHUB_STEP_SUMMARY"
