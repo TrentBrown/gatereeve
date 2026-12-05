@@ -401,3 +401,20 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
   - F4 (a killed sweep leaves Slack `pending`) keeps at-most-once DMs, like `uncertain`.
 
 **Reversibility:** High.
+
+## S33 — Round 9 dispositions
+
+**Answered by:** agent
+**Decision:**
+- **codex/R9-2 and Claude's code-health regression:** `blockedHandback` was split (`handbackRecord`, `failedCiStep`). Code health passes again against base `4a5e87c`.
+- **codex/R9-5:** `tracker.md` and `issues.md` now show the delivered state. R16 and R17 stay NOT YET, since they come after merge and release.
+- **codex/R9-1, disputed:**
+  - For a delivered PR, a Retry answer does not resume the run. It reruns host coordination: CI and delivery observation, which writes nothing to the checkpoint.
+  - The checkpoint holds no in-workload park for a host-level handback. So nothing is "resumed" until either a continuation starts or host finalization accepts the candidate:
+    - A continuation records its `run.continue` in the bootstrap.
+    - Finalization records the Retry's `run.continue` before verification and acceptance.
+  - If coordination blocks again, the run never resumed, and the new handback is asked as a new park occurrence. R5 asks for a `run.continue` before each resumption, and that holds.
+  - Writing `run.continue` into a retained checkpoint from the sweep would need a full workspace restore for no change in run state.
+- **codex/R9-3 and R9-4:** non-blocking; same as codex/F4 and F3 in S32.
+
+**Reversibility:** High.

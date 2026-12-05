@@ -9,7 +9,7 @@ Operational task breakdown derived from the plan. GitHub issue: #224.
 
 ## I-1 - Park record module and goal.park question
 
-- **Status:** open
+- **Status:** done (PR #225; I-5 in Warren #13, I-6 in Fleet #55)
 - **Estimate:** 1 day
 - **Plan steps:** P1, P2
 - **Rubric criteria:** R1, R2
@@ -20,7 +20,7 @@ Add `warren-park.js` (schema, cause table, `parkId`, standard options) and make 
 
 ## I-2 - Ledger records and policy file
 
-- **Status:** open
+- **Status:** done (PR #225; I-5 in Warren #13, I-6 in Fleet #55)
 - **Estimate:** 1.5 days
 - **Plan steps:** P3, P4
 - **Rubric criteria:** R2, R9, R10, R11, R12, R14
@@ -32,7 +32,7 @@ Add `warren-park.js` (schema, cause table, `parkId`, standard options) and make 
 
 ## I-3 - Questions client, channels and sweep
 
-- **Status:** open
+- **Status:** done (PR #225; I-5 in Warren #13, I-6 in Fleet #55)
 - **Estimate:** 2 days
 - **Plan steps:** P5, P6, P7
 - **Rubric criteria:** R3, R4, R5, R6, R7, R12, R14, R18, R20, R21
@@ -44,7 +44,7 @@ Add `warren-park.js` (schema, cause table, `parkId`, standard options) and make 
 
 ## I-4 - Amendment path, answer CLI, contract test and docs
 
-- **Status:** open
+- **Status:** done (PR #225; I-5 in Warren #13, I-6 in Fleet #55)
 - **Estimate:** 1.5 days
 - **Plan steps:** P8, P9, P10
 - **Rubric criteria:** R8, R13, R15
@@ -55,7 +55,7 @@ Add the amendment prompt and publication section, `warren answer`, the Warren co
 
 ## I-5 - Warren questions inbox (sibling run, TrentBrown/warren)
 
-- **Status:** open
+- **Status:** done (PR #225; I-5 in Warren #13, I-6 in Fleet #55)
 - **Estimate:** 2.5 days
 - **Plan steps:** P10 (contract counterpart)
 - **Rubric criteria:** R15, R19
@@ -66,7 +66,7 @@ A separate full-rigor GateReeve run in a Warren worktree. It adds the questions 
 
 ## I-6 - Fleet Dagu sweep job (sibling run, TrentBrown/fleet)
 
-- **Status:** open
+- **Status:** done (PR #225; I-5 in Warren #13, I-6 in Fleet #55)
 - **Estimate:** 0.5 day
 - **Plan steps:** after the GateReeve release
 - **Rubric criteria:** R16, R17

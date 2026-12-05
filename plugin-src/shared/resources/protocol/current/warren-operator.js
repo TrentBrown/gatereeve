@@ -432,11 +432,17 @@ export async function discoverWarrenHostedCi({host,workflowId,tracker=githubIssu
 }
 // A terminal delivery/CI blocker is a handback, not a ready result.
 // With no exact current delivery, no new Git or PR effect is authorized.
+// The handback record. Its phase and failing CI step name the cause for the
+// park sweep (#224 R2, review CR8-1).
+function handbackRecord(lifecycle,result,blockers){
+  const cause={...(typeof result.phase==='string'?{phase:result.phase}:{}),...(result.ci?{ci:result.ci}:{})};
+  return {runId:lifecycle.workloads.at(-1)?.runId,checkpointId:lifecycle.checkpoint.checkpointId,blockers,...cause};
+}
+const failedCiStep=(job,step)=>job&&step?{failedJob:job.name,failedStep:step.name}:null;
 async function blockedHandback(host,workflowId,result,blockers,publish=publishWarrenBlockedDraft){
   const {lifecycle}=bindOperator(host,workflowId);
   if(lifecycle.cancelled||lifecycle.active||lifecycle.pending||!lifecycle.checkpoint||!lifecycle.workloads.length)return result;
-  // The phase names the cause for the park sweep (#224 R2, review CR8-1).
-  const handback={runId:lifecycle.workloads.at(-1)?.runId,checkpointId:lifecycle.checkpoint.checkpointId,blockers,...(typeof result.phase==='string'?{phase:result.phase}:{}),...(result.ci?{ci:result.ci}:{})};
+  const handback=handbackRecord(lifecycle,result,blockers);
   if(!same(lifecycle.handback??null,handback))
     host.ledger.recordHandback(workflowId,'handback-'+identity({handback,revision:lifecycle.revision}).slice(7),handback);
   if(!lifecycle.workloads.some(w=>w.delivery?.result?.outcome==='delivered'))return {...result,handback};
@@ -544,7 +550,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
       const effective=snapshot&&failedJob&&failedStep?policyCiRemedy(snapshot,{workflowId,repository:bindOperator(host,workflowId).admission.preparation.repository,
         failedJob:failedJob.name,failedStep:failedStep.name,explicit:policy&&matchesWarrenCiRemedy(individual,policy,workflowId)?policy:null}):policy;
       if(!individual||!matchesWarrenCiRemedy(individual,effective,workflowId))
-        return handback({ready:false,phase:'blocked-ci',observation:ci,...(failedJob&&failedStep?{ci:{failedJob:failedJob.name,failedStep:failedStep.name}}:{})},
+        return handback({ready:false,phase:'blocked-ci',observation:ci,ci:failedCiStep(failedJob,failedStep)},
           [ci.blocker??'Hosted CI does not cover every reviewed local receipt',...ci.uncovered.map(row=>'Uncovered receipt: '+row.purpose)].slice(0,20));
       const requestId='ci-'+identity({head:ci.commit,run:failed.run,attempt:failed.attempt,allowance:lifecycle.allowance,...(lifecycle.resumeEpoch?{resumeEpoch:lifecycle.resumeEpoch}:{})}).slice(7);
       const result=await continueCi({host,workflowId,requestId,run:failed.run,attempt:failed.attempt,remedy:effective.remedy,policy:effective});
