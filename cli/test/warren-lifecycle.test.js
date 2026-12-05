@@ -547,7 +547,8 @@ test('a recurring hosted set becomes the latest observation again, with history 
   const redB={...red,checks:{checks:[...red.checks.checks,{id:92,name:'Unknown B',conclusion:'failure'}],statuses:[]},blocker:'Unknown B'};
   // Finalize records the same observation through its production helper
   // right after the coordinator did, within one pass.
-  const finalize=async()=>{const recorded=f.ledger.recordLatestHostedSet(f.id,structuredClone(greenA));assert.equal(recorded.unchanged,true);return {ready:true,head:f.proof.commit}};
+  const {recordLatestHostedSet,latestHostedSet}=await import('../../plugin-src/shared/resources/protocol/current/warren-hosted-sets.js');
+  const finalize=async()=>{const recorded=recordLatestHostedSet(f.ledger,f.id,structuredClone(greenA));assert.equal(recorded.unchanged,true);return {ready:true,head:f.proof.commit}};
   const sets=()=>f.ledger.status(f.id).lifecycle.hostedSets??[];
   assert.deepEqual(await f.run({discover:async()=>greenA,finalize}),{ready:true,head:f.proof.commit});
   assert.equal(sets().length,1,'The coordinator-then-finalize pair records one entry');
@@ -557,12 +558,11 @@ test('a recurring hosted set becomes the latest observation again, with history 
   assert.equal(sets().length,3,'The recurring set is appended, not replayed');
   assert.deepEqual(sets().map(row=>row.blocker),[null,'Unknown B',null]);
   assert.deepEqual(sets().at(-1).rows,greenA.rows);
-  assert.equal(f.ledger.recordLatestHostedSet(f.id,structuredClone(greenA)).unchanged,true);
+  assert.equal(recordLatestHostedSet(f.ledger,f.id,structuredClone(greenA)).unchanged,true);
   assert.equal(sets().length,3,'Observing the current latest set again records nothing');
   // A longer alternation keeps appending: a set's position is part of its identity.
   await f.run({discover:async()=>redB});await f.run({discover:async()=>greenA,finalize});
   assert.equal(sets().length,5);assert.equal(sets().at(-1).blocker,null);
-  const {latestHostedSet}=await import('../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js');
   // The same projection warrenRecordedStatus reports as latestHostedSet.
   assert.deepEqual(latestHostedSet(f.ledger.status(f.id).lifecycle,f.proof.commit).rows,greenA.rows,'latestHostedSet is green A');
 });

@@ -17,6 +17,7 @@ import { gh } from './actions.js';
 import { HOST_RECEIPT_PATH } from './warren-host-receipts.js';
 import { qualifyHistoricalWarrenReview } from './warren-review-host.js';
 import { executionEnvironment,environmentChanges } from './environment.js';
+import { recordLatestHostedSet } from './warren-hosted-sets.js';
 
 // The scoped marker may predate the current ledger handback (e.g. a
 // partial body patch before a continuation). Inspect the exact current PR
@@ -191,7 +192,7 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
   const observation=await observeWarrenHostedSet(options);
   if(run!==undefined)requireThat(observation.rows.some(row=>row.run===String(run)&&row.attempt===String(attempt)),'Explicit CI attempt differs from current exact-head inventory');
   if(observation.blocker||observation.uncovered.some(row=>!row.safeSameTreeCheck))return {ready:false,observation};
-  ledger.recordLatestHostedSet(workflowId,observation);
+  recordLatestHostedSet(ledger,workflowId,observation);
   const checks=[...new Map(observation.uncovered.map(row=>[identity(row.safeSameTreeCheck),row.safeSameTreeCheck])).values()];
   const exact=await observeWarrenFinalDelivery(options),{admission,lifecycle,store,state,handoff,candidate,proof,pr}=exact;
   requireThat(pr.head===observation.commit&&proof.checkpointId===observation.checkpointId,'Final CI observation no longer binds the delivered source');

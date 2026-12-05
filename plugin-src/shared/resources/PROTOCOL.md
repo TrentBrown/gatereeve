@@ -211,7 +211,12 @@ residual.
 Optional `findings` narrows an exception to named current blocking findings; it
 cannot satisfy another finding. A findings-scoped waiver applies only to a FAIL:
 an UNAVAILABLE result (for example a dependency scan that could not run) needs a
-whole-gate waiver even when it lists findings. Waivers are per gate, so waiving
+whole-gate waiver even when it lists findings. For `review`, the current
+blocking findings are each member's material findings: newly raised ones and
+earlier findings a reviewer retains as a `present` disposition, by their stable
+finding identity (#214). The waiver must name every one of them, and a pair
+with a missing or UNAVAILABLE member is never findings-waivable, even when the
+other member's FAIL makes the pair FAIL. Waivers are per gate, so waiving
 `dependency-scan` never waives `verification`. The core binds command/configuration, evaluator
 rules, blocking findings and live runtime assumptions, including consumed proof
 transitively, external expiry, current pattern policy, support documents and integration state. Changed risk needs a new scoped decision. An interrupted decision
@@ -585,6 +590,17 @@ becomes a `check-replacement` coverage claim in any review, spec or judge
 assessment that consumes the verification; acceptance counts the replaced identity
 as covered once that assessment passes the matching coverage decision, with no
 extra round. A rejected replacement leaves the identity uncovered.
+Fresh exact-head proof replaces history (#214, narrowed): when the accepted
+Verification of a FEATURE or hosted-slice candidate in a hosted-CI repository
+is a current passing `ci` Verification whose runs are on the exact heads of
+exactly the candidate repositories, and it qualifies the scope the current
+converged pair assessed (the CI qualification below), historical identities
+and replacement coverage with no applicable evidence (for example after a host
+PATH change) are not required. They stay retained and are listed on the
+verification outcome as `supersededCoverage` (policy `fresh-exact-head-ci/1`);
+this is not a waiver and not a reconciliation of the old coverage. A check
+whose latest applicable Verification FAILED still blocks until it is re-run
+or replaced.
 No dependency directory, toolchain or external runtime-tree fingerprint is taken.
 `externalRuntimeInputs` from older configurations is historical declaration only;
 it creates no equivalence assurance. Declared controlled environment, runtime

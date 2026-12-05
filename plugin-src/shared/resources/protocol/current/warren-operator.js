@@ -5,7 +5,7 @@ import { dirname,join,resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { requireThat,identity,authority,identifier } from './contracts.js';
 import { warrenHostClient,buildWorkloadRequest,matchingWarrenRuns } from './warren-api.js';
-import { WarrenLifecycle,workflowAdmission,latestHostedSet } from './warren-lifecycle.js';
+import { WarrenLifecycle,workflowAdmission,latestHostedSet,recordLatestHostedSet } from './warren-lifecycle.js';
 import { admitPreparedWarrenWorkflow,observeWarrenPackage } from './warren-admission.js';
 import { resolveWorkflowContext } from '../context.js';
 import { createClaudeCodeAgentAdapter,createCodexAgentAdapter } from '../local-agent-adapters.js';
@@ -495,7 +495,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
     }
     if(!ci||ci.pending){await wait(3000);continue}
     onObserved({phase:'ci-observed',commit:ci.commit,runs:ci.rows.map(row=>[row.run,row.attempt]),outcome:ci.outcome});
-    host.ledger.recordLatestHostedSet(workflowId,ci);
+    recordLatestHostedSet(host.ledger,workflowId,ci);
     if(!ci.blocker&&ci.uncovered.every(row=>row.safeSameTreeCheck)){
       let result;
       try{result=await finalize({host,workflowId})}catch(error){

@@ -13,12 +13,7 @@ const HASH = /^sha256:[0-9a-f]{64}$/u;
 const nonempty = value => typeof value === 'string' && value.length > 0;
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 const terminal = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
-// The content of one hosted check-set observation: exact head, run attempts
-// with their jobs, commit checks and any retained code-health reference.
-export const hostedSetIdentity = observation => identity({head:observation.commit,rows:observation.rows,checks:observation.checks,
-  ...(observation.retainedCodeHealth?{retainedCodeHealth:observation.retainedCodeHealth}:{})});
-// The last hosted set the host observed for a delivered commit (status).
-export const latestHostedSet = (lifecycle, commit) => lifecycle.hostedSets?.findLast(row => row.commit === commit) ?? null;
+export { latestHostedSet, recordLatestHostedSet } from './warren-hosted-sets.js';
 const exact = (value, keys) => value && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).sort().join(',') === [...keys].sort().join(',');
 
@@ -151,14 +146,9 @@ export class WarrenLifecycle {
   // Host-only explicit human grant. Preserve the immutable original admission
   // and workload count; replay cannot grant additional work. An exhausted
   // workflow may be reopened, but cancellation and other blockers still stand.
-  // The code-health opt-out is a human policy decided before dispatch
-  // (#216): admission refuses missing setup unless the prepared run already
-  // recorded it. An extension never carries it. Retained grants that did
-  // keep their bytes and are never applied.
+  // #216: the code-health opt-out is decided before dispatch, never extended in.
   extendContinuationAllowance(workflowId,operationId,grant) {
-    requireThat(!(grant&&typeof grant==='object'&&Object.hasOwn(grant,'codeHealthOptOut')),
-      'Continuation extension cannot carry codeHealthOptOut; record the code-health opt-out before dispatch '
-      +'(gatereeve decide opt-out-code-health on the prepared run), not when extending');
+    requireThat(!Object.hasOwn(Object(grant),'codeHealthOptOut'),'Continuation extension cannot carry codeHealthOptOut; record the code-health opt-out before dispatch (gatereeve decide opt-out-code-health on the prepared run), not when extending');
     requireThat(exact(grant,['previousAllowance','newAllowance','checkpointId','authority'])
       &&integer(grant.previousAllowance)&&integer(grant.newAllowance)
       &&grant.newAllowance>grant.previousAllowance&&HASH.test(grant.checkpointId),
@@ -500,18 +490,6 @@ export class WarrenLifecycle {
       'Blocked draft receipt differs from the current exact delivered workflow');
       state.blockedDraft=structuredClone(receipt);
     });
-  }
-  // #212 R14: record what the host observed last. Re-observing the latest
-  // set for a commit (including the coordinator-then-finalize pair of one
-  // pass) records nothing; any other set appends, so green A, red B, green A
-  // keeps all three and A is latest. The operation identity binds the set and
-  // its position, so a recurring set is never mistaken for an old replay.
-  recordLatestHostedSet(workflowId,observation){
-    const set=hostedSetIdentity(observation);
-    const recorded=this.status(workflowId).lifecycle.hostedSets??[];
-    const latest=latestHostedSet({hostedSets:recorded},observation.commit);
-    if(latest&&hostedSetIdentity(latest)===set)return {state:this.status(workflowId).lifecycle,replayed:true,unchanged:true};
-    return this.recordHostedSet(workflowId,'ci-set-'+identity({set,position:recorded.length}).slice(7),observation);
   }
   recordHostedSet(workflowId,operationId,observation){
     observation=structuredClone(observation);
