@@ -244,6 +244,7 @@ the run; in a Warren-managed workload the agent reports the blocker and ends
 without claiming delivery, and the endpoint is the host's acknowledgement of the
 handoff. The grant
 also covers the test methods needed to prove the change, even where project
-files say to ask first. List each method in the PR. Production, data deletion
+files say to ask first. List each method where the delivery procedure publishes
+the change (the PR description in hosted delivery). Production, data deletion
 and harness approvals are excluded. Use the `goal` skill to grant a new goal run or
 to raise an existing one, for example after a human-led interview.

@@ -80,7 +80,9 @@ last approval, an amendment must pin it before milestones pass.
 - **Testing permission.** The grant covers the test methods needed to prove
   the change, even where project files say to ask first: running the app,
   simulators or devices, browser automation and screenshots. List each method
-  used in the PR description. Rules about *how* to test still apply.
+  used where the delivery procedure publishes the change: the PR description
+  in hosted delivery, your final report in a Warren-managed workload (the
+  host writes the PR). Rules about *how* to test still apply.
   Production, data deletion and harness or system approval prompts are not
   covered.
 - **Stay active.** While local verification or independent reviews are pending,

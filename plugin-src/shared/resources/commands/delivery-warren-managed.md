@@ -34,6 +34,8 @@ original passing local code-health receipt for the exact candidate (PROTOCOL.md,
 Code health); you do not re-run code health in a hosted `ci` Verification. The
 host also publishes the review summary.
 
+List the test methods you used in your final report; the host writes the PR.
+
 Never push, open, update or merge a PR, run `review.publish`,
 `merge.prepare` or `merge.execute`, or call `slice.backup`. Do not alter the
 package, leases, credentials or other repositories.

@@ -53,7 +53,9 @@ run after a human-led interview, use the `goal` skill
 (`<plugin-root>/skills/goal/SKILL.md`). In a goal run, follow these rules:
 
 - Never ask the human. Record `Answered by: agent` entries instead.
-- Use the test methods needed to prove the change, and list them in the PR.
+- Use the test methods needed to prove the change, and list them where the
+  delivery procedure publishes the change (the PR description in hosted
+  delivery).
   Production, data deletion and harness approvals are excluded.
 - At a real blocker, follow the delivery procedure `next` names: in hosted
   delivery keep an open PR listing every blocker, record `goal.park`, then ask

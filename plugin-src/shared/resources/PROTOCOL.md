@@ -566,7 +566,8 @@ are not counted. `status.rounds` shows each scope, its round and band, and advic
   rounds keep the round 4-5 band; a split ends the scope, so each part starts at
   round 1. A new revision is not reviewed past round
   6 until then. In a goal run the hand-back is `goal.park` with the PR and round
-  evidence. `review.adjudicate` (and autonomous planning judgment) at round 6 or
+  evidence; in a Warren-managed workload, which has no PR to park behind, the
+  agent reports the hand-back as a blocker and ends (Delivery procedures). `review.adjudicate` (and autonomous planning judgment) at round 6 or
   later is refused.
 
 A round is counted (`ROUND_COUNTED`) when the first review of a new revision
@@ -1317,7 +1318,8 @@ gate reported, to a recorded decision before Completion (issue #148). Format
   high (`open high follow-up`) when the candidate targets the release branch
   (a FEATURE candidate, or integration equal to release). Under goal
   autonomy `goal.terminal` is not `ready-pr` while a follow-up is undecided,
-  and an undecided high asks for `goal.park`; the agent applies the policy
+  and an undecided high asks for `goal.park` (reported as a blocker in a
+  Warren-managed workload); the agent applies the policy
   defaults before publishing the ready summary. Follow-up events make a
   published ready record stale. Light runs follow the same rules.
 - **Surfaces.** `status.followUps` (records, counts, undecided, open highs,
@@ -1920,7 +1922,9 @@ that authority, `goal` adds attendance rules for a human who is not watching.
   blocker and ends without claiming delivery.
 - **Testing permission.** A goal grant covers the test methods needed to prove
   the change, even where project files say to ask first. Each method used is
-  listed in the PR description. Production, data deletion and harness or
+  listed where the delivery procedure publishes the change: the PR description
+  in hosted delivery, the agent's final report in a Warren-managed workload
+  (the host writes the PR). Production, data deletion and harness or
   system approval prompts are excluded.
 - **Endpoint.** Success is a ready, unmerged final PR. In a Warren-managed
   workload the agent's part ends at the host's acknowledgement of its
