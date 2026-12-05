@@ -24,6 +24,28 @@ const nonEmpty = (file, path, value, max = 4000) => {
   return value;
 };
 
+function validateAllowance(file, rule) {
+  keys(file, 'continuationAllowance', rule, ['autoExtendBy', 'maxTotal']);
+  if (!Number.isSafeInteger(rule.autoExtendBy) || rule.autoExtendBy < 1 || rule.autoExtendBy > 10) fail(file, 'continuationAllowance.autoExtendBy', 'must be an integer 1-10');
+  if (!Number.isSafeInteger(rule.maxTotal) || rule.maxTotal < 1 || rule.maxTotal > 100) fail(file, 'continuationAllowance.maxTotal', 'must be an integer 1-100');
+}
+function validateOptOut(file, rule) {
+  keys(file, 'codeHealthOptOut', rule, ['repositories']);
+  const list = rule.repositories;
+  if (!Array.isArray(list) || !list.length || list.length > 100 || !list.every(item => typeof item === 'string' && REPOSITORY.test(item)))
+    fail(file, 'codeHealthOptOut.repositories', 'must list 1-100 owner/name repositories');
+}
+function validateRemedies(file, list) {
+  if (!Array.isArray(list) || !list.length || list.length > 100) fail(file, 'ciRemedies', 'must list 1-100 entries');
+  list.forEach((entry, index) => {
+    const path = `ciRemedies[${index}]`;
+    keys(file, path, entry, ['repository', 'failedJob', 'failedStep', 'remedy']);
+    if (typeof entry.repository !== 'string' || !REPOSITORY.test(entry.repository)) fail(file, `${path}.repository`, 'must be owner/name');
+    nonEmpty(file, `${path}.failedJob`, entry.failedJob, 200);
+    nonEmpty(file, `${path}.failedStep`, entry.failedStep, 200);
+    nonEmpty(file, `${path}.remedy`, entry.remedy);
+  });
+}
 // Validate parsed policy content; `file` only labels errors.
 export function validatePolicy(value, file = 'policy') {
   keys(file, '$', value, TOP, ['schemaVersion', 'authority']);
@@ -31,29 +53,9 @@ export function validatePolicy(value, file = 'policy') {
   keys(file, 'authority', value.authority, ['instruction', 'context']);
   nonEmpty(file, 'authority.instruction', value.authority.instruction);
   nonEmpty(file, 'authority.context', value.authority.context);
-  if (value.continuationAllowance !== undefined) {
-    keys(file, 'continuationAllowance', value.continuationAllowance, ['autoExtendBy', 'maxTotal']);
-    const { autoExtendBy, maxTotal } = value.continuationAllowance;
-    if (!Number.isSafeInteger(autoExtendBy) || autoExtendBy < 1 || autoExtendBy > 10) fail(file, 'continuationAllowance.autoExtendBy', 'must be an integer 1-10');
-    if (!Number.isSafeInteger(maxTotal) || maxTotal < 1 || maxTotal > 100) fail(file, 'continuationAllowance.maxTotal', 'must be an integer 1-100');
-  }
-  if (value.codeHealthOptOut !== undefined) {
-    keys(file, 'codeHealthOptOut', value.codeHealthOptOut, ['repositories']);
-    const list = value.codeHealthOptOut.repositories;
-    if (!Array.isArray(list) || !list.length || list.length > 100 || !list.every(item => typeof item === 'string' && REPOSITORY.test(item)))
-      fail(file, 'codeHealthOptOut.repositories', 'must list 1-100 owner/name repositories');
-  }
-  if (value.ciRemedies !== undefined) {
-    if (!Array.isArray(value.ciRemedies) || !value.ciRemedies.length || value.ciRemedies.length > 100) fail(file, 'ciRemedies', 'must list 1-100 entries');
-    value.ciRemedies.forEach((entry, index) => {
-      const path = `ciRemedies[${index}]`;
-      keys(file, path, entry, ['repository', 'failedJob', 'failedStep', 'remedy']);
-      if (typeof entry.repository !== 'string' || !REPOSITORY.test(entry.repository)) fail(file, `${path}.repository`, 'must be owner/name');
-      nonEmpty(file, `${path}.failedJob`, entry.failedJob, 200);
-      nonEmpty(file, `${path}.failedStep`, entry.failedStep, 200);
-      nonEmpty(file, `${path}.remedy`, entry.remedy);
-    });
-  }
+  if (value.continuationAllowance !== undefined) validateAllowance(file, value.continuationAllowance);
+  if (value.codeHealthOptOut !== undefined) validateOptOut(file, value.codeHealthOptOut);
+  if (value.ciRemedies !== undefined) validateRemedies(file, value.ciRemedies);
   return structuredClone(value);
 }
 

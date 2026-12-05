@@ -15,6 +15,13 @@ async function loadResource(name) {
   throw new Error('GateReeve Warren lifecycle resources are missing');
 }
 
+// One status line per park record (#224): class, reclassification, state, question.
+function parkLine(park){
+  const state=park.closed?'closed: '+park.closed.reason:park.answer?'answered: '+park.answer.optionId:park.needsT3?'needs T3':'open';
+  const reclassified=park.reclassifiedAs?' -> '+park.reclassifiedAs:'';
+  return `Park ${park.parkId.slice(7,19)}: ${park.record.reasonClass}${reclassified} (${park.record.classifiedBy}) ${state}: ${park.record.question}`;
+}
+
 export function warrenCommands() {
   const root=new Command('warren').description('Admit, run and observe logical workflows coordinated with Warren');
   const operator=()=>loadResource('warren-operator.js');
@@ -151,16 +158,10 @@ export function warrenCommands() {
     .requiredOption('--host-config <path>','Private operator configuration')
     .option('--budget-seconds <n>','Stop starting new work after this many seconds','240')
     .action(async options=>withHost(options,async(_ops,host)=>{
-      const sweep=await loadResource('warren-sweep.js'),hostDeps=await loadResource('warren-sweep-host.js');
-      const lock=await hostDeps.acquireSweepLock(host.config.ledgerRoot);
-      if(!lock){console.log(JSON.stringify({sweep:'skipped',reason:'another sweep is running'}));return;}
-      try{
-        const redact=hostDeps.sweepRedactor(host);
-        const result=await sweep.sweepWarren({ledger:host.ledger,redact,budgetMs:Number(options.budgetSeconds)*1000,
-          deps:hostDeps.sweepDependencies(host,{cli:process.argv[1],hostConfig:resolve(options.hostConfig)})});
-        console.log(redact(JSON.stringify({sweep:result.incomplete?'incomplete':'complete',...result})));
-        if(result.incomplete)process.exitCode=2;
-      }finally{await lock.release()}
+      const hostDeps=await loadResource('warren-sweep-host.js');
+      const {redact,...result}=await hostDeps.runSweepCommand(host,{cli:process.argv[1],hostConfig:resolve(options.hostConfig),budgetSeconds:options.budgetSeconds});
+      console.log((redact??(value=>value))(JSON.stringify(result)));
+      if(result.incomplete)process.exitCode=2;
     }));
   root.command('answer').description('Fallback answer to a parked workflow\'s question (same semantics as the Warren inbox)')
     .argument('<workflow>','Logical workflow ID')
@@ -172,7 +173,7 @@ export function warrenCommands() {
       const {answerFromCli}=await loadResource('warren-answer.js'),hostDeps=await loadResource('warren-sweep-host.js');
       const deps=hostDeps.sweepDependencies(host,{cli:process.argv[1],hostConfig:resolve(options.hostConfig)});
       const result=await answerFromCli({ledger:host.ledger,workflowId:workflow,optionId:options.option,note:options.note??null,labels:options.label,
-        questions:deps.questions,instance:host.config.instanceId,redact:hostDeps.sweepRedactor(host)});
+        questions:deps.questions,redact:hostDeps.sweepRedactor(host)});
       console.log(JSON.stringify({workflowId:workflow,...result}));
     },{cancellationOnly:true}));
   root.command('status').description('Inspect the durable host-side lifecycle and workload correlation (not acceptance)')
@@ -196,7 +197,7 @@ export function warrenCommands() {
           if(state.blocker) console.log(`Blocker: ${state.blocker}`);
           if(result.workflow?.pullRequest)console.log(`PR: ${result.workflow.pullRequest.url} (last observed delivered head ${result.workflow.pullRequest.head})`);
           for(const blocker of result.workflow?.handback?.blockers??[])console.log(`Handback: ${blocker}`);
-          for(const park of state.parks??[])console.log(`Park ${park.parkId.slice(7,19)}: ${park.record.reasonClass}${park.reclassifiedAs?' -> '+park.reclassifiedAs:''} (${park.record.classifiedBy})${park.closed?' closed: '+park.closed.reason:park.answer?' answered: '+park.answer.optionId:park.needsT3?' needs T3':' open'}: ${park.record.question}`);
+          for(const park of state.parks??[])console.log(parkLine(park));
           for(const run of state.workloads) console.log(`${run.instanceId}/${run.runId}: ${run.execution}`);
         }
       } finally {ledger.close();}

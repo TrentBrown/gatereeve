@@ -59,8 +59,8 @@ export function answerRemedy(answer, option) {
 // `gatereeve warren answer` (spec AC7, R13): the same validation and record
 // as an inbox answer. With the inbox holding the open question, answer it
 // there (Warren provenance); otherwise record a ledger answer (source cli).
-export async function answerFromCli({ ledger, workflowId, optionId, note = null, labels = [], questions = null, instance, redact, now = () => Date.now() }) {
-  const park = currentPark(ledger.status(workflowId).lifecycle);
+// CLI entry validation: the same rules the inbox enforces (spec AC5, AC7).
+function cliAnswerOption(park, { workflowId, optionId, note, labels }) {
   requireThat(park && !park.closed, `Workflow ${workflowId} has no open park`);
   requireThat(!park.answer, `Park ${park.parkId} already has an answer`);
   const option = findOption(park.record, optionId);
@@ -68,14 +68,21 @@ export async function answerFromCli({ ledger, workflowId, optionId, note = null,
   requireThat(!NOTE_REQUIRED.includes(option.authorizes.kind) || (typeof note === 'string' && note.trim()), `Option ${optionId} requires --note`);
   requireThat(!note || !secretPatternClass(note), `The note matches a secret pattern (${secretPatternClass(note ?? '')}); remove it`);
   requireThat(labels.every(label => label === FALSE_BLOCK_LABEL.id), `Unknown label; the only label is ${FALSE_BLOCK_LABEL.id}`);
-  const key = questionKey(park), questionId = park.posts[key]?.warren?.questionId;
-  if (questions && questionId && await questions.available()) {
-    const question = await questions.get(questionId);
-    if (question.state === 'open') {
-      const answered = await questions.answer(questionId, { optionId, ...(note ? { note } : {}), ...(labels.length ? { labels } : {}) });
-      return { via: 'warren', questionId, state: answered.state };
-    }
-  }
+  return option;
+}
+// Answer an open inbox question for this park, or return null.
+async function answerInInbox(questions, questionId, { optionId, note, labels }) {
+  if (!questions || !questionId || !await questions.available()) return null;
+  if ((await questions.get(questionId)).state !== 'open') return null;
+  const answered = await questions.answer(questionId, { optionId, ...(note ? { note } : {}), ...(labels.length ? { labels } : {}) });
+  return { via: 'warren', questionId, state: answered.state };
+}
+export async function answerFromCli({ ledger, workflowId, optionId, note = null, labels = [], questions = null, redact, now = () => Date.now() }) {
+  const park = currentPark(ledger.status(workflowId).lifecycle);
+  cliAnswerOption(park, { workflowId, optionId, note, labels });
+  const key = questionKey(park);
+  const viaInbox = await answerInInbox(questions, park.posts[key]?.warren?.questionId, { optionId, note, labels });
+  if (viaInbox) return viaInbox;
   const at = new Date(now()).toISOString();
   const answer = answerRecorder(redact)(park, { source: 'cli', revision: `cli-${digest(Buffer.from(`${park.parkId}|${at}`)).slice(7, 23)}`, answeredAt: at,
     hostUser: userInfo().username, actor: 'host-operator', optionId, note, labels, questionId: null });

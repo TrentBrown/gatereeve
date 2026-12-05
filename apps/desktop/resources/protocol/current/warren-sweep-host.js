@@ -7,10 +7,9 @@ import { open, readFile, mkdir, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { requireThat, identity } from './contracts.js';
 import { CurrentStore } from './store.js';
-import { project } from './core.js';
 import { continueWarrenAfterEnd, continueWarrenAfterCi, continueWarrenAfterTargetDrift, cancelWarrenOperator } from './warren-operator.js';
 import { observeWarrenBlockedDelivery } from './warren-ci-host.js';
-import { checkpointPark } from './warren-sweep.js';
+import { checkpointPark, sweepWarren } from './warren-sweep.js';
 import { warrenQuestionsClient, githubComments, slackSender, hostRedactor } from './warren-questions.js';
 
 const tag = value => identity(value).slice(7, 39);
@@ -78,42 +77,55 @@ export async function amendmentFor(lifecycle, admission, park) {
   return { event: decision.hash, diff };
 }
 
+// A delivered workload resumes only through a CI or target-drift trigger,
+// or by retrying coordination (spec AC3, R7).
+async function resumeDelivered(host, ops, { workflowId, lifecycle, work, fragment, answer, requestId, remedy }) {
+  let prior = null;
+  try { prior = await ops.observeBlocked({ ...host, workflowId }); } catch { prior = null; }
+  if (prior && prior.currentTarget !== prior.proof.target) {
+    await ops.continueTarget({ host, workflowId, requestId: `${requestId}-target`, answer });
+    return { kind: fragment.kind, summary: 'Release-target refresh dispatched first, carrying the answer', requestId: `${requestId}-target`, targetRefresh: true, coordinate: true };
+  }
+  if (['accept-risk', 'new-work'].includes(fragment.kind))
+    return { kind: fragment.kind, summary: 'Follow-up decision applied at the next host finalization', finalization: true, coordinate: true };
+  const failed = (lifecycle.hostedCi ?? []).findLast(row => row.commit === work.delivery.result.commit && row.outcome === 'not-qualified');
+  if (failed && fragment.kind !== 'retry') {
+    await ops.continueCi({ host, workflowId, requestId, run: failed.run, attempt: failed.attempt, remedy, answer });
+    return { kind: fragment.kind, summary: `CI continuation dispatched for attempt ${failed.run}/${failed.attempt}`, requestId, coordinate: true };
+  }
+  requireThat(['retry', 'extend-allowance'].includes(fragment.kind),
+    'A delivered PR without a CI failure or target drift cannot start a continuation; choose Retry or Handle in T3');
+  return { kind: fragment.kind, summary: 'Coordination retried for the delivered PR', coordinate: true };
+}
+
 // Resume after an answer or a policy auto-extension (spec AC3, R7, R11).
 export function resumer(host, { observeBlocked = observeWarrenBlockedDelivery, continueEnd = continueWarrenAfterEnd,
   continueCi = continueWarrenAfterCi, continueTarget = continueWarrenAfterTargetDrift } = {}) {
+  const ops = { observeBlocked, continueCi, continueTarget };
   return async ({ workflowId, park, fragment, answer, policyAuthority = null }) => {
     const { lifecycle } = host.ledger.status(workflowId);
     const authority = answer?.authority ?? policyAuthority;
     requireThat(authority, 'A resume needs human or policy authority');
-    if (fragment.kind === 'extend-allowance') {
+    if (fragment.kind === 'extend-allowance')
       host.ledger.extendContinuationAllowance(workflowId, `park-extend-${tag({ park: park.parkId, by: fragment.by })}`,
         { previousAllowance: lifecycle.allowance, newAllowance: lifecycle.allowance + fragment.by, checkpointId: lifecycle.checkpoint.checkpointId, authority });
-    }
-    const work = lifecycle.workloads.at(-1), delivered = work?.delivery?.result?.outcome === 'delivered';
-    const requestId = `park-${tag({ park: park.parkId, kind: fragment.kind })}`;
+    const work = lifecycle.workloads.at(-1), requestId = `park-${tag({ park: park.parkId, kind: fragment.kind })}`;
     const remedy = answer?.remedy ?? `Continue from the checkpoint after the policy allowance extension (${fragment.by}).`;
-    if (!delivered) {
-      await continueEnd({ host, workflowId, requestId, remedy, answer });
-      return { kind: fragment.kind, summary: `Continuation dispatched from checkpoint ${lifecycle.checkpoint.checkpointId}`, requestId, coordinate: true };
-    }
-    // A late answer first catches up with release-target drift (spec R7).
-    let prior = null;
-    try { prior = await observeBlocked({ ...host, workflowId }); } catch { prior = null; }
-    if (prior && prior.currentTarget !== prior.proof.target) {
-      await continueTarget({ host, workflowId, requestId: `${requestId}-target`, answer });
-      return { kind: fragment.kind, summary: 'Release-target refresh dispatched first, carrying the answer', requestId: `${requestId}-target`, targetRefresh: true, coordinate: true };
-    }
-    if (['accept-risk', 'new-work'].includes(fragment.kind))
-      return { kind: fragment.kind, summary: 'Follow-up decision applied at the next host finalization', finalization: true, coordinate: true };
-    const failed = (lifecycle.hostedCi ?? []).findLast(row => row.commit === work.delivery.result.commit && row.outcome === 'not-qualified');
-    if (failed && fragment.kind !== 'retry') {
-      await continueCi({ host, workflowId, requestId, run: failed.run, attempt: failed.attempt, remedy, answer });
-      return { kind: fragment.kind, summary: `CI continuation dispatched for attempt ${failed.run}/${failed.attempt}`, requestId, coordinate: true };
-    }
-    if (fragment.kind === 'retry' || fragment.kind === 'extend-allowance')
-      return { kind: fragment.kind, summary: 'Coordination retried for the delivered PR', coordinate: true };
-    requireThat(false, 'A delivered PR without a CI failure or target drift cannot start a continuation; choose Retry or Handle in T3');
+    if (work?.delivery?.result?.outcome === 'delivered') return resumeDelivered(host, ops, { workflowId, lifecycle, work, fragment, answer, requestId, remedy });
+    await continueEnd({ host, workflowId, requestId, remedy, answer });
+    return { kind: fragment.kind, summary: `Continuation dispatched from checkpoint ${lifecycle.checkpoint.checkpointId}`, requestId, coordinate: true };
   };
+}
+
+// Run the `warren sweep` command body under one sweep lock.
+export async function runSweepCommand(host, { cli, hostConfig, budgetSeconds }) {
+  const lock = await acquireSweepLock(host.config.ledgerRoot);
+  if (!lock) return { sweep: 'skipped', reason: 'another sweep is running' };
+  try {
+    const redact = sweepRedactor(host);
+    const result = await sweepWarren({ ledger: host.ledger, redact, budgetMs: Number(budgetSeconds) * 1000, deps: sweepDependencies(host, { cli, hostConfig }) });
+    return { sweep: result.incomplete ? 'incomplete' : 'complete', ...result, redact };
+  } finally { await lock.release(); }
 }
 
 // Assemble the real dependencies from an open operator host.

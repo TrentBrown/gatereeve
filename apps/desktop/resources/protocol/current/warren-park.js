@@ -4,7 +4,7 @@
 // Host parks are classified from the handback cause; agent parks keep the
 // agent's proposed class. A human may later reclassify a park as a GateReeve
 // false block (spec R20); that is never assigned here.
-import { requireThat, text, identity } from './contracts.js';
+import { requireThat, text, identity, authority } from './contracts.js';
 
 export const REASON_CLASSES = Object.freeze(['authority', 'judgment', 'clarification', 'external', 'false-block']);
 export const AGENT_REASON_CLASSES = Object.freeze(['authority', 'judgment', 'clarification', 'external']);
@@ -111,39 +111,44 @@ export function agentParkRecord({ question, scope, context }) {
 const option = (id, label, consequences, authorizes) => ({ id, label, consequences, authorizes });
 const FOLLOW_UP_PREFIX = 'Required follow-up decisions remain unresolved: ';
 
-// Host handback-cause table (spec AC1). Returns the class, question and own options.
-export function classifyHandback({ phase, blockers, ci = null, allowance = null, followUps = null }) {
-  const first = blockers[0] ?? '';
-  if (first === 'continuation allowance exhausted') return {
-    reasonClass: 'authority', cause: 'allowance-exhausted',
-    question: `The workflow used its whole continuation allowance${Number.isSafeInteger(allowance) ? ` (${allowance})` : ''}. Extend it so the run can continue from its checkpoint?`,
-    options: [option('extend-2', 'Extend the allowance by 2', 'Records a human allowance extension of 2 and continues from the checkpoint.', { kind: 'extend-allowance', by: 2 })],
-    recommended: { option: 'extend-2', reason: 'Two more continuations usually cover a remaining fix; the gates are unchanged.' } };
-  if (['non-remediable failure', 'repeated failure without retained progress'].includes(first)) return {
-    reasonClass: 'judgment', cause: 'failure',
-    question: `The workflow stopped: ${first}. How should it continue?`, options: [],
-    recommended: { option: 'direction', reason: 'A human remedy is needed; the run cannot choose one without new information.' } };
+// Host handback-cause table (spec AC1): one function per cause, tried in order.
+const allowanceCause = ({ first, allowance }) => first !== 'continuation allowance exhausted' ? null : {
+  reasonClass: 'authority', cause: 'allowance-exhausted',
+  question: `The workflow used its whole continuation allowance${Number.isSafeInteger(allowance) ? ` (${allowance})` : ''}. Extend it so the run can continue from its checkpoint?`,
+  options: [option('extend-2', 'Extend the allowance by 2', 'Records a human allowance extension of 2 and continues from the checkpoint.', { kind: 'extend-allowance', by: 2 })],
+  recommended: { option: 'extend-2', reason: 'Two more continuations usually cover a remaining fix; the gates are unchanged.' } };
+const failureCause = ({ first }) => !['non-remediable failure', 'repeated failure without retained progress'].includes(first) ? null : {
+  reasonClass: 'judgment', cause: 'failure', question: `The workflow stopped: ${first}. How should it continue?`, options: [],
+  recommended: { option: 'direction', reason: 'A human remedy is needed; the run cannot choose one without new information.' } };
+function followUpCause({ blockers, followUps }) {
   const followUp = blockers.find(item => item.startsWith(FOLLOW_UP_PREFIX));
-  if (followUp) {
-    const ids = (followUps ?? followUp.slice(FOLLOW_UP_PREFIX.length).split(',').map(item => item.trim()).filter(Boolean)).slice(0, 64);
-    return { reasonClass: 'authority', cause: 'follow-ups',
-      question: 'High-severity follow-ups have no default decision. Accept their risk, or file them as new work and continue?',
-      options: ids.length ? [
-        option('accept-risk', 'Accept the risk', 'Records a human accept-risk decision for the named follow-ups, then continues.', { kind: 'accept-risk', followUps: ids }),
-        option('new-work', 'File as new work', 'Records a human new-work decision (issues are filed) for the named follow-ups, then continues.', { kind: 'new-work', followUps: ids })] : [],
-      recommended: { option: ids.length ? 'new-work' : 'handle-in-t3', reason: 'Filing the work keeps it visible without accepting an unreviewed high risk.' } };
-  }
-  if (phase === 'blocked-ci' && ci?.failedJob && ci?.failedStep) return {
-    reasonClass: 'authority', cause: 'ci',
-    question: `Hosted CI failed in ${ci.failedJob} / ${ci.failedStep} and no remedy policy covers it. Authorize a remedy continuation?`,
-    options: [option('remedy-ci', `Fix ${ci.failedJob} / ${ci.failedStep}`, 'Continues with a bounded remedy for this exact failing job and step; review and CI gates still apply.',
-      { kind: 'remedy', text: `Diagnose and fix the failing hosted CI job "${ci.failedJob}" step "${ci.failedStep}", then reverify and update the same PR.`, ci: { failedJob: ci.failedJob, failedStep: ci.failedStep } })],
-    recommended: { option: 'remedy-ci', reason: 'A scoped remedy for the exact failure is the smallest authorization that can resolve it.' } };
-  // Delivery, target, finalization, observation and unmatched causes.
-  return { reasonClass: 'external', cause: 'external',
-    question: `The workflow stopped on an external condition: ${first || phase || 'unknown'}. Retry from the checkpoint?`,
-    options: [option('retry', 'Retry', 'Continues from the checkpoint with no remedy beyond retrying after the recorded failure.', { kind: 'retry' })],
-    recommended: { option: 'retry', reason: 'External failures are often transient; a retry changes no requirement.' } };
+  if (!followUp) return null;
+  const ids = (followUps ?? followUp.slice(FOLLOW_UP_PREFIX.length).split(',').map(item => item.trim()).filter(Boolean)).slice(0, 64);
+  const options = ids.length ? [
+    option('accept-risk', 'Accept the risk', 'Records a human accept-risk decision for the named follow-ups, then continues.', { kind: 'accept-risk', followUps: ids }),
+    option('new-work', 'File as new work', 'Records a human new-work decision (issues are filed) for the named follow-ups, then continues.', { kind: 'new-work', followUps: ids })] : [];
+  return { reasonClass: 'authority', cause: 'follow-ups', options,
+    question: 'High-severity follow-ups have no default decision. Accept their risk, or file them as new work and continue?',
+    recommended: { option: ids.length ? 'new-work' : 'handle-in-t3', reason: 'Filing the work keeps it visible without accepting an unreviewed high risk.' } };
+}
+const ciCause = ({ phase, ci }) => phase !== 'blocked-ci' || !ci?.failedJob || !ci?.failedStep ? null : {
+  reasonClass: 'authority', cause: 'ci',
+  question: `Hosted CI failed in ${ci.failedJob} / ${ci.failedStep} and no remedy policy covers it. Authorize a remedy continuation?`,
+  options: [option('remedy-ci', `Fix ${ci.failedJob} / ${ci.failedStep}`, 'Continues with a bounded remedy for this exact failing job and step; review and CI gates still apply.',
+    { kind: 'remedy', text: `Diagnose and fix the failing hosted CI job "${ci.failedJob}" step "${ci.failedStep}", then reverify and update the same PR.`, ci: { failedJob: ci.failedJob, failedStep: ci.failedStep } })],
+  recommended: { option: 'remedy-ci', reason: 'A scoped remedy for the exact failure is the smallest authorization that can resolve it.' } };
+// Delivery, target, finalization, observation and unmatched causes.
+const externalCause = ({ first, phase }) => ({ reasonClass: 'external', cause: 'external',
+  question: `The workflow stopped on an external condition: ${first || phase || 'unknown'}. Retry from the checkpoint?`,
+  options: [option('retry', 'Retry', 'Continues from the checkpoint with no remedy beyond retrying after the recorded failure.', { kind: 'retry' })],
+  recommended: { option: 'retry', reason: 'External failures are often transient; a retry changes no requirement.' } });
+const CAUSES = [allowanceCause, failureCause, followUpCause, ciCause, externalCause];
+
+// Returns the class, cause, question and own options for a host handback.
+export function classifyHandback({ phase, blockers, ci = null, allowance = null, followUps = null }) {
+  const input = { phase, blockers, ci, allowance, followUps, first: blockers[0] ?? '' };
+  for (const cause of CAUSES) { const found = cause(input); if (found) return found; }
+  return null;
 }
 
 // Host park record (spec AC1, R2): stable parkId over the workflow, checkpoint
@@ -163,4 +168,15 @@ export function hostParkRecord({ workflowId, runId, checkpointId, phase, blocker
 
 export function findOption(record, id) {
   return record.options.find(item => item.id === id) ?? null;
+}
+
+// A park answer carried by a continuation (#224 AC3): human authority with
+// question provenance, the chosen grant fragment and the redacted note.
+export function parkAnswer(answer) {
+  requireThat(answer && typeof answer === 'object' && /^sha256:[0-9a-f]{64}$/u.test(answer.parkId) && typeof answer.optionId === 'string' && answer.optionId.length > 0
+    && typeof answer.fragment?.kind === 'string' && (answer.note === null || typeof answer.note === 'string'),
+  'A continuation answer needs its park, option, fragment and note');
+  authority(answer.authority);
+  requireThat(answer.authority.kind === 'human-confirmed', 'A park answer carries human-confirmed authority');
+  return answer;
 }

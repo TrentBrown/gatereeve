@@ -329,6 +329,8 @@
       "current/warren-policy.js",
       "current/warren-questions.js",
       "current/warren-sweep.js",
+      "current/warren-sweep-notify.js",
+      "current/warren-sweep-answer.js",
       "current/warren-sweep-host.js",
       "current/warren-answer.js",
       "errors.js",
