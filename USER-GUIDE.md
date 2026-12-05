@@ -477,13 +477,22 @@ checkpoint/native review. A live/reused/unverifiable owner or foreign lease
 blocks recovery. A lost native attempt remains uncertain and is not replayed
 as new work. A stopped undelivered workload can continue explicitly under
 the same retained mandate and allowance; extend records an exact current
-checkpoint and human-authorized finite increase without dispatching. A new
+checkpoint and human-authorized finite increase without dispatching. An
+extension grant cannot carry `codeHealthOptOut`: extend refuses it with an
+error, because the code-health opt-out is decided before dispatch (see
+[Opt a run out](#opt-a-run-out)). A new
 allowance grant permits a fresh automatic reservation for the same genuine
 failure without replaying an earlier exhausted reservation.
 Ordinary verified protected target drift is incorporated in a bounded
 continuation, never a development sink. All current exact-head Actions runs,
 check runs and commit statuses must qualify; the reviewed required job names
-can span workflows. A stopped blocker is retained; when a previously
+can span workflows. The host records the latest observed check set for the
+delivered head: if CI goes green, then red, then green again with the first
+set, that set is the latest again and the earlier observations are kept. When
+the host's retained final Verification no longer applies because its host
+execution environment changed (for example PATH), finalize runs a fresh
+Verification for the same candidate and CI attempt under a new operation
+identity instead of replaying the old result; unchanged hosts replay it. A stopped blocker is retained; when a previously
 delivered exact PR still exists, it becomes a visible draft listing unmet
 gates, not an accepted or newly delivered head. An intentional cancellation is retained before
 requesting remote cancellation. Explicit resume clears a reconciled
@@ -638,7 +647,10 @@ A later edit to any governed file needs a new approval. Agents cannot record it.
 If a repository should not use the check for a run, record the opt-out yourself:
 `gatereeve decide opt-out-code-health --subject <status codeHealth.optOutSubject> --instruction … --context … --reason … --consequences …`,
 or start the run with `codeHealth: {optOut: true, authority}`. An opt-out lasts
-for that run only. Agents cannot opt a run out. A flag in `.agentic-workflow.json`
+for that run only. For a Warren run, record it on the prepared run before
+`gatereeve warren dispatch`: admission refuses a run whose code-health setup is
+missing at the prepared commit unless the opt-out is already recorded, and
+`gatereeve warren extend` refuses a grant that carries `codeHealthOptOut`. Agents cannot opt a run out. A flag in `.agentic-workflow.json`
 has no effect. The PR review summary states every opt-out. For a single candidate,
 a scoped human `waive` of the `code-health` gate accepts a FAIL and keeps the
 original outcome on record.
