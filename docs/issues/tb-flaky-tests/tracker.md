@@ -10,7 +10,7 @@
 | # | Criterion (short) | Status | Review | Notes |
 |---|-------------------|--------|----|-------|
 | R1 | No orphan on early termination | NOT STARTED | pending | |
-| R2 | Deterministic pre-spawn regression test | NOT STARTED | pending | |
+| R2 | Deterministic pre-spawn and post-exit regression tests | NOT STARTED | pending | |
 | R3 | The #184 test cannot hang | NOT STARTED | pending | |
 | R4 | R5 names its refusal | NOT STARTED | pending | |
 | R5 | Shard signal deaths name themselves | NOT STARTED | pending | |

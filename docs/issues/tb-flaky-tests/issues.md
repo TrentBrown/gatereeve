@@ -56,7 +56,7 @@ killed by SIGTERM. `docs/libuv-abort.md` gets the hosted evidence.
 - **Estimate:** medium
 - **Plan steps:** P5, P6
 - **Rubric criteria:** R6, R7
-- **Depends on:** I-1, I-2, I-3
+- **Depends on:** none for the first loops; the final reruns and delivery depend on I-1, I-2 and I-3
 - **PR:** -
 
 The AC6 loops and the R7 scope check are recorded in

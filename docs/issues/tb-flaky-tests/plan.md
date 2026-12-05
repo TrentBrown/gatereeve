@@ -48,7 +48,8 @@ rounds, and the exact-head hosted Plugin CI run is the final Verification.
   - the pre-spawn driver against the unfixed `run.js` (`PASS` plus marker);
   - the post-exit driver against the unfixed `run.js` (no signal returned);
   - the hardened test against a deliberately leaking variant (bounded
-    failure, no hang).
+    failure, no hang, and neither the wrapper nor the child PID alive
+    afterwards).
 
   **Advances:** R1, R2, R3.
 - **P3.** #190: pipe and keep the R5 worker stderr in
@@ -73,11 +74,15 @@ rounds, and the exact-head hosted Plugin CI run is the final Verification.
     workflow on the never-merged branch `tb-flaky-tests-load-proof`
     (scratchpad S1).
 
-  Write `verification-load.md`. **Advances:** R6.
+  The scripts are kept in `load-proof/` in this feature folder: the race
+  harness, the loop script and a copy of the temporary workflow. Write
+  `verification-load.md`. **Advances:** R6.
 - **P6.** Delivery and reporting:
-  - push, and open the PR into `main` (ready, unmerged);
-  - record local Verification and then the exact-head hosted CI run as the
-    final Verification, and qualify acceptance;
+  - after local Verification, push and open the PR into `main` (ready for
+    review, unmerged) before the final boundary round, so Plugin CI runs on
+    the exact head (design Changes);
+  - record the exact-head hosted CI run as the final Verification, and
+    qualify acceptance;
   - decide follow-ups, and publish the review summary;
   - comment with the PR link on #184, #190 and #196, and post a status
     comment on #219.
@@ -97,8 +102,8 @@ rounds, and the exact-head hosted Plugin CI run is the final Verification.
     harness end to end;
   - `plugin lint`.
 - **Load:** `verification-load.md` (AC6).
-- **Scope check (R7):** `git diff --name-only origin/main` is compared with
-  the P1 to P5 files and this feature folder, and with the #223/#225 file
+- **Scope check (R7):** `git diff --name-only origin/main...HEAD` is
+  compared with the P1 to P4 files and this feature folder, and with the #223/#225 file
   lists. The test diffs are reviewed for any removed or weakened
   pre-existing assertion. The result is recorded in `verification-load.md`.
 - **Final step:** hosted CI on the exact head as the final Verification, then

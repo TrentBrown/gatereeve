@@ -143,3 +143,26 @@ counts as Verification evidence.
   #196 occurred, through a temporary workflow on a never-merged branch.
   #184 and #190 loops stay as designed. The full-suite runs (spec AC6 (e))
   run there too. Recorded as scratchpad S1.
+- **2026-12-05 (spec review rounds 1 to 4).** Signal phases in Chosen shape 1
+  are refined:
+  - a signal received after the child's exit has been observed is not
+    forwarded, because there is no child left to receive it. The recorded
+    outcome stays the child's own, and the signal is returned in
+    `result.signal` (unless the child's own result already carries one), so
+    the caller still ends by it;
+  - a child that handles a forwarded signal and exits on its own keeps its
+    exit code, so the wrapper stays transparent.
+
+  The tests in Chosen shape 2 are extended to match:
+  - a gated post-exit driver test;
+  - listener-count checks in both drivers;
+  - the #184 termination test runs once each for SIGTERM, SIGINT and
+    SIGHUP;
+  - a handled-signal test.
+
+  The #184 test-file loop also runs on GitHub-hosted `ubuntu-24.04`, not
+  only on the Mac. The load-proof scripts are kept in
+  `docs/issues/tb-flaky-tests/load-proof/` for reproducibility. The PR is
+  opened (ready for review, unmerged) before the final boundary review round,
+  because Plugin CI runs only on pull requests. The endpoint is reached when
+  acceptance qualifies on that PR.
