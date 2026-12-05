@@ -255,3 +255,13 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **F2:** R3 checks the inbox link.
 - **F3:** R14 checks the withdrawal's human authority and provenance.
 **Reversibility:** High.
+
+## S21 — Planning review round 11 dispositions
+
+**Answered by:** agent
+**Decision:** All four findings are fixed:
+- **F1:** standalone T3 parks carry the full record, checked in R1.
+- **F2:** posting limits are per posted question (`parkId` or `parkId#n`).
+- **F3:** R5 and R6 fail columns are complete.
+- **F4:** redaction scope is GateReeve-written surfaces. Human-typed Warren input is screened at entry.
+**Reversibility:** High.
