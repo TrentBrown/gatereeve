@@ -94,7 +94,10 @@ last approval, an amendment must pin it before milestones pass.
   protection, or a usage limit you can still act on. When one stops you:
   1. advance as far as you can;
   2. open (or keep) the PR (draft or ready), and list every blocker in its description;
-  3. record `goal.park` `{pr: {repository, number}, blockers, evidence}`;
+  3. record `goal.park` `{pr: {repository, number}, blockers, evidence, question}`.
+     `question` is the structured park question (PROTOCOL.md, Park record): the
+     question, its `reasonClass`, 1–4 options with their grant fragments, and
+     your recommendation. Inside a managed Warren workload, omit `pr`;
   4. pause the native goal (`pause_goal` / `update_goal` blocked);
   5. ask through the harness question tool with the PR link, the blocker and
      your recommended options.
