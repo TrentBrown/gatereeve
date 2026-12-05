@@ -202,3 +202,11 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **F2 (high):** R5 now checks one outcome and one follow-up comment per answer kind.
 - **F3 (medium, non-blocking in round 4):** fixed anyway. I-6 now owns R17's live round trip.
 **Reversibility:** High.
+
+## S15 — Planning review round 5 dispositions
+
+**Answered by:** agent
+**Decision:** Both findings were regressions from the round 4 fixes, and both are fixed:
+- **F1:** R5 counts answer outcomes and answer comments separately from the R8 "amendment recorded" pair.
+- **F2:** the correction path no longer withdraws an answered question. It appends the rejection as an outcome, which AC5 now accepts in every state, then posts the replacement.
+**Reversibility:** High.
