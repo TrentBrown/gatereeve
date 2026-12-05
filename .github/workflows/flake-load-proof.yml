@@ -1,4 +1,4 @@
-name: Flake load proof (tb-flaky-tests, temporary)
+name: Flake load proof (tb-flaky-tests, temporary, final-source pass)
 
 # Evidence for #184/#196 (docs/issues/tb-flaky-tests/verification-load.md).
 # Lives only on the never-merged branch tb-flaky-tests-load-proof.
@@ -13,48 +13,8 @@ env:
   FILES: cli/test/current-core.test.js cli/test/current-delivery-targets.test.js cli/test/current-delegation.test.js
 
 jobs:
-  libuv-control:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 24 }
-      - name: Positive control (docs/libuv-abort-repro.mjs), 10 runs
-        run: |
-          aborts=0
-          for i in $(seq 1 10); do
-            out=$(timeout 120 node docs/libuv-abort-repro.mjs 2>&1 | tail -2); echo "run $i: $out"
-            echo "$out" | grep -q "signal=SIGABRT" && aborts=$((aborts+1))
-          done
-          echo "RESULT label=libuv-control runs=10 aborts=$aborts node=$(node --version) libuv=$(node -p process.versions.uv) kernel=$(uname -r) cpus=$(nproc)" | tee -a "$GITHUB_STEP_SUMMARY"
 
-  trigger-arm:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 24, cache: npm, cache-dependency-path: cli/package-lock.json }
-      - run: sudo apt-get install -y stress-ng lsof >/dev/null
-      - run: npm ci --prefix cli
-      - name: Three affected files with a background lsof loop (pre-#186 trigger), 5 runs
-        run: bash load-proof/loop-files.sh trigger 5 1 $FILES
 
-  mitigated:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 330
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 24, cache: npm, cache-dependency-path: cli/package-lock.json }
-      - run: sudo apt-get install -y stress-ng >/dev/null
-      - run: npm ci --prefix cli
-      - name: Three affected files under stress-ng, 5 runs (part ${{ matrix.part }} of 4)
-        run: bash load-proof/loop-files.sh mitigated-${{ matrix.part }} 5 0 $FILES
 
   wrapper-184:
     runs-on: ubuntu-24.04

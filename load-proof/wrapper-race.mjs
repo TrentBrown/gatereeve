@@ -1,11 +1,11 @@
 // Repeats the #184 scenario: spawn `workflow.js metrics run -- node -e ready+setInterval`,
 // SIGTERM the wrapper on readiness, and check whether the wrapped child is orphaned.
 import { spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 const [repo, iterations = '200', parallel = '8'] = process.argv.slice(2);
-const store = mkdtempSync(join('/private/tmp', 'perf-race-'));
+const store = mkdtempSync(join(realpathSync(tmpdir()), 'perf-race-'));
 let orphans = 0, wrapperSignalOk = 0, other = 0, done = 0;
 async function once() {
   const p = spawn(process.execPath, [join(repo, 'cli/bin/workflow.js'), 'metrics', 'run', '--', process.execPath, '-e', "console.log('ready '+process.pid);setInterval(()=>{},1000)"], { env: { ...process.env, GATEREEVE_METRICS_DIR: store }, stdio: ['ignore', 'pipe', 'pipe'] });
