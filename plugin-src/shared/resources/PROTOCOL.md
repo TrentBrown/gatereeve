@@ -1510,7 +1510,14 @@ mode itself.
   managed run → `delivery-warren-managed.md`, a standalone run →
   `delivery-hosted.md`.
 - `next`: `{step, label, operation, entryPoint, command, input?, request?,
-  commands?, repositories?, missing?}`, derived from recorded events and local
+  humanInput?, variants?, actor?, commands?, repositories?, verification?,
+  missing?}`. `input` is the exact operation input and `request` the bundled
+  adapter request; `humanInput` lists the input fields only the human supplies
+  (their words and context), shown as placeholders; `variants` offers the
+  `SLICE` and `FEATURE` `candidate.prepare` inputs (a SLICE from the latest
+  local checkpoint, a FEATURE from the feature base against the release branch
+  as last seen locally); `actor: human` marks a step for the human;
+  `verification` is the `ci` step's Verification operation. Derived from recorded events and local
   Git refs only, never the network. Steps: `prepare`; `requirements` (the
   acceptance items still missing other than hosted CI, with the operation for
   the first in the protocol's order: readiness, Verification with its
@@ -1525,7 +1532,12 @@ mode itself.
   step is the earliest any repository has not finished, `repositories` lists
   each repository's own step and commands, and a later recorded step for a
   repository (its `ci` Verification, `REVIEW_PUBLISHED`, an `authorize-merge`
-  naming it, its integration) supersedes earlier ones.
+  naming it, its integration) supersedes earlier ones. Only an `authorize-merge`
+  the core still qualifies (no revoked or expired grant) and that names the
+  published PR counts, and it implies publication only when no publication was
+  ever recorded for the candidate; a publication stops counting after any event
+  that changes the published summary other than acceptance and merge
+  authority.
 
 SessionStart names the procedures from `status.delivery`; without the field it
 says the core does not report the procedure and to update GateReeve before

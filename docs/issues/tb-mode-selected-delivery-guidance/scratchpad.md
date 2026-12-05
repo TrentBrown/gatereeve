@@ -136,3 +136,20 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** keep help commands for agent-chosen inputs (reviewers held
   this inexact).
 - **Reversibility:** Code and tests only.
+
+## S9 - Round-3 boundary review fixes
+
+- **Context:** The third paired review found that the `FEATURE` prepare variant
+  used the latest slice checkpoint as its base (the core requires the feature
+  base) and pinned no advanced target, and that any recorded authorization
+  advanced to `merge`, even from a revoked or expired standing grant or for a
+  different PR than the one published.
+- **Decision:** A `FEATURE` variant reviews from `featureBaseSha` with the
+  release branch's local remote-tracking ref as its target; a `SLICE` starts
+  from the latest checkpoint. Only authorizations `qualifyingDecisions` still
+  admits, and that name the published PR, advance to `merge`. A scope whose
+  pins cannot be named exactly is not offered. PROTOCOL.md documents the extra
+  `next` fields and the precedence rules.
+- **Answered by:** agent
+- **Alternatives:** none material.
+- **Reversibility:** Code, tests and docs only.

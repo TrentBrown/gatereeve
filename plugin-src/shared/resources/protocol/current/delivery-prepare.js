@@ -9,9 +9,21 @@ import { render } from './delivery-render.js';
 async function headOf(core, repository) {
   try { return (await configuredGit(core)(repository.path, ['rev-parse', 'HEAD'])).trim(); } catch { return null; }
 }
-function baseOf(state, repository) {
+// A SLICE starts from the repository's latest local checkpoint; a FEATURE
+// always reviews from the configured feature base.
+function baseOf(state, repository, scope) {
+  if (scope === 'FEATURE') return repository.featureBaseSha ?? null;
   const checkpoint = (state.localSlices ?? []).findLast(item => item.repositories?.some(row => row.alias === repository.alias));
   return checkpoint?.repositories.find(row => row.alias === repository.alias).head ?? repository.featureBaseSha ?? null;
+}
+// A FEATURE is assessed against the release branch as the local
+// remote-tracking ref last saw it (an advanced target is captured; no fetch).
+async function targetOf(core, repository, scope) {
+  if (scope !== 'FEATURE') return null;
+  const release = repository.releaseBranch || repository.integrationBranch;
+  if (!release) return null;
+  try { return (await configuredGit(core)(repository.path, ['rev-parse', '--verify', '--quiet', `refs/remotes/${repository.remote ?? 'origin'}/${release}`])).trim() || null; }
+  catch { return null; }
 }
 async function criteriaOf(core, state) {
   if (state.dials?.rigor?.value === 'light') return ['brief'];
@@ -21,18 +33,26 @@ async function criteriaOf(core, state) {
     return facts.criteria.map(row => row.id).filter(id => !afterMerge.has(id));
   } catch { return null; }
 }
-async function variant(ctx, scope, repositories, criteria) {
+async function pinsFor(ctx, scope) {
+  return Promise.all(ctx.core.context.repositories.map(async repo => {
+    const target = await targetOf(ctx.core, repo, scope);
+    return { alias: repo.alias, base: baseOf(ctx.state, repo, scope), head: await headOf(ctx.core, repo), ...(target ? { target } : {}) };
+  }));
+}
+function variant(ctx, scope, repositories, criteria) {
   const input = { repositories, scope, criteria };
   const cli = ['gatereeve candidate', `--scope ${scope}`, ...repositories.map(row => `--pin ${row.alias}=${row.base}..${row.head}`),
-    ...criteria.map(id => `--criterion ${id}`)].join(' ');
+    ...repositories.filter(row => row.target).map(row => `--target ${row.alias}=${row.target}`), ...criteria.map(id => `--criterion ${id}`)].join(' ');
   return render(ctx.entry, { operation: 'candidate.prepare', cwd: ctx.cwd, input, cli });
 }
 // `scopes` lists the scopes to offer; a SLICE may narrow the criteria to the
 // rows it covers, a FEATURE covers every row reviewed at the boundary.
 export async function prepareRun(ctx, scopes = ['SLICE', 'FEATURE']) {
-  const repositories = await Promise.all(ctx.core.context.repositories.map(async repo => ({ alias: repo.alias, base: baseOf(ctx.state, repo), head: await headOf(ctx.core, repo) })));
   const criteria = await criteriaOf(ctx.core, ctx.state);
-  if (!criteria || repositories.some(row => !row.base || !row.head)) return render(ctx.entry, { operation: 'candidate.prepare', cwd: ctx.cwd, cli: 'gatereeve candidate --help' });
-  const variants = Object.fromEntries(await Promise.all(scopes.map(async scope => [scope, await variant(ctx, scope, repositories, criteria)])));
-  return { ...variants[scopes[0]], ...(scopes.length > 1 ? { variants } : {}) };
+  // A scope whose pins cannot be named exactly (no recorded base) is not offered.
+  const buildable = (await Promise.all(scopes.map(async scope => [scope, await pinsFor(ctx, scope)])))
+    .filter(([, pins]) => pins.every(row => row.base && row.head));
+  if (!criteria || !buildable.length) return render(ctx.entry, { operation: 'candidate.prepare', cwd: ctx.cwd, cli: 'gatereeve candidate --help' });
+  const variants = Object.fromEntries(buildable.map(([scope, pins]) => [scope, variant(ctx, scope, pins, criteria)]));
+  return { ...variants[buildable[0][0]], ...(scopes.length > 1 ? { variants } : {}) };
 }

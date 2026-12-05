@@ -1,7 +1,6 @@
 // Hosted delivery steps (issue #220): per-repository progress from recorded
 // events and local Git refs only. A later recorded step supersedes earlier ones.
-import { deliveryBranches, configuredGit } from './authorization.js';
-import { decisionHas } from './contracts.js';
+import { deliveryBranches, configuredGit, qualifyingDecisions } from './authorization.js';
 import { quote, render, step, humanFollowUps } from './delivery-render.js';
 import { prepareRun } from './delivery-prepare.js';
 
@@ -27,34 +26,36 @@ export async function ciVerification(core, acceptance) {
 // What is recorded for one repository and candidate. Integration implies
 // authorized and published; authorization implies published (its prepared
 // action names the PR); publication or goal-ready implies pushed.
-function recordsFor(state, alias) {
-  const hash = state.candidate.hash;
+function recordsFor(ctx, alias) {
+  const { state } = ctx, hash = state.candidate.hash;
+  const publication = (state.publications ?? []).findLast(item => item.repository === alias && item.candidate === hash);
   return {
-    publication: (state.publications ?? []).findLast(item => item.repository === alias && item.candidate === hash),
+    publication,
     // A publication recorded and later made stale must be repeated; only a run
     // with none recorded (published before the upgrade) relies on authorization.
     everPublished: (state.publicationHistory ?? []).some(item => item.repository === alias && item.candidate === hash),
-    authorization: state.decisions.findLast(item => decisionHas(item, 'authorize-merge') && item.subject === hash && item.action?.repository === alias),
+    // Only authority the core still qualifies (no revoked or expired grant), for the published PR.
+    authorization: ctx.authorizations.findLast(item => item.action?.repository === alias && (!publication || item.action.number === publication.number)),
     integrated: state.integrations?.[alias]?.candidate?.hash === hash,
     goalReady: state.goalReady?.candidate === hash && state.goalReady.repository === alias ? state.goalReady : undefined,
   };
 }
-function recordedProgress(state, alias) {
-  const { publication, everPublished, authorization, integrated, goalReady } = recordsFor(state, alias);
+function recordedProgress(ctx, alias) {
+  const { publication, everPublished, authorization, integrated, goalReady } = recordsFor(ctx, alias);
   const authorized = Boolean(authorization) || integrated;
   return { integrated, authorized, published: Boolean(publication || goalReady) || integrated || authorized && !everPublished,
     number: [publication?.number, authorization?.action?.number, goalReady?.number].find(Number.isSafeInteger) ?? null,
     method: authorization?.action?.method ?? 'merge' };
 }
 async function hostedRepository(ctx, repo) {
-  const { core, state, candidate, ci } = ctx;
+  const { core, candidate, ci } = ctx;
   const configured = core.context.repositories.find(item => item.alias === repo.alias) ?? {};
   const remote = configured.remote ?? 'origin';
   const branch = await localGit(core, configured, ['symbolic-ref', '--short', 'HEAD']);
   const tracking = branch ? await localGit(core, configured, ['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}/${branch}`]) : null;
   const ownerRepo = GITHUB.exec(await localGit(core, configured, ['config', '--get', `remote.${remote}.url`]) ?? '')?.[1] ?? null;
   const { integration, release } = deliveryBranches(configured);
-  const progress = recordedProgress(state, repo.alias);
+  const progress = recordedProgress(ctx, repo.alias);
   // The tracking ref is the last resort: a merge may delete and a fetch prune it.
   const pushed = progress.published || ci.covered.has(repo.alias) || (Boolean(branch) && tracking === repo.head);
   return { alias: repo.alias, path: configured.path, remote, branch, head: repo.head, ownerRepo,
@@ -169,6 +170,7 @@ async function afterIntegration(ctx) {
 
 // The overall step is the earliest one a repository has not finished.
 export async function hostedNext(ctx) {
+  ctx.authorizations = await qualifyingDecisions(ctx.core, ctx.state, 'authorize-merge', ctx.state.candidate.hash, ctx.candidate).catch(() => []);
   const repos = await Promise.all(ctx.candidate.repositories.map(repo => hostedRepository(ctx, repo)));
   Object.assign(ctx, { repos, goal: ctx.state.dials.autonomy.value === 'goal' && ctx.candidate.scope === 'FEATURE' });
   const early = beforeAcceptance(ctx, repos);

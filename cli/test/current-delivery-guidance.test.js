@@ -152,6 +152,10 @@ test('hosted after acceptance: publish, then authorize and merge from recorded s
   // A publication made stale after the authorization must be repeated before the merge.
   const stale = await status(core, recorded({ ...authorized, publications: [], publicationHistory: [{ repository: 'app', candidate: CANDIDATE, number: 7 }] }));
   assert.equal(stale.next.step, 'publish');
+  // Authority recorded for another PR does not cover the PR now published.
+  const otherPr = await status(core, recorded({ ...published, publications: [{ repository: 'app', candidate: CANDIDATE, number: 8 }],
+    decisions: [{ kind: 'authorize-merge', subject: CANDIDATE, action: { repository: 'app', number: 7, method: 'merge' } }] }));
+  assert.deepEqual([otherPr.next.step, otherPr.next.command], ['authorize', 'gatereeve merge prepare --number 8 --source-repository app']);
   const merge = await status(core, recorded(authorized));
   // The selector names the authorized action exactly, including its method.
   assert.equal(merge.next.command, 'gatereeve merge execute --number 7 --source-repository app --method squash');
@@ -344,7 +348,15 @@ test('prepare names the exact candidate input: checkpoint or feature base, check
     acceptance: { allowed: true, missing: [] } });
   const next = await status(fakeCore({ scope: 'SLICE' }), checkpoint);
   assert.equal(next.next.step, 'next-slice');
-  const coreSlice = fakeCore({ scope: 'SLICE' });
-  coreSlice.store.localBytes = core.store.localBytes; coreSlice.runtime.git = core.runtime.git;
-  assert.match((await status(coreSlice, checkpoint)).next.command, new RegExp(`--pin app=${'c'.repeat(40)}\\.\\.${HEAD}`));
+  const coreSlice = fakeCore({ scope: 'SLICE', tracking: { app: 'd'.repeat(40) } });
+  coreSlice.context.repositories[0].featureBaseSha = HEAD2;
+  coreSlice.store.localBytes = core.store.localBytes;
+  const sliceGit = coreSlice.runtime.git;
+  coreSlice.runtime.git = async (path, args) => args[0] === 'rev-parse' && args[1] === 'HEAD' ? `${HEAD}\n` : sliceGit(path, args);
+  const after = (await status(coreSlice, checkpoint)).next;
+  // The next SLICE starts from the checkpoint; the FEATURE always reviews from the
+  // feature base, against the release branch as last seen locally.
+  assert.match(after.command, new RegExp(`--pin app=${'c'.repeat(40)}\\.\\.${HEAD}`));
+  assert.deepEqual(after.variants.FEATURE.input.repositories, [{ alias: 'app', base: HEAD2, head: HEAD, target: 'd'.repeat(40) }]);
+  assert.match(after.variants.FEATURE.command, new RegExp(`--target app=${'d'.repeat(40)}`));
 });
