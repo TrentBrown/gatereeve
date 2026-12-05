@@ -5,7 +5,7 @@ import { dirname,join,resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { requireThat,identity,authority,identifier } from './contracts.js';
 import { warrenHostClient,buildWorkloadRequest,matchingWarrenRuns } from './warren-api.js';
-import { WarrenLifecycle,workflowAdmission } from './warren-lifecycle.js';
+import { WarrenLifecycle,workflowAdmission,latestHostedSet,recordLatestHostedSet } from './warren-lifecycle.js';
 import { admitPreparedWarrenWorkflow,observeWarrenPackage } from './warren-admission.js';
 import { resolveWorkflowContext } from '../context.js';
 import { createClaudeCodeAgentAdapter,createCodexAgentAdapter } from '../local-agent-adapters.js';
@@ -495,7 +495,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
     }
     if(!ci||ci.pending){await wait(3000);continue}
     onObserved({phase:'ci-observed',commit:ci.commit,runs:ci.rows.map(row=>[row.run,row.attempt]),outcome:ci.outcome});
-    host.ledger.recordHostedSet(workflowId,'ci-set-'+identity({head:ci.commit,rows:ci.rows,checks:ci.checks,...(ci.retainedCodeHealth?{retainedCodeHealth:ci.retainedCodeHealth}:{})}).slice(7),ci);
+    recordLatestHostedSet(host.ledger,workflowId,ci);
     if(!ci.blocker&&ci.uncovered.every(row=>row.safeSameTreeCheck)){
       let result;
       try{result=await finalize({host,workflowId})}catch(error){
@@ -534,15 +534,15 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
   return handback({ready:false,phase:'observation-timeout',blocker:'Exact workload or CI unresolved; retain and observe, never redispatch blindly'},
     ['No complete qualifying exact-head hosted CI within the bounded observation window']);
 }
-export async function warrenRecordedStatus(ledger,workflowId){
+export async function warrenRecordedStatus(ledger,workflowId,{retainedState=async(directory,runId)=>project(await new CurrentStore(directory,directory).events(runId))}={}){
   const record=ledger.status(workflowId),checkpoint=record.lifecycle.checkpoint;
   if(!checkpoint)return {...record,workflow:null};
-  const store=new CurrentStore(checkpoint.directory,checkpoint.directory),state=project(await store.events(record.admission.preparation.authority.runId));
+  const state=await retainedState(checkpoint.directory,record.admission.preparation.authority.runId);
   const latest=record.lifecycle.workloads.at(-1)?.delivery?.result,ci=record.lifecycle.hostedCi?.findLast(row=>row.commit===latest?.commit);
   return {...record,workflow:{runId:state.runId,phase:state.phase,eventCount:state.eventCount,
     candidate:state.candidate??null,localSlices:state.localSlices.length,recordedReadiness:state.goalReady??null,
     latestHostedCi:ci?{run:ci.run,attempt:ci.attempt,commit:ci.commit,outcome:ci.outcome,blocker:ci.blocker}:null,
-    latestHostedSet:record.lifecycle.hostedSets?.findLast(row=>row.commit===latest?.commit)??null,
+    latestHostedSet:latestHostedSet(record.lifecycle,latest?.commit),
     pullRequest:record.lifecycle.pullRequest??record.lifecycle.hostedCi?.at(-1)?.pullRequest??(state.goalReady?{number:state.goalReady.number,url:'https://github.com/'+record.admission.preparation.repository+'/pull/'+state.goalReady.number,head:state.goalReady.head,target:record.admission.preparation.source.target,state:'historically-recorded'}:null),handback:record.lifecycle.handback??null,
     // A prior GOAL_READY is a durable record, not a fresh forge qualification.
     status:record.lifecycle.cancelled?'cancelled':record.lifecycle.active?'running':record.lifecycle.handback?'parked':state.goalReady?'recorded-ready-pr':

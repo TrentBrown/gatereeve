@@ -434,6 +434,33 @@ test('Warren final CI retains the exact independently reviewed code-health recei
   assert.equal(outcome.ciQualification?.outcome,'PASS',JSON.stringify(check.missing));
   assert.ok(outcome.ciQualification.covered.some(r=>r.by==='warren-retained-same-tree-receipt'));
   assert.equal(check.outcomes.find(r=>r.id==='code-health').outcome,'PASS');
+  // #212 R13: the host execution context changes (PATH) for the same
+  // candidate and CI attempt. The retained PASS stops applying; the chooser
+  // gives a distinct identity and a fresh qualified Verification passes.
+  const {finalVerificationApplies}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  const chooser=async()=>warrenFinalVerificationOperation(f.core.store,await f.core.store.events(opts.runId),baseOp,result=>finalVerificationApplies(f.core,candidate,result));
+  assert.equal(await chooser(),retryOp,'Unchanged context replays the retained PASS');
+  const originalPath=process.env.PATH;
+  t.after(()=>{process.env.PATH=originalPath});
+  process.env.PATH=originalPath+':/nonexistent-host-drift';
+  const drifted=await f.request('milestone.check',{name:'acceptance'});
+  assert.equal(await finalVerificationApplies(f.core,candidate,await f.core.store.json(finalRef)),false,'The retained PASS no longer applies');
+  assert.notEqual(drifted.outcomes.find(r=>r.id==='verification').result?.hash,finalRef.hash,'Acceptance no longer selects the drifted host PASS');
+  const healOp=await chooser();
+  assert.notEqual(healOp,retryOp);assert.notEqual(healOp,baseOp);
+  const healed=await f.request('gate.execute',finalInput,healOp);
+  const healedRef=healed.event.payload.results[0];
+  assert.equal((await f.core.store.json(healedRef)).outcome,'PASS');
+  assert.equal(await chooser(),healOp,'The fresh PASS replays while the context holds');
+  const afterHeal=await f.request('milestone.check',{name:'acceptance'});
+  const healedOutcome=afterHeal.outcomes.find(r=>r.id==='verification');
+  assert.equal(healedOutcome.outcome,'PASS',JSON.stringify(afterHeal.missing));
+  assert.equal(healedOutcome.result.hash,healedRef.hash,'Acceptance selects the fresh host PASS');
+  assert.equal(healedOutcome.ciQualification?.outcome,'PASS',JSON.stringify(afterHeal.missing));
+  const results=(await f.core.state()).state.results.map(ref=>ref.hash);
+  assert.ok(results.includes(finalRef.hash)&&results.includes(healedRef.hash),'Historical results are kept');
+  process.env.PATH=originalPath;
+  assert.equal(await chooser(),retryOp,'Back on the original context, the original PASS applies again');
   const current=(await f.core.state()).state;
   f.core.runtime[WARREN_FINAL_SOURCE]={...cap,retainedCodeHealth:{...retained,receipts:[{...retained.receipts[0],head:'f'.repeat(40)}]}};
   await assert.rejects(f.core.currentResult(finalRef,candidate,current),/exact trusted Warren/);

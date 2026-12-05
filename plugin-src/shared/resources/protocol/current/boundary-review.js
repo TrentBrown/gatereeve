@@ -253,6 +253,22 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
     summary: members.map(member => `${member.reviewer.modelProvider}: ${member.result.outcome}${effective(member) !== member.result.outcome ? ` (${effective(member)} under the round ${schedule.round} schedule; demoted: ${member.demotedFindings.join(', ')})` : ''}: ${member.result.summary}${member.unreconciledFindings?.length ? ` Unreconciled prior findings: ${member.unreconciledFindings.join(', ')}.` : ''}${member.incompleteDelta ? ' Changed-path or interaction coverage is incomplete.' : ''}`).join('\n') };
 }
 
+// The findings a findings-scoped `review` waiver is matched against (#214):
+// every current material blocking finding of each member, newly raised or
+// retained by a `present` disposition, under its stable identity. A waiver
+// must name each of them, and a pair with a member lacking a completed
+// assessment is never findings-waivable.
+export function pairWaiverReport(pair) {
+  // A pair FAILs when either member FAILs, even beside an UNAVAILABLE peer.
+  // A finding-specific exception never covers a missing or incomplete
+  // perspective, so such a pair is reported as UNAVAILABLE here.
+  const complete = pair.members.every(member => member.ref && ['PASS', 'FAIL'].includes(member.result?.outcome));
+  if (!complete) return { outcome: 'UNAVAILABLE', summary: pair.summary, findings: [] };
+  const findings = new Map();
+  for (const member of pair.members) for (const finding of member.materialFindings ?? []) findings.set(finding.id, { ...finding, blocking: true });
+  return { outcome: pair.outcome, summary: pair.summary, findings: [...findings.values()] };
+}
+
 // Provider outcome statuses of a paired round (issue #140). Events recorded
 // before these statuses keep their original `completed`/`unavailable` values.
 export const OUTCOME_STATUSES = Object.freeze(['completed', 'refused', 'provider-failed', 'verdict-rejected', 'could-not-assess']);

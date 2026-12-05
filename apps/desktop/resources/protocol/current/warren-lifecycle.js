@@ -13,6 +13,7 @@ const HASH = /^sha256:[0-9a-f]{64}$/u;
 const nonempty = value => typeof value === 'string' && value.length > 0;
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 const terminal = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
+export { latestHostedSet, recordLatestHostedSet } from './warren-hosted-sets.js';
 const exact = (value, keys) => value && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).sort().join(',') === [...keys].sort().join(',');
 
@@ -145,9 +146,10 @@ export class WarrenLifecycle {
   // Host-only explicit human grant. Preserve the immutable original admission
   // and workload count; replay cannot grant additional work. An exhausted
   // workflow may be reopened, but cancellation and other blockers still stand.
+  // #216: the code-health opt-out is decided before dispatch, never extended in.
   extendContinuationAllowance(workflowId,operationId,grant) {
-    requireThat((exact(grant,['previousAllowance','newAllowance','checkpointId','authority'])
-      || exact(grant,['previousAllowance','newAllowance','checkpointId','authority','codeHealthOptOut'])&&grant.codeHealthOptOut===true)
+    requireThat(!Object.hasOwn(Object(grant),'codeHealthOptOut'),'Continuation extension cannot carry codeHealthOptOut; record the code-health opt-out before dispatch (gatereeve decide opt-out-code-health on the prepared run), not when extending');
+    requireThat(exact(grant,['previousAllowance','newAllowance','checkpointId','authority'])
       &&integer(grant.previousAllowance)&&integer(grant.newAllowance)
       &&grant.newAllowance>grant.previousAllowance&&HASH.test(grant.checkpointId),
     'Continuation extension needs an exact prior and greater finite allowance and checkpoint');
