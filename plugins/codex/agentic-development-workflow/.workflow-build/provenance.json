@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "plugin": "agentic-development-workflow",
+  "platform": "codex",
+  "version": "0.1.0-rc.39",
+  "sourceCommit": "207098c7475997f3a37b5405f2aa50e134efda08",
+  "sourceTag": "v0.1.0-rc.39",
+  "protocolHash": "sha256:93343d233da44f69edf70516d5b7e619b0e2f28329e475097ab52bbcc301763f"
+}
