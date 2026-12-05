@@ -21,20 +21,28 @@ export function step(name, label, run = null, extra = {}) {
 }
 export const prepareRun = ctx => render(ctx.entry, { operation: 'candidate.prepare', cwd: ctx.cwd, cli: 'gatereeve candidate --help' });
 
-// The operation that supplies the first missing boundary requirement. The
+// The protocol's order (review.execute refuses without a passing Verification;
+// code health is a Verification check): readiness, Verification, reviewer
+// selection, the paired review, then the remaining gates.
+const ORDER = [/^candidate readiness declaration$/u, /^(verification|code-health):/u, /^review: .*must be selected/u, /^review:/u];
+const rank = item => { const index = ORDER.findIndex(pattern => pattern.test(item)); return index < 0 ? ORDER.length : index; };
+// The operation that supplies the next missing boundary requirement. The
 // checks and reviewers inside it remain the model's choice.
-function requirementRun(ctx, first) {
-  const gateId = /^([a-z][a-z-]*):/u.exec(first)?.[1] ?? null;
+function requirementRun(ctx, next) {
+  const gateId = /^([a-z][a-z-]*):/u.exec(next)?.[1] ?? null;
   const at = (operation, cli, input) => render(ctx.entry, { operation, cli, input, cwd: ctx.cwd });
-  if (first === 'candidate readiness declaration') return at('candidate.ready', 'gatereeve ready');
+  if (rank(next) === 0) return at('candidate.ready', 'gatereeve ready');
+  if (rank(next) === 1) return at('gate.execute', 'gatereeve evaluate verification --configuration <your check configuration, including the code-health check>', { gates: ['verification'] });
+  if (rank(next) === 2) return at('review.select', 'gatereeve select-reviewers <file holding your reviewer selection>');
   if (gateId === 'review') return at('review.execute', 'gatereeve review-boundary');
   if (gateId === 'dependency-scan') return at('gate.execute', 'gatereeve evaluate dependency-scan', { gates: [gateId] });
-  if (gateId) return at('gate.execute', `gatereeve evaluate ${gateId} --configuration <your check configuration>`, { gates: [gateId] });
+  if (gateId) return at('gate.execute', `gatereeve evaluate ${gateId}`, { gates: [gateId] });
   return at('milestone.check', 'gatereeve status --json', { name: 'acceptance' });
 }
 export function requirementStep(ctx, missing) {
+  const next = [...missing].sort((a, b) => rank(a) - rank(b))[0] ?? '';
   return step('requirements', 'Meet the boundary requirements in pr-boundary.md; the acceptance milestone still misses the items listed.',
-    requirementRun(ctx, missing[0] ?? ''), { missing });
+    requirementRun(ctx, next), { missing });
 }
 
 export function localSliceNext(ctx) {

@@ -74,3 +74,18 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Answered by:** agent
 - **Alternatives:** keep the closed-PR read path for a PR closed by hand.
 - **Reversibility:** Reversible; no data is changed.
+
+## S6 - "First missing item" follows the protocol's order
+
+- **Context:** Observing `next` on this run showed the acceptance milestone
+  lists `review` before `verification`, but `review.execute` refuses without a
+  passing Verification, so naming the review would send the agent to a refused
+  command.
+- **Decision:** The `requirements` step names the operation for the first
+  missing item in the protocol's order (readiness, Verification with its
+  code-health check, reviewer selection, the paired review, other gates), which
+  is how spec AC2's "the first one" is read. PROTOCOL.md says so.
+- **Answered by:** agent
+- **Alternatives:** the milestone list's incidental order (names a refused
+  command).
+- **Reversibility:** One ordering table.

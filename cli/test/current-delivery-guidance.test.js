@@ -70,6 +70,11 @@ test('requirements step lists what acceptance misses and names the operation for
   assert.equal(ready.next.command, 'gatereeve ready');
   assert.deepEqual(ready.next.missing, ['candidate readiness declaration', 'review: missing evidence']);
   assert.equal((await status(core, recorded({ acceptance: { allowed: false, missing: ['review: missing evidence'] } }))).next.command, 'gatereeve review-boundary');
+  // The protocol's order: Verification (with code health) before reviewer selection and review.
+  const ordered = await status(core, recorded({ acceptance: { allowed: false, missing: ['review: Two boundary reviewers must be selected (review.select)', 'verification: missing evidence', 'code-health: UNAVAILABLE', 'dependency-scan: missing evidence'] } }));
+  assert.deepEqual([ordered.next.operation, ordered.next.input], ['gate.execute', { gates: ['verification'] }]);
+  const select = await status(core, recorded({ acceptance: { allowed: false, missing: ['dependency-scan: missing evidence', 'review: Two boundary reviewers must be selected (review.select)'] } }));
+  assert.equal(select.next.operation, 'review.select');
   const scan = await status(core, recorded({ acceptance: { allowed: false, missing: ['dependency-scan: missing evidence'] } }));
   assert.deepEqual([scan.next.operation, scan.next.command, scan.next.input], ['gate.execute', 'gatereeve evaluate dependency-scan', { gates: ['dependency-scan'] }]);
   // Without the CLI the same step renders the bundled adapter request.

@@ -1513,7 +1513,8 @@ mode itself.
   commands?, repositories?, missing?}`, derived from recorded events and local
   Git refs only, never the network. Steps: `prepare`; `requirements` (the
   acceptance items still missing other than hosted CI, with the operation for
-  the first); local slice `accept` (supervised, for the human), `integrate`,
+  the first in the protocol's order: readiness, Verification with its
+  code-health check, reviewer selection, the paired review, other gates); local slice `accept` (supervised, for the human), `integrate`,
   `next-slice`; hosted `push` (the named command also updates the
   remote-tracking ref it reads), `ci` (an idempotent ensure-open-PR command per
   repository, then the `ci` Verification), `ci-failed`, `publish`,
