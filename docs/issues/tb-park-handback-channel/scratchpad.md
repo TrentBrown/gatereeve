@@ -364,3 +364,14 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 **Alternatives:** Always re-ask with an Extend question. Rejected: it discards the human's direction or amendment and adds a round trip for a decision the human already made by asking to continue.
 **Reversibility:** High.
 **Not addressed this round:** codex/review/R4-3, R4-4 and R4-5 are non-blocking in the round 4–5 band and left to the follow-up defaults.
+
+## S30 — Boundary review round 5: the extension stays explicit, and the refused answer is carried
+
+**Answered by:** agent
+**Context:** codex/review/new-1 (high) showed that the S29 implicit extension let a plain Retry grant an unapproved continuation, possibly past a policy `maxTotal`. claude-code/CR5-1 showed that delivered workflows were not covered.
+**Decision:** This replaces the S29 implicit extension.
+- **Refused answers:** an answer the ledger refuses for lack of allowance is kept on its `refused` effect (`carried`).
+- **Explicit extension:** the ledger's allowance park then asks the explicit Extend question, or the policy auto-extends within `maxTotal`.
+- **Carrying the answer:** that extension carries the refused answer into the continuation (`refusedAnswer`, `markCarried`), so the human's direction, amendment or CI remedy is not lost. The same routing serves delivered workflows (a CI continuation).
+- **Tests:** the full R21 cycle now also captures the coordinator log and asserts the redaction markers, that the instruction equals the redacted note, and that the stored digest binds the unredacted note (codex/review/new-2).
+**Reversibility:** High.

@@ -84,7 +84,8 @@ export async function applyAnswer(ctx, workflowId, admission, park) {
   const body = followUpComment({ key: answer.key, effect, snippet,
     answer: { label: option.label, note: answer.note, labels: answer.labels, provenance: authority.context } });
   queueReports(ctx, workflowId, park, [...outcomeReport(answer.questionId, 'answer', body), ...commentReport(`${answer.key}:answer`, body)]);
-  await settleEffect(ctx, workflowId, park, fragment, { ...effect, authority });
+  // A refused answer keeps what it carried, for the extension that resumes it.
+  await settleEffect(ctx, workflowId, park, fragment, { ...effect, authority, ...(effect.refused ? { carried } : {}) });
 }
 // Record the effect, consume the handback it resolved, close the park when
 // the answer ends it, and start the coordinator when work resumes.

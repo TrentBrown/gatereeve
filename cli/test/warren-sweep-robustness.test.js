@@ -257,7 +257,24 @@ test('no seeded secret reaches any surface across park, notify, amend, amendment
     + JSON.stringify(h.deps.slack.messages) + JSON.stringify(h.calls.resume) + out.join('')
     + JSON.stringify(fx.ledger.db.prepare('SELECT state FROM workflows').all()) + JSON.stringify(fx.ledger.db.prepare('SELECT body FROM operations').all())
     + JSON.stringify(fx.ledger.db.prepare('SELECT body FROM host_records').all());
-  for (const value of all) assert.ok(!surfaces.includes(value), `leaked ${value.slice(0, 8)}`);
+  // The detached coordinator log of the same cycle, through the same host secrets.
+  const logRoot = await realpath(await mkdtemp(join(tmpdir(), 'r21-log-')));
+  t.after(() => rm(logRoot, { recursive: true, force: true }));
+  await writeFile(join(logRoot, 'token.json'), JSON.stringify({ token: secrets.warren }));
+  await writeFile(join(logRoot, 'host.json'), JSON.stringify({ tokenFile: join(logRoot, 'token.json'), ledgerRoot: fx.root }));
+  const launch = () => { const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
+    queueMicrotask(() => { child.stdout.end(`token ${secrets.warren} env ${secrets.env} slack ${secrets.slack}\n`); child.stderr.end(`aws ${secrets.aws}`); setTimeout(() => child.emit('close', 0), 5); });
+    return child; };
+  await runLoggedCoordinator({ nodePath: 'node', cli: 'cli.js', workflowId: fx.workflowId, hostConfig: join(logRoot, 'host.json'), logPath: join(logRoot, 'c.log'),
+    env: { SLACK_BOT_TOKEN: secrets.slack, BILLING_SERVICE_API_KEY: secrets.env }, launch });
+  const coordinatorLog = await readFile(join(logRoot, 'c.log'), 'utf8');
+  for (const value of all) assert.ok(!(surfaces + coordinatorLog).includes(value), `leaked ${value.slice(0, 8)}`);
+  assert.match(surfaces, /\[redacted:github-token\]/u); assert.match(surfaces, /\[redacted\]/u); assert.match(coordinatorLog, /\[redacted\]/u);
+  const answered = fx.ledger.status(fx.workflowId).lifecycle.parks[0];
+  const resumed = h.calls.resume.find(call => call.answer?.fragment?.kind === 'amend');
+  assert.equal(resumed.answer.authority.instruction, `Amend the requirements: rotate <private-path> now`, 'the instruction is the redacted note exactly');
+  const { digest } = await import('../../plugin-src/shared/resources/protocol/current/contracts.js');
+  assert.equal(answered.answer.noteDigest, digest(Buffer.from(`rotate ${paths[1]} now`, 'utf8')), 'the digest binds the unredacted note');
   assert.ok(h.deps.github.comments.some(row => row.body.includes(':amendment -->')), 'the amendment-recorded comment was produced');
   assert.ok(h.deps.slack.messages.some(text => text.startsWith('GateReeve open questions:')), 'the digest was produced');
   assert.equal(currentPark(fx.ledger.status(other.workflowId).lifecycle).answer, null, 'another workflow never inherits an answer through a shared park ID');
@@ -373,19 +390,29 @@ async function afterOneContinuation(t, allowance) {
   return fx;
 }
 
-test('a resuming answer on an exhausted allowance also authorizes that one continuation (review R4-1, CR4-1)', async t => {
+test('an answer refused for lack of allowance is carried by the explicit extension that follows (review R4-1, CR4-1, new-1)', async t => {
   const fx = await afterOneContinuation(t, 1);
   const lifecycle = fx.ledger.status(fx.workflowId).lifecycle;
   fx.ledger.recordHandback(fx.workflowId, 'hb', { runId: 'run_2', checkpointId: lifecycle.checkpoint.checkpointId, blockers: ['No exact governed delivery'] });
   const h = harness(fx, { resume: resumer({ ledger: fx.ledger }, { continueEnd: reserving(fx) }) });
   await h.run();
-  await h.deps.questions.answer(lastQuestion(h).id, { optionId: 'retry' });
+  await h.deps.questions.answer(lastQuestion(h).id, { optionId: 'direction', note: 'Use the smaller fixture.' });
   await h.run();
-  const after = fx.ledger.status(fx.workflowId).lifecycle;
-  assert.equal(after.allowance, 2, 'one more continuation, authorized by the answer');
-  assert.ok(after.pending, 'the continuation is admitted');
-  assert.equal(park(fx).effect.kind, 'retry');
-  assert.equal(park(fx).rejections.length, 0);
+  let state = fx.ledger.status(fx.workflowId).lifecycle;
+  assert.equal(state.allowance, 1, 'Retry or direction never grants an extension by itself');
+  assert.equal(state.blocker, 'continuation allowance exhausted');
+  assert.equal(state.parks[0].effect.refused, true);
+  assert.equal(state.parks[0].closed.reason, 'continuation refused');
+  await h.run();
+  const allowancePark = park(fx);
+  assert.equal(allowancePark.record.cause, 'allowance-exhausted', 'the ledger asks the explicit extension question');
+  await h.deps.questions.answer(lastQuestion(h).id, { optionId: 'extend-2' });
+  await h.run();
+  state = fx.ledger.status(fx.workflowId).lifecycle;
+  assert.equal(state.allowance, 3);
+  assert.ok(state.pending, 'the continuation is admitted');
+  assert.match(state.pending.continuation.answer.remedy, /Use the smaller fixture/u, 'the refused direction is carried on');
+  assert.equal(state.parks[0].carriedBy, allowancePark.parkId);
 });
 
 test('a policy auto-extension refused by the repeated-failure guard asks the judgment question, never loops (review R4-2, CR4-2)', async t => {

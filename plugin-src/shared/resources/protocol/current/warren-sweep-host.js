@@ -11,7 +11,7 @@ import { continueWarrenAfterEnd, continueWarrenAfterCi, continueWarrenAfterTarge
 import { observeWarrenBlockedDelivery } from './warren-ci-host.js';
 import { checkpointPark, sweepWarren } from './warren-sweep.js';
 import { COORDINATOR_LOG_ENTRY } from './warren-coordinator-log.js';
-import { recordExtension } from './warren-park-ledger.js';
+import { recordExtension, refusedAnswer, markCarried } from './warren-park-ledger.js';
 import { warrenQuestionsClient, githubComments, slackSender, hostRedactor, environmentSecrets } from './warren-questions.js';
 
 const tag = value => identity(value).slice(7, 39);
@@ -120,16 +120,19 @@ async function resumeDelivered(host, ops, { workflowId, lifecycle, work, fragmen
 export function resumer(host, { observeBlocked = observeWarrenBlockedDelivery, continueEnd = continueWarrenAfterEnd,
   continueCi = continueWarrenAfterCi, continueTarget = continueWarrenAfterTargetDrift } = {}) {
   const ops = { observeBlocked, continueCi, continueTarget };
-  return async ({ workflowId, park, fragment, answer, policyAuthority = null }) => {
+  return async ({ workflowId, park, fragment: chosen, answer: given, policyAuthority = null }) => {
+    let fragment = chosen, answer = given;
     const authority = answer?.authority ?? policyAuthority;
     requireThat(authority, 'A resume needs human or policy authority');
-    let { lifecycle } = host.ledger.status(workflowId);
+    if (fragment.kind === 'extend-allowance') {
+      extendOnce(host, workflowId, park, fragment.by, authority);
+      // An explicit extension carries the answer the ledger refused for lack of
+      // allowance, so its direction or remedy is not lost (decision S29).
+      const prior = refusedAnswer(host.ledger.status(workflowId).lifecycle);
+      if (prior) { fragment = prior.fragment; answer = prior; markCarried(host.ledger, workflowId, prior.parkId, park.parkId); }
+    }
+    const lifecycle = host.ledger.status(workflowId).lifecycle;
     const work = lifecycle.workloads.at(-1), delivered = work?.delivery?.result?.outcome === 'delivered';
-    if (fragment.kind === 'extend-allowance') extendOnce(host, workflowId, park, fragment.by, authority);
-    // A human answer that resumes an undelivered workflow on an exhausted
-    // allowance also authorizes that one continuation (decision S29).
-    else if (answer && !delivered && lifecycle.continuations >= lifecycle.allowance) extendOnce(host, workflowId, park, 1, authority);
-    lifecycle = host.ledger.status(workflowId).lifecycle;
     const requestId = `park-${tag({ park: park.parkId, kind: fragment.kind })}`;
     const remedy = answer?.remedy ?? `Continue from the checkpoint after the policy allowance extension (${fragment.by}).`;
     if (delivered) return resumeDelivered(host, ops, { workflowId, lifecycle, work, fragment, answer, requestId, remedy });

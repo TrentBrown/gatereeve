@@ -170,3 +170,13 @@ export function recordExtension(ledger, workflowId, parkId, extension) {
     park.extension = clone(extension);
   });
 }
+
+// The latest answer the ledger refused (for lack of allowance) that no later
+// extension has carried on yet (decision S29).
+export function refusedAnswer(lifecycle) {
+  const park = (lifecycle.parks ?? []).findLast(item => item.effect?.refused && item.effect.carried && !item.carriedBy);
+  return park ? park.effect.carried : null;
+}
+export function markCarried(ledger, workflowId, parkId, by) {
+  return mutatePark(ledger, workflowId, 'carried', { parkId, by }, park => { park.carriedBy ??= by; });
+}
