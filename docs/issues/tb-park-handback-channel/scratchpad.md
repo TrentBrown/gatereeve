@@ -265,3 +265,9 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **F3:** R5 and R6 fail columns are complete.
 - **F4:** redaction scope is GateReeve-written surfaces. Human-typed Warren input is screened at entry.
 **Reversibility:** High.
+
+## S22 — Planning review round 12 dispositions
+
+**Answered by:** agent
+**Decision:** The three findings were incomplete fail columns. That whole class is closed: every rubric row's Fail column now reads "One of the pass conditions is unmet, including: …", with the named examples kept, so each row is binary.
+**Reversibility:** High.
