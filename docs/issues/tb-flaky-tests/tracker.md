@@ -9,13 +9,13 @@
 
 | # | Criterion (short) | Status | Review | Notes |
 |---|-------------------|--------|----|-------|
-| R1 | No orphan on early termination | NOT STARTED | pending | |
-| R2 | Deterministic pre-spawn and post-exit regression tests | NOT STARTED | pending | |
-| R3 | The #184 test cannot hang | NOT STARTED | pending | |
-| R4 | R5 names its refusal | NOT STARTED | pending | |
-| R5 | Shard signal deaths name themselves | NOT STARTED | pending | |
-| R6 | Load proof recorded as Verification | NOT STARTED | pending | |
-| R7 | Invariants | NOT STARTED | pending | |
+| R1 | No orphan on early termination | IMPLEMENTED | pending | `run.js` listeners before first await; pre-spawn cancel, forward, post-exit return; tests pass locally |
+| R2 | Deterministic pre-spawn and post-exit regression tests | IMPLEMENTED | pending | Gated pre-spawn, post-exit and failing-store drivers; unfixed-code runs recorded |
+| R3 | The #184 test cannot hang | IMPLEMENTED | pending | Bounded exit wait, PID-gone assertion, cleanup; three signals; leak variant recorded |
+| R4 | R5 names its refusal | IMPLEMENTED | pending | Worker stderr in the failure; strict control message recorded |
+| R5 | Shard signal deaths name themselves | IMPLEMENTED | pending | Shard signal deaths named; unit and end-to-end tests; doc evidence |
+| R6 | Load proof recorded as Verification | IN PROGRESS | pending | (a), (b), (c), (d) control done; (d) arms and (e) running on Hosted |
+| R7 | Invariants | IMPLEMENTED | pending | Scope check passes; affected suites pass locally; hosted CI pending |
 
 ## Review Log
 
