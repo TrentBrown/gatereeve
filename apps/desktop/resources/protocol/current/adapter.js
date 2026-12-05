@@ -117,6 +117,10 @@ async function retainedIssue(core, data, events) {
   const ref = data.decisions.findLast(item => item.kind === 'approve-design' && item.issuePreparation)?.issuePreparation;
   try { return ref ? await core.store.json(ref) : null; } catch { return null; }
 }
+// The delivery procedure and next step chosen from the run's recorded state.
+async function snapshotDelivery(core, data, events, { entry, cwd }) {
+  return data ? deliveryStatus(core, data, { events, entry, cwd, issue: await retainedIssue(core, data, events) }) : null;
+}
 export async function currentSnapshot(context, options = {}, runtime = {}) {
   let core, data = null, reason = null;
   const entry = runtime.entryPoints ?? await resolveEntryPoints({ env: runtime.environment ?? process.env });
@@ -134,8 +138,6 @@ export async function currentSnapshot(context, options = {}, runtime = {}) {
   }
   const artifacts = await documents(context);
   const events = data ? (await core.state()).events : [];
-  // The delivery procedure and next step for this run (issue #220).
-  const delivery = data ? await deliveryStatus(core, data, { events, entry, cwd, issue: await retainedIssue(core, data, events) }) : null;
   return {
     schemaVersion: 1, contract: CONTRACT, mode: data ? 'governed' : 'current-entry',
     featureId: context.featureId, featureHome: context.featureHome, current: data,
@@ -161,8 +163,7 @@ export async function currentSnapshot(context, options = {}, runtime = {}) {
     delegation: data?.delegation ?? null,
     // Goal autonomy: the native-goal condition and terminal state (spec AC2).
     goal: data?.goal ?? null,
-    // Delivery guidance chosen by the run's recorded state (issue #220).
-    delivery,
+    delivery: await snapshotDelivery(core, data, events, { entry, cwd }), // Issue #220.
     tripwires: data ? tripwireSummary(data) : null,
     blockers: reason ? [{ type: 'current-entry', message: reason }] : [...runBlockers(data), ...(data?.externalBlocker ? [{ type: 'external-blocker',
       message: `PR #${data.externalBlocker.number} (${data.externalBlocker.headBranch} -> ${data.externalBlocker.baseBranch}) is blocked by a hosting rule (${data.externalBlocker.blocker}); this is not a gate failure. Resolve it on the host, then run merge.execute again (${recoveryText(entry, ['merge.execute'], { cwd, requests: { 'merge.execute': { input: { repository: data.externalBlocker.repository ?? '<alias>', number: data.externalBlocker.number, method: data.externalBlocker.method ?? '<authorized method>' } } } })}).` }] : [])],

@@ -273,6 +273,8 @@
       "current/delegation.js",
       "current/delivery.js",
       "current/delivery-guidance.js",
+      "current/delivery-hosted.js",
+      "current/delivery-steps.js",
       "current/dependency-scan.js",
       "current/diagnostics.js",
       "current/entry-point.js",

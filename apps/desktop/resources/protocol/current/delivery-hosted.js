@@ -1,0 +1,142 @@
+// Hosted delivery steps (issue #220): per-repository progress from recorded
+// events and local Git refs only. A later recorded step supersedes earlier ones.
+import { deliveryBranches, configuredGit } from './authorization.js';
+import { quote, render, step, prepareRun } from './delivery-steps.js';
+
+const GITHUB = /^(?:git@github\.com:|https:\/\/github\.com\/)([^/]+\/[^/]+?)(?:\.git)?$/u;
+
+async function localGit(core, repository, args) {
+  try { return (await configuredGit(core)(repository.path, args)).trim(); } catch { return null; }
+}
+// The candidate's latest Verification when it is a hosted ci validation: the
+// repositories it covers and whether it failed.
+export async function ciVerification(core, acceptance) {
+  const none = { covered: new Set(), failed: false };
+  const outcome = (acceptance.outcomes ?? []).find(item => item.id === 'verification');
+  if (!outcome?.result) return none;
+  try {
+    const report = await core.store.json(outcome.result);
+    const runner = report.runner ? await core.store.json(report.runner) : null;
+    if (runner?.validation?.kind !== 'ci') return none;
+    return { covered: new Set(runner.validation.runs.map(run => run.alias)), failed: report.outcome === 'FAIL' };
+  } catch { return none; }
+}
+
+// What is recorded for one repository and candidate. Integration implies
+// authorized and published; authorization implies published (its prepared
+// action names the PR); publication or goal-ready implies pushed.
+function recordsFor(state, alias) {
+  const hash = state.candidate.hash;
+  return {
+    publication: (state.publications ?? []).findLast(item => item.repository === alias && item.candidate === hash),
+    authorization: state.decisions.findLast(item => item.kind === 'authorize-merge' && item.subject === hash && item.action?.repository === alias),
+    integrated: state.integrations?.[alias]?.candidate?.hash === hash,
+    goalReady: state.goalReady?.candidate === hash && state.goalReady.repository === alias ? state.goalReady : undefined,
+  };
+}
+function recordedProgress(state, alias) {
+  const { publication, authorization, integrated, goalReady } = recordsFor(state, alias);
+  const authorized = Boolean(authorization) || integrated;
+  return { integrated, authorized, published: Boolean(publication || goalReady) || authorized,
+    number: [publication?.number, authorization?.action?.number, goalReady?.number].find(Number.isSafeInteger) ?? null };
+}
+async function hostedRepository(ctx, repo) {
+  const { core, state, candidate, ci } = ctx;
+  const configured = core.context.repositories.find(item => item.alias === repo.alias) ?? {};
+  const remote = configured.remote ?? 'origin';
+  const branch = await localGit(core, configured, ['symbolic-ref', '--short', 'HEAD']);
+  const tracking = branch ? await localGit(core, configured, ['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}/${branch}`]) : null;
+  const ownerRepo = GITHUB.exec(await localGit(core, configured, ['config', '--get', `remote.${remote}.url`]) ?? '')?.[1] ?? null;
+  const { integration, release } = deliveryBranches(configured);
+  const progress = recordedProgress(state, repo.alias);
+  // The tracking ref is the last resort: a merge may delete and a fetch prune it.
+  const pushed = progress.published || ci.covered.has(repo.alias) || (Boolean(branch) && tracking === repo.head);
+  return { alias: repo.alias, path: configured.path, remote, branch, head: repo.head, ownerRepo,
+    target: candidate.scope === 'FEATURE' ? release : integration, pushed, ...progress };
+}
+
+function ensurePullRequest(repo) {
+  const r = quote(repo.ownerRepo), b = quote(repo.branch), t = quote(repo.target);
+  return `test "$(gh pr list --repo ${r} --head ${b} --base ${t} --state open --json number --jq length)" != 0 || gh pr create --repo ${r} --base ${t} --head ${b} --fill`;
+}
+// The named push command records the remote-tracking ref the next transition
+// reads, whatever the clone's fetch refspec maps.
+function pushCommand(repo) {
+  const path = quote(repo.path), remote = quote(repo.remote);
+  return `git -C ${path} push ${remote} ${repo.head}:refs/heads/${repo.branch} && git -C ${path} update-ref refs/remotes/${repo.remote}/${repo.branch} ${repo.head}`;
+}
+function perRepository(name, label, rows, extra = {}) {
+  const commands = rows.flatMap(row => row.commands);
+  return step(name, label, { operation: rows[0].operation, entryPoint: rows[0].entryPoint, command: commands[0] ?? null },
+    { commands, repositories: rows.map(({ alias, step: repoStep, commands: repoCommands }) => ({ alias, step: repoStep, commands: repoCommands })), ...extra });
+}
+const shellRow = (repo, name, command) => ({ alias: repo.alias, step: name, entryPoint: 'shell', operation: null, commands: [command] });
+function cliRow(ctx, repo, { name, operation, cli, input, prefix = [] }) {
+  const run = render(ctx.entry, { operation, cli, input, cwd: ctx.cwd });
+  return { alias: repo.alias, step: name, entryPoint: run.entryPoint, operation, commands: [...prefix, run.command] };
+}
+
+function ciStep(ctx, repos) {
+  const verification = render(ctx.entry, { operation: 'gate.execute', input: { gates: ['verification'] }, cwd: ctx.cwd,
+    cli: 'gatereeve evaluate verification --configuration <ci configuration naming each repository\'s hosted CI run>' });
+  const result = perRepository('ci', 'Ensure an open PR (draft or ready) for each repository, then record the hosted CI run of every repository as one ci Verification on the exact heads.',
+    repos.map(repo => shellRow(repo, 'ci', ensurePullRequest(repo))), { verification });
+  result.commands.push(verification.command);
+  return result;
+}
+function goalFollowUps(ctx) {
+  return step('follow-ups', 'Apply the policy defaults to every undecided follow-up before publishing the final summary.',
+    render(ctx.entry, { operation: 'followup.decide', cwd: ctx.cwd,
+      input: { select: { status: 'undecided' }, defaults: true, reason: 'Goal run policy defaults', authority: { kind: 'policy-default' } },
+      cli: 'gatereeve follow-ups decide <file holding delivery.next.input>' }));
+}
+const publishRow = (ctx, repo, prefix) => cliRow(ctx, repo, { name: 'publish', operation: 'review.publish',
+  cli: `gatereeve publish-review --source-repository ${repo.alias}`, input: { repository: repo.alias }, prefix });
+
+// Before acceptance qualifies: push every repository, then candidate-wide ci.
+function beforeAcceptance(ctx, repos) {
+  const unpushed = repos.filter(repo => !repo.pushed);
+  if (unpushed.some(repo => !repo.branch)) return step('push', 'A candidate repository is not on a named delivery branch; check out its delivery branch first.');
+  if (unpushed.length) return perRepository('push', 'Push the exact candidate head once, after the paired review qualifies.',
+    unpushed.map(repo => shellRow(repo, 'push', pushCommand(repo))));
+  if (repos.some(repo => !repo.ownerRepo)) return step('ci', 'A candidate repository has no GitHub remote; hosted delivery needs one.');
+  return ctx.acceptance.allowed ? null : ciStep(ctx, repos);
+}
+function goalSteps(ctx, repos, unpublished) {
+  if (unpublished.length) return null;
+  if (ctx.state.goalReady?.candidate === ctx.state.candidate.hash)
+    return step('ready', 'Goal endpoint: a ready, unmerged final PR carries the published summary. Stop; the release merge needs the human\'s per-PR instruction.');
+  return perRepository('publish', 'Republish on the open PR (marked ready) so the goal-ready record covers the current candidate.', [publishRow(ctx, repos[0], [])]);
+}
+function mergeSteps(ctx, repos) {
+  const unauthorized = repos.filter(repo => !repo.authorized);
+  if (unauthorized.length) return perRepository('authorize', 'Prepare the merge action; the human (or an applicable standing grant or delegation) then records acceptance and authorize-merge.',
+    unauthorized.map(repo => cliRow(ctx, repo, { name: 'authorize', operation: 'merge.prepare',
+      cli: `gatereeve merge prepare --number ${repo.number} --source-repository ${repo.alias}`, input: { repository: repo.alias, number: repo.number } })), { actor: 'human' });
+  const unmerged = repos.filter(repo => !repo.integrated);
+  if (unmerged.length) return perRepository('merge', 'Run the authorized protected merge.',
+    unmerged.map(repo => cliRow(ctx, repo, { name: 'merge', operation: 'merge.execute',
+      cli: `gatereeve merge execute --number ${repo.number} --source-repository ${repo.alias}`, input: { repository: repo.alias, number: repo.number } })));
+  return null;
+}
+function afterIntegration(ctx) {
+  if (ctx.candidate.scope === 'SLICE') return step('next-slice', 'The slice is integrated; prepare the next candidate.', prepareRun(ctx));
+  if (ctx.followUps?.undecided?.length) return step('follow-ups', 'Completion needs a decision on every follow-up.',
+    render(ctx.entry, { operation: 'followup.decide', cwd: ctx.cwd, cli: 'gatereeve follow-ups decide --help' }));
+  return step('complete', 'Record completion of the integrated feature.',
+    render(ctx.entry, { operation: 'milestone.pass', input: { name: 'completion' }, cwd: ctx.cwd, cli: 'gatereeve milestone pass completion' }));
+}
+
+// The overall step is the earliest one a repository has not finished.
+export async function hostedNext(ctx) {
+  const repos = await Promise.all(ctx.candidate.repositories.map(repo => hostedRepository(ctx, repo)));
+  const early = beforeAcceptance(ctx, repos);
+  if (early) return early;
+  const goal = ctx.state.dials.autonomy.value === 'goal' && ctx.candidate.scope === 'FEATURE';
+  const unpublished = repos.filter(repo => !repo.published);
+  // A goal run decides follow-ups first, so the published summary carries them.
+  if (goal && ctx.followUps?.undecided?.length && unpublished.length) return goalFollowUps(ctx);
+  if (unpublished.length) return perRepository('publish', 'Publish the current independent review summary on each repository\'s open PR.',
+    unpublished.map(repo => publishRow(ctx, repo, [ensurePullRequest(repo)])));
+  return (goal ? goalSteps(ctx, repos, unpublished) : mergeSteps(ctx, repos)) ?? afterIntegration(ctx);
+}
