@@ -58,3 +58,17 @@ S2 and S3 were promoted to decisions.md on 2026-12-04 (with S4).
   mandate's ready-unmerged endpoint; the candidate targets the current main
   tip (release metadata only moved).
 - **Reversibility:** Reversible.
+
+## S6 — Round 2 boundary review dispositions
+
+- **Answered by:** agent
+- **Fixed:** codex/SH-06 (standalone finalize now records every completed
+  hosted set, red ones too, before it returns, so explicit finalize calls
+  alone keep A, B, A; pending observations are not recorded); the affected
+  suite evidence findings (codex/EVID-GOAL-PARITY, EVID-TRIPWIRES,
+  EVID-SELF-VALIDATION, EVID-SWEEP-RECORDS, EVID-WARREN-REVIEW,
+  EVID-DELIVERY-TARGETS, EVID-STAGE-PROTOCOL, EVID-COMPOSE,
+  EVID-DESKTOP-ADAPTER) by adding those suites to local Verification.
+  `self-validation` skips its "no network call" case locally, which hangs on
+  this Mac on unmodified main as well; hosted CI runs it.
+- **Reversibility:** Reversible.

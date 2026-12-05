@@ -580,9 +580,18 @@ test('a recurring hosted set becomes the latest observation again, with history 
   await finalizeWarrenHost({ledger:f.ledger,workflowId:f.id,client:f.host.client,tracker:f.host.tracker},{observeSet:async()=>structuredClone(greenA)})
     .catch(error=>stopped.push(error.message));
   assert.equal(sets().length,7,'Finalize appends the recurring set itself');assert.equal(sets().at(-1).blocker,null);
+  // Explicit finalize calls alone, with no coordinator: green A, red B, green A.
+  const explicit=observation=>finalizeWarrenHost({ledger:f.ledger,workflowId:f.id,client:f.host.client,tracker:f.host.tracker},{observeSet:async()=>structuredClone(observation)});
+  const redFinal=await explicit(redB);
+  assert.equal(redFinal.ready,false);assert.equal(sets().length,8,'A red set observed by finalize is recorded before it returns');assert.equal(sets().at(-1).blocker,'Unknown B');
+  assert.equal((await explicit(redB)).ready,false);assert.equal(sets().length,8,'Repeating the red set records nothing');
+  await explicit(greenA).catch(error=>stopped.push(error.message));
+  assert.equal(sets().length,9);assert.equal(sets().at(-1).blocker,null);
+  // A pending observation is not a completed set and is not recorded.
+  assert.equal((await explicit({...redB,pending:true,blocker:'Pending'})).ready,false);assert.equal(sets().length,9);
   const status=await warrenRecordedStatus(f.ledger,f.id,{retainedState:async()=>({runId:'fixture',phase:'IMPLEMENTING',eventCount:1,candidate:null,localSlices:[],goalReady:null})});
   assert.deepEqual(status.workflow.latestHostedSet.rows,greenA.rows,'Status reports green A as the latest hosted set');
-  assert.equal(stopped.length,4,'Each finalize pass reached its host steps after recording');
+  assert.equal(stopped.length,5,'Each finalize pass reached its host steps after recording');
   // The fixture's checkpoint is not a real retained store, so finalize stops at
   // its next host step, reading that store, after recording the set.
   assert.ok(stopped.every(message=>message==='Current run is not initialized'),stopped.join('; '));

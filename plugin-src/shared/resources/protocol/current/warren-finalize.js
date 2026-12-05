@@ -191,8 +191,10 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
   const options={ledger,workflowId,client,...(tracker?{tracker}:{}),run,attempt,...(fetchRun?{fetchRun}:{})};
   const observation=await observeSet(options);
   if(run!==undefined)requireThat(observation.rows.some(row=>row.run===String(run)&&row.attempt===String(attempt)),'Explicit CI attempt differs from current exact-head inventory');
+  // #212 R14: every completed observation is recorded, red ones too, so the
+  // latest set stays current between explicit finalize calls (A, B, A).
+  if(!observation.pending)recordLatestHostedSet(ledger,workflowId,observation);
   if(observation.blocker||observation.uncovered.some(row=>!row.safeSameTreeCheck))return {ready:false,observation};
-  recordLatestHostedSet(ledger,workflowId,observation);
   const checks=[...new Map(observation.uncovered.map(row=>[identity(row.safeSameTreeCheck),row.safeSameTreeCheck])).values()];
   const exact=await observeWarrenFinalDelivery(options),{admission,lifecycle,store,state,handoff,candidate,proof,pr}=exact;
   requireThat(pr.head===observation.commit&&proof.checkpointId===observation.checkpointId,'Final CI observation no longer binds the delivered source');
