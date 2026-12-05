@@ -55,3 +55,19 @@ option.
   human action. These had neither.
 - **Answered by:** agent
 - **Reversibility:** high.
+
+## S5 — Evidence the report through a Verification receipt
+
+- **Observation:** GateReeve strips the feature folder from the reviewed
+  source as reserved workflow history (`assertSourceIsolation`). Boundary
+  round 2 found no `report.md` in the candidate tree, and the Verification
+  was reused from an earlier head because the stripped tree had not changed.
+- **Decision:** keep `report.md` under the feature folder, as the goal grant
+  asks. Add a Verification check that prints the head commit, the report's
+  blob ID at that commit, and the report text. Reviewers then read the exact
+  committed report from a receipt bound to the candidate head.
+- **Options:** (a) move the report into the reviewed tree and amend the spec
+  (AC1 and AC7 name the folder). That needs a sixth spec review, which is
+  itself a round-6 hand-back. (b) The receipt, with no spec change.
+- **Answered by:** agent
+- **Reversibility:** high; the report can move later with a one-line pointer.
