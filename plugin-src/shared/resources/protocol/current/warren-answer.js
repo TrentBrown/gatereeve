@@ -73,7 +73,9 @@ function cliAnswerOption(park, { workflowId, optionId, note, labels }) {
 // Answer an open inbox question for this park, or return null.
 async function answerInInbox(questions, questionId, { optionId, note, labels }) {
   if (!questions || !questionId || !await questions.available()) return null;
-  if ((await questions.get(questionId)).state !== 'open') return null;
+  const state = (await questions.get(questionId)).state;
+  // The inbox already holds an answer or withdrawal: never record a second one (spec R13).
+  requireThat(state === 'open', `Warren question ${questionId} is already ${state}; the next sweep applies it`);
   const answered = await questions.answer(questionId, { optionId, ...(note ? { note } : {}), ...(labels.length ? { labels } : {}) });
   return { via: 'warren', questionId, state: answered.state };
 }

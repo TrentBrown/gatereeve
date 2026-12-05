@@ -10,6 +10,8 @@ import { CurrentStore } from './store.js';
 import { continueWarrenAfterEnd, continueWarrenAfterCi, continueWarrenAfterTargetDrift, cancelWarrenOperator } from './warren-operator.js';
 import { observeWarrenBlockedDelivery } from './warren-ci-host.js';
 import { checkpointPark, sweepWarren } from './warren-sweep.js';
+import { COORDINATOR_LOG_ENTRY } from './warren-coordinator-log.js';
+import { recordExtension } from './warren-park-ledger.js';
 import { warrenQuestionsClient, githubComments, slackSender, hostRedactor } from './warren-questions.js';
 
 const tag = value => identity(value).slice(7, 39);
@@ -43,25 +45,22 @@ export async function controllerLive(leaseDirectory) {
   try { process.kill(Number(owner), 0); return true; } catch (error) { return error.code !== 'ESRCH'; }
 }
 
-// Detached `coordinate --recover-controller` with a private log and an
-// environment without the Slack credential (spec AC8, R21).
+// Detached `coordinate --recover-controller` through the redacting log
+// wrapper (spec AC8, R21); the sweep never waits for it.
 export function coordinatorSpawner({ cli, hostConfig, logRoot, nodePath = process.execPath, env = process.env, launch = spawn }) {
   return async workflowId => {
     await mkdir(logRoot, { recursive: true, mode: 0o700 });
-    const log = await open(join(logRoot, `coordinate-${workflowId}-${Date.now()}.log`), 'wx', 0o600);
-    const { SLACK_BOT_TOKEN: _token, SLACK_TARGET_USER_ID: _user, ...clean } = env;
-    try {
-      const child = launch(nodePath, [cli, 'warren', 'coordinate', workflowId, '--host-config', hostConfig, '--recover-controller'],
-        { detached: true, stdio: ['ignore', log.fd, log.fd], env: clean });
-      child.unref();
-    } finally { await log.close(); }
+    const logPath = join(logRoot, `coordinate-${workflowId}-${Date.now()}.log`);
+    const child = launch(nodePath, [COORDINATOR_LOG_ENTRY, cli, workflowId, hostConfig, logPath], { detached: true, stdio: 'ignore', env });
+    child.unref();
+    return logPath;
   };
 }
 
 // The amend decision a continuation recorded for this park, with a line diff
 // of spec.md between the prior and amended commitments (spec AC4).
-export async function amendmentFor(lifecycle, admission, park) {
-  const store = new CurrentStore(lifecycle.checkpoint.directory, lifecycle.checkpoint.directory);
+export async function amendmentFor(lifecycle, admission, park, { openStore = dir => new CurrentStore(dir, dir) } = {}) {
+  const store = openStore(lifecycle.checkpoint.directory);
   const events = await store.events(admission.preparation.authority.runId);
   const ids = [park.answer.questionId, park.parkId].filter(Boolean);
   const decision = events.findLast(event => event.type === 'DECIDED' && event.payload.kind === 'amend'
@@ -103,12 +102,16 @@ export function resumer(host, { observeBlocked = observeWarrenBlockedDelivery, c
   continueCi = continueWarrenAfterCi, continueTarget = continueWarrenAfterTargetDrift } = {}) {
   const ops = { observeBlocked, continueCi, continueTarget };
   return async ({ workflowId, park, fragment, answer, policyAuthority = null }) => {
-    const { lifecycle } = host.ledger.status(workflowId);
+    let { lifecycle } = host.ledger.status(workflowId);
     const authority = answer?.authority ?? policyAuthority;
     requireThat(authority, 'A resume needs human or policy authority');
-    if (fragment.kind === 'extend-allowance')
-      host.ledger.extendContinuationAllowance(workflowId, `park-extend-${tag({ park: park.parkId, by: fragment.by })}`,
-        { previousAllowance: lifecycle.allowance, newAllowance: lifecycle.allowance + fragment.by, checkpointId: lifecycle.checkpoint.checkpointId, authority });
+    const recorded = (lifecycle.parks ?? []).find(item => item.parkId === park.parkId);
+    if (fragment.kind === 'extend-allowance' && !recorded?.extension) {
+      const grant = { previousAllowance: lifecycle.allowance, newAllowance: lifecycle.allowance + fragment.by, checkpointId: lifecycle.checkpoint.checkpointId, authority };
+      host.ledger.extendContinuationAllowance(workflowId, `park-extend-${tag({ park: park.parkId, by: fragment.by })}`, grant);
+      recordExtension(host.ledger, workflowId, park.parkId, { from: grant.previousAllowance, to: grant.newAllowance });
+      lifecycle = host.ledger.status(workflowId).lifecycle;
+    }
     const work = lifecycle.workloads.at(-1), requestId = `park-${tag({ park: park.parkId, kind: fragment.kind })}`;
     const remedy = answer?.remedy ?? `Continue from the checkpoint after the policy allowance extension (${fragment.by}).`;
     if (work?.delivery?.result?.outcome === 'delivered') return resumeDelivered(host, ops, { workflowId, lifecycle, work, fragment, answer, requestId, remedy });

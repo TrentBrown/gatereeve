@@ -331,6 +331,7 @@
       "current/warren-sweep.js",
       "current/warren-sweep-notify.js",
       "current/warren-sweep-answer.js",
+      "current/warren-coordinator-log.js",
       "current/warren-sweep-host.js",
       "current/warren-answer.js",
       "errors.js",

@@ -1,0 +1,266 @@
+import './helpers/private-scratch.js';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { mkdtemp, realpath, rm, writeFile, readFile, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { sweepWarren } from '../../plugin-src/shared/resources/protocol/current/warren-sweep.js';
+import { answerFromCli } from '../../plugin-src/shared/resources/protocol/current/warren-answer.js';
+import { resumer, acquireSweepLock, controllerLive, coordinatorSpawner, amendmentFor, sweepRedactor, runSweepCommand }
+  from '../../plugin-src/shared/resources/protocol/current/warren-sweep-host.js';
+import { runLoggedCoordinator, COORDINATOR_LOG_ENTRY } from '../../plugin-src/shared/resources/protocol/current/warren-coordinator-log.js';
+import { currentPark } from '../../plugin-src/shared/resources/protocol/current/warren-park-ledger.js';
+import { slackSender, warrenQuestionsClient, hostRedactor } from '../../plugin-src/shared/resources/protocol/current/warren-questions.js';
+import { withStandardOptions } from '../../plugin-src/shared/resources/protocol/current/warren-park.js';
+import { parkLine } from '../src/commands/warren.js';
+import { ledgerFixture, fakeQuestions, fakeGithub, fakeSlack, simulateResume } from './helpers/warren-park-fixture.js';
+
+const secret = parts => parts.join('');
+function harness(fx, over = {}) {
+  const calls = { resume: [], cancel: [], spawn: [] };
+  const deps = { questions: fakeQuestions(), github: fakeGithub(), slack: fakeSlack(), calls,
+    cancel: async ({ workflowId, operationId, human }) => { calls.cancel.push(human); fx.ledger.cancel(workflowId, operationId, human); },
+    resume: async args => { calls.resume.push(args); simulateResume(fx.ledger, args.workflowId, String(calls.resume.length)); return { kind: args.fragment.kind, summary: 'resumed', coordinate: true }; },
+    controllerLive: async () => true, spawnCoordinator: async id => { calls.spawn.push(id); }, checkpointPark: async () => null, amendmentFor: async () => null, ...over };
+  let clock = Date.parse('2026-12-05T09:00:00Z');
+  return { deps, calls, now: () => clock, advance: ms => { clock += ms; }, run: (options = {}) => sweepWarren({ ledger: fx.ledger, deps, now: () => clock, ...options }) };
+}
+const park = fx => currentPark(fx.ledger.status(fx.workflowId).lifecycle);
+const lastQuestion = h => [...h.deps.questions.rows.values()].at(-1);
+function failing(target, method, times) {
+  const original = target[method].bind(target);
+  let left = times;
+  target[method] = async (...args) => { if (left-- > 0) throw new Error(`${method} down`); return original(...args); };
+}
+
+test('a failed answer outcome or follow-up comment is retried by a later sweep (review F1)', async t => {
+  const fx = await ledgerFixture(t), h = harness(fx);
+  await h.run();
+  await h.deps.questions.answer(lastQuestion(h).id, { optionId: 'extend-2' });
+  failing(h.deps.questions, 'outcome', 1);
+  h.deps.github.failPost = true;
+  await h.run();
+  assert.equal(h.calls.resume.length, 1, 'the effect runs once');
+  assert.equal(lastQuestion(h).outcomes.length, 0);
+  h.deps.github.failPost = false;
+  await h.run(); await h.run();
+  assert.equal(h.calls.resume.length, 1, 'never resumed twice');
+  assert.equal(lastQuestion(h).outcomes.filter(item => item.key === 'answer').length, 1);
+  assert.equal(h.deps.github.comments.filter(row => row.body.includes(':answer -->')).length, 1);
+});
+
+test('a failed rejection outcome is retried (review F2)', async t => {
+  const fx = await ledgerFixture(t), h = harness(fx);
+  await h.run();
+  const q = lastQuestion(h);
+  q.state = 'answered'; q.answer = { optionId: 'nope', note: null, labels: [], revision: 1, answeredAt: 't' };
+  failing(h.deps.questions, 'outcome', 1);
+  await h.run(); await h.run();
+  assert.ok(h.deps.questions.rows.get(q.id).outcomes.some(item => item.key === 'rejection-1'));
+});
+
+test('the amendment outcome is retried even when its comment was sent (review F3)', async t => {
+  const fx = await ledgerFixture(t);
+  let amend = null;
+  const h = harness(fx, { amendmentFor: async () => amend });
+  await h.run();
+  await h.deps.questions.answer(lastQuestion(h).id, { optionId: 'amend', note: 'Add CSV.' });
+  await h.run();
+  amend = { diff: '+ CSV' };
+  failing(h.deps.questions, 'outcome', 1);
+  await h.run(); await h.run();
+  assert.equal(h.deps.questions.rows.get('q1').outcomes.filter(item => item.key === 'amendment').length, 1);
+  assert.equal(h.deps.github.comments.filter(row => row.body.includes(':amendment -->')).length, 1);
+});
+
+test('after a CLI answer the inbox question is withdrawn only once its outcome is recorded (review F4)', async t => {
+  const fx = await ledgerFixture(t), h = harness(fx);
+  await h.run();
+  h.deps.questions.isAvailable = false;
+  await answerFromCli({ ledger: fx.ledger, workflowId: fx.workflowId, optionId: 'extend-2', questions: h.deps.questions, redact: v => v });
+  h.deps.questions.isAvailable = true;
+  failing(h.deps.questions, 'outcome', 1);
+  await h.run();
+  assert.equal(lastQuestion(h).state, 'open', 'no withdrawal before the outcome');
+  await h.run();
+  assert.equal(lastQuestion(h).state, 'withdrawn');
+  assert.ok(lastQuestion(h).outcomes.some(item => item.key === 'answered-elsewhere'));
+});
+
+test('a Slack timeout is uncertain and never retried; a refused connection is a retryable failure (review F5)', async () => {
+  const timeout = slackSender({ token: 'x', userId: 'U123', fetcher: async () => { throw Object.assign(new Error('t'), { name: 'TimeoutError' }); } });
+  assert.deepEqual(await timeout('hi'), { status: 'uncertain', reason: 'timeout' });
+  const refused = slackSender({ token: 'x', userId: 'U123', fetcher: async () => { throw new Error('ECONNREFUSED'); } });
+  assert.equal((await refused('hi')).status, 'failed');
+});
+
+test('the sweep stays within its budget when channel calls are slow and defers the rest (review F6, R18)', async t => {
+  const fx = await ledgerFixture(t);
+  for (let i = 2; i <= 6; i++) await ledgerFixture(t, { issueId: `issue-${i}`, root: fx.root });
+  const h = harness(fx);
+  const slow = target => { for (const key of ['create', 'available']) { const fn = target[key].bind(target); target[key] = async (...a) => { h.advance(14000); return fn(...a); }; } };
+  slow(h.deps.questions);
+  const post = h.deps.github.post.bind(h.deps.github); h.deps.github.post = async (...a) => { h.advance(14000); return post(...a); };
+  const start = h.now();
+  const result = await h.run({ budgetMs: 120000 });
+  assert.ok(h.now() - start <= 120000, `elapsed ${h.now() - start}`);
+  assert.equal(result.incomplete, true);
+  const second = await h.run({ budgetMs: 600000 });
+  assert.equal(second.incomplete, false);
+  assert.equal(h.deps.github.comments.length, 6, 'every park is eventually posted exactly once');
+});
+
+test('a delivered-PR retry that re-parks with the same handback is asked again as a new occurrence (review PH-R1)', async t => {
+  const fx = await ledgerFixture(t, { parked: false, allowance: 1 });
+  const handback = { runId: 'run_issue-one', checkpointId: fx.ledger.status(fx.workflowId).lifecycle.checkpoint.checkpointId, blockers: ['No exact governed delivery'] };
+  fx.ledger.recordHandback(fx.workflowId, 'hb-1', handback);
+  const h = harness(fx, { resume: async args => ({ kind: args.fragment.kind, summary: 'coordination retried', coordinate: true }) });
+  await h.run();
+  const first = park(fx);
+  await h.deps.questions.answer(lastQuestion(h).id, { optionId: 'retry' });
+  await h.run();
+  assert.equal(fx.ledger.status(fx.workflowId).lifecycle.handback, null, 'the answered handback is consumed');
+  fx.ledger.recordHandback(fx.workflowId, 'hb-2', handback);
+  await h.run();
+  const second = park(fx);
+  assert.notEqual(second.parkId, first.parkId);
+  assert.equal(second.baseParkId, first.parkId);
+  assert.equal(h.deps.questions.rows.size, 2, 'the recurring park is asked again');
+});
+
+test('an allowance extension is recorded once, so a failed dispatch can be retried (review PH-R2)', async t => {
+  const fx = await ledgerFixture(t, { allowance: 0 });
+  let attempts = 0;
+  const resume = resumer({ ledger: fx.ledger }, { continueEnd: async () => { if (attempts++ === 0) throw new Error('Warren down'); } });
+  const args = { workflowId: fx.workflowId, park: { parkId: 'sha256:' + 'c'.repeat(64) }, fragment: { kind: 'extend-allowance', by: 2 },
+    answer: { authority: { kind: 'human-confirmed', instruction: 'Extend', context: 'c' }, remedy: 'r' } };
+  const lifecycle = fx.ledger.status(fx.workflowId).lifecycle;
+  fx.ledger.change(fx.workflowId, 'seed-park', { kind: 'seed-park' }, state => { state.parks = [{ parkId: args.park.parkId, reports: [], rejections: [], posts: {} }]; });
+  await assert.rejects(resume(args), /Warren down/);
+  assert.equal(fx.ledger.status(fx.workflowId).lifecycle.allowance, lifecycle.allowance + 2);
+  await resume(args);
+  assert.equal(fx.ledger.status(fx.workflowId).lifecycle.allowance, lifecycle.allowance + 2, 'not extended twice');
+});
+
+test('the CLI refuses a second answer when the inbox question is already answered (review PH-R3)', async t => {
+  const fx = await ledgerFixture(t), h = harness(fx);
+  await h.run();
+  await h.deps.questions.answer(lastQuestion(h).id, { optionId: 'extend-2' });
+  await assert.rejects(answerFromCli({ ledger: fx.ledger, workflowId: fx.workflowId, optionId: 'cancel', questions: h.deps.questions, redact: v => v }), /already answered/);
+});
+
+test('coordinator logs are written through host redaction (review PH-R4, R21)', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'coordinator-log-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const warrenToken = secret(['warren-', 'operator-', 'token-1234567890']);
+  const slackToken = secret(['xo', 'xb-2222222222-fixturevalue']);
+  await writeFile(join(root, 'token.json'), JSON.stringify({ token: warrenToken }));
+  await writeFile(join(root, 'host.json'), JSON.stringify({ tokenFile: join(root, 'token.json'), ledgerRoot: join(root, 'ledger'), policyFile: join(root, 'policy.json') }));
+  const launch = (_node, args, options) => {
+    const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
+    assert.equal(options.env.SLACK_BOT_TOKEN, undefined, 'the child never sees the Slack token');
+    queueMicrotask(() => {
+      child.stdout.end(`using ${warrenToken} at ${join(root, 'token.json')}\n`);
+      child.stderr.end(`slack ${slackToken} ghp_${'C'.repeat(36)}`);
+      setTimeout(() => child.emit('close', 0), 5);
+    });
+    assert.deepEqual(args.slice(1, 6), ['warren', 'coordinate', 'wf-1', '--host-config', join(root, 'host.json')]);
+    return child;
+  };
+  const logPath = join(root, 'coordinate.log');
+  await runLoggedCoordinator({ nodePath: 'node', cli: 'cli.js', workflowId: 'wf-1', hostConfig: join(root, 'host.json'), logPath,
+    env: { SLACK_BOT_TOKEN: slackToken, PATH: process.env.PATH }, launch });
+  const log = await readFile(logPath, 'utf8');
+  for (const value of [warrenToken, slackToken, join(root, 'token.json'), 'ghp_C']) assert.ok(!log.includes(value), value.slice(0, 8));
+  assert.match(log, /\[redacted\]/u); assert.match(log, /coordinator exited 0/u);
+  const launched = [];
+  const spawnCoordinator = coordinatorSpawner({ cli: 'cli.js', hostConfig: '/h.json', logRoot: join(root, 'logs'), launch: (node, args, options) => {
+    launched.push({ args, options }); return { unref() {} }; } });
+  await spawnCoordinator('wf-2');
+  assert.equal(launched[0].args[0], COORDINATOR_LOG_ENTRY);
+  assert.equal(launched[0].options.detached, true);
+});
+
+test('sweep lock, controller liveness, amendment diff, redactor and the sweep command (review PH-R6)', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'sweep-host-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const first = await acquireSweepLock(root);
+  assert.ok(first);
+  assert.equal(await acquireSweepLock(root), null, 'a live sweep holds the lock');
+  await first.release();
+  await writeFile(join(root, 'sweep.lock'), '999999');
+  const replaced = await acquireSweepLock(root);
+  assert.ok(replaced, 'a dead owner is replaced'); await replaced.release();
+  const leases = join(root, 'mount', 'leases'); await mkdir(leases, { recursive: true });
+  assert.equal(await controllerLive(leases), false, 'no lock: no controller');
+  await writeFile(join(root, 'mount', 'controller.lock'), String(process.pid));
+  assert.equal(await controllerLive(leases), true);
+  await writeFile(join(root, 'mount', 'controller.lock'), '999999');
+  assert.equal(await controllerLive(leases), false);
+  const spec = { before: { hash: 'sha256:' + '1'.repeat(64), bytes: 3 }, after: { hash: 'sha256:' + '2'.repeat(64), bytes: 3 } };
+  const store = { events: async () => [{ type: 'DECIDED', hash: 'sha256:e', payload: { kind: 'amend', authority: { context: 'Warren question q7 answer revision 1' },
+    previousDocuments: { 'spec.md': spec.before }, documents: { 'spec.md': spec.after } } }],
+  get: async ref => Buffer.from(ref.hash === spec.before.hash ? 'a\nb' : 'a\nc') };
+  const diff = await amendmentFor({ checkpoint: { directory: root } }, { preparation: { authority: { runId: 'r' } } },
+    { parkId: 'p', answer: { questionId: 'q7' } }, { openStore: () => store });
+  assert.equal(diff.diff, '- b\n+ c');
+  assert.equal(await amendmentFor({ checkpoint: { directory: root } }, { preparation: { authority: { runId: 'r' } } }, { parkId: 'p', answer: { questionId: 'q8' } }, { openStore: () => store }), null);
+  const host = { credentialToken: 'warren-token-value', config: { tokenFile: '/srv/t.json', policyFile: '/srv/p.json', ledgerRoot: root, checkpointRoot: '/srv/c', dataRoot: '/srv/d', baseUrl: 'https://warren.example/' } };
+  const redact = sweepRedactor(host, { SLACK_BOT_TOKEN: 'slack-env-value', GH_TOKEN: 'gh-env-value' });
+  assert.equal(redact('a warren-token-value slack-env-value gh-env-value /srv/t.json'), 'a [redacted] [redacted] [redacted] <private-path>');
+  const fx = await ledgerFixture(t, { parked: false });
+  const ran = await runSweepCommand({ ...host, ledger: fx.ledger, leaseDirectory: leases, config: { ...host.config, ledgerRoot: fx.root } },
+    { cli: 'cli.js', hostConfig: '/h.json', budgetSeconds: 60 });
+  assert.equal(ran.sweep, 'complete');
+});
+
+test('the questions client reports the inbox unavailable without the capability (review PH-R7)', async () => {
+  const response = body => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
+  const without = warrenQuestionsClient({ baseUrl: 'https://warren.example/', token: 't', fetcher: async () => response({ capabilities: { governedDelivery: true } }) });
+  assert.equal(await without.available(), false);
+  const withIt = warrenQuestionsClient({ baseUrl: 'https://warren.example/', token: 't', fetcher: async () => response({ capabilities: { questions: true } }) });
+  assert.equal(await withIt.available(), true);
+});
+
+test('no seeded secret reaches any surface across park, notify, amend, amendment-recorded and digest (spec R21)', async t => {
+  const secrets = { slack: secret(['xo', 'xb-3333333333-fixturevalue']), warren: secret(['warren-', 'operator-', 'token-555555']),
+    github: secret(['gh', 'p_', 'D'.repeat(36)]), aws: secret(['AK', 'IA', 'E'.repeat(16)]) };
+  const paths = ['/srv/private/token.json', '/srv/private/policy.json'];
+  const redact = hostRedactor({ values: [secrets.slack, secrets.warren], paths });
+  const all = [...Object.values(secrets), ...paths];
+  const fx = await ledgerFixture(t);
+  let amend = null;
+  const h = harness(fx, { amendmentFor: async () => amend,
+    checkpointPark: async () => ({ record: { question: `Blocked reading ${paths[0]}`, context: { blockers: [`saw ${secrets.github} and ${secrets.aws}`], evidence: [] },
+      options: withStandardOptions([{ id: 'retry', label: 'Retry', consequences: `uses ${secrets.warren}`, authorizes: { kind: 'retry' } }]),
+      recommended: { option: 'retry', reason: 'r' }, reasonClass: 'external', classifiedBy: 'agent', parkId: 'sha256:' + 'f'.repeat(64) } }) });
+  const out = [];
+  const run = async () => out.push(JSON.stringify(await sweepWarren({ ledger: fx.ledger, deps: h.deps, now: h.now, redact })));
+  await run();
+  await h.deps.questions.answer(lastQuestion(h).id, { optionId: 'amend', note: `rotate ${paths[1]} now` });
+  await run();
+  amend = { diff: `+ secret ${secrets.slack}` };
+  await run();
+  h.advance(30 * 3600000);
+  const other = await ledgerFixture(t, { issueId: 'issue-two', root: fx.root });
+  await run();
+  h.advance(30 * 3600000);
+  await run();
+  const surfaces = JSON.stringify([...h.deps.questions.rows.values()].map(({ answer: _human, ...row }) => row)) + JSON.stringify(h.deps.github.comments)
+    + JSON.stringify(h.deps.slack.messages) + JSON.stringify(h.calls.resume) + out.join('')
+    + JSON.stringify(fx.ledger.db.prepare('SELECT state FROM workflows').all()) + JSON.stringify(fx.ledger.db.prepare('SELECT body FROM operations').all())
+    + JSON.stringify(fx.ledger.db.prepare('SELECT body FROM host_records').all());
+  for (const value of all) assert.ok(!surfaces.includes(value), `leaked ${value.slice(0, 8)}`);
+  assert.ok(h.deps.github.comments.some(row => row.body.includes(':amendment -->')), 'the amendment-recorded comment was produced');
+  assert.ok(h.deps.slack.messages.some(text => text.startsWith('GateReeve open questions:')), 'the digest was produced');
+  assert.equal(currentPark(fx.ledger.status(other.workflowId).lifecycle).answer, null, 'another workflow never inherits an answer through a shared park ID');
+});
+
+test('the warren status command formats each park line (review PH-R6)', async t => {
+  const fx = await ledgerFixture(t), h = harness(fx);
+  await h.run();
+  assert.match(parkLine(park(fx)), /^Park [0-9a-f]{12}: authority \(host\) open: The workflow used its whole continuation allowance/u);
+  assert.match(parkLine({ ...park(fx), reclassifiedAs: 'false-block', answer: { optionId: 'retry' } }), /authority -> false-block \(host\) answered: retry/u);
+});

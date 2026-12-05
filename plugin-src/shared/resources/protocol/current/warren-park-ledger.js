@@ -63,8 +63,8 @@ export function recordPark(ledger, workflowId, record, at) {
   const existing = parkById(ledger.status(workflowId).lifecycle, record.parkId);
   if (existing) return { state: ledger.status(workflowId).lifecycle, replayed: true };
   return ledger.change(workflowId, opId('park', { parkId: record.parkId }), { kind: 'park-recorded', record, at }, state => {
-    state.parks = [...(state.parks ?? []), { parkId: record.parkId, record: clone(record), at, replacements: 0,
-      posts: {}, answer: null, rejections: [], effect: null, outcomes: {}, comments: {}, needsT3: false, reclassifiedAs: null, closed: null }];
+    state.parks = [...(state.parks ?? []), { parkId: record.parkId, baseParkId: record.baseParkId ?? record.parkId, record: clone(record), at,
+      replacements: 0, posts: {}, answer: null, rejections: [], effect: null, reports: [], needsT3: false, reclassifiedAs: null, closed: null }];
   });
 }
 
@@ -117,16 +117,53 @@ export function recordEffect(ledger, workflowId, { parkId, effect }) {
     park.effect = clone(effect);
   });
 }
-// Keyed outcome and comment receipts (spec AC5 outcome keys, R5, R8).
-export function recordOutcome(ledger, workflowId, { parkId, key, at }) {
-  return mutatePark(ledger, workflowId, 'outcome', { parkId, key, at }, park => { park.outcomes[key] = { at }; });
-}
-export function recordComment(ledger, workflowId, { parkId, key, status, url = null, at }) {
-  return mutatePark(ledger, workflowId, 'comment', { parkId, key, status, url, at }, park => {
-    requireThat(park.comments[key]?.status !== 'sent', `Comment ${key} already sent`);
-    park.comments[key] = { status, url, at };
+// The answered handback is consumed once its effect resumes the workflow, so
+// a later identical handback becomes a new park occurrence (spec R6, R14).
+export function acknowledgeHandback(ledger, workflowId, parkId) {
+  const { handback } = ledger.status(workflowId).lifecycle;
+  if (!handback) return null;
+  return ledger.change(workflowId, opId('handback-ack', { parkId, handback }), { kind: 'park-handback-acknowledged', parkId, handback }, state => {
+    if (identity(state.handback ?? null) === identity(handback)) state.handback = null;
   });
+}
+// The identity of the park a handback implies now: the open park for that
+// base, or a new occurrence once earlier ones were answered or closed.
+export function occurrenceId(lifecycle, baseId) {
+  const same = (lifecycle.parks ?? []).filter(item => (item.baseParkId ?? item.parkId) === baseId);
+  const open = same.find(item => !item.effect && !item.closed);
+  if (open) return open.parkId;
+  return same.length ? identity({ base: baseId, occurrence: same.length }) : baseId;
 }
 export function closePark(ledger, workflowId, { parkId, reason, at }) {
   return mutatePark(ledger, workflowId, 'close', { parkId, reason, at }, park => { park.closed ??= { reason, at }; });
+}
+
+// Durable report queue (spec AC3, AC4, AC7): every outcome, comment and
+// controller withdrawal is enqueued with its redacted body before any send,
+// so a failed or interrupted send is retried by a later sweep. Reports keep
+// insertion order; a key is enqueued at most once.
+export function enqueueReports(ledger, workflowId, parkId, reports) {
+  const park = parkById(ledger.status(workflowId).lifecycle, parkId);
+  const fresh = reports.filter(report => !park.reports?.some(item => item.key === report.key));
+  if (!fresh.length) return null;
+  return mutatePark(ledger, workflowId, 'report', { parkId, reports: fresh }, target => {
+    target.reports = [...(target.reports ?? []), ...fresh.map(report => ({ ...clone(report), status: 'pending' }))];
+  });
+}
+export function markReport(ledger, workflowId, { parkId, key, status, detail = {}, at }) {
+  return mutatePark(ledger, workflowId, 'report-mark', { parkId, key, status, detail, at }, park => {
+    const report = park.reports.find(item => item.key === key);
+    requireThat(report && report.status !== 'sent', `Report ${key} is unknown or already sent`);
+    Object.assign(report, clone(detail), { status, at });
+  });
+}
+export const pendingReports = park => (park.reports ?? []).filter(item => item.status !== 'sent');
+
+// The allowance extension one park authorized, recorded once so a failed
+// dispatch after it can be retried without extending twice (spec R5).
+export function recordExtension(ledger, workflowId, parkId, extension) {
+  return mutatePark(ledger, workflowId, 'extension', { parkId, extension }, park => {
+    requireThat(!park.extension, `Park ${parkId} already extended the allowance`);
+    park.extension = clone(extension);
+  });
 }

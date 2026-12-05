@@ -4,8 +4,8 @@
 import { CurrentStore } from './store.js';
 import { project } from './core.js';
 import { hostParkRecord } from './warren-park.js';
-import { recordPost, channelDue, recordOutcome, recordComment, currentPark, questionKey, listWorkflows, terminalWorkflow,
-  hostRecord, setHostRecord } from './warren-park-ledger.js';
+import { recordPost, channelDue, currentPark, questionKey, listWorkflows, terminalWorkflow, hostRecord, setHostRecord,
+  enqueueReports, markReport, pendingReports } from './warren-park-ledger.js';
 import { warrenQuestionRequest, parkComment, slackLine, digestText, parkMarker, redactDeep } from './warren-questions.js';
 
 const DAY = 24 * 3600 * 1000;
@@ -55,18 +55,19 @@ function post(ctx, n, channel, status, detail = {}) {
 const failure = (ctx, error) => ({ reason: ctx.redact(String(error.message)).slice(0, 200) });
 
 async function notifyWarren(ctx, n) {
-  if (!channelDue(n.park, n.key, 'warren')) return;
+  if (!channelDue(n.park, n.key, 'warren') || !ctx.canCall(31000)) return;
   if (!await ctx.deps.questions.available()) { post(ctx, n, 'warren', 'unavailable'); return; }
   post(ctx, n, 'warren', 'pending');
   try {
     const question = await ctx.deps.questions.create(warrenQuestionRequest(n.record, { workflowId: n.workflowId, projectId: n.admission.warren.projectId,
-      runId: n.record.context.runId, key: n.key, replaces: n.replaces,
+      // The idempotency key is workflow-scoped: park IDs are only unique per workflow.
+      runId: n.record.context.runId, key: `${n.workflowId}:${n.key}`, replaces: n.replaces,
       links: [{ label: 'Issue', url: `https://github.com/${n.record.context.issue.repository}/issues/${n.record.context.issue.number}` }] }));
     post(ctx, n, 'warren', 'sent', { questionId: question.id, url: ctx.deps.questions.pageUrl(question.id) });
   } catch (error) { post(ctx, n, 'warren', 'failed', failure(ctx, error)); }
 }
 async function notifyGithub(ctx, n) {
-  if (!channelDue(n.park, n.key, 'github')) return;
+  if (!channelDue(n.park, n.key, 'github') || !ctx.canCall(31000)) return;
   const warren = parkOf(ctx.ledger, n.workflowId, n.park.parkId).posts[n.key]?.warren;
   const questionUrl = warren?.status === 'sent' ? warren.url : null;
   const owner = n.admission.preparation.repository.split('/')[0];
@@ -82,7 +83,7 @@ async function notifyGithub(ctx, n) {
 }
 async function notifySlack(ctx, n) {
   const fresh = parkOf(ctx.ledger, n.workflowId, n.park.parkId);
-  if (!channelDue(fresh, n.key, 'slack')) return;
+  if (!channelDue(fresh, n.key, 'slack') || !ctx.canCall()) return;
   const posts = fresh.posts[n.key];
   const link = posts.warren?.status === 'sent' ? posts.warren.url : posts.github?.url ?? `https://github.com/${n.target.repository}/issues/${n.target.number}`;
   post(ctx, n, 'slack', 'pending');
@@ -99,23 +100,46 @@ export async function notify(ctx, workflowId, admission, park) {
   await notifySlack(ctx, n);
 }
 
-// A keyed Warren outcome (spec AC5), recorded once per question and key.
-export async function outcome(ctx, { workflowId, park, questionId, key, body }) {
-  if (!questionId || park.outcomes[`${questionId}:${key}`]) return;
-  try {
-    await ctx.deps.questions.outcome(questionId, { key, body: ctx.redact(body), links: [] });
-    recordOutcome(ctx.ledger, workflowId, { parkId: park.parkId, key: `${questionId}:${key}`, at: iso(ctx.now) });
-  } catch { /* Retried on the next sweep under the same outcome key. */ }
-}
-// A marked GitHub comment, posted at most once.
-export async function comment(ctx, { workflowId, park, key, body }) {
-  if (park.comments[key]?.status === 'sent') return;
+// Send one queued report: a keyed Warren outcome, a marked GitHub comment,
+// or a controller withdrawal. Returns true when it is sent.
+async function sendReport(ctx, park, report) {
+  if (report.channel === 'warren') {
+    await ctx.deps.questions.outcome(report.questionId, { key: report.outcomeKey, body: report.body, links: [] });
+    return {};
+  }
+  if (report.channel === 'withdraw') {
+    const question = await ctx.deps.questions.get(report.questionId);
+    if (question.state === 'open') await ctx.deps.questions.withdraw(report.questionId, { by: 'controller', note: report.body });
+    return {};
+  }
   const target = park.record.context.pr ?? park.record.context.issue;
-  try {
-    const url = await ctx.deps.github.find(target.repository, target.number, parkMarker(key))
-      ?? await ctx.deps.github.post(target.repository, target.number, ctx.redact(body));
-    recordComment(ctx.ledger, workflowId, { parkId: park.parkId, key, status: 'sent', url, at: iso(ctx.now) });
-  } catch { recordComment(ctx.ledger, workflowId, { parkId: park.parkId, key, status: 'failed', at: iso(ctx.now) }); }
+  const url = await ctx.deps.github.find(target.repository, target.number, parkMarker(report.marker))
+    ?? await ctx.deps.github.post(target.repository, target.number, report.body);
+  return { url };
+}
+// Flush every park's pending reports in order (spec AC3). A park's queue
+// stops at its first failure, so a withdrawal never precedes its outcome.
+export async function flushReports(ctx, workflowId) {
+  for (const park of ctx.ledger.status(workflowId).lifecycle.parks ?? []) {
+    for (const report of pendingReports(park)) {
+      if (!ctx.canCall(31000)) return;
+      try {
+        const detail = await sendReport(ctx, park, report);
+        markReport(ctx.ledger, workflowId, { parkId: park.parkId, key: report.key, status: 'sent', detail, at: iso(ctx.now) });
+      } catch (error) {
+        markReport(ctx.ledger, workflowId, { parkId: park.parkId, key: report.key, status: 'failed', detail: failure(ctx, error), at: iso(ctx.now) });
+        break;
+      }
+    }
+  }
+}
+// Report builders: a Warren outcome (when the question exists) and a comment.
+export const outcomeReport = (questionId, outcomeKey, body) => questionId
+  ? [{ key: `outcome:${questionId}:${outcomeKey}`, channel: 'warren', questionId, outcomeKey, body }] : [];
+export const commentReport = (marker, body) => [{ key: `comment:${marker}`, channel: 'github', marker, body }];
+export const withdrawReport = (questionId, note) => [{ key: `withdraw:${questionId}`, channel: 'withdraw', questionId, body: note }];
+export function queueReports(ctx, workflowId, park, reports) {
+  enqueueReports(ctx.ledger, workflowId, park.parkId, reports.map(report => ({ ...report, body: ctx.redact(report.body) })));
 }
 
 // Digest rows: open questions older than 24 hours and needs-T3 parks.

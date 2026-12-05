@@ -9,7 +9,7 @@ import { answerRemedy } from '../../plugin-src/shared/resources/protocol/current
 import { managedWarrenBootstrap } from '../../plugin-src/shared/resources/protocol/current/warren-controller.js';
 import { sweepWarren } from '../../plugin-src/shared/resources/protocol/current/warren-sweep.js';
 import { currentPark } from '../../plugin-src/shared/resources/protocol/current/warren-park-ledger.js';
-import { ledgerFixture, fakeQuestions, fakeGithub, fakeSlack, human } from './helpers/warren-park-fixture.js';
+import { ledgerFixture, fakeQuestions, fakeGithub, fakeSlack, human, simulateResume } from './helpers/warren-park-fixture.js';
 
 const authority = { kind: 'human-confirmed', instruction: 'Accept the risk', context: 'Warren question q1 answer revision 1 at t on Warren w by operator' };
 const answer = (fragment, extra = {}) => ({ parkId: 'sha256:' + 'a'.repeat(64), questionId: 'q1', optionId: fragment.kind, fragment, note: null, authority, remedy: 'r', ...extra });
@@ -78,7 +78,7 @@ test('the sweep posts one amendment-recorded comment and outcome once the amend 
   const fx = await ledgerFixture(t);
   const questions = fakeQuestions(), github = fakeGithub();
   let amend = null;
-  const deps = { questions, github, slack: fakeSlack(), cancel: async () => {}, resume: async args => ({ kind: args.fragment.kind, summary: 'continued', coordinate: false }),
+  const deps = { questions, github, slack: fakeSlack(), cancel: async () => {}, resume: async args => { simulateResume(fx.ledger, args.workflowId, 'a'); return { kind: args.fragment.kind, summary: 'continued', coordinate: false }; },
     controllerLive: async () => true, spawnCoordinator: async () => {}, checkpointPark: async () => null, amendmentFor: async () => amend };
   const now = () => Date.parse('2026-12-05T09:00:00Z');
   await sweepWarren({ ledger: fx.ledger, deps, now });

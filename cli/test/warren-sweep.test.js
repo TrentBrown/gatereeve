@@ -6,13 +6,13 @@ import { answerFromCli, answerRecorder } from '../../plugin-src/shared/resources
 import { resumer } from '../../plugin-src/shared/resources/protocol/current/warren-sweep-host.js';
 import { recordPolicySnapshot, currentPark, hostRecord } from '../../plugin-src/shared/resources/protocol/current/warren-park-ledger.js';
 import { hostRedactor } from '../../plugin-src/shared/resources/protocol/current/warren-questions.js';
-import { ledgerFixture, fakeQuestions, fakeGithub, fakeSlack } from './helpers/warren-park-fixture.js';
+import { ledgerFixture, fakeQuestions, fakeGithub, fakeSlack, simulateResume } from './helpers/warren-park-fixture.js';
 
 function harness(fx, over = {}) {
   const calls = { resume: [], cancel: [], spawn: [] };
   const deps = { questions: fakeQuestions(), github: fakeGithub(), slack: fakeSlack(), calls,
     cancel: async ({ workflowId, operationId, human }) => { calls.cancel.push({ workflowId, human }); fx.ledger.cancel(workflowId, operationId, human); },
-    resume: async args => { calls.resume.push(args); return { kind: args.fragment.kind, summary: `fake ${args.fragment.kind}`, coordinate: true }; },
+    resume: async args => { calls.resume.push(args); simulateResume(fx.ledger, args.workflowId, String(calls.resume.length)); return { kind: args.fragment.kind, summary: `fake ${args.fragment.kind}`, coordinate: true }; },
     controllerLive: async () => true, spawnCoordinator: async workflowId => { calls.spawn.push(workflowId); },
     checkpointPark: async () => null, amendmentFor: async () => null, ...over };
   let clock = Date.parse('2026-12-05T09:00:00Z');
@@ -131,7 +131,7 @@ test('a rejected answer is re-asked up to 3 times, then flagged needs-T3 in the 
   assert.equal(record.replacements, 3);
   assert.equal(record.needsT3, true);
   assert.equal(h.calls.resume.length, 0, 'no dispatch');
-  assert.deepEqual([...h.deps.questions.rows.values()].map(row => row.externalKey), [record.parkId, `${record.parkId}#1`, `${record.parkId}#2`, `${record.parkId}#3`]);
+  assert.deepEqual([...h.deps.questions.rows.values()].map(row => row.externalKey), [record.parkId, `${record.parkId}#1`, `${record.parkId}#2`, `${record.parkId}#3`].map(key => `${fx.workflowId}:${key}`));
   assert.ok([...h.deps.questions.rows.values()][0].outcomes.some(item => item.key === 'rejection-1'));
   assert.ok(h.deps.github.comments.some(row => /replaces the earlier question/u.test(row.body)));
   await h.run();

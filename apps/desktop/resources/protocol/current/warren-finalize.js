@@ -250,6 +250,7 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
     if(answered&&!followUps.unavailable.length){
       const ids=answered.fragment.followUps.filter(id=>followUps.records.some(record=>record.id===id&&record.status==='undecided'));
       if(ids.length){
+        await core.execute({operation:'run.continue',operationId:op+'-park-continue-'+answered.parkId.slice(7,23),input:{authority:answered.authority}});
         await core.execute({operation:'followup.decide',operationId:op+'-park-'+answered.parkId.slice(7,23),input:{followUps:ids,decision:answered.fragment.kind,
           reason:'Human answer to park question '+(answered.questionId??answered.parkId),authority:answered.authority,pr:pr.number,prRepository:configured.alias}});
         await flush(op+'-park-decided');

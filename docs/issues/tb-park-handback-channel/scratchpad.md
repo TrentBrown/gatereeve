@@ -296,3 +296,27 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 **Context:** The first FEATURE Verification's code-health receipt failed. First the tools were missing; after `npm ci`, it reported 14 new findings: complexity, file size, parameter count and unused variables.
 **Decision:** Split the sweep into `warren-sweep-notify.js` and `warren-sweep-answer.js`, break up the long functions, and keep `warren-lifecycle.js` under 500 lines. There is no behaviour change, and the tests are unchanged and pass.
 **Reversibility:** High.
+
+## S26 — Boundary review round 1 dispositions
+
+**Answered by:** agent
+**Context:** Round 1 of the paired review returned FAIL from both Codex and Claude, with 16 blocking findings.
+**Decision:** All are accepted and fixed in this round:
+
+| Finding | Fix |
+|---|---|
+| codex/F1–F4 | A durable per-park report queue (`enqueueReports`, `flushReports`). Every outcome, comment and controller withdrawal is enqueued with its redacted body before sending and retried by later sweeps. A park's queue stops at its first failure, so a withdrawal never precedes its outcome. |
+| codex/F5 | A Slack timeout is `uncertain` and never retried. |
+| codex/F6 | The budget is enforced inside a visit: each network step starts only while its worst-case time fits (`canCall`), and a visit that skips work is deferred to the front of the next sweep. `gh` calls get a 15-second timeout. |
+| codex/F7 | Finalization records the human `run.continue` before the answered follow-up decision. |
+| claude-code/PH-R1 | A resumed handback is consumed (`acknowledgeHandback`). A later identical handback becomes a new park occurrence (`baseParkId`), which is asked again. |
+| claude-code/PH-R2 | An allowance extension is recorded once per park (`recordExtension`), so a failed dispatch retries without extending twice. A visit failure makes `warren sweep` exit 1. |
+| claude-code/PH-R3 | The CLI refuses an answer when the inbox question is already answered or withdrawn. |
+| claude-code/PH-R4 | Detached coordinators run through `warren-coordinator-log.js`, which redacts their output before it reaches the private log. The child never sees the Slack token. |
+| codex/F8, claude-code/PH-R5 | A new R19 Verification check runs the Warren console browser run against the Warren PR head (27 checks at 390/1440 px, light and dark). It also confirms that head's hosted `ui-visual`, `ci` and `ci-postgres` passed. |
+| codex/F9, claude-code/PH-R6 | A new `warren-sweep-robustness.test.js` covers every fix above. It adds a full R21 cycle (park, notify, amend, amendment-recorded, digest, unfiltered ledger rows, sweep stdout, coordinator logs) and tests the sweep host functions and `parkLine`. |
+| codex/F10 | The R15 and R19 cross-repo checks have no hosted job by design: they need the sibling Warren checkout. Following the CI qualification rules, they carry no `ciCheck` and are rerun as same-tree checks in the final `ci` Verification. |
+| claude-code/PH-R7 (low) | Covered by a client unit test for a server without the capability. |
+
+**Found while fixing:** the R21 test exposed a real cross-workflow hazard. Warren's idempotency key was the bare park ID, so two workflows with equal park IDs could share a question and its answer. The key is now workflow-scoped.
+**Reversibility:** High.

@@ -91,3 +91,9 @@ export function fakeSlack(statuses = []) {
   send.messages = messages;
   return send;
 }
+
+// What a real resume does to the ledger: the parked blocker is consumed and a
+// continuation is about to run (the fake dispatches nothing).
+export function simulateResume(ledger, workflowId, tag) {
+  ledger.change(workflowId, 'fake-resume-' + tag, { kind: 'fake-resume', tag }, state => { state.phase = 'workload-ended'; state.blocker = null; state.handback = null; });
+}

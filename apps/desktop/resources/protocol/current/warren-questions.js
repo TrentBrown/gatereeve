@@ -73,7 +73,7 @@ export function warrenQuestionsClient({ baseUrl, token, fetcher = fetch, timeout
 
 // GitHub comment transport: a narrow `gh api` allow-list (list comments for a
 // marker, then post). The marker makes a retry after an uncertain post safe.
-export function githubComments({ exec = args => run('gh', args, { maxBuffer: 16 * 1024 * 1024 }) } = {}) {
+export function githubComments({ exec = args => run('gh', args, { maxBuffer: 16 * 1024 * 1024, timeout: 15000 }) } = {}) {
   const target = (repository, number) => {
     requireThat(REPOSITORY.test(repository) && Number.isSafeInteger(number) && number > 0, 'Invalid GitHub comment target');
     return `repos/${repository}/issues/${number}/comments`;
@@ -105,7 +105,12 @@ export function slackSender({ token = process.env.SLACK_BOT_TOKEN, userId = proc
       response = await fetcher('https://slack.com/api/chat.postMessage', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=utf-8' },
         body: JSON.stringify({ channel: userId, text, unfurl_links: false, unfurl_media: false }) });
-    } catch { return { status: 'failed', reason: 'unreachable' }; }
+    } catch (error) {
+      // A timeout may have delivered the message: uncertain, never retried
+      // (spec R3). Only a refused connection is a retryable failure.
+      if (['TimeoutError', 'AbortError'].includes(error?.name)) return { status: 'uncertain', reason: 'timeout' };
+      return { status: 'failed', reason: 'unreachable' };
+    }
     let body;
     try { body = await response.json(); } catch { return { status: 'uncertain', reason: 'unreadable_response' }; }
     if (response.ok && body?.ok === true) return { status: 'sent' };

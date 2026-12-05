@@ -16,7 +16,7 @@ async function loadResource(name) {
 }
 
 // One status line per park record (#224): class, reclassification, state, question.
-function parkLine(park){
+export function parkLine(park){
   const state=park.closed?'closed: '+park.closed.reason:park.answer?'answered: '+park.answer.optionId:park.needsT3?'needs T3':'open';
   const reclassified=park.reclassifiedAs?' -> '+park.reclassifiedAs:'';
   return `Park ${park.parkId.slice(7,19)}: ${park.record.reasonClass}${reclassified} (${park.record.classifiedBy}) ${state}: ${park.record.question}`;
@@ -161,7 +161,8 @@ export function warrenCommands() {
       const hostDeps=await loadResource('warren-sweep-host.js');
       const {redact,...result}=await hostDeps.runSweepCommand(host,{cli:process.argv[1],hostConfig:resolve(options.hostConfig),budgetSeconds:options.budgetSeconds});
       console.log((redact??(value=>value))(JSON.stringify(result)));
-      if(result.incomplete)process.exitCode=2;
+      // 2: out of budget (resumes next sweep); 1: a workflow visit failed.
+      if(result.incomplete)process.exitCode=2;else if(result.failures?.length)process.exitCode=1;
     }));
   root.command('answer').description('Fallback answer to a parked workflow\'s question (same semantics as the Warren inbox)')
     .argument('<workflow>','Logical workflow ID')
