@@ -25,6 +25,9 @@ Each entry: **Question** / **Answer** / **Answered by:** `human | agent` /
   unattended runs a flake becomes red CI, then a continuation, then a park.
 - **Answered by:** human (goal grant, 2026-12-05)
 - **Decision:** #184, #190 and #196 in one feature and one PR into `main`.
+  At the end, comment the PR link on each of the three issues and post a
+  short status comment on #219 (grant: "When done: comment on each issue
+  with the PR link, and post a short status comment on #219").
 
 ## Q2 — What counts as a fix?
 
@@ -85,12 +88,16 @@ Each entry: **Question** / **Answer** / **Answered by:** `human | agent` /
 
 - **Question:** The window is timing-dependent. How does a test prove that
   the forwarders are in place before the child can exist?
-- **Answer:** A driver process calls `runMeasured()` and immediately sends
-  itself SIGTERM in the same tick. With the old code no handler exists yet,
-  so the driver dies by SIGTERM without a result. With the fix the signal is
-  caught, the launch is cancelled (the command never runs, as shown by a marker file
-  it would write), and `runMeasured` returns `CANCELLED` with signal
-  `SIGTERM`, so the CLI can re-raise it.
+- **Answer:** A driver process injects a metrics store (the existing
+  `options.store` parameter) whose `config()` waits until the driver's own
+  SIGTERM listener has run, then calls `runMeasured()`, registers that
+  listener and signals itself. Setup cannot reach `spawn` before the signal
+  has been dispatched, and listeners run in registration order, so the
+  ordering is established by the gate, not by event-loop timing (planning
+  review D-001). With the fix the launch is cancelled: no marker file, and
+  `CANCELLED`/`SIGTERM`, which the CLI re-raises. With the old code the
+  signal was already consumed when the late forwarder was registered, so the
+  command runs to `PASS` and writes its marker.
 - **Options:** (a) a self-signalling driver process; (b) an injected spawn
   hook; (c) statistical loops only.
 - **Answered by:** agent

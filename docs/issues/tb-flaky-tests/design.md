@@ -55,10 +55,19 @@ counts as Verification evidence.
      is gone, so an orphan fails with "wrapped child … survived" instead of
      hanging.
    - `t.after` destroys the pipes and SIGKILLs any surviving wrapper or child.
-   - A new deterministic test runs a driver that calls `runMeasured()` and
-     signals itself with SIGTERM in the same tick. It asserts that the driver
-     receives `CANCELLED`/`SIGTERM`, that the command's marker file was never
-     written, and that the metrics record says `CANCELLED`.
+   - A new deterministic test proves that the forwarders exist before any
+     launch, without relying on event-loop scheduling. A driver process
+     passes `runMeasured()` an injected metrics store (the existing
+     `options.store`) whose `config()` does not resolve until the driver's
+     own SIGTERM listener has run. The driver calls `runMeasured()`,
+     registers that listener, then sends itself SIGTERM. Listeners run in
+     registration order within one emit, so by the time setup can continue
+     towards `spawn`, `runMeasured`'s listener has seen the signal. With the
+     fix the driver gets `CANCELLED`/`SIGTERM` with `code: null`, the
+     command's marker file is absent and the metrics record says
+     `CANCELLED`. With the old code (no listener until after `spawn`) the
+     same driver gets `PASS` and the marker exists. The outcome follows from
+     the gate, not from timing.
 3. **#190 diagnostics: `cli/test/run-store-lifecycle.test.js`.** The R5
    workers' stderr is piped and kept. A worker that exits non-zero fails with
    `worker <tag> exited <code>: <stderr tail>`, so the refusal is named in the
@@ -104,6 +113,10 @@ counts as Verification evidence.
   head is the authoritative broad check.
 - Mac quirks: fixtures need `GIT_CONFIG_GLOBAL=/dev/null`, and the
   idle-inhibitor tests are skipped locally.
+- Endpoint (grant), after acceptance and outside the boundary-reviewed rubric:
+  a ready, unmerged PR into `main`; a comment with the PR link on each of
+  #184, #190 and #196; and a short status comment on #219. The run never
+  merges and parks only for a genuine judgment call.
 
 ## Open risks
 
