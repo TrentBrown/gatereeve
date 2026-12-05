@@ -537,6 +537,36 @@ test('recurring exact handback restores current blockers and draft receipt inste
   assert.equal(f.calls.length,0);
 });
 
+// #212 R14: green A, red B, green A on one delivered head records A as the
+// latest set, keeps every observation, and repeats of the latest are no-ops.
+test('a recurring hosted set becomes the latest observation again, with history kept and repeats idempotent',async t=>{
+  const f=await deliveredOperatorFixture(t,'ci');
+  const red=await f.io.discover({host:f.host,workflowId:f.id});
+  const greenA={...red,blocker:null,failed:[],rows:[{run:'1',attempt:'2',jobs:[{id:11,name:'Pilot tests',status:'completed',conclusion:'success'}]}],
+    checks:{checks:[{id:11,name:'Pilot tests',conclusion:'success'}],statuses:[]},outcome:'observed-passing',scope:null};
+  const redB={...red,checks:{checks:[...red.checks.checks,{id:92,name:'Unknown B',conclusion:'failure'}],statuses:[]},blocker:'Unknown B'};
+  // Finalize records the same observation through its production helper
+  // right after the coordinator did, within one pass.
+  const finalize=async()=>{const recorded=f.ledger.recordLatestHostedSet(f.id,structuredClone(greenA));assert.equal(recorded.unchanged,true);return {ready:true,head:f.proof.commit}};
+  const sets=()=>f.ledger.status(f.id).lifecycle.hostedSets??[];
+  assert.deepEqual(await f.run({discover:async()=>greenA,finalize}),{ready:true,head:f.proof.commit});
+  assert.equal(sets().length,1,'The coordinator-then-finalize pair records one entry');
+  await f.run({discover:async()=>redB});
+  assert.equal(sets().length,2);
+  assert.deepEqual(await f.run({discover:async()=>greenA,finalize}),{ready:true,head:f.proof.commit});
+  assert.equal(sets().length,3,'The recurring set is appended, not replayed');
+  assert.deepEqual(sets().map(row=>row.blocker),[null,'Unknown B',null]);
+  assert.deepEqual(sets().at(-1).rows,greenA.rows);
+  assert.equal(f.ledger.recordLatestHostedSet(f.id,structuredClone(greenA)).unchanged,true);
+  assert.equal(sets().length,3,'Observing the current latest set again records nothing');
+  // A longer alternation keeps appending: a set's position is part of its identity.
+  await f.run({discover:async()=>redB});await f.run({discover:async()=>greenA,finalize});
+  assert.equal(sets().length,5);assert.equal(sets().at(-1).blocker,null);
+  const {latestHostedSet}=await import('../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js');
+  // The same projection warrenRecordedStatus reports as latestHostedSet.
+  assert.deepEqual(latestHostedSet(f.ledger.status(f.id).lifecycle,f.proof.commit).rows,greenA.rows,'latestHostedSet is green A');
+});
+
 for(const explicit of [false,true])test('known-unsent CI intent is discarded when exact CI turns green ('+(explicit?'explicit retry':'coordinator')+')',async t=>{
   const f=await deliveredOperatorFixture(t,'ci');
   f.ledger.extendContinuationAllowance(f.id,'grant',{previousAllowance:0,newAllowance:1,checkpointId:f.checkpoint.checkpointId,authority:human});

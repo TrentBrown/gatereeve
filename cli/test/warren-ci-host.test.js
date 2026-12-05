@@ -280,3 +280,24 @@ test('host final Verification retries only a completed nonpassing operation, nev
   assert.notEqual(third,second);assert.notEqual(third,base);
   finish(third,'PASS');assert.equal(await warrenFinalVerificationOperation(store,events,base),third);
 });
+// #212 R13: same candidate and CI runs (same base), but the retained PASS no
+// longer applies to the live host execution context.
+test('host final Verification re-runs a PASS that no longer applies to the host context, and replays one that still does',async()=>{
+  const {warrenFinalVerificationOperation}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  const base='host-ci-'+'b'.repeat(64),events=[],objects={},stale=new Set();
+  const store={json:async ref=>objects[ref.hash]};
+  const applicable=async result=>!stale.has(result.id);
+  const finish=(op,outcome)=>{const hash='sha256:'+(events.length+1).toString().repeat(64);objects[hash]={id:hash,gate:'verification',outcome};
+    events.push({type:'JOB_FINISHED',hash,operation:{id:op},payload:{results:[{hash}]}});return hash};
+  const first=finish(base,'PASS');
+  assert.equal(await warrenFinalVerificationOperation(store,events,base,applicable),base,'An applicable PASS replays');
+  stale.add(first);
+  const fresh=await warrenFinalVerificationOperation(store,events,base,applicable);
+  assert.notEqual(fresh,base,'An inapplicable PASS gets a distinct operation identity');
+  assert.equal(await warrenFinalVerificationOperation(store,events,base,applicable),fresh,'Until it runs, the same fresh identity');
+  finish(fresh,'PASS');
+  assert.equal(await warrenFinalVerificationOperation(store,events,base,applicable),fresh,'The fresh PASS replays while it applies');
+  assert.equal(events.length,2,'History is kept');
+  stale.delete(first);
+  assert.equal(await warrenFinalVerificationOperation(store,events,base,applicable),base,'A context that returns makes the original PASS apply again');
+});

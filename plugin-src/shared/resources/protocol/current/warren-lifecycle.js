@@ -13,6 +13,12 @@ const HASH = /^sha256:[0-9a-f]{64}$/u;
 const nonempty = value => typeof value === 'string' && value.length > 0;
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 const terminal = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
+// The content of one hosted check-set observation: exact head, run attempts
+// with their jobs, commit checks and any retained code-health reference.
+export const hostedSetIdentity = observation => identity({head:observation.commit,rows:observation.rows,checks:observation.checks,
+  ...(observation.retainedCodeHealth?{retainedCodeHealth:observation.retainedCodeHealth}:{})});
+// The last hosted set the host observed for a delivered commit (status).
+export const latestHostedSet = (lifecycle, commit) => lifecycle.hostedSets?.findLast(row => row.commit === commit) ?? null;
 const exact = (value, keys) => value && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).sort().join(',') === [...keys].sort().join(',');
 
@@ -494,6 +500,18 @@ export class WarrenLifecycle {
       'Blocked draft receipt differs from the current exact delivered workflow');
       state.blockedDraft=structuredClone(receipt);
     });
+  }
+  // #212 R14: record what the host observed last. Re-observing the latest
+  // set for a commit (including the coordinator-then-finalize pair of one
+  // pass) records nothing; any other set appends, so green A, red B, green A
+  // keeps all three and A is latest. The operation identity binds the set and
+  // its position, so a recurring set is never mistaken for an old replay.
+  recordLatestHostedSet(workflowId,observation){
+    const set=hostedSetIdentity(observation);
+    const recorded=this.status(workflowId).lifecycle.hostedSets??[];
+    const latest=latestHostedSet({hostedSets:recorded},observation.commit);
+    if(latest&&hostedSetIdentity(latest)===set)return {state:this.status(workflowId).lifecycle,replayed:true,unchanged:true};
+    return this.recordHostedSet(workflowId,'ci-set-'+identity({set,position:recorded.length}).slice(7),observation);
   }
   recordHostedSet(workflowId,operationId,observation){
     observation=structuredClone(observation);
