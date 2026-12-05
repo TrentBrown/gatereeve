@@ -100,8 +100,8 @@ scope needs fresh/wider evidence. Generate mechanical records through operations
   Scope is bound to target: slice PRs into the integration branch, and only the
   final PR from the integration branch into the release branch. A release-branch
   merge always needs a per-PR human `authorize-merge`, in any rigor; the agent may
-  then execute it through the protected merge. Respect PR closure and
-  branch-direction policy; never reopen to help a reviewer.
+  then execute it through the protected merge. Respect branch-direction policy;
+  never reopen a closed PR to help a reviewer.
 - PR presentation: for hosted delivery, in both rigors, publish the current
   independent review summary on the PR with `review.publish` before presenting it
   for human review or merge authorization. Authorization is refused without it.

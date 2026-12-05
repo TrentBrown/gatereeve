@@ -51,6 +51,10 @@ def governed(rigor: str, autonomy: str, *, phase: str = "IMPLEMENTING", **extra:
         ],
         "blockers": [],
         "artifacts": [],
+        # A current core always reports delivery (issue #220); historical runs replay as hosted.
+        "delivery": {"mode": None, "basis": {"sliceDelivery": "hosted", "managed": False, "managedBy": None},
+                     "procedures": {"SLICE": "delivery-hosted.md", "FEATURE": "delivery-hosted.md"},
+                     "procedure": None, "next": {"step": "prepare", "command": "gatereeve candidate --help"}, "reason": None},
     }
     data.update(extra)
     return data
@@ -201,16 +205,18 @@ class SessionStartStateTests(unittest.TestCase):
         self.assertNotIn("wait with a PR watcher", context)
 
     def test_missing_delivery_field_reports_unavailable_guidance_without_mode_text(self) -> None:
-        for slice_delivery in ("local", "hosted"):
-            with self.subTest(slice_delivery=slice_delivery):
-                data = governed("full", "supervised")
+        for slice_delivery, autonomy in [(policy, dial) for policy in ("local", "hosted") for dial in ("supervised", "delegated", "mandated", "goal")]:
+            with self.subTest(slice_delivery=slice_delivery, autonomy=autonomy):
+                data = governed("full", autonomy)
                 data["current"]["sliceDelivery"] = slice_delivery
                 data.pop("delivery", None)
                 context = render_context(data)
                 self.assertIn("does not report the delivery procedure", context)
                 self.assertIn("update GateReeve before delivery", context)
                 self.assertIn(str(session_start.BOUNDARY_REQUIREMENTS), context)
-                for mode_text in ("slice.integrate", "Final FEATURE retains hosted delivery", "No intermediate PR", "delivery-local-slice.md", "delivery-hosted.md"):
+                for mode_text in ("slice.integrate", "Final FEATURE retains hosted delivery", "No intermediate PR", "delivery-local-slice.md",
+                                  "delivery-hosted.md", "SLICE PRs into", "open or keep the PR", "goal.park", "PR watcher", "warren handoff",
+                                  "Continue to a ready final PR"):
                     self.assertNotIn(mode_text, context)
 
     def test_new_run_guidance_defaults_to_local(self) -> None:

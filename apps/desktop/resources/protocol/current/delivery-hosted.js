@@ -38,7 +38,8 @@ function recordedProgress(state, alias) {
   const { publication, authorization, integrated, goalReady } = recordsFor(state, alias);
   const authorized = Boolean(authorization) || integrated;
   return { integrated, authorized, published: Boolean(publication || goalReady) || authorized,
-    number: [publication?.number, authorization?.action?.number, goalReady?.number].find(Number.isSafeInteger) ?? null };
+    number: [publication?.number, authorization?.action?.number, goalReady?.number].find(Number.isSafeInteger) ?? null,
+    method: authorization?.action?.method ?? 'merge' };
 }
 async function hostedRepository(ctx, repo) {
   const { core, state, candidate, ci } = ctx;
@@ -65,21 +66,39 @@ function pushCommand(repo) {
   const path = quote(repo.path), remote = quote(repo.remote);
   return `git -C ${path} push ${remote} ${repo.head}:refs/heads/${repo.branch} && git -C ${path} update-ref refs/remotes/${repo.remote}/${repo.branch} ${repo.head}`;
 }
-function perRepository(name, label, rows, extra = {}) {
+// A repository's own step: the earliest it has not finished.
+function ownStep(ctx, repo) {
+  if (repo.integrated) return 'done';
+  if (!repo.pushed) return 'push';
+  if (!ctx.acceptance.allowed) return 'ci';
+  if (!repo.published) return 'publish';
+  if (ctx.goal) return 'ready';
+  if (!repo.authorized) return 'authorize';
+  return repo.integrated ? 'done' : 'merge';
+}
+// Every candidate repository is listed with its own step; the rows acting at
+// the overall step carry their exact commands, input and adapter request.
+function perRepository(ctx, name, label, rows, extra = {}) {
   const commands = rows.flatMap(row => row.commands);
-  return step(name, label, { operation: rows[0].operation, entryPoint: rows[0].entryPoint, command: commands[0] ?? null },
-    { commands, repositories: rows.map(({ alias, step: repoStep, commands: repoCommands }) => ({ alias, step: repoStep, commands: repoCommands })), ...extra });
+  const repositories = ctx.repos.map(repo => {
+    const row = rows.find(item => item.alias === repo.alias);
+    if (!row) return { alias: repo.alias, step: ownStep(ctx, repo), commands: [] };
+    return { alias: row.alias, step: row.step, commands: row.commands, ...(row.input ? { input: row.input } : {}), ...(row.request ? { request: row.request } : {}) };
+  });
+  return step(name, label, { operation: rows[0].operation, entryPoint: rows[0].entryPoint, command: commands[0] ?? null,
+    ...(rows.length === 1 && rows[0].input ? { input: rows[0].input } : {}), ...(rows.length === 1 && rows[0].request ? { request: rows[0].request } : {}) },
+  { commands, repositories, ...extra });
 }
 const shellRow = (repo, name, command) => ({ alias: repo.alias, step: name, entryPoint: 'shell', operation: null, commands: [command] });
 function cliRow(ctx, repo, { name, operation, cli, input, prefix = [] }) {
   const run = render(ctx.entry, { operation, cli, input, cwd: ctx.cwd });
-  return { alias: repo.alias, step: name, entryPoint: run.entryPoint, operation, commands: [...prefix, run.command] };
+  return { alias: repo.alias, step: name, entryPoint: run.entryPoint, operation, commands: [...prefix, run.command], input, ...(run.request ? { request: run.request } : {}) };
 }
 
 function ciStep(ctx, repos) {
   const verification = render(ctx.entry, { operation: 'gate.execute', input: { gates: ['verification'] }, cwd: ctx.cwd,
     cli: 'gatereeve evaluate verification --configuration <ci configuration naming each repository\'s hosted CI run>' });
-  const result = perRepository('ci', 'Ensure an open PR (draft or ready) for each repository, then record the hosted CI run of every repository as one ci Verification on the exact heads.',
+  const result = perRepository(ctx, 'ci', 'Ensure an open PR (draft or ready) for each repository, then record the hosted CI run of every repository as one ci Verification on the exact heads.',
     repos.map(repo => shellRow(repo, 'ci', ensurePullRequest(repo))), { verification });
   result.commands.push(verification.command);
   return result;
@@ -95,28 +114,32 @@ const publishRow = (ctx, repo, prefix) => cliRow(ctx, repo, { name: 'publish', o
 
 // Before acceptance qualifies: push every repository, then candidate-wide ci.
 function beforeAcceptance(ctx, repos) {
+  // Integrated everywhere: the live acceptance check no longer describes delivery.
+  if (repos.every(repo => repo.integrated)) return null;
   const unpushed = repos.filter(repo => !repo.pushed);
   if (unpushed.some(repo => !repo.branch)) return step('push', 'A candidate repository is not on a named delivery branch; check out its delivery branch first.');
-  if (unpushed.length) return perRepository('push', 'Push the exact candidate head once, after the paired review qualifies.',
+  if (unpushed.length) return perRepository(ctx, 'push', 'Push the exact candidate head once, after the paired review qualifies.',
     unpushed.map(repo => shellRow(repo, 'push', pushCommand(repo))));
   if (repos.some(repo => !repo.ownerRepo)) return step('ci', 'A candidate repository has no GitHub remote; hosted delivery needs one.');
   return ctx.acceptance.allowed ? null : ciStep(ctx, repos);
 }
-function goalSteps(ctx, repos, unpublished) {
-  if (unpublished.length) return null;
-  if (ctx.state.goalReady?.candidate === ctx.state.candidate.hash)
+// The goal endpoint is the core's own terminal state, not a step inference.
+function goalSteps(ctx, repos) {
+  if (ctx.state.goal?.terminal === 'ready-pr')
     return step('ready', 'Goal endpoint: a ready, unmerged final PR carries the published summary. Stop; the release merge needs the human\'s per-PR instruction.');
-  return perRepository('publish', 'Republish on the open PR (marked ready) so the goal-ready record covers the current candidate.', [publishRow(ctx, repos[0], [])]);
+  return perRepository(ctx, 'publish', `Republish on the open PR (marked ready): ${ctx.state.goal?.reason ?? 'the goal-ready record does not cover the current state'}.`, [publishRow(ctx, repos[0], [])]);
 }
 function mergeSteps(ctx, repos) {
   const unauthorized = repos.filter(repo => !repo.authorized);
-  if (unauthorized.length) return perRepository('authorize', 'Prepare the merge action; the human (or an applicable standing grant or delegation) then records acceptance and authorize-merge.',
+  if (unauthorized.length) return perRepository(ctx, 'authorize', 'Prepare the merge action; the human (or an applicable standing grant or delegation) then records acceptance and authorize-merge.',
     unauthorized.map(repo => cliRow(ctx, repo, { name: 'authorize', operation: 'merge.prepare',
       cli: `gatereeve merge prepare --number ${repo.number} --source-repository ${repo.alias}`, input: { repository: repo.alias, number: repo.number } })), { actor: 'human' });
   const unmerged = repos.filter(repo => !repo.integrated);
-  if (unmerged.length) return perRepository('merge', 'Run the authorized protected merge.',
+  // The selector must name the authorized action exactly, including its method.
+  if (unmerged.length) return perRepository(ctx, 'merge', 'Run the authorized protected merge.',
     unmerged.map(repo => cliRow(ctx, repo, { name: 'merge', operation: 'merge.execute',
-      cli: `gatereeve merge execute --number ${repo.number} --source-repository ${repo.alias}`, input: { repository: repo.alias, number: repo.number } })));
+      cli: `gatereeve merge execute --number ${repo.number} --source-repository ${repo.alias} --method ${repo.method}`,
+      input: { repository: repo.alias, number: repo.number, method: repo.method } })));
   return null;
 }
 function afterIntegration(ctx) {
@@ -130,13 +153,13 @@ function afterIntegration(ctx) {
 // The overall step is the earliest one a repository has not finished.
 export async function hostedNext(ctx) {
   const repos = await Promise.all(ctx.candidate.repositories.map(repo => hostedRepository(ctx, repo)));
+  Object.assign(ctx, { repos, goal: ctx.state.dials.autonomy.value === 'goal' && ctx.candidate.scope === 'FEATURE' });
   const early = beforeAcceptance(ctx, repos);
   if (early) return early;
-  const goal = ctx.state.dials.autonomy.value === 'goal' && ctx.candidate.scope === 'FEATURE';
   const unpublished = repos.filter(repo => !repo.published);
   // A goal run decides follow-ups first, so the published summary carries them.
-  if (goal && ctx.followUps?.undecided?.length && unpublished.length) return goalFollowUps(ctx);
-  if (unpublished.length) return perRepository('publish', 'Publish the current independent review summary on each repository\'s open PR.',
+  if (ctx.goal && ctx.followUps?.undecided?.length && unpublished.length) return goalFollowUps(ctx);
+  if (unpublished.length) return perRepository(ctx, 'publish', 'Publish the current independent review summary on each repository\'s open PR.',
     unpublished.map(repo => publishRow(ctx, repo, [ensurePullRequest(repo)])));
-  return (goal ? goalSteps(ctx, repos, unpublished) : mergeSteps(ctx, repos)) ?? afterIntegration(ctx);
+  return (ctx.goal ? goalSteps(ctx, repos) : mergeSteps(ctx, repos)) ?? afterIntegration(ctx);
 }

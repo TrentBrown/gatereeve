@@ -81,11 +81,14 @@ async function procedureFor(mode, managed) {
   if (mode && mode !== 'unsupported') return resource(PROCEDURES[mode]);
   return mode === 'unsupported' && managed ? resource(PROCEDURES['warren-managed']) : null;
 }
-// A recorded local checkpoint or handoff for this candidate is past the requirements.
-function pastRequirements(mode, data) {
+// A recorded local checkpoint, handoff or integration of every candidate
+// repository is past the requirements (the live source check then no longer
+// applies, for example after the merged branch is checked out or deleted).
+function pastRequirements(mode, data, candidate) {
   const hash = data.candidate.hash;
-  return mode === 'local-slice' && (data.localSlices ?? []).some(item => item.candidate?.hash === hash)
-    || mode === 'warren-managed' && data.warrenHandoff?.candidate?.hash === hash;
+  if (mode === 'local-slice') return (data.localSlices ?? []).some(item => item.candidate?.hash === hash);
+  if (mode === 'warren-managed') return data.warrenHandoff?.candidate?.hash === hash;
+  return candidate.repositories.every(repo => data.integrations?.[repo.alias]?.candidate?.hash === hash);
 }
 async function nextStep(ctx, mode) {
   if (mode === 'unsupported') return step('unsupported', ctx.reason);
@@ -95,7 +98,7 @@ async function nextStep(ctx, mode) {
     if (ctx.ci.failed) return step('ci-failed', 'Hosted CI failed on this candidate: fix locally as a new candidate, run one paired delta round on the fix, then push and rerun CI. For a failure attributed to a flaky job, record a rerun of hosted CI as a new ci Verification on the same head.', prepareRun(ctx));
   }
   const outsideWorkload = mode === 'warren-managed' && !ctx.executable;
-  if (missing.length && !pastRequirements(mode, ctx.state) && !outsideWorkload) return requirementStep(ctx, missing);
+  if (missing.length && !pastRequirements(mode, ctx.state, ctx.candidate) && !outsideWorkload) return requirementStep(ctx, missing);
   if (mode === 'local-slice') return localSliceNext(ctx);
   return mode === 'warren-managed' ? managedNext(ctx) : hostedNext(ctx);
 }

@@ -144,16 +144,28 @@ def _goal_guidance(data: dict[str, Any]) -> str:
         "While local verification or independent reviews are pending, reconnect to the existing job; "
         "use review.progress or gatereeve review watch --follow for reviewers. "
         "Do not create an intermediate PR to wait for local work. "
-        + (
+        + _goal_delivery(data)
+    )
+
+
+def _goal_delivery(data: dict[str, Any]) -> str:
+    """Goal blockers and endpoint, by the delivery mode the core reports."""
+    if _delivery(data) is None:
+        return (
+            "Blockers and the endpoint follow the delivery procedure, which this GateReeve core does not report; "
+            "update GateReeve before delivery."
+        )
+    if _managed(data):
+        return (
             "This run's Warren admission is recorded: the host owns Git delivery. Never push or open a PR; "
             "hand off with warren handoff and wait for the host acknowledgement, as the Warren-managed procedure says. "
             "At a real blocker, report it truthfully and end without claiming delivery; do not record goal.park."
-            if _managed(data) else
-            "For hosted CI or review bots on an existing PR, wait with a PR watcher instead of ending the turn. "
-            "At a real blocker, open or keep the PR (draft or ready) with every blocker in its description, record goal.park, pause "
-            "the native goal, then ask through the question tool; a human run.continue resumes. "
-            "The endpoint is a ready, unmerged final PR; never merge it."
         )
+    return (
+        "For hosted CI or review bots on an existing PR, wait with a PR watcher instead of ending the turn. "
+        "At a real blocker, open or keep the PR (draft or ready) with every blocker in its description, record goal.park, pause "
+        "the native goal, then ask through the question tool; a human run.continue resumes. "
+        "The endpoint is a ready, unmerged final PR; never merge it."
     )
 
 
@@ -246,13 +258,16 @@ def run_context(data: dict[str, Any]) -> str:
         )
     if dials["autonomy"] == "delegated":
         integration, release = _branches(data)
-        delivery_guidance = (
-            "local SLICE integration uses slice.integrate with every required gate PASS "
-            "and current delegated authority. "
-            if slice_delivery == "local"
-            else f"acceptance and protected merge are delegated only for SLICE PRs into {integration} "
-                 "with every required gate PASS. "
-        )
+        # The recorded slice policy states the delegation scope; without the core's
+        # delivery report no mode-specific delivery step is given.
+        if _delivery(data) is None:
+            delivery_guidance = "delegated delivery follows the procedure GateReeve reports. "
+        elif slice_delivery == "local":
+            delivery_guidance = ("local SLICE integration uses slice.integrate with every required gate PASS "
+                                 "and current delegated authority. ")
+        else:
+            delivery_guidance = (f"acceptance and protected merge are delegated only for SLICE PRs into {integration} "
+                                 "with every required gate PASS. ")
         parts.append(
             "Autonomy is delegated: planning decisions may be recorded as delegated only after an "
             "independent evaluator PASS on the artifact; "
@@ -267,8 +282,9 @@ def run_context(data: dict[str, Any]) -> str:
             "In-mandate amendments need refreshed independent assessment and authority; "
             "eligible judgment calls and diminishing returns may receive explicit adjudication. "
             "Both complete cross-provider reviews and all mandatory factual checks remain required. "
-            "Preserve original verdicts and residual risks. Continue to a ready final PR; "
-            f"merges into {release} still need a per-PR human instruction."
+            "Preserve original verdicts and residual risks. Continue to the endpoint of the delivery "
+            "procedure GateReeve reports (a ready final PR, or the host's acknowledgement in a "
+            f"Warren-managed workload); merges into {release} still need a per-PR human instruction."
         )
     if dials["autonomy"] == "goal":
         parts.append(_goal_guidance(data))

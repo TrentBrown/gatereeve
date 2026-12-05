@@ -89,3 +89,27 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** the milestone list's incidental order (names a refused
   command).
 - **Reversibility:** One ordering table.
+
+## S7 - Round-1 boundary review fixes
+
+- **Context:** The first paired boundary review (Codex, Claude Code) found that
+  hosted `next` dropped the authorized merge method and adapter requests,
+  listed only the repositories acting at the overall step, kept a publication
+  current after later summary-affecting events, and that SessionStart without
+  `delivery` still gave mode-specific goal/delegated text; also a tripwire item
+  mapped to a non-gate, post-integration source drift sent `next` back to
+  `requirements`, and a `warren.bind` replay outside the workload succeeded.
+- **Decision:** Fix each: merge commands carry `--method` from the authorized
+  action and every row keeps its exact `input` and adapter `request`;
+  `next.repositories` lists every repository with its own step; the reducer
+  clears `publications` on the same events that clear `GOAL_READY`, and `ready`
+  is the core's `goal.terminal`; tripwire hits are a human decision; an
+  integrated candidate is past requirements; a binding replay is refused
+  outside the workload. Verification adds the plugin build and the Desktop
+  protocol-adapter test.
+- **Answered by:** agent
+- **Alternatives:** none material; each is the reviewers' scenario fixed.
+- **Reversibility:** Code and tests only.
+- **Accepted risk:** older readers cannot replay the two new event types
+  (Claude low F4); the design's open risks already state it, and the plugin,
+  CLI and Desktop ship together.

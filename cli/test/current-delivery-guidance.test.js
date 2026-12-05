@@ -75,6 +75,12 @@ test('requirements step lists what acceptance misses and names the operation for
   assert.deepEqual([ordered.next.operation, ordered.next.input], ['gate.execute', { gates: ['verification'] }]);
   const select = await status(core, recorded({ acceptance: { allowed: false, missing: ['dependency-scan: missing evidence', 'review: Two boundary reviewers must be selected (review.select)'] } }));
   assert.equal(select.next.operation, 'review.select');
+  // A tripwire hit is a human decision, never a gate; other non-gate items point at status.
+  const tripwire = await status(core, recorded({ acceptance: { allowed: false, missing: ['tripwire: auth-security in app/login.js'] } }));
+  assert.deepEqual([tripwire.next.operation, tripwire.next.actor], ['human.decide', 'human']);
+  assert.match(tripwire.next.label, /raise rigor to full .* stay-light/);
+  const source = await status(core, recorded({ acceptance: { allowed: false, missing: ['Source changed: repository'] } }));
+  assert.deepEqual([source.next.operation, source.next.command], ['milestone.check', 'gatereeve status --json']);
   const scan = await status(core, recorded({ acceptance: { allowed: false, missing: ['dependency-scan: missing evidence'] } }));
   assert.deepEqual([scan.next.operation, scan.next.command, scan.next.input], ['gate.execute', 'gatereeve evaluate dependency-scan', { gates: ['dependency-scan'] }]);
   // Without the CLI the same step renders the bundled adapter request.
@@ -121,7 +127,9 @@ test('hosted multi-repository progress takes the earliest unfinished step and li
   assert.equal(both.next.commands.length, 2);
   const one = await status(fakeCore({ repositories: ['app', 'lib'], tracking: { app: HEAD } }), recorded(onlyCi));
   assert.equal(one.next.step, 'push');
-  assert.deepEqual(one.next.repositories.map(row => row.alias), ['lib']);
+  // Every repository is listed with its own step; only lib acts at push.
+  assert.deepEqual(one.next.repositories.map(row => [row.alias, row.step, row.commands.length]), [['app', 'ci', 0], ['lib', 'push', 1]]);
+  assert.equal(one.next.commands.length, 1);
 });
 
 test('hosted after acceptance: publish, then authorize and merge from recorded steps, then complete', async () => {
@@ -133,8 +141,14 @@ test('hosted after acceptance: publish, then authorize and merge from recorded s
   const published = { ...qualified, publications: [{ repository: 'app', candidate: CANDIDATE, number: 7 }] };
   const authorize = await status(core, recorded(published));
   assert.deepEqual([authorize.next.step, authorize.next.command], ['authorize', 'gatereeve merge prepare --number 7 --source-repository app']);
-  const authorized = { ...published, decisions: [{ kind: 'authorize-merge', subject: CANDIDATE, action: { repository: 'app', number: 7 } }] };
-  assert.equal((await status(core, recorded(authorized))).next.command, 'gatereeve merge execute --number 7 --source-repository app');
+  const authorized = { ...published, decisions: [{ kind: 'authorize-merge', subject: CANDIDATE, action: { repository: 'app', number: 7, method: 'squash' } }] };
+  const merge = await status(core, recorded(authorized));
+  // The selector names the authorized action exactly, including its method.
+  assert.equal(merge.next.command, 'gatereeve merge execute --number 7 --source-repository app --method squash');
+  assert.deepEqual(merge.next.input, { repository: 'app', number: 7, method: 'squash' });
+  const adapterOnly = await deliveryStatus(core, recorded(authorized), { entry: { cli: null, adapter: ENTRY.adapter }, cwd: '/work/app' });
+  assert.deepEqual(adapterOnly.next.request, { operation: 'merge.execute', cwd: '/work/app', input: { repository: 'app', number: 7, method: 'squash' } });
+  assert.deepEqual(adapterOnly.next.repositories[0].request, adapterOnly.next.request);
   const integrated = { ...authorized, integrations: { app: { candidate: { hash: CANDIDATE } } }, followUps: { undecided: ['F1'] } };
   assert.equal((await status(core, recorded(integrated))).next.step, 'follow-ups');
   assert.deepEqual((await status(core, recorded({ ...integrated, followUps: { undecided: [] } }))).next.command, 'gatereeve milestone pass completion');
@@ -147,9 +161,12 @@ test('a later recorded step supersedes earlier ones, even after the branch was d
   const qualified = { acceptance: { allowed: true, missing: [] } };
   // Published and authorized before the upgrade: no REVIEW_PUBLISHED record.
   const legacy = await status(core, recorded({ ...qualified, decisions: [{ kind: 'authorize-merge', subject: CANDIDATE, action: { repository: 'app', number: 9 } }] }));
-  assert.deepEqual([legacy.next.step, legacy.next.command], ['merge', 'gatereeve merge execute --number 9 --source-repository app']);
+  assert.deepEqual([legacy.next.step, legacy.next.command], ['merge', 'gatereeve merge execute --number 9 --source-repository app --method merge']);
   const integrated = await status(core, recorded({ ...qualified, integrations: { app: { candidate: { hash: CANDIDATE } } } }));
   assert.equal(integrated.next.step, 'complete');
+  // After integration the live source check (merged branch checked out) no longer sends it back.
+  const moved = await status(core, recorded({ acceptance: { allowed: false, missing: ['Source changed: repository'] }, integrations: { app: { candidate: { hash: CANDIDATE } } } }));
+  assert.equal(moved.next.step, 'complete');
 });
 
 test('goal FEATURE decides follow-ups before publishing, then ends at ready', async () => {
@@ -159,9 +176,13 @@ test('goal FEATURE decides follow-ups before publishing, then ends at ready', as
   assert.equal(followUps.next.step, 'follow-ups');
   assert.deepEqual(followUps.next.input, { select: { status: 'undecided' }, defaults: true, reason: 'Goal run policy defaults', authority: { kind: 'policy-default' } });
   assert.equal((await status(core, recorded(goal))).next.step, 'publish');
-  const ready = await status(core, recorded({ ...goal, publications: [{ repository: 'app', candidate: CANDIDATE, number: 3 }],
-    goalReady: { candidate: CANDIDATE, repository: 'app', number: 3 } }));
+  const published = { ...goal, publications: [{ repository: 'app', candidate: CANDIDATE, number: 3 }], goalReady: { candidate: CANDIDATE, repository: 'app', number: 3 } };
+  // ready is the core's own goal terminal, not an inference from the records.
+  const ready = await status(core, recorded({ ...published, goal: { terminal: 'ready-pr' } }));
   assert.deepEqual([ready.next.step, ready.next.command], ['ready', null]);
+  const notTerminal = await status(core, recorded({ ...published, goal: { terminal: null, reason: 'Follow-ups are unavailable' } }));
+  assert.equal(notTerminal.next.step, 'publish');
+  assert.match(notTerminal.next.label, /Follow-ups are unavailable/);
 });
 
 test('a failed hosted ci Verification reports ci-failed', async () => {
@@ -229,6 +250,11 @@ test('warren.bind records the admission only inside the scoped workload, idempot
   await assert.rejects(f.request('warren.bind', { ...binding, admissionId: `sha256:${'4'.repeat(64)}` }, 'other'), /already bound to another Warren admission/);
   const { events } = await f.core.state();
   assert.equal(events.filter(event => event.type === 'WARREN_ADMITTED').length, 1);
+  // A replay outside the workload is refused like a new binding.
+  const { warrenCheckpoint, warrenReview } = f.core.runtime;
+  delete f.core.runtime.warrenCheckpoint; delete f.core.runtime.warrenReview;
+  await assert.rejects(f.request('warren.bind', binding, 'bind'), /scoped admitted workload/);
+  Object.assign(f.core.runtime, { warrenCheckpoint, warrenReview });
   const entryPoints = { adapter: '/plugin/resources/protocol/plugin-adapter.js', cli: null };
   const inside = await currentSnapshot(f.context, {}, { ...f.core.runtime, entryPoints });
   assert.deepEqual([inside.delivery.basis.managed, inside.delivery.basis.managedBy, inside.delivery.basis.executable], [true, 'binding', true]);

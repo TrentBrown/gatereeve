@@ -267,14 +267,15 @@ test('closed-PR delivery is retired: preparation and publication need an open PR
     [{ repository: 'app', number: 12, head, candidate: state.candidate.hash }]);
   await f.request('review.publish', { repository: 'app', number: 12 }, 'republish');
   assert.equal((await f.core.state()).state.publications.length, 1, 'an unchanged republication records nothing new');
+  // An action authorized with keepClosed: true (before the retirement) no longer matches a fresh preparation.
+  await assert.rejects(authorizeMerge(f, subject, { ...action, keepClosed: true }, 'legacy-closed'));
   await authorizeMerge(f, subject, action);
+  // A later decision changes the published summary state: the publication no longer counts.
+  assert.deepEqual((await f.core.state()).state.publications, []);
   await f.request('merge.execute', { repository: 'app', number: 12 }, 'open-merge');
   assert.deepEqual(f.gh.calls.filter(call => ['reopen', 'close'].includes(call)), []);
   assert.match(publishedSection(f.gh.pr.body), new RegExp(head));
   assert.equal(f.gh.pr.state, 'MERGED');
-  // An action authorized with keepClosed: true (before the retirement) no longer matches a fresh preparation.
-  const legacy = { ...action, keepClosed: true };
-  assert.notEqual(JSON.stringify(legacy), JSON.stringify(action));
 });
 
 test('branch PR selection refuses several open PRs from the delivery branch', async t => {

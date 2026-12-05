@@ -217,7 +217,9 @@ export function project(events) {
     }
     // A published ready summary describes one review state; any later change
     // to reviews, evidence, decisions or dials needs a republish (spec AC2).
-    if (GOAL_READY_STALE.has(event.type)) { state.goalReady = null; delete state.warrenHandoff; }
+    // A publication describes one review state too: delivery guidance asks to
+    // republish after any of these changes (issue #220).
+    if (GOAL_READY_STALE.has(event.type)) { state.goalReady = null; state.publications = []; delete state.warrenHandoff; }
     if (['PAUSED','LOCAL_SLICE_INTEGRATED'].includes(event.type)) delete state.warrenHandoff;
   }
   requireThat(PHASES.includes(state.phase), 'Invalid current phase');
@@ -1678,6 +1680,8 @@ export class CurrentCore {
           await readLocalSlice(this, { checkpoint: existing.type === 'LOCAL_SLICE_INTEGRATED' ? existing.payload.id : existing.payload.checkpoint });
         }
         const current=project(await this.store.events(active.runId));
+        // A binding replay is refused outside the scoped workload, as a new one is.
+        if(existing.type==='WARREN_ADMITTED')requireThat(this.runtime.warrenCheckpoint&&this.runtime.warrenReview,'Warren binding requires the scoped admitted workload');
         if(existing.type==='WARREN_DELIVERY_READY'){
           requireThat(this.runtime.warrenCheckpoint&&this.runtime.warrenReview&&current.warrenHandoff?.event===existing.hash
             &&!current.paused,'Retained delivery handoff is no longer current');
