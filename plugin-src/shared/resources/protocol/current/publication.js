@@ -204,32 +204,35 @@ export async function observePullRequest(core, { repository: alias, number }) {
   const ownerRepo = remoteName(await configuredGit(core)(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`]));
   return readPullRequest(core, repository.path, ownerRepo, number);
 }
-// The host retains its last displayed head while a same-repository PR is closed.
-async function closedSourceMatches(core, target, pr) {
-  if (pr.state !== 'CLOSED' || pr.isCrossRepository !== false) return false;
-  const git = configuredGit(core), path = target.repository.path;
-  const branch = (await git(path, ['branch', '--show-current'])).trim();
-  if (!branch || pr.headRefName !== branch) return false;
-  const ref = `refs/heads/${branch}`;
-  const remote = target.repository.remote ?? 'origin';
-  return (await git(path, ['ls-remote', '--refs', remote, ref])).trim() === `${target.pin.head}\t${ref}`;
+// Without an explicit number, the single open same-repository PR whose head is
+// the checked-out delivery branch (issue #220). None or several are refused.
+export async function branchPullRequest(core, alias) {
+  const repository = core.context.repositories.find(item => item.alias === alias);
+  requireThat(repository, `Unknown configured repository ${alias}`);
+  const git = configuredGit(core);
+  const ownerRepo = remoteName(await git(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`]));
+  const branch = (await git(repository.path, ['branch', '--show-current'])).trim();
+  requireThat(branch, `Repository ${alias} is not on a named delivery branch; check out the delivery branch or pass the PR number`);
+  const run = core.runtime.gh ?? gh;
+  const found = JSON.parse(await run(repository.path, ['pr', 'list', '--repo', ownerRepo, '--head', branch, '--state', 'open', '--json', 'number,headRefName,isCrossRepository']))
+    .filter(pr => pr.headRefName === branch && pr.isCrossRepository !== true);
+  requireThat(found.length === 1, found.length
+    ? `Several open PRs come from ${branch} (${found.map(pr => `#${pr.number}`).join(', ')}); pass the PR number`
+    : `No open PR comes from ${branch} in ${ownerRepo}; open one (draft or ready) or pass the PR number`);
+  return found[0].number;
 }
 
 // Operation review.publish: write the current summary into the PR description.
 export async function publishReview(core, input) {
   requireThat(input && Object.keys(input).every(key => ['repository', 'number'].includes(key)), 'Unsupported review publication field');
   await core.assertContext();
+  if (input.number === undefined) input = { ...input, number: await branchPullRequest(core, input.repository) };
   const target = await reviewTarget(core, input);
   const run = core.runtime.gh ?? gh;
   const pr = await readPullRequest(core, target.repository.path, target.ownerRepo, input.number);
   requireThat(pr.state !== 'MERGED', 'Selected PR is already merged');
-  if (pr.headRefOid !== target.pin.head && await closedSourceMatches(core, target, pr)) {
-    const handoff = await finalHandoff(core, target);
-    if (handoff) return { repository: input.repository, number: input.number, ownerRepo: target.ownerRepo,
-      head: target.pin.head, candidate: target.state.candidate, review: target.review.ref,
-      outcome: target.review.result.outcome, changed: false, handoff,
-      publicationPending: 'Closed PR still displays its previous head. Publish the hosted summary when GitHub observes the reviewed head.' };
-  }
+  // Closed-PR delivery is retired (#209): publish on an open PR, draft or ready.
+  requireThat(pr.state === 'OPEN', `PR #${input.number} is closed; review summaries are published on an open PR (draft or ready)`);
   requireThat(pr.headRefOid === target.pin.head, `PR head ${pr.headRefOid} differs from the reviewed candidate head ${target.pin.head}; push the reviewed head or prepare and review a new candidate`);
   const handoff = await finalHandoff(core, target);
   const live = handoff ? await readPullRequest(core, target.repository.path, target.ownerRepo, input.number) : pr;
@@ -252,11 +255,6 @@ export async function requirePublishedReview(core, action) {
   const target = await reviewTarget(core, { repository: action.repository, number: action.number });
   requireThat(target.ownerRepo === action.ownerRepo && target.pin.head === action.head, 'Prepared merge action differs from the current candidate');
   const pr = await readPullRequest(core, target.repository.path, action.ownerRepo, action.number);
-  if (pr.headRefOid !== action.head && action.keepClosed && pr.headRefName === action.headBranch
-    && await closedSourceMatches(core, target, pr)) {
-    await requireFinalHandoff(core, target);
-    return { review: target.review.ref, publicationPending: true };
-  }
   requireThat(pr.headRefOid === action.head, 'PR head differs from the prepared merge action');
   requireThat(publishedSection(pr.body) === target.section,
     `PR #${action.number} does not carry the current independent review summary for head ${action.head}; run review.publish for this PR before requesting merge authorization`);

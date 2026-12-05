@@ -67,7 +67,9 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
       &&/^[A-Za-z0-9][A-Za-z0-9_-]*$/u.test(entries[0][0])&&entries[0][1].path==='.'&&entries[0][1].remote==='origin'
       &&entries[0][1].releaseBranch===p.source.target&&entries[0][1].featureBaseSha===p.source.base
       &&[p.source.target,p.source.branch].includes(entries[0][1].integrationBranch)
-      &&typeof entries[0][1].keepPullRequestsClosed==='boolean',
+      // Closed-PR delivery is retired (#209); admissions retained from before
+      // carry false, newer ones omit the key.
+      &&[undefined,false].includes(entries[0][1].keepPullRequestsClosed),
     'Host workspace policy differs from admitted source/target');
     const path=join(cwd,'.agentic-workflow.json');
     try{
@@ -94,11 +96,17 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
   return withWarrenCheckpointRuntime({leasePath,reviewLeasePath,root},{},'run.set-dial',async runtime=>{
     const core=await CurrentCore.at(context,runtime,{mode:'write'});
     const {state}=await core.state();
+    // Record the verified admission on the run, so every reader of the run
+    // sees its Warren-managed delivery mode (issue #220). Idempotent; a run
+    // admitted before the binding existed gains it at its next bootstrap.
+    const bind=()=>core.execute({operation:'warren.bind',operationId:'warren-bind-'+admission.admissionId.slice(7),
+      input:{admissionId:admission.admissionId,workflowId:admission.workflowId,preparationId:p.preparationId}});
     requireThat(state.runId===p.authority.runId&&core.store.resolved.origin.storeId===options.storeId,'Restored workflow authority mismatch');
     if(state.dials.autonomy.value==='goal'){
       requireThat(identity(state.dials.autonomy.mandate)===identity(admission.mandate)
         && identity(state.dials.autonomy.authority)===identity(admission.authority),'Existing Goal authority differs from admitted mandate');
       await runtime.warrenCheckpoint.flush(core);
+      await bind();
       return {workflowId:admission.workflowId,runId:state.runId,phase:state.phase,autonomy:'goal',replayed:true};
     }
     // A first workload may be interrupted before publishing the Goal dial.
@@ -113,6 +121,7 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
       input:{dial:'autonomy',value:'goal',actor:'human',runId:state.runId,authority:admission.authority,
         reason:'Observed explicit Warren admission for this pinned workflow',mandate:admission.mandate}});
     requireThat(result.state.dials.autonomy.value==='goal','Goal authority was not established');
+    await bind();
     return {workflowId:admission.workflowId,runId:state.runId,phase:result.state.phase,autonomy:'goal',replayed:false};
   });
 }

@@ -54,7 +54,8 @@ class WorkflowContextTests(unittest.TestCase):
                         "remote": "origin",
                         "integrationBranch": "main",
                         "releaseBranch": "release",
-                        "keepPullRequestsClosed": True,
+                        # Retained configurations carry false (closed-PR delivery is retired).
+                        "keepPullRequestsClosed": False,
                         "featureBaseSha": "A" * 40,
                     }
                 },
@@ -75,7 +76,7 @@ class WorkflowContextTests(unittest.TestCase):
         self.assertEqual(context.repository.remote, "origin")
         self.assertEqual(context.repository.integration_branch, "main")
         self.assertEqual(context.repository.release_branch, "release")
-        self.assertEqual(context.repository.keep_pull_requests_closed, True)
+        self.assertNotIn("keepPullRequestsClosed", context.repository.to_dict())
         self.assertEqual(context.repository.feature_base_sha, "a" * 40)
         self.assertEqual(context.external_task.id, "1234")
 
@@ -111,7 +112,7 @@ class WorkflowContextTests(unittest.TestCase):
         self.assertEqual(explicit.repository.alias, "backend")
         self.assertEqual(explicit.repository.remote, "upstream")
         self.assertEqual(explicit.repository.release_branch, "development")
-        self.assertEqual(explicit.repository.keep_pull_requests_closed, False)
+        self.assertFalse(hasattr(explicit.repository, "keep_pull_requests_closed"))
         self.assertTrue(explicit.multi_repository)
 
     def test_rejects_invalid_or_ambiguous_configuration(self) -> None:
@@ -270,7 +271,7 @@ class WorkflowContextTests(unittest.TestCase):
         )
         self.assertEqual(context.repository.path, repository.resolve())
         self.assertEqual(context.repository.release_branch, "")
-        self.assertEqual(context.repository.keep_pull_requests_closed, False)
+        self.assertFalse(hasattr(context.repository, "keep_pull_requests_closed"))
         self.assertFalse(context.multi_repository)
 
     def test_legacy_mode_preserves_branch_prefixes_containing_slashes(self) -> None:
