@@ -1359,12 +1359,13 @@ export class CurrentCore {
     // Prior-behavior coverage (#214 part 2): fresh exact-head proof replaces
     // history only when the accepted Verification is a current passing ci
     // Verification whose runs are on the exact heads of exactly the candidate
-    // repositories, and it qualifies the scope the current converged pair
-    // assessed (qualifyCi). Hosted-CI FEATURE or hosted-slice candidates only.
+    // repositories, and it qualifies the scope the current converged (PASS)
+    // pair assessed (qualifyCi). Hosted-CI FEATURE or hosted-slice candidates
+    // only; a review exception never relaxes Verification coverage.
     if (candidate && verificationOutcome?.outcome === 'PASS') {
       let supersede = false;
-      if (!warrenDelivery && verified && currentContract && hostedCi && !isLocalSlice(state, candidate)
-        && reviewPair?.members.every(member => member.ref) && await isCiVerification(this, verified.result)) {
+      if (!warrenDelivery && verified && currentContract && hostedCi && !isLocalSlice(state, candidate) && reviewPair?.outcome === 'PASS'
+        && reviewPair.members.every(member => member.ref) && await isCiVerification(this, verified.result)) {
         try {
           const runs = (await this.store.json((await this.store.json(verified.result)).runner)).validation.runs;
           const aliases = new Set(runs.map(run => run.alias));

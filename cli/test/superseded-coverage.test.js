@@ -5,7 +5,7 @@ import './helpers/private-scratch.js';
 // every non-qualifying final Verification keep blocking.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { fixture, candidate } from './helpers/lightweight-fixture.js';
@@ -26,7 +26,7 @@ const legacy = { repository: 'app', command: process.execPath, args: ['-e', 'pro
 // paired review of the current local Verification. Changing the declared
 // input afterwards makes only the earlier Verification inapplicable, like a
 // host PATH change after it ran.
-async function drifted(t, { reviewedChecks = [focusedCheck('Unit tests', { ciCheck: 'test' })], failing = false, drift = true, reviewedDrift = false } = {}) {
+async function drifted(t, { reviewedChecks = [focusedCheck('Unit tests', { ciCheck: 'test' })], failing = false, drift = true, reviewedDrift = false, findings = {}, rerun = null } = {}) {
   const previous = process.env[KEY];
   t.after(() => { if (previous === undefined) delete process.env[KEY]; else process.env[KEY] = previous; });
   process.env[KEY] = 'original-host';
@@ -43,12 +43,19 @@ async function drifted(t, { reviewedChecks = [focusedCheck('Unit tests', { ciChe
   if (failing) await f.request('gate.execute', { gates: ['verification'], configuration: {
     validation: { kind: 'alternative', reason: 'Earlier failing run', scope: 'Broken check' },
     checks: [{ repository: 'app', command: process.execPath, args: ['-e', 'process.exit(1) // Broken check'], purpose: 'Broken check' }] } }, 'verify-broken');
+  if (rerun) {
+    // The same check identity fails, then passes on a later applicable run.
+    const flaky = { repository: 'app', command: process.execPath, args: ['-e', `process.exit(require('node:fs').existsSync(${JSON.stringify(rerun)}) ? 0 : 1) // Flaky check`], purpose: 'Flaky check' };
+    await f.request('gate.execute', { gates: ['verification'], configuration: { validation: { kind: 'alternative', reason: 'Earlier failing run', scope: 'Flaky check' }, checks: [flaky] } }, 'verify-flaky-fail');
+    await writeFile(rerun, 'fixed\n');
+    await f.request('gate.execute', { gates: ['verification'], configuration: { validation: { kind: 'alternative', reason: 'Later passing run', scope: 'Flaky check' }, checks: [flaky] } }, 'verify-flaky-pass');
+  }
   if (reviewedDrift) await f.request('gate.execute', { gates: ['verification'], configuration: { environment: { inherit: [KEY] }, externalRuntimeInputs: { app: [] },
     validation: { kind: 'alternative', reason: 'Host-bound round evidence', scope: 'Focused suites', ciRequiredChecks: ['test'] }, checks: reviewedChecks } }, 'verify-reviewed');
   else await localVerification(f, 'verify-reviewed', reviewedChecks);
   await f.request('review.select', selection(), 'select');
   const accept = (verdict, request) => { if (request.input.coverageClaims?.length) verdict.coverageDecisions = request.input.coverageClaims.map(claim => ({ id: claim.id, outcome: 'PASS', evidence: 'Fixture assessment of the replacement' })); };
-  reviewers(f, { patch: { codex: accept, 'claude-code': accept } });
+  reviewers(f, { findings, patch: { codex: accept, 'claude-code': accept } });
   const round = await f.request('review.execute', {}, 'round-1');
   assert.ok(round.event.payload.outcomes.every(row => row.status === 'completed'), JSON.stringify(round.event.payload.outcomes));
   if (drift) process.env[KEY] = 'changed-host';
@@ -137,4 +144,24 @@ test('replacement coverage that drifted with the host is superseded too, exactly
   assert.deepEqual(verificationMissing(check), [], check.missing.join('; '));
   const superseded = check.outcomes.find(row => row.id === 'verification').supersededCoverage.checks.map(row => row.args[1]);
   assert.ok(superseded.includes(legacy.args[1]), JSON.stringify(superseded));
+});
+
+test('a check that failed and later passed on an applicable run does not block under fresh CI', async t => {
+  const marker = join(process.env.TMPDIR ?? '/tmp', `superseded-rerun-${process.pid}-${Date.now()}`);
+  t.after(() => rm(marker, { force: true }));
+  const { f, head } = await drifted(t, { rerun: marker });
+  await ci(f, 'verify-ci', { head, treeId: await tree(f, head) });
+  const check = await acceptance(f);
+  assert.deepEqual(verificationMissing(check), [], check.missing.join('; '));
+  const superseded = check.outcomes.find(row => row.id === 'verification').supersededCoverage.checks.map(row => row.args[1]);
+  assert.ok(!superseded.some(arg => arg.includes('Flaky check')), 'The re-run check is covered by its passing run, not superseded');
+});
+
+test('drifted history is not superseded without a converged PASS pair, even with qualifying fresh CI', async t => {
+  const finding = { path: 'app/app.js', evidence: 'A fixture defect [high]', blocking: true };
+  const { f, head } = await drifted(t, { findings: { codex: [finding] } });
+  await ci(f, 'verify-ci', { head, treeId: await tree(f, head) });
+  const check = await acceptance(f);
+  assert.match(check.missing.join('\n'), /uncovered prior behavior/);
+  assert.equal(check.outcomes.find(row => row.id === 'verification').supersededCoverage, undefined);
 });

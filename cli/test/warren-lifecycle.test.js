@@ -547,8 +547,20 @@ test('a recurring hosted set becomes the latest observation again, with history 
   const redB={...red,checks:{checks:[...red.checks.checks,{id:92,name:'Unknown B',conclusion:'failure'}],statuses:[]},blocker:'Unknown B'};
   // Finalize records the same observation through its production helper
   // right after the coordinator did, within one pass.
-  const {recordLatestHostedSet,latestHostedSet}=await import('../../plugin-src/shared/resources/protocol/current/warren-hosted-sets.js');
-  const finalize=async()=>{const recorded=recordLatestHostedSet(f.ledger,f.id,structuredClone(greenA));assert.equal(recorded.unchanged,true);return {ready:true,head:f.proof.commit}};
+  const {recordLatestHostedSet}=await import('../../plugin-src/shared/resources/protocol/current/warren-hosted-sets.js');
+  const {finalizeWarrenHost}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  const {warrenRecordedStatus}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
+  // The production finalize records the same observation right after the
+  // coordinator did, within one pass. Its later host steps are outside this
+  // fixture, so it stops there; the recording has already happened.
+  const stopped=[];
+  const finalize=async()=>{
+    const before=(f.ledger.status(f.id).lifecycle.hostedSets??[]).length;
+    await finalizeWarrenHost({ledger:f.ledger,workflowId:f.id,client:f.host.client,tracker:f.host.tracker},{observeSet:async()=>structuredClone(greenA)})
+      .catch(error=>stopped.push(error.message));
+    assert.equal((f.ledger.status(f.id).lifecycle.hostedSets??[]).length,before,'Finalize records nothing new for the latest set');
+    return {ready:true,head:f.proof.commit};
+  };
   const sets=()=>f.ledger.status(f.id).lifecycle.hostedSets??[];
   assert.deepEqual(await f.run({discover:async()=>greenA,finalize}),{ready:true,head:f.proof.commit});
   assert.equal(sets().length,1,'The coordinator-then-finalize pair records one entry');
@@ -563,8 +575,17 @@ test('a recurring hosted set becomes the latest observation again, with history 
   // A longer alternation keeps appending: a set's position is part of its identity.
   await f.run({discover:async()=>redB});await f.run({discover:async()=>greenA,finalize});
   assert.equal(sets().length,5);assert.equal(sets().at(-1).blocker,null);
-  // The same projection warrenRecordedStatus reports as latestHostedSet.
-  assert.deepEqual(latestHostedSet(f.ledger.status(f.id).lifecycle,f.proof.commit).rows,greenA.rows,'latestHostedSet is green A');
+  // Finalize alone records a set that differs from the latest one.
+  await f.run({discover:async()=>redB});assert.equal(sets().length,6);
+  await finalizeWarrenHost({ledger:f.ledger,workflowId:f.id,client:f.host.client,tracker:f.host.tracker},{observeSet:async()=>structuredClone(greenA)})
+    .catch(error=>stopped.push(error.message));
+  assert.equal(sets().length,7,'Finalize appends the recurring set itself');assert.equal(sets().at(-1).blocker,null);
+  const status=await warrenRecordedStatus(f.ledger,f.id,{retainedState:async()=>({runId:'fixture',phase:'IMPLEMENTING',eventCount:1,candidate:null,localSlices:[],goalReady:null})});
+  assert.deepEqual(status.workflow.latestHostedSet.rows,greenA.rows,'Status reports green A as the latest hosted set');
+  assert.equal(stopped.length,4,'Each finalize pass reached its host steps after recording');
+  // The fixture's checkpoint is not a real retained store, so finalize stops at
+  // its next host step, reading that store, after recording the set.
+  assert.ok(stopped.every(message=>message==='Current run is not initialized'),stopped.join('; '));
 });
 
 for(const explicit of [false,true])test('known-unsent CI intent is discarded when exact CI turns green ('+(explicit?'explicit retry':'coordinator')+')',async t=>{

@@ -534,10 +534,10 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
   return handback({ready:false,phase:'observation-timeout',blocker:'Exact workload or CI unresolved; retain and observe, never redispatch blindly'},
     ['No complete qualifying exact-head hosted CI within the bounded observation window']);
 }
-export async function warrenRecordedStatus(ledger,workflowId){
+export async function warrenRecordedStatus(ledger,workflowId,{retainedState=async(directory,runId)=>project(await new CurrentStore(directory,directory).events(runId))}={}){
   const record=ledger.status(workflowId),checkpoint=record.lifecycle.checkpoint;
   if(!checkpoint)return {...record,workflow:null};
-  const store=new CurrentStore(checkpoint.directory,checkpoint.directory),state=project(await store.events(record.admission.preparation.authority.runId));
+  const state=await retainedState(checkpoint.directory,record.admission.preparation.authority.runId);
   const latest=record.lifecycle.workloads.at(-1)?.delivery?.result,ci=record.lifecycle.hostedCi?.findLast(row=>row.commit===latest?.commit);
   return {...record,workflow:{runId:state.runId,phase:state.phase,eventCount:state.eventCount,
     candidate:state.candidate??null,localSlices:state.localSlices.length,recordedReadiness:state.goalReady??null,
