@@ -145,9 +145,15 @@ export class WarrenLifecycle {
   // Host-only explicit human grant. Preserve the immutable original admission
   // and workload count; replay cannot grant additional work. An exhausted
   // workflow may be reopened, but cancellation and other blockers still stand.
+  // The code-health opt-out is a human policy decided before dispatch
+  // (#216): admission refuses missing setup unless the prepared run already
+  // recorded it. An extension never carries it. Retained grants that did
+  // keep their bytes and are never applied.
   extendContinuationAllowance(workflowId,operationId,grant) {
-    requireThat((exact(grant,['previousAllowance','newAllowance','checkpointId','authority'])
-      || exact(grant,['previousAllowance','newAllowance','checkpointId','authority','codeHealthOptOut'])&&grant.codeHealthOptOut===true)
+    requireThat(!(grant&&typeof grant==='object'&&Object.hasOwn(grant,'codeHealthOptOut')),
+      'Continuation extension cannot carry codeHealthOptOut; record the code-health opt-out before dispatch '
+      +'(gatereeve decide opt-out-code-health on the prepared run), not when extending');
+    requireThat(exact(grant,['previousAllowance','newAllowance','checkpointId','authority'])
       &&integer(grant.previousAllowance)&&integer(grant.newAllowance)
       &&grant.newAllowance>grant.previousAllowance&&HASH.test(grant.checkpointId),
     'Continuation extension needs an exact prior and greater finite allowance and checkpoint');

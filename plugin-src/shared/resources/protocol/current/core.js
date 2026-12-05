@@ -22,7 +22,7 @@ import { prepareMerge, merge, observeIntegration } from './actions.js';
 import { captureStanding, applyStanding, standingValidity, standingReleaseRefusal, qualifyingDecisions, requireUnexpired, deliveryBranches } from './authorization.js';
 import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } from './follow-ups.js';
 import { publishReview, requirePublishedReview } from './publication.js';
-import { selectReviewers, executeBoundaryReviews, boundaryReviews } from './boundary-review.js';
+import { selectReviewers, executeBoundaryReviews, boundaryReviews, pairWaiverReport } from './boundary-review.js';
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
 import { countRound, resetRounds, closeScope, recordRoundDecision, planningScope, roundStatus, HANDBACK_AT, ROUND_CHOICES } from './round-policy.js';
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
@@ -1114,7 +1114,7 @@ export class CurrentCore {
         if (outcome.id === 'review') {
           try {
             const pair = await boundaryReviews(this, state, candidate);
-            report = { outcome: pair.outcome, findings: pair.members.flatMap(member => member.result.findings ?? []) };
+            report = pairWaiverReport(pair);
           } catch { requireThat(!outcome.exception.findings, 'A finding-scoped exception cannot replace a missing reviewer'); }
         }
         const waiver = waiverFor(state, outcome.id, state.candidate.hash, contentIdentity(candidate),
@@ -1249,7 +1249,7 @@ export class CurrentCore {
         catch (failure) { accepted = null; acceptedRef = null; error = failure.message; }
         if ((!pair || pair.outcome === 'UNAVAILABLE') && waiver?.findings) waiver = null;
         else if (pair && state.decisions.some(item => decisionHas(item, 'waive') && item.gates.includes('review'))) {
-          try { waiver = waiverFor(state, 'review', state.candidate.hash, contentIdentity(candidate), await this.waiverRisk(state, candidate, 'review'), accepted); }
+          try { waiver = waiverFor(state, 'review', state.candidate.hash, contentIdentity(candidate), await this.waiverRisk(state, candidate, 'review'), pairWaiverReport(pair)); }
           catch (failure) { waiver = null; error = failure.message; }
         }
       }
