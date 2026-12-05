@@ -351,3 +351,16 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **claude-code/CR3-2 (low, non-blocking):** left to the follow-up policy default. A held park after a T3 resume with an identical handback is an edge case outside the handled conditions.
 
 **Reversibility:** High.
+
+## S29 — Boundary review round 4 dispositions: refused continuations and implicit extension
+
+**Answered by:** agent
+**Context:**
+- Round 4 found that my CR3-1 fix turned a ledger-refused continuation into a rejected answer: codex/review/R4-1 (high), and codex/review/R4-2, claude-code/CR4-1 and claude-code/CR4-2 (medium regressions).
+- The stale handback was then re-asked forever. The allowance question and policy auto-extension could never apply.
+**Decision:**
+- **Refused continuations:** a continuation the ledger refuses is recorded as a `refused` effect. The handback is consumed and the park closed (`continuation refused`), so the next sweep asks the ledger's own park. An allowance park offers Extend or auto-extends by policy; a repeated-failure park asks the judgment question. The sweep never loops or fails on this.
+- **Implicit extension:** a human answer that resumes an undelivered workflow on an exhausted allowance also authorizes that one continuation. The sweep records one extension of 1 under the answer's human authority. Without this, the human's direction would be lost behind an "extend?" question, and an external park could never be resumed (CR4-1).
+**Alternatives:** Always re-ask with an Extend question. Rejected: it discards the human's direction or amendment and adds a round trip for a decision the human already made by asking to continue.
+**Reversibility:** High.
+**Not addressed this round:** codex/review/R4-3, R4-4 and R4-5 are non-blocking in the round 4–5 band and left to the follow-up defaults.

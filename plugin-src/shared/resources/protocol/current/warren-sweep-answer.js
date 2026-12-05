@@ -84,10 +84,17 @@ export async function applyAnswer(ctx, workflowId, admission, park) {
   const body = followUpComment({ key: answer.key, effect, snippet,
     answer: { label: option.label, note: answer.note, labels: answer.labels, provenance: authority.context } });
   queueReports(ctx, workflowId, park, [...outcomeReport(answer.questionId, 'answer', body), ...commentReport(`${answer.key}:answer`, body)]);
-  recordEffect(ctx.ledger, workflowId, { parkId: park.parkId, effect: { ...effect, authority } });
-  // A resumed handback is consumed: a later identical handback is a new park.
-  if (effect.coordinate) acknowledgeHandback(ctx.ledger, workflowId, park.parkId);
-  if (['handle-in-t3', 'cancel'].includes(fragment.kind)) closePark(ctx.ledger, workflowId, { parkId: park.parkId, reason: fragment.kind, at: iso(ctx.now) });
+  await settleEffect(ctx, workflowId, park, fragment, { ...effect, authority });
+}
+// Record the effect, consume the handback it resolved, close the park when
+// the answer ends it, and start the coordinator when work resumes.
+async function settleEffect(ctx, workflowId, park, fragment, effect) {
+  recordEffect(ctx.ledger, workflowId, { parkId: park.parkId, effect });
+  // A resumed or refused handback is consumed: the next park comes from the
+  // ledger (a refused continuation's new blocker), never this stale handback.
+  if (effect.coordinate || effect.refused) acknowledgeHandback(ctx.ledger, workflowId, park.parkId);
+  const closing = effect.refused ? 'continuation refused' : ['handle-in-t3', 'cancel'].includes(fragment.kind) ? fragment.kind : null;
+  if (closing) closePark(ctx.ledger, workflowId, { parkId: park.parkId, reason: closing, at: iso(ctx.now) });
   if (effect.coordinate) await ctx.deps.spawnCoordinator(workflowId);
 }
 

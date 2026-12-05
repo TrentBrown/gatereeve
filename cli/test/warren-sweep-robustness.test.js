@@ -349,10 +349,61 @@ test('values of secret-named environment variables are redacted (review N3)', ()
   assert.equal(redact(`k=${custom} p=pw-value-12345 path=/usr/bin`), 'k=[redacted] p=[redacted] path=/usr/bin');
 });
 
-test('a continuation the ledger refuses is a not-applicable answer, not a reported dispatch (review CR3-1)', async t => {
-  const fx = await ledgerFixture(t, { allowance: 0, parked: false });
+test('a continuation the ledger refuses is recorded as refused, never as dispatched (review CR3-1, CR4)', async t => {
+  const fx = await ledgerFixture(t, { allowance: 1, parked: false });
+  const parkId = 'sha256:' + 'd'.repeat(64);
+  fx.ledger.change(fx.workflowId, 'seed-park-d', { kind: 'seed-park' }, state => { state.parks = [{ parkId, reports: [], rejections: [], posts: {} }]; });
   const resume = resumer({ ledger: fx.ledger }, { continueEnd: async () => {} });
-  await assert.rejects(resume({ workflowId: fx.workflowId, park: { parkId: 'sha256:' + 'd'.repeat(64) }, fragment: { kind: 'direction' },
-    answer: { authority: { kind: 'human-confirmed', instruction: 'Go', context: 'c' }, remedy: 'r' } }),
-  error => error.code === 'ANSWER_NOT_APPLICABLE' && /not admitted/u.test(error.message));
+  const effect = await resume({ workflowId: fx.workflowId, park: { parkId }, fragment: { kind: 'retry' }, answer: null,
+    policyAuthority: { kind: 'human-confirmed', instruction: 'Go', context: 'c' } });
+  assert.equal(effect.refused, true);
+  assert.equal(effect.coordinate, false);
+  assert.match(effect.summary, /refused the continuation/u);
+});
+
+// The real ledger reservation stands in for Warren dispatch: reserve is the
+// admission step continueWarrenAfterEnd performs before any POST.
+const failure = { failure: 'sha256:' + '1'.repeat(64), progress: 'sha256:' + '2'.repeat(64), remediable: true };
+const reserving = fx => async ({ requestId, remedy, answer }) => { fx.ledger.reserve(fx.workflowId, requestId, { ...failure, remedy, ...(answer ? { answer } : {}) }); };
+async function afterOneContinuation(t, allowance) {
+  const fx = await ledgerFixture(t, { allowance, parked: false });
+  fx.ledger.reserve(fx.workflowId, 'c1', { ...failure, remedy: 'first' });
+  fx.ledger.observe(fx.workflowId, 'o2', 'c1', { instanceId: 'playpen-fixture', projectId: 'prj_fixture', runId: 'run_2' });
+  fx.ledger.ended(fx.workflowId, 'e2', 'run_2', 'failed');
+  return fx;
+}
+
+test('a resuming answer on an exhausted allowance also authorizes that one continuation (review R4-1, CR4-1)', async t => {
+  const fx = await afterOneContinuation(t, 1);
+  const lifecycle = fx.ledger.status(fx.workflowId).lifecycle;
+  fx.ledger.recordHandback(fx.workflowId, 'hb', { runId: 'run_2', checkpointId: lifecycle.checkpoint.checkpointId, blockers: ['No exact governed delivery'] });
+  const h = harness(fx, { resume: resumer({ ledger: fx.ledger }, { continueEnd: reserving(fx) }) });
+  await h.run();
+  await h.deps.questions.answer(lastQuestion(h).id, { optionId: 'retry' });
+  await h.run();
+  const after = fx.ledger.status(fx.workflowId).lifecycle;
+  assert.equal(after.allowance, 2, 'one more continuation, authorized by the answer');
+  assert.ok(after.pending, 'the continuation is admitted');
+  assert.equal(park(fx).effect.kind, 'retry');
+  assert.equal(park(fx).rejections.length, 0);
+});
+
+test('a policy auto-extension refused by the repeated-failure guard asks the judgment question, never loops (review R4-2, CR4-2)', async t => {
+  const { recordPolicySnapshot } = await import('../../plugin-src/shared/resources/protocol/current/warren-park-ledger.js');
+  const fx = await afterOneContinuation(t, 1);
+  fx.ledger.reserve(fx.workflowId, 'c2', { ...failure, remedy: 'second' });
+  assert.equal(fx.ledger.status(fx.workflowId).lifecycle.blocker, 'continuation allowance exhausted');
+  recordPolicySnapshot(fx.ledger, fx.workflowId, { digest: 'sha256:' + '6'.repeat(64), policy: { schemaVersion: 1,
+    authority: { instruction: 'Extend.', context: 'Trent' }, continuationAllowance: { autoExtendBy: 2, maxTotal: 3 } } });
+  const h = harness(fx, { resume: resumer({ ledger: fx.ledger }, { continueEnd: reserving(fx) }) });
+  const first = await h.run();
+  assert.equal(first.failures.length, 0, 'no failing sweep');
+  const lifecycle = fx.ledger.status(fx.workflowId).lifecycle;
+  assert.equal(lifecycle.allowance, 3);
+  assert.equal(lifecycle.blocker, 'repeated failure without retained progress');
+  assert.equal(lifecycle.parks[0].closed.reason, 'policy auto-extension');
+  await h.run();
+  const second = park(fx);
+  assert.equal(second.record.reasonClass, 'judgment', 'the repeated failure is asked as a judgment question');
+  assert.equal(h.deps.questions.rows.size, 1);
 });

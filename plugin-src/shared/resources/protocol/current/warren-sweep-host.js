@@ -18,11 +18,21 @@ const tag = value => identity(value).slice(7, 39);
 // An answer the workflow cannot act on (rejected and re-asked), as opposed to
 // a transient failure (retried by the next sweep with the answer kept).
 export const notApplicable = message => Object.assign(new Error(message), { code: 'ANSWER_NOT_APPLICABLE' });
-// A dispatch the ledger refused (for example an exhausted allowance) returns
-// without a pending or active workload: the answer cannot act (review CR3-1).
-function requireAdmitted(host, workflowId) {
+// The outcome of a continuation dispatch. A dispatch the ledger refused (for
+// example the repeated-failure guard) returns without a pending or active
+// workload; the ledger's new blocker becomes the next park (review CR3-1, CR4).
+function dispatched(host, workflowId, effect) {
   const { lifecycle } = host.ledger.status(workflowId);
-  if (!lifecycle.pending && !lifecycle.active) throw notApplicable(`The continuation was not admitted: ${lifecycle.blocker ?? lifecycle.phase}`);
+  if (lifecycle.pending || lifecycle.active) return effect;
+  return { kind: effect.kind, summary: `The ledger refused the continuation: ${lifecycle.blocker ?? lifecycle.phase}`, refused: true, coordinate: false };
+}
+// Record one allowance extension for this park, at most once (spec R5).
+function extendOnce(host, workflowId, park, by, authority) {
+  const { lifecycle } = host.ledger.status(workflowId);
+  if ((lifecycle.parks ?? []).find(item => item.parkId === park.parkId)?.extension) return;
+  const grant = { previousAllowance: lifecycle.allowance, newAllowance: lifecycle.allowance + by, checkpointId: lifecycle.checkpoint.checkpointId, authority };
+  host.ledger.extendContinuationAllowance(workflowId, `park-extend-${tag({ park: park.parkId, by })}`, grant);
+  recordExtension(host.ledger, workflowId, park.parkId, { from: grant.previousAllowance, to: grant.newAllowance });
 }
 
 // One sweep at a time per ledger (alongside Dagu overlap_policy: skip). A
@@ -92,16 +102,14 @@ async function resumeDelivered(host, ops, { workflowId, lifecycle, work, fragmen
   try { prior = await ops.observeBlocked({ ...host, workflowId }); } catch { prior = null; }
   if (prior && prior.currentTarget !== prior.proof.target) {
     await ops.continueTarget({ host, workflowId, requestId: `${requestId}-target`, answer });
-    requireAdmitted(host, workflowId);
-    return { kind: fragment.kind, summary: 'Release-target refresh dispatched first, carrying the answer', requestId: `${requestId}-target`, targetRefresh: true, coordinate: true };
+    return dispatched(host, workflowId, { kind: fragment.kind, summary: 'Release-target refresh dispatched first, carrying the answer', requestId: `${requestId}-target`, targetRefresh: true, coordinate: true });
   }
   if (['accept-risk', 'new-work'].includes(fragment.kind))
     return { kind: fragment.kind, summary: 'Follow-up decision applied at the next host finalization', finalization: true, coordinate: true };
   const failed = (lifecycle.hostedCi ?? []).findLast(row => row.commit === work.delivery.result.commit && row.outcome === 'not-qualified');
   if (failed && fragment.kind !== 'retry') {
     await ops.continueCi({ host, workflowId, requestId, run: failed.run, attempt: failed.attempt, remedy, answer });
-    requireAdmitted(host, workflowId);
-    return { kind: fragment.kind, summary: `CI continuation dispatched for attempt ${failed.run}/${failed.attempt}`, requestId, coordinate: true };
+    return dispatched(host, workflowId, { kind: fragment.kind, summary: `CI continuation dispatched for attempt ${failed.run}/${failed.attempt}`, requestId, coordinate: true });
   }
   if (!['retry', 'extend-allowance'].includes(fragment.kind))
     throw notApplicable('A delivered PR without a CI failure or target drift cannot start a continuation; choose Retry or Handle in T3');
@@ -113,22 +121,20 @@ export function resumer(host, { observeBlocked = observeWarrenBlockedDelivery, c
   continueCi = continueWarrenAfterCi, continueTarget = continueWarrenAfterTargetDrift } = {}) {
   const ops = { observeBlocked, continueCi, continueTarget };
   return async ({ workflowId, park, fragment, answer, policyAuthority = null }) => {
-    let { lifecycle } = host.ledger.status(workflowId);
     const authority = answer?.authority ?? policyAuthority;
     requireThat(authority, 'A resume needs human or policy authority');
-    const recorded = (lifecycle.parks ?? []).find(item => item.parkId === park.parkId);
-    if (fragment.kind === 'extend-allowance' && !recorded?.extension) {
-      const grant = { previousAllowance: lifecycle.allowance, newAllowance: lifecycle.allowance + fragment.by, checkpointId: lifecycle.checkpoint.checkpointId, authority };
-      host.ledger.extendContinuationAllowance(workflowId, `park-extend-${tag({ park: park.parkId, by: fragment.by })}`, grant);
-      recordExtension(host.ledger, workflowId, park.parkId, { from: grant.previousAllowance, to: grant.newAllowance });
-      lifecycle = host.ledger.status(workflowId).lifecycle;
-    }
-    const work = lifecycle.workloads.at(-1), requestId = `park-${tag({ park: park.parkId, kind: fragment.kind })}`;
+    let { lifecycle } = host.ledger.status(workflowId);
+    const work = lifecycle.workloads.at(-1), delivered = work?.delivery?.result?.outcome === 'delivered';
+    if (fragment.kind === 'extend-allowance') extendOnce(host, workflowId, park, fragment.by, authority);
+    // A human answer that resumes an undelivered workflow on an exhausted
+    // allowance also authorizes that one continuation (decision S29).
+    else if (answer && !delivered && lifecycle.continuations >= lifecycle.allowance) extendOnce(host, workflowId, park, 1, authority);
+    lifecycle = host.ledger.status(workflowId).lifecycle;
+    const requestId = `park-${tag({ park: park.parkId, kind: fragment.kind })}`;
     const remedy = answer?.remedy ?? `Continue from the checkpoint after the policy allowance extension (${fragment.by}).`;
-    if (work?.delivery?.result?.outcome === 'delivered') return resumeDelivered(host, ops, { workflowId, lifecycle, work, fragment, answer, requestId, remedy });
+    if (delivered) return resumeDelivered(host, ops, { workflowId, lifecycle, work, fragment, answer, requestId, remedy });
     await continueEnd({ host, workflowId, requestId, remedy, answer });
-    requireAdmitted(host, workflowId);
-    return { kind: fragment.kind, summary: `Continuation dispatched from checkpoint ${lifecycle.checkpoint.checkpointId}`, requestId, coordinate: true };
+    return dispatched(host, workflowId, { kind: fragment.kind, summary: `Continuation dispatched from checkpoint ${lifecycle.checkpoint.checkpointId}`, requestId, coordinate: true });
   };
 }
 
