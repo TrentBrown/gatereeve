@@ -1,4 +1,4 @@
-name: Flake load proof (tb-flaky-tests, temporary, final-source pass)
+name: Flake load proof (tb-flaky-tests, temporary, final-source pass 2)
 
 # Evidence for #184/#196 (docs/issues/tb-flaky-tests/verification-load.md).
 # Lives only on the never-merged branch tb-flaky-tests-load-proof.
