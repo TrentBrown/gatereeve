@@ -18,6 +18,8 @@ import { parkLine } from '../src/commands/warren.js';
 import { ledgerFixture, fakeQuestions, fakeGithub, fakeSlack, simulateResume } from './helpers/warren-park-fixture.js';
 
 const secret = parts => parts.join('');
+// What an admitted dispatch leaves in the ledger: a reserved pending workload.
+const admit = fx => fx.ledger.change(fx.workflowId, 'admit-' + Math.random().toString(36).slice(2), { kind: 'fake-admit' }, state => { state.pending = { requestId: 'r', submission: 'reserved' }; });
 function harness(fx, over = {}) {
   const calls = { resume: [], cancel: [], spawn: [] };
   const deps = { questions: fakeQuestions(), github: fakeGithub(), slack: fakeSlack(), calls,
@@ -133,7 +135,7 @@ test('a delivered-PR retry that re-parks with the same handback is asked again a
 test('an allowance extension is recorded once, so a failed dispatch can be retried (review PH-R2)', async t => {
   const fx = await ledgerFixture(t, { allowance: 0 });
   let attempts = 0;
-  const resume = resumer({ ledger: fx.ledger }, { continueEnd: async () => { if (attempts++ === 0) throw new Error('Warren down'); } });
+  const resume = resumer({ ledger: fx.ledger }, { continueEnd: async () => { if (attempts++ === 0) throw new Error('Warren down'); admit(fx); } });
   const args = { workflowId: fx.workflowId, park: { parkId: 'sha256:' + 'c'.repeat(64) }, fragment: { kind: 'extend-allowance', by: 2 },
     answer: { authority: { kind: 'human-confirmed', instruction: 'Extend', context: 'c' }, remedy: 'r' } };
   const lifecycle = fx.ledger.status(fx.workflowId).lifecycle;
@@ -228,12 +230,15 @@ test('no seeded secret reaches any surface across park, notify, amend, amendment
   const secrets = { slack: secret(['xo', 'xb-3333333333-fixturevalue']), warren: secret(['warren-', 'operator-', 'token-555555']),
     github: secret(['gh', 'p_', 'D'.repeat(36)]), aws: secret(['AK', 'IA', 'E'.repeat(16)]) };
   const paths = ['/srv/private/token.json', '/srv/private/policy.json'];
-  const redact = hostRedactor({ values: [secrets.slack, secrets.warren], paths });
+  // The production redactor, with a secret seeded through an ordinary environment variable.
+  secrets.env = secret(['env-', 'service-', 'credential-4444']);
+  const redact = sweepRedactor({ credentialToken: secrets.warren, config: { tokenFile: paths[0], policyFile: paths[1] } },
+    { SLACK_BOT_TOKEN: secrets.slack, BILLING_SERVICE_API_KEY: secrets.env });
   const all = [...Object.values(secrets), ...paths];
   const fx = await ledgerFixture(t);
   let amend = null;
   const h = harness(fx, { amendmentFor: async () => amend,
-    checkpointPark: async () => ({ record: { question: `Blocked reading ${paths[0]}`, context: { blockers: [`saw ${secrets.github} and ${secrets.aws}`], evidence: [] },
+    checkpointPark: async () => ({ record: { question: `Blocked reading ${paths[0]}`, context: { blockers: [`saw ${secrets.github} and ${secrets.aws} with ${secrets.env}`], evidence: [] },
       options: withStandardOptions([{ id: 'retry', label: 'Retry', consequences: `uses ${secrets.warren}`, authorizes: { kind: 'retry' } }]),
       recommended: { option: 'retry', reason: 'r' }, reasonClass: 'external', classifiedBy: 'agent', parkId: 'sha256:' + 'f'.repeat(64) } }) });
   const out = [];
@@ -303,7 +308,7 @@ test('a policy auto-extension whose dispatch failed is retried with the recorded
   recordPolicySnapshot(fx.ledger, fx.workflowId, { digest: 'sha256:' + '8'.repeat(64), policy: { schemaVersion: 1,
     authority: { instruction: 'Extend.', context: 'Trent' }, continuationAllowance: { autoExtendBy: 2, maxTotal: 4 } } });
   let attempts = 0;
-  const resume = resumer({ ledger: fx.ledger }, { continueEnd: async () => { if (attempts++ === 0) throw new Error('Warren down'); simulateResume(fx.ledger, fx.workflowId, 'x'); } });
+  const resume = resumer({ ledger: fx.ledger }, { continueEnd: async () => { if (attempts++ === 0) throw new Error('Warren down'); simulateResume(fx.ledger, fx.workflowId, 'x'); admit(fx); } });
   const h = harness(fx, { resume: args => resume(args).then(effect => effect) });
   await h.run();
   assert.equal(fx.ledger.status(fx.workflowId).lifecycle.allowance, 2, 'extended once');
@@ -342,4 +347,12 @@ test('values of secret-named environment variables are redacted (review N3)', ()
   const custom = secret(['custom-', 'api-', 'value-9876']);
   const redact = sweepRedactor({ credentialToken: 'tok-value-1', config: {} }, { MY_SERVICE_API_KEY: custom, DEPLOY_PASSWORD: 'pw-value-12345', PATH: '/usr/bin' });
   assert.equal(redact(`k=${custom} p=pw-value-12345 path=/usr/bin`), 'k=[redacted] p=[redacted] path=/usr/bin');
+});
+
+test('a continuation the ledger refuses is a not-applicable answer, not a reported dispatch (review CR3-1)', async t => {
+  const fx = await ledgerFixture(t, { allowance: 0, parked: false });
+  const resume = resumer({ ledger: fx.ledger }, { continueEnd: async () => {} });
+  await assert.rejects(resume({ workflowId: fx.workflowId, park: { parkId: 'sha256:' + 'd'.repeat(64) }, fragment: { kind: 'direction' },
+    answer: { authority: { kind: 'human-confirmed', instruction: 'Go', context: 'c' }, remedy: 'r' } }),
+  error => error.code === 'ANSWER_NOT_APPLICABLE' && /not admitted/u.test(error.message));
 });

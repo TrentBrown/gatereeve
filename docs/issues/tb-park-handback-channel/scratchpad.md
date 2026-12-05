@@ -340,3 +340,14 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **codex/N5:** the R15 and R19 checks need the sibling Warren checkout, so no GateReeve Plugin CI job can run them. Under the CI-after-convergence rules, they carry no `ciCheck` and are rerun as same-tree checks in the final `ci` Verification.
 
 **Reversibility:** High.
+
+## S28 — Boundary review round 3 dispositions
+
+**Answered by:** agent
+**Decision:**
+- **claude-code/CR3-1:** after every continuation dispatch, the resumer requires a pending or active workload. A continuation the ledger refuses (for example an exhausted allowance) becomes a not-applicable answer and is re-asked, instead of being reported as dispatched.
+- **codex/review/N6:** the full R21 cycle now runs the production `sweepRedactor` with a secret seeded through an ordinary secret-named environment variable.
+- **codex/review/N4:** the console report (27 checks) and all 28 captures are now committed in `docs/issues/tb-park-handback-channel/warren-console/`. I inspected them myself before committing.
+- **claude-code/CR3-2 (low, non-blocking):** left to the follow-up policy default. A held park after a T3 resume with an identical handback is an edge case outside the handled conditions.
+
+**Reversibility:** High.

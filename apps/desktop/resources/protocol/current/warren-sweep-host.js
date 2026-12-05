@@ -18,6 +18,12 @@ const tag = value => identity(value).slice(7, 39);
 // An answer the workflow cannot act on (rejected and re-asked), as opposed to
 // a transient failure (retried by the next sweep with the answer kept).
 export const notApplicable = message => Object.assign(new Error(message), { code: 'ANSWER_NOT_APPLICABLE' });
+// A dispatch the ledger refused (for example an exhausted allowance) returns
+// without a pending or active workload: the answer cannot act (review CR3-1).
+function requireAdmitted(host, workflowId) {
+  const { lifecycle } = host.ledger.status(workflowId);
+  if (!lifecycle.pending && !lifecycle.active) throw notApplicable(`The continuation was not admitted: ${lifecycle.blocker ?? lifecycle.phase}`);
+}
 
 // One sweep at a time per ledger (alongside Dagu overlap_policy: skip). A
 // lock left by a dead sweep is replaced; a live one makes this sweep skip.
@@ -86,6 +92,7 @@ async function resumeDelivered(host, ops, { workflowId, lifecycle, work, fragmen
   try { prior = await ops.observeBlocked({ ...host, workflowId }); } catch { prior = null; }
   if (prior && prior.currentTarget !== prior.proof.target) {
     await ops.continueTarget({ host, workflowId, requestId: `${requestId}-target`, answer });
+    requireAdmitted(host, workflowId);
     return { kind: fragment.kind, summary: 'Release-target refresh dispatched first, carrying the answer', requestId: `${requestId}-target`, targetRefresh: true, coordinate: true };
   }
   if (['accept-risk', 'new-work'].includes(fragment.kind))
@@ -93,6 +100,7 @@ async function resumeDelivered(host, ops, { workflowId, lifecycle, work, fragmen
   const failed = (lifecycle.hostedCi ?? []).findLast(row => row.commit === work.delivery.result.commit && row.outcome === 'not-qualified');
   if (failed && fragment.kind !== 'retry') {
     await ops.continueCi({ host, workflowId, requestId, run: failed.run, attempt: failed.attempt, remedy, answer });
+    requireAdmitted(host, workflowId);
     return { kind: fragment.kind, summary: `CI continuation dispatched for attempt ${failed.run}/${failed.attempt}`, requestId, coordinate: true };
   }
   if (!['retry', 'extend-allowance'].includes(fragment.kind))
@@ -119,6 +127,7 @@ export function resumer(host, { observeBlocked = observeWarrenBlockedDelivery, c
     const remedy = answer?.remedy ?? `Continue from the checkpoint after the policy allowance extension (${fragment.by}).`;
     if (work?.delivery?.result?.outcome === 'delivered') return resumeDelivered(host, ops, { workflowId, lifecycle, work, fragment, answer, requestId, remedy });
     await continueEnd({ host, workflowId, requestId, remedy, answer });
+    requireAdmitted(host, workflowId);
     return { kind: fragment.kind, summary: `Continuation dispatched from checkpoint ${lifecycle.checkpoint.checkpointId}`, requestId, coordinate: true };
   };
 }

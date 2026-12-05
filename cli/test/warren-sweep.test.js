@@ -302,10 +302,14 @@ test('the resumer dispatches by workflow state and refreshes the target first fo
   const host = { ledger: fx.ledger };
   const answer = { authority: { kind: 'human-confirmed', instruction: 'Retry', context: 'c' }, remedy: 'Retry now.', parkId: 'sha256:' + '3'.repeat(64) };
   const parkRecord = { parkId: answer.parkId };
-  const resume = resumer(host, { continueEnd: async args => calls.push(['end', args.remedy, args.answer]), continueCi: async args => calls.push(['ci', args]),
-    continueTarget: async args => calls.push(['target', args]), observeBlocked: async () => ({ currentTarget: 'new', proof: { target: 'old' } }) });
+  // A real dispatch leaves a reserved pending workload; the fakes do the same.
+  const pend = () => fx.ledger.change(fx.workflowId, 'pend-' + calls.length, { kind: 'fake-pend', n: calls.length }, state => { state.pending = { requestId: 'r', submission: 'reserved' }; });
+  const unpend = () => fx.ledger.change(fx.workflowId, 'unpend-' + calls.length, { kind: 'fake-unpend', n: calls.length }, state => { state.pending = null; });
+  const resume = resumer(host, { continueEnd: async args => { calls.push(['end', args.remedy, args.answer]); pend(); }, continueCi: async args => { calls.push(['ci', args]); pend(); },
+    continueTarget: async args => { calls.push(['target', args]); pend(); }, observeBlocked: async () => ({ currentTarget: 'new', proof: { target: 'old' } }) });
   const ended = await resume({ workflowId: fx.workflowId, park: parkRecord, fragment: { kind: 'retry' }, answer });
   assert.equal(calls[0][0], 'end'); assert.equal(calls[0][2], answer); assert.equal(ended.coordinate, true);
+  unpend();
   // Delivered workload with target drift: the refresh comes first and carries the answer.
   const state = fx.ledger.status(fx.workflowId).lifecycle;
   state.workloads.at(-1).delivery = { result: { outcome: 'delivered', commit: 'c'.repeat(40) } };
@@ -313,6 +317,7 @@ test('the resumer dispatches by workflow state and refreshes the target first fo
   const late = await resume({ workflowId: fx.workflowId, park: parkRecord, fragment: { kind: 'direction' }, answer });
   assert.equal(late.targetRefresh, true);
   assert.equal(calls.at(-1)[0], 'target'); assert.equal(calls.at(-1)[1].answer, answer);
+  unpend();
   const noDrift = resumer(host, { observeBlocked: async () => ({ currentTarget: 'same', proof: { target: 'same' } }) });
   assert.equal((await noDrift({ workflowId: fx.workflowId, park: parkRecord, fragment: { kind: 'accept-risk', followUps: ['F-1'] }, answer })).finalization, true);
   await assert.rejects(noDrift({ workflowId: fx.workflowId, park: parkRecord, fragment: { kind: 'direction' }, answer }), /cannot start a continuation/);
