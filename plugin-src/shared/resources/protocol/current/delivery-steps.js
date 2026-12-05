@@ -49,18 +49,23 @@ export async function localSliceNext(ctx) {
     render(entry, { operation: 'slice.integrate', input: { candidate: hash }, cwd, cli: `gatereeve slice integrate --candidate ${hash}` }));
 }
 
+// Host status is an operator CLI command; the bundled adapter has no form of it.
+function hostStatus(entry, id) {
+  if (!id) return { run: null, reason: 'The retained issue snapshot needed to derive the workflow identity is unavailable.' };
+  if (!entry.cli) return { run: null, reason: `No gatereeve CLI is on PATH here; with it, run: gatereeve warren status ${id}` };
+  return { run: { operation: 'warren.status', entryPoint: 'cli', command: `gatereeve warren status ${id}` }, reason: null };
+}
 export function managedNext(ctx) {
   const { state, entry, cwd, warren, executable } = ctx, hash = state.candidate.hash;
   if (!executable) {
-    const id = warren.workflowId;
-    return step('host', 'Delivery belongs to the admitted Warren workload and its host; this context cannot hand off.',
-      { operation: 'warren.status', entryPoint: id ? 'cli' : null, command: id ? `gatereeve warren status ${id}` : null },
-      id ? {} : { reason: 'The retained issue snapshot needed to derive the workflow identity is unavailable.' });
+    const { run, reason } = hostStatus(entry, warren.workflowId);
+    return step('host', 'Delivery belongs to the admitted Warren workload and its host; this context cannot hand off.', run, reason ? { reason } : {});
   }
   if (state.goalReady?.candidate === hash) return step('ready', 'The host delivered and published this candidate; the workload is finished.');
   if (state.warrenHandoff?.candidate?.hash === hash) {
     const { event, commit } = state.warrenHandoff;
-    return step('await-delivery', 'Wait for the host acknowledgement of this exact handoff, then end the agent.',
+    // Inside the workload the CLI is the bootstrap's command prefix, not PATH.
+    return step('await-delivery', 'Wait for the host acknowledgement of this exact handoff (run it with the bootstrap\'s command prefix), then end the agent.',
       { operation: 'warren.await-delivery', entryPoint: 'cli',
         command: `gatereeve warren await-delivery --lease-file "$GATEREEVE_WARREN_CHECKPOINT_LEASE" --event ${event} --commit ${commit}` });
   }

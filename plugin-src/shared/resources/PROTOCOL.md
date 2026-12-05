@@ -629,9 +629,11 @@ test suite; reviewers assess that coverage in the evidence dimension and report 
 missing receipt as an evidence finding. For a `SLICE` under recorded local
 slice delivery, complete convergence with independently assessed local receipts
 and `slice.integrate`; do not push or record hosted CI merely for that slice.
-For hosted SLICE or final FEATURE delivery, after the scope converges, push once
-and record a `ci` Verification for the exact head (`checks` may be empty for a
-`ci` Verification). A runner-role check, with no model call, qualifies it against the
+For standalone hosted SLICE or final FEATURE delivery, after the scope converges,
+push once and record a `ci` Verification for the exact head (`checks` may be
+empty for a `ci` Verification); in a Warren-managed workload the agent never
+pushes: it hands off and the host records that `ci` Verification (Delivery
+procedures). A runner-role check, with no model call, qualifies it against the
 converged reviews: the run is on the exact candidate head (a same-tree other
 commit never qualifies); every CI job the converged reviews' consumed local
 Verification planned in `validation.ciRequiredChecks` (assessed by the

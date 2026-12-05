@@ -180,7 +180,7 @@ test('operational guidance separates local slice authority from hosted PR action
   assert.match(protocol, /Under recorded local slice delivery, `slice.integrate`[\s\S]*?In hosted[\s\S]*?`delegation.apply`/u);
   const ciProcedure = protocol.split('**CI after review convergence.**')[1].split('Every Verification result')[0];
   assert.match(ciProcedure, /For a `SLICE` under recorded local[\s\S]*?do not push or record hosted CI merely for that slice/u);
-  assert.match(ciProcedure, /For hosted SLICE or final FEATURE delivery, after the scope converges, push once/u);
+  assert.match(ciProcedure, /For standalone hosted SLICE or final FEATURE delivery, after the scope converges,\s+push once[\s\S]*?in a Warren-managed workload the agent never\s+pushes/u);
   assert.match(ciProcedure, /A local SLICE defers that requirement to the final[\s\S]*?FEATURE boundary/u);
   const done = await resource('protocol/DEFINITION-OF-DONE.md');
   assert.match(done, /For hosted SLICE and final FEATURE delivery,[\s\S]*?hosted CI planned/u);

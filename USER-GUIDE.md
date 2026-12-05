@@ -164,8 +164,8 @@ A boundary qualifies a candidate; it does not necessarily open a pull request. T
 feature documents, verifies the intended code, evaluates the applicable
 rubric, obtains two complete independent reviews from different model providers,
 explains the change, reconciles material decisions and assembles the evidence
-into the retained workflow store (and, when hosted delivery applies, the open PR,
-draft or ready; the boundary never needs a draft PR). Both reviewers assess code, requirements, validation, scope
+into the retained workflow store (and, when hosted delivery applies, the
+open PR (draft or ready); the boundary never needs a draft PR). Both reviewers assess code, requirements, validation, scope
 and findings. Initial reviews normally run in parallel; subsequent work addresses
 their findings and refreshes affected proof. Extra Judge or Pattern Review
 sessions remain available when useful.

@@ -225,6 +225,10 @@ test('Warren-managed: recorded binding selects the managed procedure; handoff, a
   const handedOff = { ...onlyCi, warrenHandoff: { candidate: { hash: CANDIDATE }, event: 'sha256:handoff', commit: HEAD } };
   const wait = await status(fakeCore({ runtime: workload }), recorded(handedOff));
   assert.equal(wait.next.command, `gatereeve warren await-delivery --lease-file "$GATEREEVE_WARREN_CHECKPOINT_LEASE" --event sha256:handoff --commit ${HEAD}`);
+  // Outside the workload without a CLI on PATH: no unrunnable command is advertised.
+  const noCli = await deliveryStatus(fakeCore(), recorded(onlyCi), { entry: { cli: null, adapter: ENTRY.adapter }, cwd: '/work/app' });
+  assert.deepEqual([noCli.next.step, noCli.next.command], ['host', null]);
+  assert.match(noCli.next.reason, /No gatereeve CLI is on PATH/);
   const outside = await status(fakeCore(), recorded(onlyCi));
   assert.deepEqual([outside.mode, outside.basis.executable, outside.next.step, outside.next.command], ['warren-managed', false, 'host', `gatereeve warren status ${warren.workflowId}`]);
   const delivered = await status(fakeCore({ runtime: workload }), recorded({ ...onlyCi, goalReady: { candidate: CANDIDATE, repository: 'app' } }));

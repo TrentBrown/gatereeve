@@ -252,7 +252,7 @@ class SessionStartStateTests(unittest.TestCase):
             "Never ask the human",
             "'Answered by: agent'",
             "Testing permission",
-            "list each method in the PR description",
+            "list each method where the delivery procedure publishes the change",
             "production, data deletion and harness approval prompts are excluded",
             "wait with a PR watcher",
             "record goal.park, pause the native goal, then ask through the question tool",

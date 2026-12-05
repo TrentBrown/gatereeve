@@ -209,3 +209,22 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** waive R9 (keeps a criterion no boundary can evidence).
 - **Reversibility:** Code change reversible; the amendment retains the old
   wording in Changes.
+
+## S13 - Main merged (#222); fresh round-3 review fixes
+
+- **Context:** Main gained #222 and the PR conflicted (only the generated
+  Desktop projection), so GitHub ran no CI for the head. After merging main,
+  `featureBaseSha` moved to the new merge base and the fresh review (no
+  history) found: managed `host`/`await-delivery` steps hard-coded the CLI
+  entry point; PROTOCOL's "CI after review convergence" and SessionStart's
+  goal text still stated hosted steps unconditionally; R7 wanted the literal
+  "open PR (draft or ready)"; the CI plan omitted the packaged Desktop jobs.
+- **Decision:** Fix each. The `host` step names no command without a CLI on
+  PATH and says why; the protocol and SessionStart text are mode-qualified.
+  Codex's claim that `status` observes the remote for standing grants is
+  disputed: that observation is in `core.inspect` (standing authorization
+  report) at the feature base, outside the `delivery` derivation AC2
+  constrains, and changing it would change standalone `status` behaviour,
+  which the mandate keeps unchanged.
+- **Answered by:** agent
+- **Reversibility:** Code and docs only.
