@@ -137,14 +137,17 @@ function within(ms,message,wait){
   let timer;return Promise.race([wait,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));
 }
 const alive=pid=>{try{process.kill(pid,0);return true;}catch(error){return error.code==='EPERM';}};
+// The wrapper runs in its own process group, which its child inherits; killing
+// the group in t.after also reaches a child whose PID was never reported.
+function killGroup(p){try{process.kill(-p.pid,'SIGKILL');}catch(error){if(error.code!=='ESRCH')throw error;}}
 async function gone(pid,ms){for(const end=Date.now()+ms;Date.now()<end;await new Promise(r=>setTimeout(r,25)))if(!alive(pid))return true;return !alive(pid);}
 for(const signal of ['SIGTERM','SIGINT','SIGHUP'])test(`wrapper forwards termination and preserves terminal signal (${signal})`,{timeout:60000},async t=>{
   const {store}=await fixture(t);
-  const p=spawn(process.execPath,[join(repositoryRoot,'cli/bin/workflow.js'),'metrics','run','--',process.execPath,'-e',"console.log('ready '+process.pid);setInterval(()=>{},1000)"],{env:{...process.env,GATEREEVE_METRICS_DIR:store.root},stdio:['ignore','pipe','pipe']});
+  const p=spawn(process.execPath,[join(repositoryRoot,'cli/bin/workflow.js'),'metrics','run','--',process.execPath,'-e',"console.log('ready '+process.pid);setInterval(()=>{},1000)"],{env:{...process.env,GATEREEVE_METRICS_DIR:store.root},stdio:['ignore','pipe','pipe'],detached:true});
   let wrapped=null;
-  // The wrapped child inherits the pipes, so it is killed by PID: a leak must
-  // never keep this test (or the suite) waiting on 'close'.
-  t.after(()=>{p.stdout.destroy();p.stderr.destroy();if(p.exitCode===null&&p.signalCode===null)p.kill('SIGKILL');if(wrapped&&alive(wrapped))process.kill(wrapped,'SIGKILL');});
+  // The wrapped child inherits the pipes, so it is killed with the group (and by
+  // PID once known): a leak must never keep this test (or the suite) waiting on 'close'.
+  t.after(()=>{p.stdout.destroy();p.stderr.destroy();killGroup(p);if(wrapped&&alive(wrapped))process.kill(wrapped,'SIGKILL');});
   const exited=new Promise(resolve=>p.once('exit',(code,signal)=>resolve({code,signal})));
   let output='';
   wrapped=await within(30000,'Wrapper did not become ready within 30 s',new Promise((resolve,reject)=>{
@@ -162,12 +165,17 @@ for(const signal of ['SIGTERM','SIGINT','SIGHUP'])test(`wrapper forwards termina
 // exit code: the wrapper stays transparent and does not end by the signal.
 test('a child that handles a forwarded signal keeps its exit code',{timeout:60000},async t=>{
   const {store}=await fixture(t);
-  const p=spawn(process.execPath,[join(repositoryRoot,'cli/bin/workflow.js'),'metrics','run','--',process.execPath,'-e',"process.on('SIGTERM',()=>process.exit(3));console.log('ready');setInterval(()=>{},1000)"],{env:{...process.env,GATEREEVE_METRICS_DIR:store.root},stdio:['ignore','pipe','pipe']});
-  t.after(()=>{p.stdout.destroy();p.stderr.destroy();if(p.exitCode===null&&p.signalCode===null)p.kill('SIGKILL');});
+  const p=spawn(process.execPath,[join(repositoryRoot,'cli/bin/workflow.js'),'metrics','run','--',process.execPath,'-e',"process.on('SIGTERM',()=>process.exit(3));console.log('ready '+process.pid);setInterval(()=>{},1000)"],{env:{...process.env,GATEREEVE_METRICS_DIR:store.root},stdio:['ignore','pipe','pipe'],detached:true});
+  let wrapped=null;
+  t.after(()=>{p.stdout.destroy();p.stderr.destroy();killGroup(p);if(wrapped&&alive(wrapped))process.kill(wrapped,'SIGKILL');});
   const exited=new Promise(resolve=>p.once('exit',(code,signal)=>resolve({code,signal})));
-  await within(30000,'Wrapper did not become ready within 30 s',new Promise((resolve,reject)=>{p.stdout.once('data',resolve);p.once('error',reject);}));
+  let output='';
+  wrapped=await within(30000,'Wrapper did not become ready within 30 s',new Promise((resolve,reject)=>{
+    p.stdout.on('data',chunk=>{output+=chunk;const ready=/ready (\d+)/u.exec(output);if(ready)resolve(Number(ready[1]));});p.once('error',reject);
+  }));
   p.kill('SIGTERM');
   assert.deepEqual(await within(30000,'Wrapper did not exit within 30 s of SIGTERM',exited),{code:3,signal:null});
+  assert.ok(await gone(wrapped,5000),`wrapped child ${wrapped} survived its wrapper's exit`);
   assert.equal((await report({},store)).records[0].outcome,'FAIL');
 });
 // Issue #184 root cause: a signal that arrives before the child exists must
