@@ -99,7 +99,9 @@ async function bindings(core, scope) {
     requireThat([...fetchUrls, ...pushUrls].every(Boolean), 'Standing scope requires effective fetch and push remote identities');
     result.push({ alias: repository.alias, path: await realpath(repository.path), remote, remoteUrl, fetchUrls, pushUrls,
       featureBaseSha: repository.featureBaseSha ?? null, integrationBranch: repository.integrationBranch ?? null,
-      releaseBranch: repository.releaseBranch ?? null, keepPullRequestsClosed: Boolean(repository.keepPullRequestsClosed) });
+      // Fixed since closed-PR delivery was retired (#209), so standing grants
+      // recorded before then keep their scope identity.
+      releaseBranch: repository.releaseBranch ?? null, keepPullRequestsClosed: false });
   }
   return result;
 }

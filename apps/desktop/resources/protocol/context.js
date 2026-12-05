@@ -222,12 +222,17 @@ async function parseRepositories(value, workspaceRoot, environment) {
       `repositories.${alias}.integrationBranch`
     );
     if (Object.hasOwn(rawRepository, 'sliceBoundaryMode')) {
-      throw new Error(`repositories.${alias}.sliceBoundaryMode is retired; remove it and use keepPullRequestsClosed: true to keep PRs closed until merge`);
+      throw new Error(`repositories.${alias}.sliceBoundaryMode is retired; remove it (slices are local checkpoints or open PRs)`);
     }
-    const keepPullRequestsClosed = rawRepository.keepPullRequestsClosed ?? false;
-    if (Object.hasOwn(rawRepository, 'keepPullRequestsClosed')
-      && typeof rawRepository.keepPullRequestsClosed !== 'boolean') {
-      throw new Error(`repositories.${alias}.keepPullRequestsClosed must be boolean`);
+    // Closed-PR delivery is retired (#209). Existing configurations carry
+    // false, which is accepted and ignored; true is refused.
+    if (Object.hasOwn(rawRepository, 'keepPullRequestsClosed')) {
+      if (typeof rawRepository.keepPullRequestsClosed !== 'boolean') {
+        throw new Error(`repositories.${alias}.keepPullRequestsClosed must be boolean`);
+      }
+      if (rawRepository.keepPullRequestsClosed) {
+        throw new Error(`repositories.${alias}.keepPullRequestsClosed is retired: closed-PR delivery was removed (#209); remove the key, PRs stay open (draft or ready)`);
+      }
     }
     const releaseBranch = validateBranchName(
       rawRepository.releaseBranch ?? integrationBranch,
@@ -249,7 +254,6 @@ async function parseRepositories(value, workspaceRoot, environment) {
       remote,
       integrationBranch,
       releaseBranch,
-      keepPullRequestsClosed,
       ...(rawRepository.reviewerPreferences === undefined ? {} : {
         reviewerPreferences: reviewerPreferences(rawRepository.reviewerPreferences, `repositories.${alias}.reviewerPreferences`),
       }),
@@ -334,7 +338,6 @@ async function legacyContext(start, options) {
     remote: 'origin',
     integrationBranch: '',
     releaseBranch: '',
-    keepPullRequestsClosed: false,
     featureBaseSha: null,
   };
   return {
@@ -370,7 +373,7 @@ function authorityContext(context) {
       alias: item.alias, path: item.path, remote: item.remote ?? 'origin',
       integrationBranch: item.integrationBranch ?? null,
       releaseBranch: item.releaseBranch ?? item.integrationBranch ?? null,
-      keepPullRequestsClosed: Boolean(item.keepPullRequestsClosed), reviewerPreferences: item.reviewerPreferences ?? {}, mutationAdvisory: item.mutationAdvisory ?? null, featureBaseSha: item.featureBaseSha ?? null,
+      reviewerPreferences: item.reviewerPreferences ?? {}, mutationAdvisory: item.mutationAdvisory ?? null, featureBaseSha: item.featureBaseSha ?? null,
     })),
   });
 }

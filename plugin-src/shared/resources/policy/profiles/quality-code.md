@@ -10,11 +10,10 @@ per-user or repository configuration.
 - Start topic branches from the repository's declared upstream branch and
   merge them through pull requests. Never infer a direct-commit exception from
   the repository name.
-- Pull requests are the only active slice-review mechanism. An optional
-  repository `keepPullRequestsClosed: true` closes PRs immediately after
-  creation and keeps them closed through preparation and review. Reopen only
-  immediately before an explicitly authorized merge. This preference never
-  permits force pushes, rule bypass, or premature reopening for helpers.
+- Slices are local checkpoints (pinned commits or tags) by default; hosted
+  slices and the final feature use open pull requests, draft or ready for
+  review. Closed-PR delivery is retired. Never force push, bypass rules, or
+  reopen a closed PR for helpers.
 - When a repository uses environment branches, treat those branches as
   deployment snapshots rather than the durable home for fixes.
 - Use canonical promotion PR titles: `main <-- <topic>` upstream and

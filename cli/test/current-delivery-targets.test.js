@@ -82,15 +82,13 @@ function github(f) {
   const host = { pr: null, calls: [], merge: null };
   f.core.runtime.gh = async (root, args) => {
     const command = args[1], pr = host.pr;
+    // Branch PR selection (issue #220): open same-repository PRs from a head branch.
+    if (command === 'list') return JSON.stringify([...(pr?.state === 'OPEN' ? [{ number: pr.number, headRefName: pr.headRefName, isCrossRepository: false }] : []),
+      ...(host.extraOpen ?? [])].filter(row => row.headRefName === args[args.indexOf('--head') + 1]));
     if (command === 'view') return JSON.stringify({ ...pr, url: 'https://github.com/fixture/project/pull/12',
       mergeCommit: pr.state === 'MERGED' ? { oid: pr.headRefOid } : null });
     host.calls.push(command);
     if (command === 'edit') pr.body = args[args.indexOf('--body') + 1];
-    if (command === 'reopen') {
-      pr.state = 'OPEN';
-      pr.headRefOid = (await git(root, ['ls-remote', 'origin', `refs/heads/${pr.headRefName}`])).split(/\s/u)[0];
-    }
-    if (command === 'close') pr.state = 'CLOSED';
     if (command === 'ready') pr.isDraft = args.includes('--undo');
     if (command === 'merge') {
       if (host.merge) return host.merge(root, args);
@@ -249,22 +247,43 @@ for (const rigor of ['full', 'light']) test(`per-PR human authorize-merge lets t
   assert.equal(status.dials.rigor.value, rigor);
 });
 
-test('an authorized closed PR publishes its retained review after GitHub refreshes the head', async t => {
+test('closed-PR delivery is retired: preparation and publication need an open PR and never reopen or close one', async t => {
   const f = await fixture(t);
-  f.context.repositories[0].keepPullRequestsClosed = true;
   const { head, subject } = await finalPr(f);
-  Object.assign(f.gh.pr, { state: 'CLOSED', headRefOid: f.base, isCrossRepository: false });
-  const action = await f.request('merge.prepare', { repository: 'app', number: 12 });
-  assert.equal(action.head, head);
-  await assert.rejects(authorizeMerge(f, subject, action, 'missing-handoff'), /Generate the current PR explainer/);
-  const publication = await f.request('review.publish', { repository: 'app', number: 12 }, 'closed-preview');
-  assert.ok(publication.publicationPending);
+  f.gh.pr.state = 'CLOSED';
+  await assert.rejects(f.request('merge.prepare', { repository: 'app', number: 12 }), /PR must be open during preparation/);
+  await assert.rejects(f.request('review.publish', { repository: 'app', number: 12 }, 'closed-publish'), /PR #12 is closed/);
+  await assert.rejects(f.request('review.publish', { repository: 'app' }, 'closed-branch'), /No open PR comes from/);
   assert.deepEqual(f.gh.calls, []);
+  f.gh.pr.state = 'OPEN';
+  // Without a number, the single open PR from the delivery branch is selected.
+  const action = await f.request('merge.prepare', { repository: 'app' });
+  assert.equal(action.number, 12); assert.equal(action.head, head);
+  assert.equal(action.keepClosed, false);
+  const published = await f.request('review.publish', { repository: 'app' }, 'branch-publish');
+  assert.equal(published.number, 12);
+  const { state } = await f.core.state();
+  assert.deepEqual(state.publications.map(({ repository, number, head: recorded, candidate }) => ({ repository, number, head: recorded, candidate })),
+    [{ repository: 'app', number: 12, head, candidate: state.candidate.hash }]);
+  await f.request('review.publish', { repository: 'app', number: 12 }, 'republish');
+  assert.equal((await f.core.state()).state.publications.length, 1, 'an unchanged republication records nothing new');
+  // An action authorized with keepClosed: true (before the retirement) no longer matches a fresh preparation.
+  await assert.rejects(authorizeMerge(f, subject, { ...action, keepClosed: true }, 'legacy-closed'));
   await authorizeMerge(f, subject, action);
-  await f.request('merge.execute', { repository: 'app', number: 12 }, 'closed-merge');
-  assert.deepEqual(f.gh.calls, ['reopen', 'edit', 'ready', 'checks', 'merge']);
+  // Acceptance and merge authority do not change the published summary: the publication still counts.
+  assert.equal((await f.core.state()).state.publications.length, 1);
+  await f.request('merge.execute', { repository: 'app', number: 12 }, 'open-merge');
+  assert.deepEqual(f.gh.calls.filter(call => ['reopen', 'close'].includes(call)), []);
   assert.match(publishedSection(f.gh.pr.body), new RegExp(head));
   assert.equal(f.gh.pr.state, 'MERGED');
+});
+
+test('branch PR selection refuses several open PRs from the delivery branch', async t => {
+  const f = await fixture(t);
+  await finalPr(f);
+  f.gh.extraOpen = [{ number: 13, headRefName: f.gh.pr.headRefName, isCrossRepository: false }];
+  await assert.rejects(f.request('merge.prepare', { repository: 'app' }), /Several open PRs come from .* \(#12, #13\)/);
+  await assert.rejects(f.request('review.publish', { repository: 'app' }, 'several'), /Several open PRs/);
 });
 
 test('a hosting-rule merge refusal is an external blocker, not a gate failure', async t => {
@@ -579,14 +598,12 @@ test('final handoff leads with pinned HTML and reuses advisory mutation evidence
   });
   assert.equal(retained.path, skipped.handoff.path);
   assert.equal(retained.mutation.version, '1.2.5');
+  // Closed-PR delivery is retired (#209): a closed PR is refused before any write.
   f.gh.pr.state = 'CLOSED';
-  f.gh.pr.isCrossRepository = false;
-  f.gh.pr.headRefOid = f.base;
   const edits = f.gh.calls.length;
-  const closed = await f.request('review.publish', { repository: 'app', number: 12 }, 'closed-handoff');
-  assert.match(closed.publicationPending, /previous head/);
-  assert.equal(closed.handoff.path, skipped.handoff.path);
+  await assert.rejects(f.request('review.publish', { repository: 'app', number: 12 }, 'closed-handoff'), /PR #12 is closed/);
   assert.equal(f.gh.calls.length, edits);
+  f.gh.pr.state = 'OPEN';
   toolVersion = '1.2.6';
   simulation = null;
   const tool = f.core.runtime.mutineer;
@@ -600,8 +617,8 @@ test('final handoff leads with pinned HTML and reuses advisory mutation evidence
   const recovered = await f.request('review.publish', { repository: 'app', number: 12 }, 'clean-handoff');
   assert.equal(recovered.handoff.mutation.status, 'unavailable');
   assert.equal(commands.filter(args => args[0] === 'run').length, 4);
-  f.gh.pr.headRefName = 'other-branch';
-  await assert.rejects(f.request('review.publish', { repository: 'app', number: 12 }, 'wrong-closed-head'), /differs from the reviewed candidate head/);
+  f.gh.pr.headRefOid = f.base;
+  await assert.rejects(f.request('review.publish', { repository: 'app', number: 12 }, 'wrong-head'), /differs from the reviewed candidate head/);
 });
 
 test('final handoff leads with mutation evidence scoped to each repository', async t => {

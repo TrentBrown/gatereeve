@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import unittest
-from dataclasses import replace
 from pathlib import Path
 
 import test_pr_context as fixtures
@@ -11,7 +10,7 @@ from pr_context import (
     PullRequestContext, PullRequestContextError, PullRequestSnapshot,
     GitHubPullRequestProvider,
     resolve_pull_request_context, verify_context_is_current,
-    verify_boundary_context_is_current, finalize_pull_request_context,
+    verify_boundary_context_is_current,
 )
 from pr_lifecycle import prepare_pull_request, require_merge_direction
 from workflow_context import resolve_workflow_context, WorkflowContextError
@@ -50,88 +49,80 @@ class Provider:
         return ""
 
 
-class ClosedPullRequestTests(fixtures.PullRequestContextTests):
-    def test_github_closed_pr_uses_live_branch_refs_and_preserves_frozen_metadata(self):
-        payload = self.payload(state="CLOSED", headRefOid=self.base_sha)
-        payload["headRepository"] = {"nameWithOwner": "example/product"}
-        def runner(executable, args, cwd, environment):
-            if args[0] == "repo":
-                return json.dumps({"nameWithOwner": "example/product"})
-            if args[0] == "pr":
-                return json.dumps(payload)
-            if "tb-feature-02-pr-context" in args[1]:
-                return self.head_sha
-            return self.base_sha
-        snapshot = GitHubPullRequestProvider(self.root, runner=runner).snapshot("42")
-        self.assertEqual(snapshot.head_sha, self.head_sha)
-        self.assertEqual(snapshot.github_reported_head_sha, self.base_sha)
-        self.assertEqual(PullRequestSnapshot.from_dict(snapshot.to_dict()), snapshot)
-        def missing_ref(*args):
-            if args[1][0] == "api":
-                raise PullRequestContextError("live branch missing")
-            return runner(*args)
-        with self.assertRaisesRegex(PullRequestContextError, "live branch missing"):
-            GitHubPullRequestProvider(self.root, runner=missing_ref).snapshot("42")
+class RetiredClosedPullRequestTests(fixtures.PullRequestContextTests):
+    """Closed-PR delivery is retired (#209): PRs stay open, draft or ready."""
 
-    def closed_repository(self):
-        self.repository = replace(self.repository, keep_pull_requests_closed=True)
+    def configure(self, **repository):
         self.config = {"schemaVersion": 1, "featureId": "tb-feature",
                        "repositories": {"product": {"path": ".", "integrationBranch": "main",
-                                                       "featureBaseSha": self.base_sha,
-                                                       "keepPullRequestsClosed": True}}}
+                                                       "featureBaseSha": self.base_sha, **repository}}}
         (self.root / ".agentic-workflow.json").write_text(json.dumps(self.config))
         exclude = self.root / ".git/info/exclude"
         exclude.write_text(exclude.read_text() + "\n.agentic-workflow.json\n")
-        return self.repository
 
-    def test_closed_policy_survives_both_context_formats_and_evidence_finalization(self):
-        repository = self.closed_repository()
-        provider = Provider(self.payload(state="CLOSED"))
-        context = resolve_pull_request_context(repository, provider)
-        self.assertTrue(PullRequestContext.from_dict(context.to_dict()).keep_pull_requests_closed)
-        v2 = BoundaryContext.from_pull_request(context)
-        self.assertTrue(BoundaryContext.from_dict(v2.to_dict()).keep_pull_requests_closed)
-        self.assertEqual(verify_boundary_context_is_current(v2.to_dict(), repository, provider)["status"], "current")
-        self.assertEqual(finalize_pull_request_context(context, provider)["status"], "synchronized")
-        provider.payload["state"] = "OPEN"
-        with self.assertRaisesRegex(PullRequestContextError, "no longer CLOSED"):
+    def test_github_closed_pr_snapshot_reads_no_live_branch_refs(self):
+        payload = self.payload(state="CLOSED", headRefOid=self.base_sha)
+        payload["headRepository"] = {"nameWithOwner": "example/product"}
+        calls = []
+        def runner(executable, args, cwd, environment):
+            calls.append(args)
+            if args[0] == "repo":
+                return json.dumps({"nameWithOwner": "example/product"})
+            return json.dumps(payload)
+        snapshot = GitHubPullRequestProvider(self.root, runner=runner).snapshot("42")
+        self.assertEqual(snapshot.head_sha, self.base_sha)
+        self.assertFalse([args for args in calls if args[0] == "api"])
+
+    def test_closed_pr_is_refused_at_resolution_and_verification(self):
+        with self.assertRaisesRegex(PullRequestContextError, "is CLOSED, not OPEN"):
+            resolve_pull_request_context(self.repository, Provider(self.payload(state="CLOSED")))
+        provider = Provider(self.payload())
+        context = resolve_pull_request_context(self.repository, provider)
+        provider.payload["state"] = "CLOSED"
+        with self.assertRaisesRegex(PullRequestContextError, "no longer OPEN"):
             verify_context_is_current(context, provider)
 
-    def test_config_drift_and_unpinned_closed_context_are_rejected(self):
-        repository = self.closed_repository()
-        provider = Provider(self.payload(state="CLOSED"))
-        context = resolve_pull_request_context(repository, provider)
-        legacy = context.to_dict()
-        del legacy["keepPullRequestsClosed"]
-        with self.assertRaisesRegex(PullRequestContextError, "changed"):
-            verify_context_is_current(PullRequestContext.from_dict(legacy), provider)
-        self.config["repositories"]["product"]["keepPullRequestsClosed"] = False
-        (self.root / ".agentic-workflow.json").write_text(json.dumps(self.config))
-        with self.assertRaisesRegex(PullRequestContextError, "changed"):
-            finalize_pull_request_context(context, provider)
+    def test_retained_contexts_accept_false_and_refuse_a_closed_policy(self):
+        context = resolve_pull_request_context(self.repository, Provider(self.payload()))
+        self.assertNotIn("keepPullRequestsClosed", context.to_dict())
+        v2 = BoundaryContext.from_pull_request(context).to_dict()
+        self.assertNotIn("keepPullRequestsClosed", v2)
+        for retained, decode, error in [(context.to_dict(), PullRequestContext.from_dict, PullRequestContextError),
+                                        (v2, BoundaryContext.from_dict, Exception)]:
+            self.assertEqual(decode({**retained, "keepPullRequestsClosed": False}).to_dict(), decode(retained).to_dict())
+            with self.assertRaisesRegex(error, "retired"):
+                decode({**retained, "keepPullRequestsClosed": True})
+            with self.assertRaisesRegex(error, "must be boolean"):
+                decode({**retained, "keepPullRequestsClosed": "true"})
 
-    def test_prepare_creates_and_closes_or_reuses_without_reopening(self):
-        repository = self.closed_repository()
-        for listed, state in [(False, "OPEN"), (True, "OPEN"), (True, "CLOSED")]:
-            provider = Provider(self.payload(state=state), listed=listed)
+    def test_configuration_refuses_true_and_accepts_false_or_absent(self):
+        self.configure(keepPullRequestsClosed=True)
+        with self.assertRaisesRegex(WorkflowContextError, "retired: closed-PR delivery was removed"):
+            resolve_workflow_context(self.root)
+        for value in [False, None]:
+            self.configure(**({} if value is None else {"keepPullRequestsClosed": value}))
+            repository = resolve_workflow_context(self.root).repository
+            self.assertFalse(hasattr(repository, "keep_pull_requests_closed"))
+            self.assertNotIn("keepPullRequestsClosed", repository.to_dict())
+
+    def test_prepare_never_closes_or_reopens(self):
+        for listed in [False, True]:
+            provider = Provider(self.payload(), listed=listed)
             with fixtures.tempfile.NamedTemporaryFile() as body:
-                context = prepare_pull_request(repository, provider, title="Feature", body_file=body.name)
-            self.assertEqual(context.pull_request.state, "CLOSED")
+                context = prepare_pull_request(self.repository, provider, title="Feature", body_file=body.name)
+            self.assertEqual(context.pull_request.state, "OPEN")
             commands = [call[1] for call in provider.calls]
             self.assertEqual(commands.count("create"), int(not listed))
+            self.assertNotIn("close", commands)
             self.assertNotIn("reopen", commands)
 
-    def test_prepare_failed_closure_and_ambiguity_are_visible(self):
-        repository = self.closed_repository()
+    def test_prepare_ambiguity_is_visible(self):
         with fixtures.tempfile.NamedTemporaryFile() as body:
-            provider = Provider(self.payload(), fail="close")
-            with self.assertRaisesRegex(PullRequestContextError, "close failed"):
-                prepare_pull_request(repository, provider, title="Feature", body_file=body.name)
             provider = Provider(self.payload())
             original = provider.gh
             provider.gh = lambda *args: json.dumps([provider.payload, provider.payload]) if args[1] == "list" else original(*args)
             with self.assertRaisesRegex(PullRequestContextError, "Multiple"):
-                prepare_pull_request(repository, provider, title="Feature", body_file=body.name)
+                prepare_pull_request(self.repository, provider, title="Feature", body_file=body.name)
 
     def test_default_preparation_keeps_pr_open(self):
         provider = Provider(self.payload(), listed=False)
@@ -166,15 +157,11 @@ class ClosedPullRequestTests(fixtures.PullRequestContextTests):
             verify_boundary_context_is_current(decoded.to_dict(), self.repository, self.provider())
 
     def test_boolean_validation_and_retired_configuration(self):
-        self.closed_repository()
         for value in ["true", 1, None, []]:
-            self.config["repositories"]["product"]["keepPullRequestsClosed"] = value
-            (self.root / ".agentic-workflow.json").write_text(json.dumps(self.config))
+            self.configure(keepPullRequestsClosed=value)
             with self.assertRaisesRegex(WorkflowContextError, "must be boolean"):
                 resolve_workflow_context(self.root)
-        self.config["repositories"]["product"].pop("keepPullRequestsClosed")
-        self.config["repositories"]["product"]["sliceBoundaryMode"] = "pull-request"
-        (self.root / ".agentic-workflow.json").write_text(json.dumps(self.config))
+        self.configure(sliceBoundaryMode="pull-request")
         with self.assertRaisesRegex(WorkflowContextError, "retired"):
             resolve_workflow_context(self.root)
 

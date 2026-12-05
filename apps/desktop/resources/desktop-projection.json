@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:653674539ca17a12ac710e5d5fded6cac2fa66076bc842864421ac628fc8d9c9",
+  "protocolHash": "sha256:375b95cd4b11494067ac8ef97c709d9166f874f1e176b44a15ba4a123d41621b",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -17,23 +17,23 @@
     },
     {
       "path": "context.js",
-      "size": 17557,
-      "sha256": "9f92523b1dc3f0b4eb38676463eb6e1de49aa5a2e0e74f85019ea99c6b48a331"
+      "size": 17703,
+      "sha256": "9f5c481ecf39718e95c4df8fe0a83ae8fbdf103d5334097d2d8135423bfc6386"
     },
     {
       "path": "current/actions.js",
-      "size": 20690,
-      "sha256": "6b6f4841c29a122346121e03b3d055ecffeeeb47ee10210c3d6ae61e6763341a"
+      "size": 19817,
+      "sha256": "9d92c8cd06e6b272e3cd71d2325833ca1d3da2ef3626b8d70ddb586decbacaaa"
     },
     {
       "path": "current/adapter.js",
-      "size": 20396,
-      "sha256": "3d251f9e46ec5205291db6db622924b1f8ddf96e4204790ed13cc6136ae53242"
+      "size": 21324,
+      "sha256": "eb0201c55d0053a8af30c808cd377c59b8b9d8ac91bc13633ff2314d567de4ee"
     },
     {
       "path": "current/authorization.js",
-      "size": 15659,
-      "sha256": "a05bad38ace92653b40b8a39e9f4fc1464e30316ca2edeaa9bc5e3deaf25cf6f"
+      "size": 15758,
+      "sha256": "8bb93431c77c58d4488159ce95bcfad70feae4e8070b24bbec54b616d8ab3fbe"
     },
     {
       "path": "current/autonomous.js",
@@ -67,8 +67,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 138241,
-      "sha256": "9901fc532cbf82ad95a014af67146ab7e9f003ad8453881a77b772891f66f0d4"
+      "size": 141420,
+      "sha256": "b2d8b0d2b07fcb098257e9be3c94b7653615405c0fd5dbf65e287fe5dd9bcf00"
     },
     {
       "path": "current/coverage.js",
@@ -81,9 +81,34 @@
       "sha256": "970339104e5abfbc12c4c43ef08ab6a4bc43eb2afbf82f0af3f1522a2ea9300d"
     },
     {
+      "path": "current/delivery-guidance.js",
+      "size": 8667,
+      "sha256": "6ae2d5fb1f9f791c783cfd8df41fa9e9c9bad1b3393b80858c05bde93cf429ea"
+    },
+    {
+      "path": "current/delivery-hosted.js",
+      "size": 13055,
+      "sha256": "1b9dbf3b4fae8c79e90b4e89463ecb80ce1e13a7fdeba8fd1db924551cdb94d9"
+    },
+    {
+      "path": "current/delivery-prepare.js",
+      "size": 5388,
+      "sha256": "683dd65aaf8f196f7383eee91ec6e5bf2a45354677f6a9afe1c28797f6a39dd0"
+    },
+    {
+      "path": "current/delivery-render.js",
+      "size": 2608,
+      "sha256": "fe1015a1d6717666687164205489f96aa51715361979736bce70975ed67a04dd"
+    },
+    {
+      "path": "current/delivery-steps.js",
+      "size": 6654,
+      "sha256": "ca08b05caa162f8e4d221fda1424c3d6add8e55f3e9886b586f526c2864c68f6"
+    },
+    {
       "path": "current/delivery.js",
-      "size": 8945,
-      "sha256": "2ad2037be86be79cf19d6e4e6fbae9a39f44391560004a2d1b992f508a0cace7"
+      "size": 8792,
+      "sha256": "471e7942bdda2c897dc9a58b8727d94022002c1c5cd31030bd2de021a0e33e1a"
     },
     {
       "path": "current/dependency-scan.js",
@@ -107,8 +132,8 @@
     },
     {
       "path": "current/evidence.js",
-      "size": 23207,
-      "sha256": "d000c9358036fec5b9a80d387c67e5b3251ea3abf43f0f3355dcaf8d67b72166"
+      "size": 23291,
+      "sha256": "d11b3225bb3b599f39aad9c7765712a9657eb1a4ce5dffec6c41c2f9e39f9638"
     },
     {
       "path": "current/execution.js",
@@ -182,8 +207,8 @@
     },
     {
       "path": "current/publication.js",
-      "size": 21016,
-      "sha256": "006fc1910d0ca05b827c4345eaeb5457fd849eae9e63cf482339cbce7e7f820c"
+      "size": 21241,
+      "sha256": "b33a6b2af99610a06aa0e10304f50c002d6a4839c349044169426d925063760a"
     },
     {
       "path": "current/review-activity.js",
@@ -267,8 +292,8 @@
     },
     {
       "path": "current/warren-admission.js",
-      "size": 12500,
-      "sha256": "b383d091d5c3c245839cf5859020ba4ccabeff3cf250147d42a88e3221756995"
+      "size": 12436,
+      "sha256": "a8011213da41d5972cc3dc69932961bec569d8581281f11383f827e28ad8c931"
     },
     {
       "path": "current/warren-api.js",
@@ -277,8 +302,8 @@
     },
     {
       "path": "current/warren-bootstrap.js",
-      "size": 9103,
-      "sha256": "ca87e701a8385ba6b65c171900326d4b67b4b9fe8896de95d50037e325c1acf3"
+      "size": 9889,
+      "sha256": "8c38c6173c5295e4f98cd38837ed2af5dff83a1f9c68003a9639a41ad0949b55"
     },
     {
       "path": "current/warren-checkpoint-runtime.js",
@@ -292,8 +317,8 @@
     },
     {
       "path": "current/warren-checkpoint.js",
-      "size": 25242,
-      "sha256": "5e2fa1c5c63d9ea9ef7ea8de6304339380562c17a59100ac90909a6dfb8a3331"
+      "size": 25534,
+      "sha256": "316e729669f6bbc52548400972590e6453ce4513799941e45ebed1bf8b4e6b83"
     },
     {
       "path": "current/warren-ci-host.js",
@@ -372,8 +397,8 @@
     },
     {
       "path": "current/workspace.js",
-      "size": 20208,
-      "sha256": "b634cec2b1787b74e6aeba7ac2309aa86a60992633c3c5faf9eb631e84d8883e"
+      "size": 20177,
+      "sha256": "7f21e96087674850f650ef04237e3645ae8fa3438f07a9aaccaffaa7a1675d83"
     },
     {
       "path": "DEFINITION-OF-DONE.md",

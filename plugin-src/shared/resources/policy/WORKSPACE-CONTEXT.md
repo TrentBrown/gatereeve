@@ -18,7 +18,6 @@ used to deliver one PR. A configured feature workspace contains
       "remote": "origin",
       "integrationBranch": "tb-1234-my-important-feature",
       "releaseBranch": "main",
-      "keepPullRequestsClosed": false,
       "featureBaseSha": "1111111111111111111111111111111111111111"
     }
   }
@@ -76,8 +75,8 @@ configuration-free delivery path. The Git fallback names no branches, so:
   repository root: the current branch as `featureId` (the same feature home the
   fallback uses), alias `repository`, `path: "."`, the GitHub remote (`origin`, or
   the only GitHub remote when origin is not one), and the repository's default
-  branch as both `integrationBranch` and `releaseBranch`, with
-  `keepPullRequestsClosed: false`. Integration equal to release means only per-PR
+  branch as both `integrationBranch` and `releaseBranch`. Integration equal to
+  release means only per-PR
   human merges exist. The default branch is observed with non-admin access
   (`gh api --method GET repos/{owner}/{repo}`, field `default_branch`). The file is
   written atomically and never over an existing file, and `/.agentic-workflow.json`
@@ -189,10 +188,11 @@ caller-supplied external paths are not authoritative. Requirements and evidence
 remain in the parent feature home with Git tracking optional. Candidate capture
 binds raw requirements, application source and repository policy separately.
 
-Keep application source clean and exact. Closed PRs may report frozen SHAs;
-protected merge resolves actual remote refs, checks the prepared source/target,
-requires explicit authority and verifies reopened identity before merging.
-Never reopen merely to help a review. Development branches are integration sinks
+Keep application source clean and exact. Protected merge resolves actual remote
+refs, checks the prepared source/target on an open PR (draft or ready), and
+requires explicit authority before merging. Closed-PR delivery is retired: a
+`keepPullRequestsClosed: true` setting is refused and a retained `false` is
+ignored. Never reopen a closed PR merely to help a review. Development branches are integration sinks
 unless the user's explicit policy says otherwise; never merge/rebase one into
 another branch under the default policy.
 

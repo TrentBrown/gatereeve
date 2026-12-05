@@ -53,12 +53,16 @@ run after a human-led interview, use the `goal` skill
 (`<plugin-root>/skills/goal/SKILL.md`). In a goal run, follow these rules:
 
 - Never ask the human. Record `Answered by: agent` entries instead.
-- Use the test methods needed to prove the change, and list them in the PR.
+- Use the test methods needed to prove the change, and list them where the
+  delivery procedure publishes the change (the PR description in hosted
+  delivery).
   Production, data deletion and harness approvals are excluded.
-- At a real blocker, keep an open PR listing every blocker, record
-  `goal.park`, then ask through the question tool. A human `run.continue`
-  resumes the run.
-- End at a ready, unmerged final PR.
+- At a real blocker, follow the delivery procedure `next` names: in hosted
+  delivery keep an open PR listing every blocker, record `goal.park`, then ask
+  through the question tool (a human `run.continue` resumes the run); in a
+  Warren-managed workload report the blocker and end without claiming delivery.
+- End at a ready, unmerged final PR (in a Warren-managed workload, at the
+  host's acknowledgement of the handoff).
 
 ## Command Map
 
@@ -75,7 +79,11 @@ Load the specific command file when the task matches:
 - Record decision: `<plugin-root>/resources/commands/decision-record.md`
 - Triage decisions: `<plugin-root>/resources/commands/decision-triage.md`
 - Explicit slice readiness/advisory discovery: `<plugin-root>/resources/commands/advisory-review.md`
-- Review boundary: `<plugin-root>/resources/commands/pr-boundary.md`
+- Review boundary requirements: `<plugin-root>/resources/commands/pr-boundary.md`
+- Delivery, as `next`/`status` names it in `delivery.procedure`: local slice
+  `<plugin-root>/resources/commands/delivery-local-slice.md`, hosted
+  `<plugin-root>/resources/commands/delivery-hosted.md`, Warren-managed
+  `<plugin-root>/resources/commands/delivery-warren-managed.md`
 - Commit: `<plugin-root>/resources/commands/commit.md`
 - PR/code review: `<plugin-root>/resources/commands/pr-review.md`
 - Pattern rule-scope initialization: `<plugin-root>/resources/commands/pattern-init.md`

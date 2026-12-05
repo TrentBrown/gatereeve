@@ -187,7 +187,9 @@ export async function requirements(store, names = ['design.md', 'spec.md'], { ca
 export function repositoryIdentity(repository) {
   return { alias: repository.alias, path: repository.path, remote: repository.remote ?? 'origin',
     integrationBranch: repository.integrationBranch ?? null, releaseBranch: repository.releaseBranch ?? repository.integrationBranch ?? null,
-    keepPullRequestsClosed: repository.keepPullRequestsClosed ?? false, featureBaseSha: repository.featureBaseSha ?? null };
+    // Fixed since closed-PR delivery was retired (#209), so candidates recorded
+    // before then keep their identity.
+    keepPullRequestsClosed: false, featureBaseSha: repository.featureBaseSha ?? null };
 }
 export async function assertClean(repository, store) {
   await assertRepositoryRoot(repository);

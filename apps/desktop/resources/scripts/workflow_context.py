@@ -24,6 +24,21 @@ class WorkflowContextError(RuntimeError):
     """Raised when a workspace cannot resolve one safe workflow context."""
 
 
+
+def refuse_closed_policy(value: Mapping[str, object], error: type[Exception]) -> None:
+    """Closed-PR delivery is retired (#209): a retained false is ignored, true refused."""
+    if "keepPullRequestsClosed" not in value:
+        return
+    policy = value["keepPullRequestsClosed"]
+    if not isinstance(policy, bool):
+        raise error("keepPullRequestsClosed must be boolean")
+    if policy:
+        raise error(
+            "keepPullRequestsClosed is retired: closed-PR delivery was removed (#209); "
+            "create a new boundary on an open PR (draft or ready)"
+        )
+
+
 @dataclass(frozen=True)
 class ExternalTask:
     id: str | None
@@ -40,7 +55,6 @@ class RepositoryContext:
     remote: str
     integration_branch: str
     release_branch: str = ""
-    keep_pull_requests_closed: bool = False
     feature_base_sha: str | None = None
 
     def to_dict(self) -> dict[str, object]:
@@ -50,7 +64,6 @@ class RepositoryContext:
             "remote": self.remote,
             "integrationBranch": self.integration_branch,
             "releaseBranch": self.release_branch,
-            "keepPullRequestsClosed": self.keep_pull_requests_closed,
             "featureBaseSha": self.feature_base_sha,
         }
 
@@ -212,14 +225,21 @@ def _parse_repositories(
         )
         if "sliceBoundaryMode" in raw_repository:
             raise WorkflowContextError(
-                f"repositories.{alias}.sliceBoundaryMode is retired; remove it and "
-                "use keepPullRequestsClosed: true to keep PRs closed until merge"
+                f"repositories.{alias}.sliceBoundaryMode is retired; remove it "
+                "(slices are local checkpoints or open PRs)"
             )
-        keep_pull_requests_closed = raw_repository.get("keepPullRequestsClosed", False)
-        if not isinstance(keep_pull_requests_closed, bool):
-            raise WorkflowContextError(
-                f"repositories.{alias}.keepPullRequestsClosed must be boolean"
-            )
+        # Closed-PR delivery is retired (#209): false is accepted and ignored.
+        if "keepPullRequestsClosed" in raw_repository:
+            keep_pull_requests_closed = raw_repository["keepPullRequestsClosed"]
+            if not isinstance(keep_pull_requests_closed, bool):
+                raise WorkflowContextError(
+                    f"repositories.{alias}.keepPullRequestsClosed must be boolean"
+                )
+            if keep_pull_requests_closed:
+                raise WorkflowContextError(
+                    f"repositories.{alias}.keepPullRequestsClosed is retired: "
+                    "closed-PR delivery was removed (#209); remove the key, PRs stay open (draft or ready)"
+                )
         release_branch = _validate_branch_name(
             raw_repository.get("releaseBranch", integration_branch),
             f"repositories.{alias}.releaseBranch",
@@ -243,7 +263,6 @@ def _parse_repositories(
                 remote=remote,
                 integration_branch=integration_branch,
                 release_branch=release_branch,
-                keep_pull_requests_closed=keep_pull_requests_closed,
                 feature_base_sha=feature_base_sha,
             )
         )
@@ -330,7 +349,6 @@ def _legacy_context(
         remote="origin",
         integration_branch="",
         release_branch="",
-        keep_pull_requests_closed=False,
     )
     return WorkflowContext(
         mode="legacy",
