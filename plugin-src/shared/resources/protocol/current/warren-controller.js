@@ -212,6 +212,7 @@ export async function connectWarrenWorkflow({ledger,workflowId,writer,client,dat
   requireThat(run.baseCommit===baseCommit&&run.branch===p.source.branch,'Live bootstrap source differs from retained dispatch');
   const cp=await openCheckpointTransport({ledger,root:checkpointRoot,workflowId,writer,sourceBindings,
     bootstrapScope:{kind:isContinuation?'continuation':'initial',baseCommit,branch:p.source.branch,configuration,
+      ...(lifecycle.workloads.at(-1).continuation?.answer?{answer:lifecycle.workloads.at(-1).continuation.answer}:{}),
       ...(lifecycle.verification.package?.inventoryDigest?{runtime:{...lifecycle.verification.package,packageRoot:bootstrapConfig?.packageRoot,nodePath:bootstrapConfig?.nodePath?await realpath(bootstrapConfig.nodePath):undefined}}:{})},
     observeProtection:async()=>tracker.observeProtection(p.repository,p.source.target),
     retainSource:({candidateRef,candidate})=>retainWarrenSourceBundle({root:sourceRoot,workflowId,candidateRef,candidate,

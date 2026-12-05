@@ -19,6 +19,17 @@ const exact = (value, keys) => value && typeof value === 'object' && !Array.isAr
 // Shape validation is deliberately separate from actual admission evidence:
 // the operator-side admission adapter must observe protection, package and
 // provider qualification, preparation approvals and source on the host.
+// A park answer carried by a continuation (#224 AC3): human authority with
+// question provenance, the chosen grant fragment and the redacted note.
+export function parkAnswer(answer) {
+  requireThat(answer && typeof answer === 'object' && HASH.test(answer.parkId) && nonempty(answer.optionId)
+    && nonempty(answer.fragment?.kind) && (answer.note === null || typeof answer.note === 'string'),
+  'A continuation answer needs its park, option, fragment and note');
+  authority(answer.authority);
+  requireThat(answer.authority.kind === 'human-confirmed', 'A park answer carries human-confirmed authority');
+  return answer;
+}
+
 export function workflowAdmission(input) {
   requireThat(exact(input, ['preparation', 'warren', 'package', 'mandate', 'authority', 'continuationAllowance']),
     'Admission requires exact preparation, Warren identity, package, mandate, human authority and continuation allowance');
@@ -166,15 +177,21 @@ export class WarrenLifecycle {
   // Record the intent before external POST. An unresolved intention is never
   // automatically retried under a fresh request ID (Warren dedupe is ephemeral).
   reserve(workflowId, operationId, continuation = null) {
+    // A park answer (#224 AC3) rides along with its continuation; the bounded
+    // continuation fields keep their exact shape.
+    if(continuation?.answer!==undefined){parkAnswer(continuation.answer);const {answer:_answer,...rest}=continuation;return this.reserveChecked(workflowId,operationId,continuation,rest)}
+    return this.reserveChecked(workflowId,operationId,continuation,continuation);
+  }
+  reserveChecked(workflowId, operationId, continuation, checked) {
     return this.change(workflowId,operationId,{kind:'reserve',continuation},state => {
       requireThat(!state.cancelled && !state.active && !state.pending,'Workflow is cancelled or already has an active or ambiguous workload');
       if (state.workloads.length === 0) requireThat(continuation === null && state.phase === 'admitted','Initial workload must be reserved first');
       else {
         const minimal=['failure','progress','remedy','remediable'],classified=[...minimal,'failureClass'];
         const pinned=[...classified,'checkpointId'];
-        const pinnedMode=exact(continuation,[...pinned,'ciTrigger'])&&['explicit','automatic'].includes(continuation.ciTrigger);
-        requireThat((exact(continuation,minimal)||exact(continuation,classified)&&HASH.test(continuation.failureClass)
-          ||(exact(continuation,pinned)||pinnedMode)&&HASH.test(continuation.failureClass)&&continuation.checkpointId===state.checkpoint?.checkpointId)
+        const pinnedMode=exact(checked,[...pinned,'ciTrigger'])&&['explicit','automatic'].includes(continuation.ciTrigger);
+        requireThat((exact(checked,minimal)||exact(checked,classified)&&HASH.test(continuation.failureClass)
+          ||(exact(checked,pinned)||pinnedMode)&&HASH.test(continuation.failureClass)&&continuation.checkpointId===state.checkpoint?.checkpointId)
           &&HASH.test(continuation.failure)&&HASH.test(continuation.progress)&&nonempty(continuation.remedy)&&typeof continuation.remediable==='boolean',
         'Continuation requires a retained failure and substantive progress pin, remedy, and feasibility');
         const priorWork=state.workloads.at(-1);
@@ -191,10 +208,13 @@ export class WarrenLifecycle {
         const previous = priorWork.continuation;
         const blocker = state.continuations >= state.allowance ? 'continuation allowance exhausted'
           : !continuation.remediable ? 'non-remediable failure'
-          : (previous?.failureClass??previous?.failure) === (continuation.failureClass??continuation.failure) && previous?.progress === continuation.progress ? 'repeated failure without retained progress'
+          // A human park answer is new information, not a blind repeat (#224 AC3).
+          : !continuation.answer && (previous?.failureClass??previous?.failure) === (continuation.failureClass??continuation.failure) && previous?.progress === continuation.progress ? 'repeated failure without retained progress'
           : null;
         if (blocker) { state.phase='parked'; state.blocker=blocker; return; }
-        requireThat(state.phase === 'workload-ended','Continuation must follow an observed workload end');
+        // A human park answer may resume a judgment park (repeated or non-remediable failure).
+        requireThat(state.phase === 'workload-ended'||continuation.answer&&state.phase==='parked'&&state.blocker!=='continuation allowance exhausted',
+          'Continuation must follow an observed workload end');
       }
       state.pending={requestId:operationId,continuation:structuredClone(continuation),submission:'reserved'};
       state.phase='dispatch-pending'; state.blocker=null;state.handback=null;

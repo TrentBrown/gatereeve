@@ -1,0 +1,137 @@
+// Production dependencies for the park sweep (spec AC3, AC8; decision S8).
+// Effects reuse the existing operator paths: allowance extension, ended/CI/
+// target continuations, cancellation and the bounded coordinator, which the
+// sweep starts detached and never waits for.
+import { spawn } from 'node:child_process';
+import { open, readFile, mkdir, unlink } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { requireThat, identity } from './contracts.js';
+import { CurrentStore } from './store.js';
+import { project } from './core.js';
+import { continueWarrenAfterEnd, continueWarrenAfterCi, continueWarrenAfterTargetDrift, cancelWarrenOperator } from './warren-operator.js';
+import { observeWarrenBlockedDelivery } from './warren-ci-host.js';
+import { checkpointPark } from './warren-sweep.js';
+import { warrenQuestionsClient, githubComments, slackSender, hostRedactor } from './warren-questions.js';
+
+const tag = value => identity(value).slice(7, 39);
+
+// One sweep at a time per ledger (alongside Dagu overlap_policy: skip). A
+// lock left by a dead sweep is replaced; a live one makes this sweep skip.
+export async function acquireSweepLock(ledgerRoot) {
+  const path = join(ledgerRoot, 'sweep.lock');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const handle = await open(path, 'wx', 0o600);
+      await handle.writeFile(String(process.pid)); await handle.close();
+      return { release: async () => { try { await unlink(path); } catch { /* already gone */ } } };
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      const owner = (await readFile(path, 'utf8').catch(() => '')).trim();
+      let alive = true;
+      try { process.kill(Number(owner), 0); } catch (failure) { alive = failure.code !== 'ESRCH'; }
+      if (alive && /^[1-9]\d*$/u.test(owner)) return null;
+      await unlink(path).catch(() => {});
+    }
+  }
+  return null;
+}
+
+// The controller owner of this host's lease mount is alive (spec AC8).
+export async function controllerLive(leaseDirectory) {
+  let owner;
+  try { owner = (await readFile(join(dirname(leaseDirectory), 'controller.lock'), 'utf8')).trim(); } catch { return false; }
+  if (!/^[1-9]\d*$/u.test(owner)) return true; // Unknown owner: never recover blindly.
+  try { process.kill(Number(owner), 0); return true; } catch (error) { return error.code !== 'ESRCH'; }
+}
+
+// Detached `coordinate --recover-controller` with a private log and an
+// environment without the Slack credential (spec AC8, R21).
+export function coordinatorSpawner({ cli, hostConfig, logRoot, nodePath = process.execPath, env = process.env, launch = spawn }) {
+  return async workflowId => {
+    await mkdir(logRoot, { recursive: true, mode: 0o700 });
+    const log = await open(join(logRoot, `coordinate-${workflowId}-${Date.now()}.log`), 'wx', 0o600);
+    const { SLACK_BOT_TOKEN: _token, SLACK_TARGET_USER_ID: _user, ...clean } = env;
+    try {
+      const child = launch(nodePath, [cli, 'warren', 'coordinate', workflowId, '--host-config', hostConfig, '--recover-controller'],
+        { detached: true, stdio: ['ignore', log.fd, log.fd], env: clean });
+      child.unref();
+    } finally { await log.close(); }
+  };
+}
+
+// The amend decision a continuation recorded for this park, with a line diff
+// of spec.md between the prior and amended commitments (spec AC4).
+export async function amendmentFor(lifecycle, admission, park) {
+  const store = new CurrentStore(lifecycle.checkpoint.directory, lifecycle.checkpoint.directory);
+  const events = await store.events(admission.preparation.authority.runId);
+  const ids = [park.answer.questionId, park.parkId].filter(Boolean);
+  const decision = events.findLast(event => event.type === 'DECIDED' && event.payload.kind === 'amend'
+    && ids.some(id => String(event.payload.authority?.context ?? '').includes(id)));
+  if (!decision) return null;
+  const before = decision.payload.previousDocuments?.['spec.md'], after = decision.payload.documents?.['spec.md'];
+  let diff = '(spec.md unchanged by this amendment)';
+  if (before && after && before.hash !== after.hash) {
+    const [a, b] = await Promise.all([store.get(before), store.get(after)]).then(rows => rows.map(bytes => bytes.toString('utf8').split('\n')));
+    const old = new Set(a), now = new Set(b);
+    diff = [...a.filter(line => !now.has(line)).map(line => `- ${line}`), ...b.filter(line => !old.has(line)).map(line => `+ ${line}`)].join('\n').slice(0, 12000);
+  }
+  return { event: decision.hash, diff };
+}
+
+// Resume after an answer or a policy auto-extension (spec AC3, R7, R11).
+export function resumer(host, { observeBlocked = observeWarrenBlockedDelivery, continueEnd = continueWarrenAfterEnd,
+  continueCi = continueWarrenAfterCi, continueTarget = continueWarrenAfterTargetDrift } = {}) {
+  return async ({ workflowId, park, fragment, answer, policyAuthority = null }) => {
+    const { lifecycle } = host.ledger.status(workflowId);
+    const authority = answer?.authority ?? policyAuthority;
+    requireThat(authority, 'A resume needs human or policy authority');
+    if (fragment.kind === 'extend-allowance') {
+      host.ledger.extendContinuationAllowance(workflowId, `park-extend-${tag({ park: park.parkId, by: fragment.by })}`,
+        { previousAllowance: lifecycle.allowance, newAllowance: lifecycle.allowance + fragment.by, checkpointId: lifecycle.checkpoint.checkpointId, authority });
+    }
+    const work = lifecycle.workloads.at(-1), delivered = work?.delivery?.result?.outcome === 'delivered';
+    const requestId = `park-${tag({ park: park.parkId, kind: fragment.kind })}`;
+    const remedy = answer?.remedy ?? `Continue from the checkpoint after the policy allowance extension (${fragment.by}).`;
+    if (!delivered) {
+      await continueEnd({ host, workflowId, requestId, remedy, answer });
+      return { kind: fragment.kind, summary: `Continuation dispatched from checkpoint ${lifecycle.checkpoint.checkpointId}`, requestId, coordinate: true };
+    }
+    // A late answer first catches up with release-target drift (spec R7).
+    let prior = null;
+    try { prior = await observeBlocked({ ...host, workflowId }); } catch { prior = null; }
+    if (prior && prior.currentTarget !== prior.proof.target) {
+      await continueTarget({ host, workflowId, requestId: `${requestId}-target`, answer });
+      return { kind: fragment.kind, summary: 'Release-target refresh dispatched first, carrying the answer', requestId: `${requestId}-target`, targetRefresh: true, coordinate: true };
+    }
+    if (['accept-risk', 'new-work'].includes(fragment.kind))
+      return { kind: fragment.kind, summary: 'Follow-up decision applied at the next host finalization', finalization: true, coordinate: true };
+    const failed = (lifecycle.hostedCi ?? []).findLast(row => row.commit === work.delivery.result.commit && row.outcome === 'not-qualified');
+    if (failed && fragment.kind !== 'retry') {
+      await continueCi({ host, workflowId, requestId, run: failed.run, attempt: failed.attempt, remedy, answer });
+      return { kind: fragment.kind, summary: `CI continuation dispatched for attempt ${failed.run}/${failed.attempt}`, requestId, coordinate: true };
+    }
+    if (fragment.kind === 'retry' || fragment.kind === 'extend-allowance')
+      return { kind: fragment.kind, summary: 'Coordination retried for the delivered PR', coordinate: true };
+    requireThat(false, 'A delivered PR without a CI failure or target drift cannot start a continuation; choose Retry or Handle in T3');
+  };
+}
+
+// Assemble the real dependencies from an open operator host.
+export function sweepDependencies(host, { cli, hostConfig, env = process.env }) {
+  const token = host.credentialToken;
+  return {
+    questions: warrenQuestionsClient({ baseUrl: host.config.baseUrl, token }),
+    github: githubComments(),
+    slack: slackSender({ token: env.SLACK_BOT_TOKEN, userId: env.SLACK_TARGET_USER_ID }),
+    cancel: ({ workflowId, operationId, human }) => cancelWarrenOperator({ host, workflowId, operationId, human }),
+    resume: resumer(host),
+    controllerLive: () => controllerLive(host.leaseDirectory),
+    spawnCoordinator: coordinatorSpawner({ cli, hostConfig, logRoot: join(host.config.ledgerRoot, 'coordinator-logs'), env }),
+    checkpointPark,
+    amendmentFor,
+  };
+}
+export function sweepRedactor(host, env = process.env) {
+  return hostRedactor({ values: [host.credentialToken, env.SLACK_BOT_TOKEN, env.GH_TOKEN, env.GITHUB_TOKEN].filter(Boolean),
+    paths: [host.config.tokenFile, host.config.policyFile, host.config.ledgerRoot, host.config.checkpointRoot, host.config.dataRoot].filter(Boolean) });
+}

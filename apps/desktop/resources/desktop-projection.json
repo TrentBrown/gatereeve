@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:4389628e412f6ca6c3377f0404bc8e577a80e600fa3e675ac6b180931f841754",
+  "protocolHash": "sha256:582d5f71edb25997ec80ef6be5fb9c48be95824eb2cf9b740729f65433a43563",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -182,8 +182,8 @@
     },
     {
       "path": "current/publication.js",
-      "size": 21016,
-      "sha256": "006fc1910d0ca05b827c4345eaeb5457fd849eae9e63cf482339cbce7e7f820c"
+      "size": 22394,
+      "sha256": "d84480ce7e766f1a7ecc30f53318257dece8d0635d18b887605d879c008b2963"
     },
     {
       "path": "current/review-activity.js",
@@ -271,14 +271,19 @@
       "sha256": "b383d091d5c3c245839cf5859020ba4ccabeff3cf250147d42a88e3221756995"
     },
     {
+      "path": "current/warren-answer.js",
+      "size": 6357,
+      "sha256": "7a0a231f5b74d03fd80a05b5b3876ee7ffbb680e860533a418316402e650007d"
+    },
+    {
       "path": "current/warren-api.js",
       "size": 10539,
       "sha256": "791b9e4f7539d960221919f007a00b755958122f0d76812a3327029f365c8716"
     },
     {
       "path": "current/warren-bootstrap.js",
-      "size": 9103,
-      "sha256": "ca87e701a8385ba6b65c171900326d4b67b4b9fe8896de95d50037e325c1acf3"
+      "size": 10122,
+      "sha256": "c29514d4fcf153965f17414aa004aaf7d4757dbae6195b3ae3c68db43f2b4b82"
     },
     {
       "path": "current/warren-checkpoint-runtime.js",
@@ -307,8 +312,8 @@
     },
     {
       "path": "current/warren-controller.js",
-      "size": 20384,
-      "sha256": "4deba7c2ee0c9f502e246f798deeb9a29909f63f0620c06abbc32d59987e063e"
+      "size": 20503,
+      "sha256": "00a16c5e191173770aa35542c5a88140a4cb1226588c0983c2711313dd409184"
     },
     {
       "path": "current/warren-delivery-host.js",
@@ -317,8 +322,8 @@
     },
     {
       "path": "current/warren-finalize.js",
-      "size": 18901,
-      "sha256": "99b299d2a00e7873e75fcb1cb241e15b809a0018e6c9864c382acb44f5393133"
+      "size": 20238,
+      "sha256": "1002175acc15eb44fa00ae62dfc64158ebfcd6a04ca31f180398a04f03e7f012"
     },
     {
       "path": "current/warren-host-receipts.js",
@@ -327,8 +332,8 @@
     },
     {
       "path": "current/warren-lifecycle.js",
-      "size": 40637,
-      "sha256": "ac80ec9934df5b975c104d306191ed48565aac3924e415d311cfeff8d9c9e0b7"
+      "size": 42026,
+      "sha256": "7e8b56ea06271840880cea2b8f24d89c7deb176a9d3643336835489c848b80f0"
     },
     {
       "path": "current/warren-local-source.js",
@@ -337,13 +342,28 @@
     },
     {
       "path": "current/warren-operator.js",
-      "size": 41917,
-      "sha256": "5120a9f659e59506726fd143a2a9b897336eb9a873c28e55c5a038493f9f200d"
+      "size": 44535,
+      "sha256": "ff9d8ce31417d16565879618afd31b52d74f0f89be2b79f746c1ca4d1be84e49"
+    },
+    {
+      "path": "current/warren-park-ledger.js",
+      "size": 7477,
+      "sha256": "9c9a6b2896e30bc541bbcf139ca0daef113b8d2ce675c5d508fc2298d4181c0c"
     },
     {
       "path": "current/warren-park.js",
       "size": 13046,
       "sha256": "3b83bf64d7b16555af118f4b1392c4704df62deb065513c9e727734befcba0ba"
+    },
+    {
+      "path": "current/warren-policy.js",
+      "size": 7641,
+      "sha256": "43e3c38e86184e6199c42fdf696c6b10b22f251317fede02a4f9f6c0cf06874b"
+    },
+    {
+      "path": "current/warren-questions.js",
+      "size": 11313,
+      "sha256": "acc5e0f9966863b4d000c92c42f67df089b98e185b86ae624a54525ae9eacb20"
     },
     {
       "path": "current/warren-review-host.js",
@@ -364,6 +384,16 @@
       "path": "current/warren-source-archive.js",
       "size": 9763,
       "sha256": "b14a62e8c88b02b1476a59b971b2e4764f6ae57b360c0ae9ec2683f01567f1fd"
+    },
+    {
+      "path": "current/warren-sweep-host.js",
+      "size": 8606,
+      "sha256": "b0f6889e513ce19da2d8c8c0d98d0eb1105264ce7919223815c7c8023265eed8"
+    },
+    {
+      "path": "current/warren-sweep.js",
+      "size": 20212,
+      "sha256": "5278f162804fbcce68fdf2d06c30470d30af006648479f2ce2b1561c817a08be"
     },
     {
       "path": "current/workflow-database.js",

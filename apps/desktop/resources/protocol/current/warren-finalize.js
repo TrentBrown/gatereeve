@@ -173,6 +173,13 @@ export function warrenPublicationGithub(repository,number,run=gh){
   };
 }
 
+// The latest answered park whose option decides follow-ups, with authority.
+export function parkFollowUpAnswer(lifecycle){
+  const park=(lifecycle.parks??[]).findLast(item=>item.answer&&['accept-risk','new-work'].includes(item.effect?.kind));
+  if(!park)return null;
+  const option=park.record.options.find(item=>item.id===park.answer.optionId);
+  return {parkId:park.parkId,questionId:park.answer.questionId??null,fragment:option.authorizes,authority:park.effect.authority};
+}
 export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourceRoot,checkpointRoot,reviewRoot,run,attempt,fetchRun}){
   const options={ledger,workflowId,client,...(tracker?{tracker}:{}),run,attempt,...(fetchRun?{fetchRun}:{})};
   const observation=await observeWarrenHostedSet(options);
@@ -237,6 +244,18 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
     const check=await core.check('acceptance');
     if(!check.allowed)return {ready:false,observation,missing:check.missing};
     let followUps=followUpSummary(await followUpRecords(core));
+    // A human park answer deciding high follow-ups (#224 AC3) is applied here,
+    // after delivery, with its recorded human authority, before any default.
+    const answered=parkFollowUpAnswer(lifecycle);
+    if(answered&&!followUps.unavailable.length){
+      const ids=answered.fragment.followUps.filter(id=>followUps.records.some(record=>record.id===id&&record.status==='undecided'));
+      if(ids.length){
+        await core.execute({operation:'followup.decide',operationId:op+'-park-'+answered.parkId.slice(7,23),input:{followUps:ids,decision:answered.fragment.kind,
+          reason:'Human answer to park question '+(answered.questionId??answered.parkId),authority:answered.authority,pr:pr.number,prRepository:configured.alias}});
+        await flush(op+'-park-decided');
+        followUps=followUpSummary(await followUpRecords(core));
+      }
+    }
     const defaults=followUps.records.filter(record=>record.status==='undecided'&&defaultDecision(record));
     if(!followUps.unavailable.length&&defaults.length){
       await core.execute({operation:'followup.decide',operationId:op+'-followup-defaults',input:{
