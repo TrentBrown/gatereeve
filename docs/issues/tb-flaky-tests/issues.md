@@ -18,8 +18,8 @@ Operational task breakdown derived from the plan.
 
 The listeners in `runMeasured` are registered before the first await, a
 launch is cancelled when its signal arrived before spawn, and the staged
-Desktop copy is updated. Tests: the gated pre-spawn driver and the hardened
-termination test.
+Desktop copy is updated. Tests: the gated pre-spawn and post-exit drivers
+and the hardened termination test.
 
 ## I-2 - R5 names its refusal (#190)
 

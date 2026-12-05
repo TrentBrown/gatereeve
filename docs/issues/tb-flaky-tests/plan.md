@@ -36,7 +36,8 @@ rounds, and the exact-head hosted Plugin CI run is the final Verification.
   `apps/desktop/scripts/stage-protocol.mjs`, keeping only the `performance/`
   change. **Advances:** R1, R7.
 - **P2.** #184 tests in `cli/test/performance.test.js`:
-  - the gated pre-spawn driver test (AC2);
+  - the gated pre-spawn driver test and the gated post-exit driver test
+    (AC2);
   - the hardened "wrapper forwards termination" test with a bounded `exit`
     wait, a PID-gone assertion and `t.after` cleanup (AC3).
 

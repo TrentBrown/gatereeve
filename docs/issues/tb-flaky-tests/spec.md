@@ -81,8 +81,12 @@ Outside the model, the feature fails with a clear message and never retries:
     final metrics record is written) is not forwarded. The recorded outcome
     stays the child's own (`PASS`/`FAIL`), and the returned result carries
     that signal in `signal`, so the caller still ends by it.
-  - Callers re-raise `result.signal` after the listeners are removed, so the
-    wrapper ends by the received signal in every phase.
+  - Callers re-raise `result.signal` after the listeners are removed. The
+    wrapper therefore ends by the received signal when the launch was
+    cancelled, when the child was killed by the forwarded signal, and when
+    the signal arrived after the child's exit. The one exception is a child
+    that handled a forwarded signal and exited on its own: the wrapper keeps
+    that exit code.
   - Results with no signal received are unchanged (`PASS`/`FAIL`/`UNAVAILABLE`
     and exit code).
 - **AC2. Deterministic pre-spawn regression test.** Within FM1, a test drives
@@ -174,7 +178,7 @@ status) follow acceptance and are deliberately not rubric rows.
 
 | # | Criterion | Pass | Fail | Evidence |
 |---|-----------|------|------|----------|
-| R1 | (within FM1) AC1: no orphan on early termination | A pre-spawn signal yields `CANCELLED`/signal/`code: null` with no launch. A signal while the child runs is forwarded, and the result is the child's own. A post-exit signal keeps the child's recorded outcome and returns that signal. The CLI ends by the received signal in every phase. Listeners are removed after settlement. Results with no signal are unchanged. | Any phase leaves no listener, the launch proceeds after a received signal, a post-exit signal is lost or changes the recorded outcome, listeners leak, or a no-signal result changes. | `run.js` diff; AC2 (pre-spawn and post-exit) and AC3 tests; existing `performance.test.js` cases pass. |
+| R1 | (within FM1) AC1: no orphan on early termination | A pre-spawn signal yields `CANCELLED`/signal/`code: null` with no launch. A signal while the child runs is forwarded, and the result is the child's own (killed: `CANCELLED` and the CLI ends by the signal; handled: the child's exit code). A post-exit signal keeps the child's recorded outcome and returns that signal, so the CLI ends by it. Listeners are removed after settlement. Results with no signal are unchanged. | Any phase leaves no listener, the launch proceeds after a received signal, a post-exit signal is lost or changes the recorded outcome, listeners leak, or a no-signal result changes. | `run.js` diff; AC2 (pre-spawn and post-exit) and AC3 tests; existing `performance.test.js` cases pass. |
 | R2 | (within FM1) AC2: deterministic pre-spawn and post-exit regression tests | Both gated driver tests pass on the fix. Run against the unfixed `run.js`, the pre-spawn driver reports `PASS` with the marker present (recorded once). | The test depends on scheduling (no gate), passes on the unfixed code, or is flaky in AC6 loops. | Test source; recorded unfixed-code run in `verification-load.md`; AC6 (b) loop counts. |
 | R3 | (within FM2) AC3: the #184 test cannot hang | The bounded `exit` wait, the SIGTERM and `CANCELLED` assertions, the PID-gone assertion with a named failure and the `t.after` cleanup are all present. A simulated leak (child that survives) fails within the bounds instead of hanging. | Any wait is unbounded, a leaked child goes unreported, or cleanup leaves a process running. | Test source; one recorded run against a deliberately leaking variant (`verification-load.md`). |
 | R4 | (within FM3) AC4: R5 names its refusal | A non-zero worker exit fails with tag, code and stderr tail. Expected refusals and the 40-event chain assertions are unchanged, and there is no retry. | The failure omits stderr, a refusal is swallowed or retried, or the existing assertions are weakened. | Test diff; the strict-check control failure message quoted in `verification-load.md`. |
