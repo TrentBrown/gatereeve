@@ -42,3 +42,9 @@ root join the host redactor's private paths.
 
 The dispatch request identity is preserved, so dispatches reserved before the
 upgrade (including the parked #233 workflow's next one) still reconcile.
+
+## DEC-7 - The answer path keeps its recorded inbox url (S5)
+
+Human-facing links are derived from the question ID at send time; the
+continuation remedy text keeps the url recorded with the answer, because it is
+identity-bound and read only by the workload.

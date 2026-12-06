@@ -5,6 +5,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { requireThat } from './contracts.js';
+import { pageOrigin } from './warren-console.js';
 import { BUILT_IN } from './tripwires.js';
 import { NOTE_REQUIRED, FALSE_BLOCK_LABEL } from './warren-park.js';
 
@@ -45,15 +46,7 @@ export function redactDeep(value, redact) {
 }
 
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'], bareOrigin = url => url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password;
-// The optional external console origin for human-facing links (#248): an
-// HTTPS origin that is not loopback, such as a tailnet address. Null when unset.
-export function consoleOrigin(consoleUrl) {
-  if (consoleUrl === undefined || consoleUrl === null) return null;
-  const url = typeof consoleUrl === 'string' && URL.canParse(consoleUrl) ? new URL(consoleUrl) : null;
-  requireThat(url && url.protocol === 'https:' && bareOrigin(url) && !LOOPBACK.includes(url.hostname),
-    'consoleUrl must be an https origin that other devices can open (no path, query or credentials, not loopback)');
-  return url;
-}
+export { consoleOrigin } from './warren-console.js';
 
 // Warren questions API client (spec AC5): trusted HTTPS or loopback, no
 // redirects, bounded time. Page links use `consoleUrl`, else a non-loopback
@@ -62,7 +55,7 @@ export function warrenQuestionsClient({ baseUrl, token, consoleUrl = null, fetch
   const origin = new URL(baseUrl);
   requireThat(bareOrigin(origin) && (origin.protocol === 'https:' || (origin.protocol === 'http:' && LOOPBACK.includes(origin.hostname))),
   'Warren endpoint must be a trusted HTTPS origin or host-local loopback');
-  const pages = consoleOrigin(consoleUrl) ?? (LOOPBACK.includes(origin.hostname) ? null : origin);
+  const pages = pageOrigin(consoleUrl, origin);
   requireThat(typeof token === 'string' && token.length > 0, 'Warren operator credential is required');
   const call = async (path, { method = 'GET', body } = {}) => {
     const response = await fetcher(new URL(path, origin), { method, redirect: 'error', signal: AbortSignal.timeout(timeoutMs),

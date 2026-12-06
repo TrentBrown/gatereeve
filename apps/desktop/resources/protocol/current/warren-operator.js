@@ -22,7 +22,7 @@ import { contentIdentity } from './evidence.js';
 import { loadPolicyFile,policyOptsOutCodeHealth,policyAuthority,policyCiRemedy,resolveDispatchModel,validModel } from './warren-policy.js';
 import { inspectGrantSetup,describeGrantSetup,githubApi } from './grant-setup.js';
 import { recordPolicySnapshot,policySnapshot } from './warren-park-ledger.js';
-import { consoleOrigin } from './warren-questions.js';
+import { consoleOrigin } from './warren-console.js';
 import { codeHealthRequired,optOutSubject } from './code-health.js';
 
 // Pre-dispatch policy (#216 option B): a code-health opt-out the policy names

@@ -9,16 +9,16 @@
 
 | # | Criterion (short) | Status | Review | Notes |
 |---|-------------------|--------|----|-------|
-| R1 | Active writer's leases never removed | IN REVIEW | round 1 | warren-handoff tests; Verification 13/13 |
-| R2 | Serving outlives the bound; post-workload window | IN REVIEW | round 1 | warren-handoff, warren-lease-files tests |
-| R3 | Handoff result and successor adoption | IN REVIEW | round 1 | warren-handoff, warren-lease-files, warren-operator tests |
-| R4 | Bounded workload reconnect | IN REVIEW | round 1 | warren-lease-retry, warren-handoff tests |
-| R5 | Slack two-step record | IN REVIEW | round 1 | warren-sweep-links tests |
-| R6 | Console links | IN REVIEW | round 1 | warren-sweep-links, warren-operator tests |
-| R7 | Mount preflight | IN REVIEW | round 1 | warren-mounts, warren-admission tests |
-| R8 | Documentation | IN REVIEW | round 1 | USER-GUIDE, PROTOCOL.md, delivery-warren-managed.md |
-| R9 | Definition of Done | IN REVIEW | round 1 | lint/validate/build, projection, code health PASS |
-| R10 | The pull request | IN REVIEW | round 1 | PR #250 state receipt |
+| R1 | Active writer's leases never removed | IN REVIEW | round 4 | warren-handoff tests; Verification 13/13 |
+| R2 | Serving outlives the bound; post-workload window | IN REVIEW | round 4 | warren-handoff, warren-lease-files tests |
+| R3 | Handoff result and successor adoption | IN REVIEW | round 4 | warren-handoff, warren-lease-files, warren-operator tests |
+| R4 | Bounded workload reconnect | IN REVIEW | round 4 | warren-lease-retry, warren-handoff tests |
+| R5 | Slack two-step record | IN REVIEW | round 4 | warren-sweep-links tests |
+| R6 | Console links | IN REVIEW | round 4 | warren-sweep-links, warren-operator tests |
+| R7 | Mount preflight | IN REVIEW | round 4 | warren-mounts, warren-admission tests |
+| R8 | Documentation | IN REVIEW | round 4 | USER-GUIDE, PROTOCOL.md, delivery-warren-managed.md |
+| R9 | Definition of Done | IN REVIEW | round 4 | lint/validate/build, projection, code health PASS |
+| R10 | The pull request | IN REVIEW | round 4 | PR #250 state receipt |
 
 ## Review Log
 
@@ -37,3 +37,13 @@ Append pull-request review boundary entries here.
   UNAVAILABLE on the #246 ordering. Fixed with these updates and the
   `rebase-order.sh` receipt; the three low findings (exhausted two-step Slack
   pending, recorded loopback links, digest without a link) were also fixed.
+- 2026-12-06: FEATURE boundary round 2 (Claude PASS; Codex UNAVAILABLE on R9:
+  no receipt of a test failing before each fix; both found `notifyGithub`
+  reusing a stored url). Fixed: the comment link is derived from the question
+  ID; `red-before-fix.sh` runs each new suite and a behaviour probe per issue
+  on the pre-fix base (red) and HEAD (green). Answer-path url kept (S5).
+- 2026-12-06: FEATURE boundary round 3 (Claude PASS; Codex FAIL, medium on R6:
+  loopback detection covered only three literal hosts, so `127.0.0.2` passed).
+  Fixed in `warren-console.js`: 127.0.0.0/8, `::1`, IPv4-mapped loopback and
+  `*.localhost` are all loopback for `consoleUrl` and page links. Round 3's
+  low bookkeeping note (this log, S5 in decisions) is addressed here.

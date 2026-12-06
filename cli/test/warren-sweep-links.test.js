@@ -64,7 +64,10 @@ test('page links use consoleUrl, a non-loopback baseUrl, or nothing (#248)', () 
   assert.equal(page({ baseUrl: 'https://warren.example' }), 'https://warren.example/questions/qst_1');
   assert.equal(page({ baseUrl: 'http://127.0.0.1:8090' }), null);
   assert.equal(page({ baseUrl: 'http://localhost:8090' }), null);
-  for (const bad of ['http://playpen.tail.example', 'https://127.0.0.1', 'https://localhost:8443', 'https://x.example/inbox', 'https://x.example/?a=1', 'https://u:p@x.example', 'not a url', 42])
+  for (const loopback of ['https://127.0.0.2', 'https://127.1.2.3:8443', 'https://[::1]', 'https://[::ffff:127.0.0.1]', 'https://[0:0:0:0:0:0:0:1]', 'https://warren.localhost'])
+    assert.equal(page({ baseUrl: loopback }), null, `review round 3: ${loopback} is loopback`);
+  assert.equal(page({ baseUrl: 'https://10.0.0.5' }), 'https://10.0.0.5/questions/qst_1');
+  for (const bad of ['http://playpen.tail.example', 'https://127.0.0.1', 'https://localhost:8443', 'https://127.0.0.2', 'https://[::ffff:127.0.0.1]', 'https://a.localhost', 'https://x.example/inbox', 'https://x.example/?a=1', 'https://u:p@x.example', 'not a url', 42])
     assert.throws(() => consoleOrigin(bad), /consoleUrl must be an https origin/u, String(bad));
   assert.equal(consoleOrigin(undefined), null);
 });
