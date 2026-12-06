@@ -127,7 +127,7 @@ export async function observeFeatureBase(root, remote, defaultBranch, runtime = 
 // default branch as integration and release, and the observed feature base.
 export function minimalConfiguration(featureId, observed) {
   return { schemaVersion: 1, featureId, repositories: { [FALLBACK_ALIAS]: { path: '.', remote: observed.remote,
-    integrationBranch: observed.defaultBranch, releaseBranch: observed.defaultBranch, keepPullRequestsClosed: false,
+    integrationBranch: observed.defaultBranch, releaseBranch: observed.defaultBranch,
     ...(observed.featureBase?.sha ? { featureBaseSha: observed.featureBase.sha } : {}) } } };
 }
 const serialize = value => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);

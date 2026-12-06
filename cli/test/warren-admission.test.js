@@ -141,8 +141,13 @@ for(const preGoal of [false,true])test('host qualifies approved preparation and 
     assert.equal(ledger.status(workflowId).lifecycle.workloads.at(-1).runtimePin.inventoryDigest,accepted.state.verification.package.inventoryDigest);
     assert.equal((await bootstrapWarrenWorkload(bootstrap)).replayed,true);
     const retained=new CurrentStore(ledger.status(workflowId).lifecycle.checkpoint.directory,ledger.status(workflowId).lifecycle.checkpoint.directory);
-    const state=project(await retained.events(preparation.authority.runId));
+    const retainedEvents=await retained.events(preparation.authority.runId);
+    const state=project(retainedEvents);
     assert.equal(state.dials.autonomy.value,'goal');
+    // The verified admission is recorded on the run once, and retained (issue #220).
+    assert.equal(retainedEvents.filter(event=>event.type==='WARREN_ADMITTED').length,1);
+    assert.deepEqual({admissionId:state.warren.admissionId,workflowId:state.warren.workflowId,preparationId:state.warren.preparationId},
+      {admissionId:accepted.state.admissionId,workflowId,preparationId:preparation.preparationId});
     assert.equal(state.codeHealth.optOut.authority.kind,'human-confirmed');
     assert.equal(state.optionalGates.includes('code-health'),false);
     assert.deepEqual(state.dials.autonomy.mandate,input.mandate);
@@ -191,8 +196,12 @@ for(const preGoal of [false,true])test('host qualifies approved preparation and 
   const restored=await bootstrapWarrenWorkload({...bootstrap,root:join(root,'recovered-store')});
   assert.equal(restored.autonomy,'goal');assert.equal(restored.replayed,!preGoal);
   const finalStore=new CurrentStore(ledger.status(workflowId).lifecycle.checkpoint.directory,ledger.status(workflowId).lifecycle.checkpoint.directory);
-  const finalState=project(await finalStore.events(preparation.authority.runId));
+  const finalEvents=await finalStore.events(preparation.authority.runId);
+  const finalState=project(finalEvents);
   assert.deepEqual(finalState.dials.autonomy.mandate,input.mandate);
+  // The continuation records the binding when it is missing, never twice.
+  assert.equal(finalEvents.filter(event=>event.type==='WARREN_ADMITTED').length,1);
+  assert.equal(finalState.warren.workflowId,workflowId);
   assert.equal((await core.state()).state.dials.autonomy.value,'supervised');
 
 

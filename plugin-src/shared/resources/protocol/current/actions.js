@@ -7,7 +7,7 @@ import { runTrustedPythonGuard } from '../python-guards.js';
 import { ExternalBlockerError, ContractError } from '../errors.js';
 import { resolveEntryPoints, recoveryText } from './entry-point.js';
 import { qualifyingDecisions, requireUnexpired, configuredGit, deliveryTarget, deliveryBranches } from './authorization.js';
-import { publishReview, requirePublishedReview } from './publication.js';
+import { requirePublishedReview, branchPullRequest } from './publication.js';
 import { passingGate } from './autonomous.js';
 
 const exec = promisify(execFile);
@@ -73,7 +73,10 @@ export async function prepareMerge(core, input) {
   requireThat(state.sliceDelivery !== 'local' || candidate.scope !== 'SLICE', 'Local SLICE delivery uses slice.integrate, not a hosted PR merge');
   const pin = candidate.repositories.find(item => item.alias === input.repository);
   const repository = core.context.repositories.find(item => item.alias === input.repository);
-  requireThat(pin && repository && Number.isSafeInteger(input.number) && input.number > 0, 'Select a pinned repository and PR number');
+  requireThat(pin && repository, 'Select a pinned repository');
+  // Without a number, the single open PR from the delivery branch (issue #220).
+  if (input.number === undefined) input = { ...input, number: await branchPullRequest(core, input.repository) };
+  requireThat(Number.isSafeInteger(input.number) && input.number > 0, 'Select a pinned repository and PR number');
   const name = remoteName(await runGit(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`]));
   const read = core.runtime.gh ?? gh;
   const pr = JSON.parse(await read(repository.path, ['pr', 'view', String(input.number), '--repo', name,
@@ -88,13 +91,15 @@ export async function prepareMerge(core, input) {
   requireThat(remoteHead === pin.head, 'Remote PR source differs from reviewed source');
   const base = (await runGit(repository.path, ['ls-remote', '--exit-code', repository.remote ?? 'origin', `refs/heads/${pr.baseRefName}`])).split(/\s/u)[0];
   requireThat(base === pin.target, 'PR target differs from the assessed target; refresh candidate target and interaction review before merge');
-  if (repository.keepPullRequestsClosed) requireThat(pr.state === 'CLOSED', 'PR must remain closed until the authorized merge window');
-  // Draft status is no precondition: a draft or a PR ready for review is accepted.
-  else requireThat(pr.state === 'OPEN', 'PR must be open during preparation');
+  // Draft status is no precondition: a draft or a PR ready for review is
+  // accepted. Closed-PR delivery is retired (#209).
+  requireThat(pr.state === 'OPEN', 'PR must be open during preparation (draft or ready for review)');
   await core.assertContext();
   return { contract: CONTRACT, kind: 'github-pr', repository: input.repository, number: input.number,
     ownerRepo: name, url: pr.url, headBranch: head, baseBranch: pr.baseRefName, head: pin.head, base,
-    keepClosed: Boolean(repository.keepPullRequestsClosed), method: input.method ?? 'merge', deliveryTarget: target };
+    // Fixed since closed-PR delivery was retired (#209): actions prepared and
+    // authorized before then keep their identity.
+    keepClosed: false, method: input.method ?? 'merge', deliveryTarget: target };
 }
 // Classify a refused hosted merge. Only a PR observed as still unmerged and
 // blocked by a hosting rule is an external blocker; anything else (including a
@@ -168,72 +173,51 @@ export async function merge(core, input, operation) {
   const repository = core.context.repositories.find(item => item.alias === action.repository);
   const run = core.runtime.gh ?? gh;
   // The PR must still present the current review summary for this head.
-  const review = await requirePublishedReview(core, action);
-  let opened = false;
+  await requirePublishedReview(core, action);
   await requireCurrentState(core, state);
+  const current = JSON.parse(await run(repository.path, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
+    '--json', 'number,state,headRefName,headRefOid,baseRefName,baseRefOid,isDraft']));
+  requireThat(current.number === action.number && current.state === 'OPEN' && current.headRefOid === action.head
+    && current.headRefName === action.headBranch && current.baseRefName === action.baseBranch && current.baseRefOid === action.base,
+  'PR identity changed inside the merge window');
+  // GitHub cannot merge a draft. The PR stays ready afterwards, merged or
+  // not: preparation accepts a ready PR, so a retry needs no draft restored.
+  if (current.isDraft) await run(repository.path, ['pr', 'ready', String(action.number), '--repo', action.ownerRepo]);
+  const hostedChecks = await waitForHostedChecks(repository.path, action, run);
+  await requireCurrentState(core, state);
+  const currentProof = await core.check('merge', state);
+  requireThat(currentProof.allowed && (!unattended || currentProof.outcomes.every(item => item.required === false || passingGate(item))), 'Gate proof changed while waiting for hosted checks');
+  const latestBase = (await runGit(repository.path, ['ls-remote', '--exit-code', repository.remote ?? 'origin', `refs/heads/${action.baseBranch}`])).split(/\s/u)[0];
+  requireThat(latestBase === action.base, 'PR base changed while waiting for hosted checks; refresh review');
+  const refreshed = JSON.parse(await run(repository.path, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
+    '--json', 'number,state,headRefName,headRefOid,baseRefName,baseRefOid,isDraft']));
+  requireThat(refreshed.number === action.number && refreshed.state === 'OPEN' && refreshed.headRefOid === action.head
+    && refreshed.headRefName === action.headBranch && refreshed.baseRefName === action.baseBranch && refreshed.baseRefOid === action.base,
+  'PR identity changed while waiting for hosted checks');
+  // Match-head binds source at the write. GitHub exposes no target compare-and-swap;
+  // reread the target after the potentially long checks wait, immediately before merging.
+  await requireCurrentState(core, state);
+  requireThat((await qualifyingDecisions(core, state, 'authorize-merge', state.candidate.hash, candidate))
+    .some(item => item.event === authorization.event), 'Merge authorization expired or changed while waiting for hosted checks');
+  await guard();
+  await requireCurrentState(core, state);
+  await core.assertLiveInputs(state, 'merge', currentProof.liveInputs);
+  await requireCurrentState(core, state);
+  core.assertLiveDeadlines(currentProof.liveInputs);
+  if (authorization.standingGrant) requireUnexpired(state.decisions.find(item => item.event === authorization.standingGrant));
   try {
-    if (action.keepClosed) {
-      opened = true;
-      await run(repository.path, ['pr', 'reopen', String(action.number), '--repo', action.ownerRepo]);
-    }
-    const current = JSON.parse(await run(repository.path, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
-      '--json', 'number,state,headRefName,headRefOid,baseRefName,baseRefOid,isDraft']));
-    requireThat(current.number === action.number && current.state === 'OPEN' && current.headRefOid === action.head
-      && current.headRefName === action.headBranch && current.baseRefName === action.baseBranch && current.baseRefOid === action.base,
-    'PR identity changed inside the merge window');
-    if (review.publicationPending) {
-      await publishReview(core, { repository: action.repository, number: action.number });
-      await requirePublishedReview(core, action);
-      await requireCurrentState(core, state);
-    }
-    // GitHub cannot merge a draft. The PR stays ready afterwards, merged or
-    // not: preparation accepts a ready PR, so a retry needs no draft restored.
-    if (current.isDraft) await run(repository.path, ['pr', 'ready', String(action.number), '--repo', action.ownerRepo]);
-    const hostedChecks = await waitForHostedChecks(repository.path, action, run);
-    await requireCurrentState(core, state);
-    const currentProof = await core.check('merge', state);
-    requireThat(currentProof.allowed && (!unattended || currentProof.outcomes.every(item => item.required === false || passingGate(item))), 'Gate proof changed while waiting for hosted checks');
-    const latestBase = (await runGit(repository.path, ['ls-remote', '--exit-code', repository.remote ?? 'origin', `refs/heads/${action.baseBranch}`])).split(/\s/u)[0];
-    requireThat(latestBase === action.base, 'PR base changed while waiting for hosted checks; refresh review');
-    const refreshed = JSON.parse(await run(repository.path, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
-      '--json', 'number,state,headRefName,headRefOid,baseRefName,baseRefOid,isDraft']));
-    requireThat(refreshed.number === action.number && refreshed.state === 'OPEN' && refreshed.headRefOid === action.head
-      && refreshed.headRefName === action.headBranch && refreshed.baseRefName === action.baseBranch && refreshed.baseRefOid === action.base,
-    'PR identity changed while waiting for hosted checks');
-    // Match-head binds source at the write. GitHub exposes no target compare-and-swap;
-    // reread the target after the potentially long checks wait, immediately before merging.
-    await requireCurrentState(core, state);
-    requireThat((await qualifyingDecisions(core, state, 'authorize-merge', state.candidate.hash, candidate))
-      .some(item => item.event === authorization.event), 'Merge authorization expired or changed while waiting for hosted checks');
-    await guard();
-    await requireCurrentState(core, state);
-    await core.assertLiveInputs(state, 'merge', currentProof.liveInputs);
-    await requireCurrentState(core, state);
-    core.assertLiveDeadlines(currentProof.liveInputs);
-    if (authorization.standingGrant) requireUnexpired(state.decisions.find(item => item.event === authorization.standingGrant));
-    try {
-      await run(repository.path, ['pr', 'merge', String(action.number), '--repo', action.ownerRepo,
-        `--${action.method}`, '--match-head-commit', action.head]);
-    } catch (error) {
-      const blocker = await externalBlocker(run, repository.path, action, error);
-      if (!blocker) throw error;
-      throw await recordExternalBlocker(core, state, action, blocker, error);
-    }
-    const observed = JSON.parse(await run(repository.path, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
-      '--json', 'number,state,mergeCommit,url']));
-    requireThat(observed.number === action.number && observed.state === 'MERGED' && observed.mergeCommit?.oid, 'Hosted merge outcome is not verified');
-    await runGit(repository.path, ['fetch', repository.remote ?? 'origin', action.baseBranch]);
-    return observeIntegration(core, { repository: action.repository, branch: action.baseBranch, hosted: observed, hostedChecks }, operation, state);
-  } finally {
-    if (opened) {
-      const observed = JSON.parse(await run(repository.path, ['pr', 'view', String(action.number), '--repo', action.ownerRepo, '--json', 'state']));
-      if (observed.state !== 'MERGED' && observed.state !== 'CLOSED') {
-        await run(repository.path, ['pr', 'close', String(action.number), '--repo', action.ownerRepo]);
-        const closed = JSON.parse(await run(repository.path, ['pr', 'view', String(action.number), '--repo', action.ownerRepo, '--json', 'state']));
-        requireThat(closed.state === 'CLOSED', 'Merge cleanup could not verify PR closure');
-      }
-    }
+    await run(repository.path, ['pr', 'merge', String(action.number), '--repo', action.ownerRepo,
+      `--${action.method}`, '--match-head-commit', action.head]);
+  } catch (error) {
+    const blocker = await externalBlocker(run, repository.path, action, error);
+    if (!blocker) throw error;
+    throw await recordExternalBlocker(core, state, action, blocker, error);
   }
+  const observed = JSON.parse(await run(repository.path, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
+    '--json', 'number,state,mergeCommit,url']));
+  requireThat(observed.number === action.number && observed.state === 'MERGED' && observed.mergeCommit?.oid, 'Hosted merge outcome is not verified');
+  await runGit(repository.path, ['fetch', repository.remote ?? 'origin', action.baseBranch]);
+  return observeIntegration(core, { repository: action.repository, branch: action.baseBranch, hosted: observed, hostedChecks }, operation, state);
 }
 export async function observeIntegration(core, input, operation, expectedState = null) {
   const state = expectedState ?? (await core.state()).state;

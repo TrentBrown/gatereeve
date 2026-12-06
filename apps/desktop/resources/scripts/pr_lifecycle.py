@@ -49,15 +49,9 @@ def prepare_pull_request(repository, provider, *, title: str, body_file: str,
     else:
         selector = provider.gh("pr", "create", "--repo", name, "--draft", "--head", head,
                                "--base", base, "--title", title, "--body-file", str(Path(body_file).resolve()))
-    # Close first, even when a newly created PR subsequently fails source validation.
     snapshot = provider.snapshot(selector)
     if (snapshot.repository != name or snapshot.head_branch != head or snapshot.base_branch != base):
         raise PullRequestContextError("Selected PR does not match the requested repository and branches")
-    if repository.keep_pull_requests_closed:
-        if snapshot.state == "OPEN":
-            provider.gh("pr", "close", str(snapshot.number), "--repo", name)
-        if provider.snapshot(str(snapshot.number)).state != "CLOSED":
-            raise PullRequestContextError("Could not verify PR closure; it may still be visible in the open queue")
     return resolve_pull_request_context(repository, provider, selector=str(snapshot.number))
 
 

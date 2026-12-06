@@ -537,13 +537,12 @@ test('pattern rules are retained and policy changes invalidate earlier assessmen
 
 const fallbackScenarios = {
   'fallback-pass': 'integrates after watching all reported CI when no required checks exist',
-  'fallback-fail-closed': 'recloses a PR after fallback CI fails',
-  'fallback-fail-draft': 'leaves a promoted draft ready after fallback CI fails',
+  'fallback-fail-draft': 'leaves a promoted draft open and ready after fallback CI fails',
   'fallback-drift': 'rejects target identity drift after fallback CI passes',
   'fallback-empty': 'integrates only after unfiltered confirmation of no CI',
   'fallback-empty-drift': 'rejects target identity drift after confirmation of no CI',
 };
-for (const drift of [false, true, 'target-after-checks', 'advanced-target', 'candidate-before-write', 'candidate-after-write', 'lost-merge-response', 'concurrent-resume', ...Object.keys(fallbackScenarios)]) test(`protected merge ${({ 'lost-merge-response': 'recovers a lost merge response without repeating the merge', 'concurrent-resume': 'keeps concurrent resumptions from repeating external writes' })[drift] ?? fallbackScenarios[drift] ?? (drift === 'candidate-after-write' ? 'does not attribute an observed merge to a replacement candidate' : drift === 'advanced-target' ? 'merges a reviewed cumulative feature onto its separately assessed advanced target' : drift ? `recloses a drifted PR (${drift}) without merging` : 'revalidates the exact action and observes integration')}`, async t => {
+for (const drift of [false, true, 'target-after-checks', 'advanced-target', 'candidate-before-write', 'candidate-after-write', 'lost-merge-response', 'concurrent-resume', ...Object.keys(fallbackScenarios)]) test(`protected merge ${({ 'lost-merge-response': 'recovers a lost merge response without repeating the merge', 'concurrent-resume': 'keeps concurrent resumptions from repeating external writes' })[drift] ?? fallbackScenarios[drift] ?? (drift === 'candidate-after-write' ? 'does not attribute an observed merge to a replacement candidate' : drift === 'advanced-target' ? 'merges a reviewed cumulative feature onto its separately assessed advanced target' : drift ? `rejects a drifted PR (${drift}) without merging or closing it` : 'revalidates the exact action and observes integration')}`, async t => {
   const f = await fixture(t);
   const bare = join(f.root, 'host.git');
   await git(f.root, ['init', '--bare', bare]);
@@ -562,10 +561,10 @@ for (const drift of [false, true, 'target-after-checks', 'advanced-target', 'can
   await git(f.repo, ['add', 'app.js']); await git(f.repo, ['commit', '-m', 'candidate']);
   const head = (await git(f.repo, ['rev-parse', 'HEAD'])).trim();
   await git(f.repo, ['push', 'origin', 'HEAD:refs/heads/topic']);
-  const keepClosed = drift !== 'fallback-fail-draft';
-  Object.assign(f.context.repositories[0], { integrationBranch: 'main', releaseBranch: 'main', remote: 'origin', keepPullRequestsClosed: keepClosed });
-  let state = keepClosed ? 'CLOSED' : 'OPEN';
-  let isDraft = true;
+  // Closed-PR delivery is retired (#209): the PR is open throughout.
+  Object.assign(f.context.repositories[0], { integrationBranch: 'main', releaseBranch: 'main', remote: 'origin' });
+  let state = 'OPEN';
+  let isDraft = true, authorized = false;
   const checkCalls = [];
   const ciFailure = Object.assign(new Error('Reported CI failed'), { code: 1, stdout: 'unit tests\tfail\n', stderr: '' });
   const writes = [];
@@ -579,11 +578,9 @@ for (const drift of [false, true, 'target-after-checks', 'advanced-target', 'can
       await f.request('candidate.prepare', { repositories: [{ alias: 'app', base, head, target }], scope: 'SLICE', criteria: ['R1'] }, 'replacement-before-merge');
     }
     if (action === 'view') return JSON.stringify({ number: 12, url: 'https://github.com/fixture/project/pull/12', state,
-      headRefName: 'topic', baseRefName: ['target-after-checks', 'fallback-drift', 'fallback-empty-drift'].includes(drift) && writes.includes('checks') ? 'production' : 'main', headRefOid: drift === true && state === 'OPEN' ? '0'.repeat(40) : head,
+      headRefName: 'topic', baseRefName: ['target-after-checks', 'fallback-drift', 'fallback-empty-drift'].includes(drift) && writes.includes('checks') ? 'production' : 'main', headRefOid: drift === true && authorized ? '0'.repeat(40) : head,
       baseRefOid: target, isDraft, body, mergeCommit: state === 'MERGED' ? { oid: head } : null });
     writes.push(action);
-    if (action === 'reopen') state = 'OPEN';
-    if (action === 'close') state = 'CLOSED';
     if (action === 'ready') isDraft = args.includes('--undo');
     if (action === 'checks' && fallbackScenarios[drift]) {
       checkCalls.push(args);
@@ -616,28 +613,33 @@ for (const drift of [false, true, 'target-after-checks', 'advanced-target', 'can
   const subject = (await f.request('status')).candidate.hash;
   await f.request('review.publish', { repository: 'app', number: 12 }, 'publish-review');
   await f.request('human.decide', { kind: 'authorize-merge', subject, action, authority: { ...human, instruction: 'Merge this exact reviewed PR to main.' }, reason: 'Exact action approved', consequences: 'Integrate reviewed change' }, 'merge-authority');
-  if (drift === 'fallback-fail-closed' || drift === 'fallback-fail-draft') {
+  authorized = true;
+  if (drift === 'fallback-fail-draft') {
     await assert.rejects(f.request('merge.execute', { repository: 'app', number: 12 }, 'merge'), error => error === ciFailure);
-    assert.equal(state, keepClosed ? 'CLOSED' : 'OPEN');
+    assert.equal(state, 'OPEN');
     // Draft status is never restored: the open PR stays ready for a retry.
-    if (!keepClosed) assert.equal(isDraft, false);
-    assert.deepEqual(writes, keepClosed ? ['reopen', 'ready', 'checks', 'checks', 'close'] : ['ready', 'checks', 'checks']);
+    assert.equal(isDraft, false);
+    assert.deepEqual(writes, ['ready', 'checks', 'checks']);
     assert.deepEqual((await f.request('status')).integrations, {});
   } else if (['candidate-before-write', 'candidate-after-write'].includes(drift)) {
     await assert.rejects(f.request('merge.execute', { repository: 'app', number: 12 }, 'merge'), /state or authority changed/);
     assert.equal(writes.includes('merge'), drift === 'candidate-after-write');
-    assert.equal(state, drift === 'candidate-after-write' ? 'MERGED' : 'CLOSED');
+    assert.equal(state, drift === 'candidate-after-write' ? 'MERGED' : 'OPEN');
     assert.deepEqual((await f.request('status')).integrations, {});
+  } else if (drift === true) {
+    // The PR head moved after authorization: refused before any write.
+    await assert.rejects(f.request('merge.execute', { repository: 'app', number: 12 }, 'merge'), /PR identity differs from the claimed merge|PR head differs from the prepared merge action/);
+    assert.equal(state, 'OPEN'); assert.deepEqual(writes, []);
   } else if (drift && !['advanced-target', 'fallback-pass', 'fallback-empty', 'lost-merge-response', 'concurrent-resume'].includes(drift)) {
     await assert.rejects(f.request('merge.execute', { repository: 'app', number: 12 }, 'merge'), /identity changed/);
-    assert.equal(state, 'CLOSED'); assert.deepEqual(writes, drift === true ? ['reopen', 'close'] : fallbackScenarios[drift] ? ['reopen', 'ready', 'checks', 'checks', 'close'] : ['reopen', 'ready', 'checks', 'close']);
+    assert.equal(state, 'OPEN'); assert.deepEqual(writes, fallbackScenarios[drift] ? ['ready', 'checks', 'checks'] : ['ready', 'checks']);
   } else {
     if (drift === 'lost-merge-response') {
       await assert.rejects(f.request('merge.execute', { repository: 'app', number: 12 }, 'merge'), /Lost merge response/);
       assert.deepEqual((await f.request('status')).integrations, {});
     }
     await f.request('merge.execute', { repository: 'app', number: 12 }, 'merge');
-    assert.equal(state, 'MERGED'); assert.deepEqual(writes, fallbackScenarios[drift] ? ['reopen', 'ready', 'checks', 'checks', 'merge'] : ['reopen', 'ready', 'checks', 'merge']);
+    assert.equal(state, 'MERGED'); assert.deepEqual(writes, fallbackScenarios[drift] ? ['ready', 'checks', 'checks', 'merge'] : ['ready', 'checks', 'merge']);
     assert.equal((await f.request('status')).integrations.app.integrationSha, head);
   }
   if (fallbackScenarios[drift]) assert.deepEqual(checkCalls, [
@@ -2463,9 +2465,15 @@ test('standing scope rejects implicit deployment, unknown fields, missing expiry
   await git(f.repo, ['remote', 'set-url', 'origin', 'https://github.com/other/project.git']);
   assert.match((await check()).reason, /remote identity/);
   await git(f.repo, ['remote', 'set-url', 'origin', 'https://github.com/fixture/project.git']);
+  // The scope records keepPullRequestsClosed at a fixed false since closed-PR
+  // delivery was retired (#209): grants recorded before then still match.
   f.context.repositories[0].keepPullRequestsClosed = true;
+  assert.equal((await check()).allowed, true);
+  delete f.context.repositories[0].keepPullRequestsClosed;
+  assert.equal((await check()).allowed, true);
+  f.context.repositories[0].releaseBranch = 'other-release';
   assert.match((await check()).reason, /configuration/);
-  f.context.repositories[0].keepPullRequestsClosed = false;
+  f.context.repositories[0].releaseBranch = 'production';
   const spec = await readFile(join(f.home, 'spec.md'), 'utf8');
   await writeFile(join(f.home, 'spec.md'), spec+'\nAmended requirement.\n');
   assert.match((await check()).reason, /commitments/);

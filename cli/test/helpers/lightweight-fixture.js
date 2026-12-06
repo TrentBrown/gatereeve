@@ -94,6 +94,9 @@ export function github(f, protection) {
       return JSON.stringify({ name: branch, protected: value, commit: { sha: 'x' } });
     }
     const command = args[1], pr = host.pr;
+    // Branch PR selection (issue #220): open same-repository PRs from a head branch.
+    if (command === 'list') return JSON.stringify([...(pr?.state === 'OPEN' ? [{ number: pr.number, headRefName: pr.headRefName, isCrossRepository: false }] : []),
+      ...(host.extraOpen ?? [])].filter(row => row.headRefName === args[args.indexOf('--head') + 1]));
     if (command === 'view') return JSON.stringify({ ...pr, url: 'https://github.com/fixture/project/pull/12',
       mergeCommit: pr.state === 'MERGED' ? { oid: pr.headRefOid } : null });
     host.calls.push(command);

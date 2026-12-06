@@ -105,6 +105,8 @@ test('goal delivery reports ready-pr at a published final PR and never authorize
   openPr(f, f.integration, f.release, f.base);
   assert.equal((await snapshot(f)).goal.terminal, null, 'an unpublished summary is not a ready final PR');
   await f.request('review.publish', { repository: 'app', number: 12 }, 'publish');
+  // Goal runs record the publication too (issue #220).
+  assert.deepEqual((await f.core.state()).state.publications.map(item => [item.repository, item.number]), [['app', 12]]);
   assert.equal(f.gh.pr.isDraft, true, 'the final PR stays an open draft until its merge is authorized');
   const status = await snapshot(f);
   assert.equal(status.goal.terminal, 'ready-pr', JSON.stringify(status.goal));

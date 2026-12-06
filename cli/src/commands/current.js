@@ -282,15 +282,22 @@ export function currentCommands() {
     .argument('<name>', 'implementation, acceptance, merge or completion')
     .action((name, options) => run(options, `milestone.${action}`, { name })));
   const merge = new Command('merge').description('Prepare or execute an explicitly authorized protected merge');
-  for (const action of ['prepare', 'execute']) merge.addCommand(command(action, `${action} the exact pinned PR`)
-    .requiredOption('--number <number>', 'PR number', Number)
-    .requiredOption('--source-repository <alias>', 'Pinned repository alias')
-    .option('--method <method>', 'merge, squash or rebase', 'merge')
-    .action(options => run(options, `merge.${action}`, { repository: options.sourceRepository, number: options.number, method: options.method })));
+  // Without --number, preparation and publication select the single open PR
+  // from the checked-out delivery branch; execution names the prepared PR.
+  const pr = options => (options.number === undefined ? {} : { number: options.number });
+  for (const action of ['prepare', 'execute']) {
+    const step = command(action, `${action} the exact pinned PR`);
+    if (action === 'prepare') step.option('--number <number>', 'PR number (default: the single open PR from the delivery branch)', Number);
+    else step.requiredOption('--number <number>', 'PR number', Number);
+    merge.addCommand(step
+      .requiredOption('--source-repository <alias>', 'Pinned repository alias')
+      .option('--method <method>', 'merge, squash or rebase', 'merge')
+      .action(options => run(options, `merge.${action}`, { repository: options.sourceRepository, ...pr(options), method: options.method })));
+  }
   const publish = command('publish-review', 'Publish the current independent review summary into the PR description')
-    .requiredOption('--number <number>', 'PR number', Number)
+    .option('--number <number>', 'PR number (default: the single open PR from the delivery branch)', Number)
     .requiredOption('--source-repository <alias>', 'Pinned repository alias')
-    .action(options => run(options, 'review.publish', { repository: options.sourceRepository, number: options.number }));
+    .action(options => run(options, 'review.publish', { repository: options.sourceRepository, ...pr(options) }));
   const observe = command('observe-integration', 'Verify reviewed content on configured integration without asserting quality')
     .requiredOption('--source-repository <alias>', 'Pinned repository alias')
     .action(options => run(options, 'integration.observe', { repository: options.sourceRepository }));

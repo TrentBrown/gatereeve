@@ -152,17 +152,35 @@ test('operational guidance separates local slice authority from hosted PR action
     resource('policy/WORKFLOW.md'), resource('policy/WORKSPACE-CONTEXT.md'), resource('PROTOCOL.md'),
   ]);
   assert.match(light, /New runs default to `sliceDelivery: local`/u);
-  assert.match(light, /For a `SLICE` under recorded `sliceDelivery: local`[\s\S]*?`slice.integrate`[\s\S]*?No intermediate PR, hosted CI, `review.publish` or[\s\S]*?`merge.prepare` applies/u);
-  assert.match(light, /For a hosted SLICE or final FEATURE, run `review.publish`/u);
+  // Delivery follows the procedure the core names (issue #220).
+  assert.match(light, /the core chooses it from the run's recorded state, never the agent/u);
+  assert.match(light, /`delivery-local-slice\.md` for a `SLICE` under local slice delivery[\s\S]*?`slice\.integrate`;[\s\S]*?no intermediate PR, hosted CI, `review\.publish` or `merge\.prepare`/u);
+  assert.match(light, /`delivery-hosted\.md` for a standalone hosted SLICE or final FEATURE:[\s\S]*?`review\.publish`/u);
   assert.match(light, /## 6\. Merge \(hosted delivery only\)/u);
-  assert.match(boundary, /hosted-only publication and merge steps[\s\S]*?do not apply/u);
-  assert.match(review, /For a local SLICE, retain both[\s\S]*?`slice.integrate`/u);
+  // pr-boundary.md holds requirements only and defers delivery to the named procedure.
+  assert.match(boundary, /follow\s+the procedure that `next` \(or `status`\) names in `delivery\.procedure`/u);
+  for (const step of [/candidate.ready|readiness/u, /review\.select and review\.execute/u, /dependency-scan/u, /round policy/u, /purpose: "code-health"/u, /delivery\.resume/u, /never authorizes the final release\s+merge/u])
+    assert.match(boundary, step);
+  for (const delivery of [/push once/iu, /open or update the PR/iu, /keepPullRequestsClosed/u, /closed PR/iu, /merge\.execute/u, /review\.publish/u])
+    assert.doesNotMatch(boundary, delivery);
+  const [local, hosted, managed] = await Promise.all(['local-slice', 'hosted', 'warren-managed'].map(mode => resource(`commands/delivery-${mode}.md`)));
+  for (const step of [/`slice\.integrate`/u, /`slice\.read`/u, /`slice\.tag`/u, /`slice\.backup`[\s\S]*?explicit human authorization/u, /next slice/u, /Do not push \(the only push is a `slice\.backup`/u])
+    assert.match(local, step);
+  for (const step of [/push the exact candidate head once/u, /one `ci` Verification/u, /re-run the `code-health` check in that final `ci`/u, /one\s+paired delta round/u,
+    /`review\.publish`/u, /explainer/u, /`authorize-merge`/u, /`EXTERNAL_BLOCKER`/u, /\*\*before\*\* publishing/u, /`ready`/u, /`goal\.park`/u, /PR watcher/u])
+    assert.match(hosted, step);
+  for (const step of [/`warren handoff --cwd <workspace>`/u, /`await-delivery`/u, /original passing local code-health receipt/u, /`unsupported`/u,
+    /Never push, open, update or merge a PR, run `review\.publish`/u, /record `goal\.park` without `pr`/u, /Do\s+not open a PR to park behind/u, /delivery-local-slice\.md/u])
+    assert.match(managed, step);
+  assert.doesNotMatch(managed, /re-run the `code-health` check/u);
+  assert.match(review, /a local SLICE retains them in the workflow store for\s+`slice\.integrate`/u);
+  assert.match(workflow, /`delivery-local-slice\.md`[\s\S]*?`delivery-hosted\.md`[\s\S]*?`delivery-warren-managed\.md`/u);
   assert.match(workflow, /Under local slice delivery, `slice.integrate`[\s\S]*?Under hosted[\s\S]*?`delegation.apply`/u);
   assert.match(workspace, /For local slice delivery, keep the feature\/integration branch[\s\S]*?For hosted slice delivery/u);
   assert.match(protocol, /Under recorded local slice delivery, `slice.integrate`[\s\S]*?In hosted[\s\S]*?`delegation.apply`/u);
   const ciProcedure = protocol.split('**CI after review convergence.**')[1].split('Every Verification result')[0];
   assert.match(ciProcedure, /For a `SLICE` under recorded local[\s\S]*?do not push or record hosted CI merely for that slice/u);
-  assert.match(ciProcedure, /For hosted SLICE or final FEATURE delivery, after the scope converges, push once/u);
+  assert.match(ciProcedure, /For standalone hosted SLICE or final FEATURE delivery, after the scope converges,\s+push once[\s\S]*?in a Warren-managed workload the agent never\s+pushes/u);
   assert.match(ciProcedure, /A local SLICE defers that requirement to the final[\s\S]*?FEATURE boundary/u);
   const done = await resource('protocol/DEFINITION-OF-DONE.md');
   assert.match(done, /For hosted SLICE and final FEATURE delivery,[\s\S]*?hosted CI planned/u);

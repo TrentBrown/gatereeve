@@ -80,7 +80,9 @@ last approval, an amendment must pin it before milestones pass.
 - **Testing permission.** The grant covers the test methods needed to prove
   the change, even where project files say to ask first: running the app,
   simulators or devices, browser automation and screenshots. List each method
-  used in the PR description. Rules about *how* to test still apply.
+  used where the delivery procedure publishes the change: the PR description
+  in hosted delivery, your final report in a Warren-managed workload (the
+  host writes the PR). Rules about *how* to test still apply.
   Production, data deletion and harness or system approval prompts are not
   covered.
 - **Stay active.** While local verification or independent reviews are pending,
@@ -104,14 +106,25 @@ last approval, an amendment must pin it before milestones pass.
 
   A human `run.continue` resumes the run. Never bypass a protection or change
   the mandate.
-- **Follow-ups.** Before publishing the final summary, apply the policy
-  defaults to every undecided follow-up (`followup.decide` with
+
+  These blocker and endpoint steps are the hosted delivery procedure. Follow
+  the delivery procedure `status`/`next` names (`delivery.procedure`): inside
+  a recorded Warren admission (`delivery-warren-managed.md`) the host owns Git
+  delivery, so never push or open a PR; at a blocker record `goal.park` without
+  `pr` (the host asks the human) and end without claiming delivery, and end after the host acknowledges your
+  `warren handoff`.
+- **Follow-ups.** In hosted delivery, before publishing the final summary,
+  apply the policy defaults to every undecided follow-up (`followup.decide` with
   `select: {status: "undecided"}`, `defaults: true` and
   `authority: {kind: "policy-default"}`): lows accept the risk, mediums and
   pre-existing conditions are filed as issues. An open high follow-up has no
-  default: park (PROTOCOL.md, Follow-up records).
-- **Endpoint.** Stop at a ready, unmerged final PR: acceptance qualifies,
-  every follow-up is decided and `review.publish` has published the current
-  summary. Do not merge into the
+  default: park (PROTOCOL.md, Follow-up records). In a Warren-managed
+  workload the host applies the defaults during finalization; do not run
+  them yourself, and park without `pr` on an open high before the handoff.
+- **Endpoint.** In hosted delivery, stop at a ready, unmerged final PR:
+  acceptance qualifies, every follow-up is decided and `review.publish` has
+  published the current summary (`delivery.next` reports step `ready`). In a
+  Warren-managed workload, end after the host acknowledges your
+  `warren handoff`; the host publishes. Do not merge into the
   release branch. That needs the human's per-PR instruction, and deployment
   is separately authorized.

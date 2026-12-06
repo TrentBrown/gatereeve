@@ -125,21 +125,23 @@ Light acceptance requires the same gates as full: `context`, `review`,
   contradiction with the shipped code or the brief). Wording, style,
   structure, narrower restatements and suggestions to document more are low.
   Documentation the brief asks for is still a requirement.
-- For a `SLICE` under recorded `sliceDelivery: local`, use candidate-specific
-  human `accept` when supervised, or qualifying recorded unattended authority
-  and current mandatory proof. Record the accepted checkpoint with
-  `slice.integrate` and inspect it via `slice.read`. Start the next slice from
-  the accepted commit. No intermediate PR, hosted CI, `review.publish` or
-  `merge.prepare` applies to this local boundary. Do not waive mandatory proof.
-- For a hosted SLICE or final FEATURE, run `review.publish` so the PR description
-  carries the current review summary before presenting the PR for human review
-  or merge authorization; retain the hosted CI policy.
-- Supervised hosted delivery: present the candidate and risks for the human's
-  `accept`.
-- Delegated hosted delivery: for a `SLICE` PR into a distinct integration branch
-  with every required gate PASS, `merge.prepare` then `delegation.apply` records
-  delegated acceptance and merge authority. A `FEATURE` PR, release-branch
-  target or gate failure requires the applicable human decision.
+- Delivery follows the procedure that `next` (or `status`) names in
+  `delivery.procedure`, with the command for the next step in `delivery.next`;
+  the core chooses it from the run's recorded state, never the agent. Light runs
+  use the same procedures as full runs:
+  - `delivery-local-slice.md` for a `SLICE` under local slice delivery:
+    candidate-specific human `accept` when supervised, or qualifying recorded
+    unattended authority and current mandatory proof, then `slice.integrate`;
+    no intermediate PR, hosted CI, `review.publish` or `merge.prepare`. Do not
+    waive mandatory proof.
+  - `delivery-hosted.md` for a standalone hosted SLICE or final FEATURE:
+    `review.publish` before presenting the PR, the hosted CI policy, the human's
+    `accept` when supervised, and for a delegated `SLICE` PR into a distinct
+    integration branch with every required gate PASS, `merge.prepare` then
+    `delegation.apply`. A `FEATURE` PR, release-branch target or gate failure
+    requires the applicable human decision.
+  - `delivery-warren-managed.md` inside a recorded Warren admission: the host
+    delivers after `warren handoff`.
 
 ## 6. Merge (hosted delivery only)
 
