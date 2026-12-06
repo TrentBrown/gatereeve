@@ -1960,3 +1960,36 @@ Grant a goal run with the `goal` skill. For a new run, it creates a fresh
 topic branch, starts the run and raises it. For an existing run, including
 after a human-led interview, it only raises: no branch, no rigor change, and
 it continues from the current phase.
+
+**Grant-time setup check (#231).** Before the grant, and before a new Warren
+dispatch (a replay of an admitted workflow was checked at its first
+dispatch and is not re-checked), `resources/protocol/grant-check.js --cwd
+<repo>` (Warren dispatch calls the same module, `current/grant-setup.js`)
+reports what the repository
+lacks for acceptance, so the human answers it in the grant instead of the run
+parking later. It is read-only and outside the protocol operations. Blocking
+gaps (exit 1):
+- no committed `.habit-hooks/config.toml` and
+  `.habit-hooks/gatereeve/config.toml` at the checked commit, with no opt-out
+  recorded on the run or named by the host policy file;
+- Actions disabled, or the Actions setting or workflow states unreadable;
+- no committed top-level `.github/workflows` file whose `on:` names
+  `pull_request` or `pull_request_target`, or none that GitHub lists as
+  `active` (each disabled or unlisted one is named).
+
+Every gap is reported together. Non-blocking gaps: a referenced secret (other
+than `GITHUB_TOKEN`) missing from the repository, organization and environment
+secrets, and a disabled pull-request workflow while another is active. An
+unreadable secret listing (other than the 404 or 422 a user-owned repository
+gives for organization secrets) is a warning, not a gap. Each gap carries its
+remedies and grant options, and a code-health gap carries a `run.start`
+`codeHealth` fragment and a host policy-file `codeHealthOptOut` snippet. A
+goal grant records the answer: the `run.start` opt-out, or (standalone only)
+accepted local CI in the mandate constraints. Warren dispatch refuses any
+blocking gap; a hosted-CI gap has no policy override there.
+
+**Warren dispatch model (warren#7).** Every new Warren admission pins an
+explicit `model`: the operator grant's `model`, else the host policy file's
+`model`, else `claude-opus-5-5`. Each workload request sends it as Warren's
+`modelOverride`. A replay keeps its admitted model; an admission recorded
+before the pin carries none and sends none.

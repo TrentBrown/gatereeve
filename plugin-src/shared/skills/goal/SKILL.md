@@ -34,6 +34,20 @@ first failure to the human immediately:
    writing or replacing it for this feature.
 3. Two review providers are available for the paired boundary review. A
    missing second provider would only become a park later, so say so now.
+4. The repository is set up for acceptance. Run
+   `node <plugin-root>/resources/protocol/grant-check.js --cwd <repository>`
+   and present **every** gap in its report at once, with its remedies, grant
+   options and snippets (exit 1 means a gap blocks). Record the human's answer
+   to each blocking gap in the grant:
+   - code health: fix the setup first, or opt out with the report's
+     `run.start` `codeHealth` fragment (the human's own words as authority);
+   - hosted CI: fix the setup first, or add the human's acceptance of local
+     CI to the mandate constraints, verbatim.
+
+   Mention non-blocking gaps and warnings too. Before a goal thread launches
+   work in another repository, run the same check there and settle its gaps
+   while the human is present; never grant that run with a blocking gap
+   unanswered.
 
 ## 2a. New grant (no current run)
 
@@ -42,7 +56,8 @@ first failure to the human immediately:
 2. `run.start` with the rigor choice and the human's observed instruction as
    authority, writing or replacing the workspace configuration under that
    authority (`workspace: {replace: true, authority}` when another feature is
-   configured).
+   configured), and the human's code-health opt-out, if they chose it, as
+   `codeHealth: {optOut: true, authority}`.
 3. `run.set-dial` `{dial: autonomy, value: goal, actor: human, runId,
    authority, reason, mandate}`.
 

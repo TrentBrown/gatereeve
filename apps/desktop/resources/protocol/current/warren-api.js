@@ -126,7 +126,10 @@ export function buildWorkloadRequest({admission,lifecycle,bootstrap,baseCommit,b
   'A pinned topic workload and fixed bootstrap are required');
   requireThat(lifecycle.workloads.length>0||baseCommit===admission.preparation.source.head,'Initial workload must start at the approved preparation commit');
   const marker=dispatchIdentity(admission.workflowId,lifecycle.pending.requestId);
+  // warren#7: Warren's POST /runs reads the model as `modelOverride`. An
+  // admission recorded before the pinned model sends none, as before.
   return {agent:'claude-code',project:admission.warren.projectId,prompt:marker+'\n'+bootstrap,
+    ...(admission.model===undefined?{}:{modelOverride:admission.model}),
     ref:admission.preparation.source.target,baseCommit,
     targetBranch:branchName,delivery:{mode:'governed'},
     metadata:{gatereeve:{schemaVersion:1,workflowId:admission.workflowId,requestId:lifecycle.pending.requestId,admissionId:admission.admissionId}},

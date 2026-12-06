@@ -60,7 +60,7 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
   const {client,options,lease}=await workloadCheckpointConfig(leasePath);
   const response=await client.admission(),admission=response.admission,p=admission.preparation;
   const validated=workflowAdmission({preparation:p,warren:admission.warren,package:admission.package,
-    mandate:admission.mandate,authority:admission.authority,continuationAllowance:admission.continuationAllowance});
+    mandate:admission.mandate,authority:admission.authority,continuationAllowance:admission.continuationAllowance,...(admission.model===undefined?{}:{model:admission.model})});
   requireThat(validated.admissionId===admission.admissionId&&validated.workflowId===lease.workflowId
     && identity(p.authority.store)===identity({storeId:options.storeId,storeKey:options.storeKey})
     && p.authority.runId===options.runId,'Verified host admission differs from the exact checkpoint lease');
