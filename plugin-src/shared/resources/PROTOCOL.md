@@ -1551,7 +1551,8 @@ mode itself.
   `next-slice`; hosted `push` (the named command also updates the
   remote-tracking ref it reads), `ci` (an idempotent ensure-open-PR command per
   repository, then the `ci` Verification), `ci-failed`, `publish`,
-  `follow-ups` (a goal run decides them before publishing), `ready` (goal
+  `follow-ups` (a goal run decides them before publishing), `park` (a goal run
+  with an open high follow-up, which has no default), `ready` (goal
   endpoint), `authorize`, `merge`, `next-slice` or `complete`; Warren-managed
   `handoff`, `await-delivery`, `ready`, or `host` outside the workload;
   `unsupported` (no command). For a multi-repository candidate the overall

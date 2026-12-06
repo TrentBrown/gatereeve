@@ -123,7 +123,10 @@ export async function deliveryStatus(core, data, { events = [], entry, cwd, issu
     requirements: await resource(REQUIREMENTS), procedures: scopeProcedures(basis), reason: selected.reason };
   const ctx = { core, state: data, candidate, entry, cwd, warren, executable: basis.executable, reason: selected.reason, followUps: data.followUps,
     acceptance: acceptanceOf(data), ci: { covered: new Set(), failed: false } };
-  if (!data.candidate) return { ...result, next: step('prepare', 'Prepare a pinned candidate from clean source: choose the SLICE or FEATURE variant (a SLICE may narrow the criteria to the rows it covers).', await prepareRun(ctx)) };
+  // Only scopes this run can deliver are offered (a managed hosted SLICE is not).
+  const scopes = ['SLICE', 'FEATURE'].filter(scope => selectMode({ scope, sliceDelivery: basis.sliceDelivery, managed: basis.managed,
+    repositories: core.context.repositories.length }).mode !== 'unsupported');
+  if (!data.candidate) return { ...result, next: step('prepare', 'Prepare a pinned candidate from clean source: choose an offered variant (a SLICE may narrow the criteria to the rows it covers).', await prepareRun(ctx, scopes)) };
   if (!candidate) return { ...result, next: step('requirements', 'The pinned candidate record is unavailable; inspect status.') };
   return { ...result, next: await nextStep(ctx, selected.mode) };
 }

@@ -67,6 +67,7 @@ In a goal run the final `FEATURE` ends at step `ready`: a ready, unmerged PR
 whose description carries the published summary, with acceptance qualified
 and every follow-up decided. Apply the follow-up policy defaults (step
 `follow-ups`) **before** publishing, so the published summary carries them.
+An open high follow-up has no default: `next` reports step `park`.
 Stop at `ready`; the release merge needs the human's per-PR instruction.
 
 At a real blocker, keep an open PR (draft or ready) whose description lists

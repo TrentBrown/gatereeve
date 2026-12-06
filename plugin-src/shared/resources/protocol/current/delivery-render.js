@@ -22,16 +22,16 @@ export function step(name, label, run = null, extra = {}) {
 
 // A human decision: the fields only the human can supply stay placeholders.
 const HUMAN = ['authority.instruction', 'authority.context', 'reason', 'consequences'];
-const HUMAN_FLAGS = "--instruction '<the human's own words>' --context '<where they said it>' --reason '<why>' --consequences '<what follows>'";
+const HUMAN_FLAGS = "--instruction '<their exact words>' --context '<where they said it>' --reason '<why>' --consequences '<what follows>'";
 export function humanDecision(ctx, kind, subject) {
   return render(ctx.entry, { operation: 'human.decide', cwd: ctx.cwd, human: HUMAN,
-    input: { kind, subject, authority: { kind: 'human-confirmed', instruction: '<the human\'s own words>', context: '<where they said it>' },
+    input: { kind, subject, authority: { kind: 'human-confirmed', instruction: '<their exact words>', context: '<where they said it>' },
       reason: '<why>', consequences: '<what follows>' },
     cli: `gatereeve decide ${kind} --subject ${subject} ${HUMAN_FLAGS}` });
 }
 export function humanFollowUps(ctx) {
   return render(ctx.entry, { operation: 'followup.decide', cwd: ctx.cwd, human: ['authority.instruction', 'authority.context', 'reason'],
     input: { select: { status: 'undecided' }, defaults: true, reason: '<why>',
-      authority: { kind: 'human-confirmed', instruction: '<the human\'s own words>', context: '<where they said it>' } },
+      authority: { kind: 'human-confirmed', instruction: '<their exact words>', context: '<where they said it>' } },
     cli: 'gatereeve follow-ups decide <file holding delivery.next.input>' });
 }

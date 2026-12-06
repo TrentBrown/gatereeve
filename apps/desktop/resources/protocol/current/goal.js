@@ -83,8 +83,11 @@ export async function interviewDrift(store, state) {
 export const GOAL_TERMINALS = Object.freeze(['ready-pr', 'parked']);
 
 // The condition GateReeve hands to the harness-native goal evaluator (Claude
-// Code set_goal, Codex create_goal) and to the Stop-hook fallback.
+// Code set_goal, Codex create_goal) and to the Stop-hook fallback. A run with
+// a recorded Warren admission (issue #220) parks without a PR; its host asks.
 export function goalCondition(state) {
+  if (state.warren) return `GateReeve status for run ${state.runId} reports goal.terminal "ready-pr" (the Warren host delivered and published the handed-off candidate) `
+    + 'or "parked" (goal.park recorded without a PR; the host asks the human the recorded question).';
   return `GateReeve status for run ${state.runId} reports goal.terminal "ready-pr" (a ready, unmerged final PR with acceptance qualified and the review summary published) `
     + 'or "parked" (an open PR lists the recorded blockers and the agent asked the human through the question tool).';
 }
@@ -151,7 +154,8 @@ export function goalStatus(state, milestones = [], decisions = [], followUps = n
   // Follow-ups (issue #148, interview D3): a ready PR needs every follow-up
   // decided; an open high has no default, so the run parks for the human.
   if (followUps?.openHigh?.length) return { condition, terminal: null, decisions: listed, followUps: followUps.openHigh,
-    reason: `Open high follow-up(s) ${followUps.openHigh.join(', ')} have no default decision: record goal.park with the PR listing them and ask the human` };
+    reason: `Open high follow-up(s) ${followUps.openHigh.join(', ')} have no default decision: ${state.warren
+      ? 'record goal.park without a PR, naming them; the Warren host asks the human' : 'record goal.park with the PR listing them and ask the human'}` };
   if (followUps?.unavailable?.length || followUps?.undecided?.length) return { condition, terminal: null, decisions: listed, followUps: followUps.undecided,
     reason: followUps.unavailable.length ? `Follow-ups unavailable: ${followUps.unavailable.join('; ')}`
       : `Follow-up(s) ${followUps.undecided.join(', ')} are undecided: apply the policy defaults (followup.decide defaults: true) and publish the review summary again` };

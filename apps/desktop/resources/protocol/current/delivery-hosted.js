@@ -57,7 +57,7 @@ function ensurePullRequest(repo) {
 // reads, whatever the clone's fetch refspec maps.
 function pushCommand(repo) {
   const path = quote(repo.path), remote = quote(repo.remote);
-  return `git -C ${path} push ${remote} ${repo.head}:refs/heads/${repo.branch} && git -C ${path} update-ref refs/remotes/${repo.remote}/${repo.branch} ${repo.head}`;
+  return `git -C ${path} push ${remote} ${quote(`${repo.head}:refs/heads/${repo.branch}`)} && git -C ${path} update-ref ${quote(`refs/remotes/${repo.remote}/${repo.branch}`)} ${repo.head}`;
 }
 // A repository's own step: the earliest it has not finished.
 function ownStep(ctx, repo) {
@@ -113,6 +113,9 @@ function ciStep(ctx, repos) {
   result.commands.push(verification.command);
   return result;
 }
+// An open high has no default: the goal run parks behind its PR for the human.
+const goalPark = ctx => step('park', `Open high follow-up(s) ${ctx.followUps.openHigh.join(', ')} have no default: list them on the PR, record goal.park, then ask the human.`,
+  render(ctx.entry, { operation: 'goal.park', cwd: ctx.cwd, cli: 'gatereeve run park <file holding pr, blockers, evidence and question>' }));
 function goalFollowUps(ctx) {
   return step('follow-ups', 'Apply the policy defaults to every undecided follow-up before publishing the final summary.',
     render(ctx.entry, { operation: 'followup.decide', cwd: ctx.cwd,
@@ -178,6 +181,7 @@ export async function hostedNext(ctx) {
   if (early) return early;
   const unpublished = repos.filter(repo => !repo.published);
   // A goal run decides follow-ups first, so the published summary carries them.
+  if (ctx.goal && ctx.followUps?.openHigh?.length) return goalPark(ctx);
   if (ctx.goal && ctx.followUps?.undecided?.length && unpublished.length) return goalFollowUps(ctx);
   if (unpublished.length) return perRepository(ctx, 'publish', 'Publish the current independent review summary on each repository\'s open PR.',
     unpublished.map(repo => publishRow(ctx, repo, [ensurePullRequest(repo)])));

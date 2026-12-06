@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deliveryStatus, selectMode, recordedWarren, workflowIdFor, PROCEDURES, BOOTSTRAP_GRANT_PREFIX } from '../../plugin-src/shared/resources/protocol/current/delivery-guidance.js';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
+import { goalStatus } from '../../plugin-src/shared/resources/protocol/current/goal.js';
 
 // Delivery guidance chosen by recorded run state (issue #220). These tests
 // drive the pure progress function with recorded state and a local Git double.
@@ -94,7 +95,7 @@ test('local slice: supervised accept, integrate, then next slice', async () => {
   const qualified = { acceptance: { allowed: true, missing: [] } };
   const accept = await status(core, recorded(qualified));
   assert.deepEqual([accept.next.step, accept.next.actor], ['accept', 'human']);
-  assert.equal(accept.next.command, `gatereeve decide accept --subject ${CANDIDATE} --instruction '<the human's own words>' --context '<where they said it>' --reason '<why>' --consequences '<what follows>'`);
+  assert.equal(accept.next.command, `gatereeve decide accept --subject ${CANDIDATE} --instruction '<their exact words>' --context '<where they said it>' --reason '<why>' --consequences '<what follows>'`);
   assert.deepEqual(accept.next.humanInput, ['authority.instruction', 'authority.context', 'reason', 'consequences']);
   assert.equal(accept.next.input.subject, CANDIDATE);
   const accepted = await status(core, recorded({ ...qualified, decisions: [{ kind: 'accept', subject: CANDIDATE }] }));
@@ -111,7 +112,7 @@ test('hosted: push records the tracking ref, then candidate-wide ci with an idem
   assert.equal(push.mode, 'hosted');
   assert.equal(push.procedure.path, 'resources/commands/delivery-hosted.md');
   assert.equal(push.next.step, 'push');
-  assert.equal(push.next.command, `git -C '/work/app' push 'origin' ${HEAD}:refs/heads/topic-app && git -C '/work/app' update-ref refs/remotes/origin/topic-app ${HEAD}`);
+  assert.equal(push.next.command, `git -C '/work/app' push 'origin' '${HEAD}:refs/heads/topic-app' && git -C '/work/app' update-ref 'refs/remotes/origin/topic-app' ${HEAD}`);
   const ci = await status(fakeCore({ tracking: { app: HEAD } }), recorded(onlyCi));
   assert.equal(ci.next.step, 'ci');
   assert.equal(ci.next.commands[0], "test \"$(gh pr list --repo 'fixture/app' --head 'topic-app' --base 'main' --state open --json number --jq length)\" != 0 || gh pr create --repo 'fixture/app' --base 'main' --head 'topic-app' --fill");
@@ -196,6 +197,10 @@ test('goal FEATURE decides follow-ups before publishing, then ends at ready', as
   assert.equal(followUps.next.step, 'follow-ups');
   assert.deepEqual(followUps.next.input, { select: { status: 'undecided' }, defaults: true, reason: 'Goal run policy defaults', authority: { kind: 'policy-default' } });
   assert.equal((await status(core, recorded(goal))).next.step, 'publish');
+  // An open high has no default: the goal run parks behind its PR instead.
+  const high = await status(core, recorded({ ...goal, followUps: { undecided: ['F1', 'F2'], openHigh: ['F2'] } }));
+  assert.deepEqual([high.next.step, high.next.operation, high.next.command], ['park', 'goal.park', 'gatereeve run park <file holding pr, blockers, evidence and question>']);
+  assert.match(high.next.label, /F2/);
   const published = { ...goal, publications: [{ repository: 'app', candidate: CANDIDATE, number: 3 }], goalReady: { candidate: CANDIDATE, repository: 'app', number: 3 } };
   // ready is the core's own goal terminal, not an inference from the records.
   const ready = await status(core, recorded({ ...published, goal: { terminal: 'ready-pr' } }));
@@ -353,6 +358,11 @@ test('prepare names the exact candidate input: checkpoint or feature base, check
   const first = await status(core, recorded({ ...autonomy, candidate: false }));
   assert.equal(first.next.command, `gatereeve candidate --scope SLICE --pin app=${HEAD2}..${HEAD} --criterion R1`);
   assert.deepEqual(first.next.variants.FEATURE.input, { repositories: [{ alias: 'app', base: HEAD2, head: HEAD, target: 'd'.repeat(40) }], scope: 'FEATURE', criteria: ['R1'] });
+  // A managed run recording hosted slice delivery is offered only the FEATURE it can hand off.
+  const warren = { admissionId: `sha256:${'1'.repeat(64)}`, workflowId: `wf-${'2'.repeat(32)}` };
+  const managed = await status(core, recorded({ ...autonomy, candidate: false, sliceDelivery: 'hosted', warren }));
+  assert.equal(managed.next.command, `gatereeve candidate --scope FEATURE --pin app=${HEAD2}..${HEAD} --target app=${'d'.repeat(40)} --criterion R1`);
+  assert.equal(managed.next.variants, undefined);
   // Without a locally known release target the FEATURE variant is not offered (never left to default).
   const untracked = fakeCore();
   Object.assign(untracked.context.repositories[0], { featureBaseSha: HEAD2 });
@@ -415,4 +425,15 @@ test('a ci Verification counts as pushed only for the exact candidate head', asy
   // Content-equivalent proof from an earlier head: this head still needs its own push.
   assert.equal((await status(fakeCore({ results: results(HEAD2) }), data)).next.step, 'push');
   assert.equal((await status(fakeCore({ results: results(HEAD) }), data)).next.step, 'ci');
+});
+
+test('the goal condition and open-high reason follow the recorded delivery mode', () => {
+  const goal = { runId: 'run-1', dials: { autonomy: { value: 'goal' } }, park: null, goalReady: null, candidate: null };
+  const hosted = goalStatus({ ...goal, warren: null }, [], [], { openHigh: ['F1'], undecided: ['F1'], unavailable: [] });
+  assert.match(hosted.condition, /an open PR lists the recorded blockers/);
+  assert.match(hosted.reason, /record goal\.park with the PR listing them/);
+  const managed = goalStatus({ ...goal, warren: { workflowId: 'wf-1' } }, [], [], { openHigh: ['F1'], undecided: ['F1'], unavailable: [] });
+  assert.match(managed.condition, /goal\.park recorded without a PR; the host asks the human/);
+  assert.doesNotMatch(managed.condition, /open PR|question tool/);
+  assert.match(managed.reason, /record goal\.park without a PR/);
 });
