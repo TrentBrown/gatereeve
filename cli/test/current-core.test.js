@@ -2831,7 +2831,7 @@ test('spec.validate refuses a new spec without a failure model or with unbounded
   await assert.rejects(f.request('spec.validate', {}, 'unmodeled'), /validation failed/);
   const failure = (await f.core.state()).state.validationFailures.at(-1);
   const proof = await f.core.store.json(failure.proof);
-  assert.equal(proof.binding.policy, 'planning-facts/2'); assert.equal(proof.grandfathered, undefined);
+  assert.equal(proof.binding.policy, 'planning-facts/3'); assert.equal(proof.grandfathered, undefined);
   assert.match(proof.diagnostic, /needs a "## Failure model" section/u); assert.match(proof.diagnostic, /line 5 \(always\)/u);
   await writeFile(join(f.home, 'spec.md'), good);
   const passed = await f.request('spec.validate', {}, 'modeled');
