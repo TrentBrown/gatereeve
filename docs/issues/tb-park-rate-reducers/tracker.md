@@ -91,3 +91,9 @@
   Open blocking findings per round: 19, 4, 2, 2, 2, 1. The installed
   GateReeve hands the slice scope back at round 6, so the run parks for the
   human's review-rounds decision before round 7.
+- 2026-12-06: Park at slice round 6 (installed GateReeve hand-back); the
+  answer "Continue (Recommended)" came through the harness question tool and
+  was recorded as review-rounds continue, then run.continue. Slice round 7:
+  Claude PASS; Codex F30 (an "After merge:" phrase in Pass/Evidence was
+  exempt as if it were the Criterion marker; now only text that names the
+  marker itself is exempt).

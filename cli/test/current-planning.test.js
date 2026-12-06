@@ -151,7 +151,7 @@ const row = (pass, evidence, criterion = 'AC1 delivered') => spec(MODEL, undefin
 test('a rubric row naming post-acceptance evidence fails spec validation (#232)', async () => {
   const cases = [['`goal.terminal` reports ready', 'goal.terminal'], ['the GOAL_READY event exists', 'GOAL_READY'], ['a REVIEW_PUBLISHED event', 'REVIEW_PUBLISHED'],
     ['checked after acceptance qualifies', 'after acceptance'], ['post-acceptance summary present', 'post-acceptance'], ['once acceptance is recorded', 'once acceptance'],
-    ['comment posted after merge', 'after merge'], ['post-merge package check', 'post-merge'], ['done after the PR merges', 'after the PR merges'], ['done after the pull request is merged', 'after the PR merges']];
+    ['comment posted after merge', 'after merge'], ['After merge: deployment smoke log', 'after merge'], ['logs after merge: smoke', 'after merge'], ['post-merge package check', 'post-merge'], ['done after the PR merges', 'after the PR merges'], ['done after the pull request is merged', 'after the PR merges']];
   for (const [text, label] of cases) {
     for (const [pass, evidence, field] of [[text, 'unit test', 'Pass'], ['value is 42', text, 'Evidence']]) {
       const problems = rules(row(pass, evidence));
@@ -179,7 +179,7 @@ test('a rubric row naming post-acceptance evidence fails spec validation (#232)'
 });
 test('the post-acceptance rule passes After merge rows, operation names and the Criterion field (#232)', async () => {
   assert.deepEqual(rules(row('the package installs after merge', 'post-merge smoke log', 'After merge: package installs')), [], 'an After merge: row is checked after merge');
-  for (const text of ['Tests cover `ready-pr` and `review.publish`', 'a fixture run reaches no ready-pr when a follow-up is open', 'goal `ready-pr` withheld for a non-goal run', 'Tests show `merge.execute` refuses a draft', 'the `After merge:` marker row is skipped', 'tests of `authorize-merge`'])
+  for (const text of ['Tests cover `ready-pr` and `review.publish`', 'a fixture run reaches no ready-pr when a follow-up is open', 'goal `ready-pr` withheld for a non-goal run', 'Tests show `merge.execute` refuses a draft', 'the `After merge:` marker row is skipped', 'or mark it `After merge:`)', 'ends with After merge:', 'tests of `authorize-merge`'])
     assert.deepEqual(rules(row(text, 'unit tests')), [], text);
   assert.deepEqual(rules(row('value is 42', 'unit test', 'AC1 goal.terminal after acceptance')), [], 'the Criterion field is not read by this rule');
   // The field-list rubric form is read the same way.
