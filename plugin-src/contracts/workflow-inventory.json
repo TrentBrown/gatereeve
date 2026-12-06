@@ -301,6 +301,7 @@
       "current/review-activity.js",
       "current/review-history.js",
       "current/review-packet.js",
+      "current/round-continuation.js",
       "current/round-policy.js",
       "current/run-store.js",
       "current/source-retention.js",

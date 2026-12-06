@@ -204,7 +204,15 @@ It ends in one of two states:
   asks you the question.
 
 Confirm or override any agent entry when you return. A park resumes with your
-`run.continue`.
+`run.continue` (`gatereeve run continue <file>`, the file holding your
+`authority`); the run stays at goal autonomy with its authorization, so don't
+change autonomy to clear a park.
+
+A goal run does not stop at review round 6 while the review is converging: it
+continues through round 10 as long as each round has fewer open blocking
+findings than the one before (or none), and records each continuation in the
+run (`ROUND_CONTINUATION`, shown in `status.rounds`). It parks when findings
+stop going down, or after round 10. Supervised runs still stop at round 6.
 
 The agent does not decide how a qualified candidate is delivered. GateReeve's
 `status` (and `next`) reports `delivery`: the procedure for this run, chosen from

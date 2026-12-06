@@ -246,7 +246,21 @@ heading is absent, an extracted AC or rubric line) that uses `always`, `any`, `a
 `never fails`, `converges` or `robust`, outside code, fails unless the same line
 carries a failure-model reference, a numeral (requirement IDs do not count) or
 `at most`, `at least`, `up to`, `no more than` or `within`. One diagnostic names
-every offending line. A grandfathered spec gets both rules as warnings instead
+every offending line. Policy `planning-facts/3` adds a third rule (issue #232):
+a rubric row not marked `After merge:` fails when its Pass or Evidence field
+names evidence that exists only after acceptance, which no boundary review can
+see: `goal.terminal`, `GOAL_READY`, `REVIEW_PUBLISHED`, a readback of the review
+publication (`review.publish`, `publish-review` or "publication" with
+"readback" across the two fields), `ready-pr` together with a reference to this
+run's own status ("this run", "run status", "status shows", "this PR" and
+similar), or the phrases "after acceptance", "post-acceptance", "once
+acceptance", "after merge", "post-merge" or "after the PR merges". No field is
+exempt; operation names on their own are not flagged. The diagnostic names the
+row and the fix: keep only pre-acceptance evidence (the PR is open, ready,
+unmerged, on the candidate head and closes the issue) and leave publication and
+the goal endpoint outside the rubric, or mark the row `After merge:`. In a
+mandated or goal run, an in-mandate amendment fixing such a row is recorded
+under autonomous-evaluator authority without a park. A grandfathered spec gets these rules as warnings instead
 (returned by `spec.validate` and retained in its proof with
 `grandfathered: true`): its exact bytes were validated in this run under an
 earlier policy or already grandfathered, or `run.resume-current` validated it
@@ -565,10 +579,40 @@ are not counted. `status.rounds` shows each scope, its round and band, and advic
   current document revision), an `amend`, or a `waive`. After continue, later
   rounds keep the round 4-5 band; a split ends the scope, so each part starts at
   round 1. A new revision is not reviewed past round
-  6 until then. In a goal run the hand-back is `goal.park` with the PR and round
+  6 until then. In a goal run the goal round continuation below applies first;
+  when it hands back, the hand-back is `goal.park` with the PR and round
   evidence; in a Warren-managed workload the park names no PR (`goal.park`
   without `pr`; the host asks the human) and the agent ends (Delivery procedures). `review.adjudicate` (and autonomous planning judgment) at round 6 or
-  later is refused.
+  later is refused, in continued rounds too.
+- Goal round continuation (`goal-round-continuation/1`, issue #230). In a goal
+  run, round *r* of a scope with 6 ≤ *r* ≤ 10 (`GOAL_ROUND_CAP`) continues
+  without the human while the review converges. A report's open blocking
+  count is its non-low findings flagged `blocking` plus its `present`
+  dispositions of earlier non-low blocking findings. Each provider's latest
+  report in a round is its perspective, whatever its outcome: a boundary
+  round is complete when at least two providers report and every latest
+  report is PASS or FAIL, a planning round when its latest review is PASS or
+  FAIL; a complete round's count is the sum over those reports. Before round
+  *r* starts (`review.execute`, an individual selection-tagged `gate.execute`
+  review or a planning review), with no human `review-rounds` decision for the
+  scope, GateReeve compares round *r*−1 with the latest complete round before
+  it and records `ROUND_CONTINUATION` `{reviewScope, epoch, round, revision,
+  outcome, kind, reason, policy: {id, cap, rule}, evidence: {compared}, autonomy}`:
+  `continue` (`clear` when round *r*−1 has no open blocking findings,
+  `converging` when its count is lower) or `hand-back` (`incomplete` when round
+  *r*−1 is not complete, `no-baseline`, `not-converging` when the count did
+  not go down, `cap` past round 10). A new record is appended only when the
+  evaluation differs from the latest one for that round, and the latest
+  governs. A `continue` covers exactly its round, and only while the run is at
+  goal under the autonomy dial event it records; any autonomy change voids it.
+  A `hand-back` refuses to start the round, so it uses no round. After an
+  `incomplete` hand-back, re-review the round *r*−1 revision (prepare the same
+  candidate content again if the source moved; it is the same round) and
+  retry; park only if its reviews stay incomplete. For the other kinds the
+  goal run parks; a human `review-rounds` decision is then accepted although
+  round 6 has not started, and it covers that round onward. `status.rounds`
+  shows each scope's latest evaluation (`continuation`). Supervised, delegated
+  and mandated runs keep the round-6 hand-back unchanged.
 
 A round is counted (`ROUND_COUNTED`) when the first review of a new revision
 starts, on every entry path: `review.execute`, an individual selection-tagged
@@ -1351,7 +1395,20 @@ requires a recognized typed workflow envelope. This classification keeps history
 out of base/head/target exports and permits untracked record continuation. It grants
 no passage or evidence validity: current proof still needs validated retained references.
 Arbitrary executable files, configuration and unknown/malformed JSON remain application
-source, including beneath record-looking directories. Executable file modes and Git
+source, including beneath record-looking directories.
+In the current feature's own folder (issue #236), Markdown is reserved only
+when it is a workflow record: a lifecycle document (`interview.md`,
+`design.md`, `spec.md`, `plan.md`, `issues.md`, `tracker.md`, `scratchpad.md`,
+`decisions.md`, `completion-report.md`, `brief.md`), `follow-ups.md`, a
+recognized report (including `pattern-status.md` and
+`learning-recommendations.md`), or a file under `.gatereeve-current/` or a
+review/advisory/verification/evidence area. Any other Markdown file there
+(a report, an evidence note) is a deliverable and application source: it is
+in the reviewed candidate, its changes make a new revision (a new round, no
+reuse of Verification), and an uncommitted one is dirty source whose refusal
+names it. Other features' folders keep all their Markdown as history. A
+candidate prepared under the earlier classification whose feature folder held
+such a file fails its pinned-manifest check; prepare a fresh candidate. Executable file modes and Git
 symlinks are never silently classified as narrative evidence.
 
 For a merge candidate, `base` preserves the original cumulative feature review range.
@@ -1790,7 +1847,8 @@ provenance. Rebuttals are claims until evaluated or legitimately adjudicated.
 Supervised/delegated modes require material clearance from both reviewers; on
 persistent dispute, record the evidence/reason and return control to the human
 (`run.set-dial autonomy supervised`, actor agent, under delegation). Rounds
-follow the round policy above, with its round 6 hand-back. Do not endlessly retry
+follow the round policy above, with its round 6 hand-back (in a goal run, its
+goal round continuation up to round 10). Do not endlessly retry
 unchanged disputed claims.
 
 `mandated` (formerly `autonomous`) is a third explicit per-run choice, independent of rigor. Defaults
@@ -1922,7 +1980,10 @@ that authority, `goal` adds attendance rules for a human who is not watching.
 - **Park.** At a real blocker the agent advances as far as it can and keeps an
   open PR (draft or ready for review) whose description lists every blocker. It then records
   `goal.park`, pauses the native goal, and asks through the harness question
-  tool. A human `run.continue` clears the park, and the run stays `goal`.
+  tool. A human `run.continue` (CLI `gatereeve run continue <file>`) clears the
+  park, and the run stays `goal` with its implementation authorization. Never
+  clear a park by changing autonomy: leaving goal drops the authority the run
+  was working under (issue #230).
   Leaving goal autonomy also clears it. In a Warren-managed workload (see
   Delivery procedures) the park names no PR: the agent records `goal.park`
   without `pr`, the host reads the question back from the checkpoint, and the

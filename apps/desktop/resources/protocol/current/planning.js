@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { digest, identity, requireThat } from './contracts.js';
 
-export const PLANNING_POLICY = 'planning-facts/2';
+export const PLANNING_POLICY = 'planning-facts/3';
 const plain = text => text.replace(/[*_`]/gu, '').trim();
 
 // Fenced code (CommonMark): a fence opens on a run of three or more backticks
@@ -118,7 +118,44 @@ export function specificationRules(body, facts) {
     if (words.length && !BOUND.test(text.replace(IDENTIFIER, ' '))) unbounded.push(`line ${i + 1} (${words.join(', ')})`);
   }
   if (unbounded.length) problems.push(`Unbounded wording in criteria without a bound or failure-model reference on the same line: ${unbounded.join('; ')}`);
+  const late = postAcceptanceRows(facts);
+  if (late.length) problems.push(`Rubric rows need evidence that exists only after acceptance, which no boundary review can see: ${late.join('; ')}. Keep only pre-acceptance evidence in the row (the PR is open, ready, unmerged, on the candidate head and closes the issue) and leave publication and the goal endpoint outside the rubric, or start the criterion with "After merge:"`);
   return problems;
+}
+
+// Issue #232: a boundary-reviewed rubric row whose Pass or Evidence names this
+// run's post-acceptance state or a lifecycle phase after acceptance. Operation
+// names on their own (review.publish, ready-pr, merge.execute) are not
+// flagged, because features test them as behaviour; no field is exempt, so a
+// row that also names tests is still flagged.
+const AFTER_MERGE_ROW = /^after merge:/iu;
+const POST_ACCEPTANCE = Object.freeze([
+  ['goal.terminal', /\bgoal\.terminal\b/iu], ['GOAL_READY', /\bGOAL_?READY\b/u], ['REVIEW_PUBLISHED', /\bREVIEW_?PUBLISHED\b/u],
+  ['after acceptance', /\bafter acceptance\b/iu], ['post-acceptance', /\bpost-acceptance\b/iu], ['once acceptance', /\bonce acceptance\b/iu],
+  ['after merge', /\bafter merge\b(?!:)/iu], ['post-merge', /\bpost-merge\b/iu], ['after the PR merges', /\bafter the (?:PR|pull request) (?:merges|is merged|has merged)\b/iu]]);
+// A readback of the review publication, or the ready-pr state of this run,
+// may be stated across both fields, so they are read together. ready-pr on
+// its own is a state features test as behaviour; with a reference to this
+// run's own status it is the run's endpoint.
+const PUBLICATION = /\breview\.publish\b|\bpublish-review\b|\bpublication\b/iu;
+const READBACK = /\bread ?-?back\b/iu;
+const READY_PR = /\bready-pr\b/iu;
+const SELF = /\bthis run\b|\bthe run(?:'s)? (?:reaches|reports|ends|shows|status)\b|\brun status\b|\bstatus (?:reports|shows)\b|\bthis (?:PR|pull request)\b/iu;
+export function postAcceptanceRows(facts) {
+  const rows = [];
+  for (const row of facts.criteria) {
+    if (AFTER_MERGE_ROW.test(String(row.criterion ?? '').trim())) continue;
+    const named = [];
+    for (const field of ['pass', 'evidence']) {
+      const found = POST_ACCEPTANCE.filter(([, pattern]) => pattern.test(String(row[field] ?? ''))).map(([label]) => label);
+      if (found.length) named.push(`${field === 'pass' ? 'Pass' : 'Evidence'} names ${found.join(', ')}`);
+    }
+    const both = `${row.pass ?? ''}\n${row.evidence ?? ''}`;
+    if (PUBLICATION.test(both) && READBACK.test(both)) named.push('Pass or Evidence names a readback of the review publication');
+    if (READY_PR.test(both) && SELF.test(both)) named.push('Pass or Evidence names this run\'s ready-pr state');
+    if (named.length) rows.push(`${row.id} at line ${row.line} (${named.join('; ')})`);
+  }
+  return rows;
 }
 
 // Parsing is deterministic text processing under the supported JavaScript contract.

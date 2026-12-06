@@ -131,3 +131,21 @@ test('CLI passes both workspace instructions through so the contradiction is rej
   }
   assert.equal(await f.core.store.active(), null, 'no run was started');
 });
+
+test('CLI run pause and run continue record the human operations and leave autonomy unchanged (issue #230)', async t => {
+  const f = await currentFixture(t);
+  await establishCurrentRun(f.core);
+  const authority = { kind: 'human-confirmed', instruction: 'Pause for a moment.', context: 'CLI fixture conversation' };
+  const input = join(f.root, 'pause.json');
+  const invoke = async (action, body) => { await writeFile(input, JSON.stringify(body)); return JSON.parse((await exec(process.execPath, [cli, 'run', action, input, '--cwd', f.repo, '--json'])).stdout); };
+  const before = (await f.core.state()).state.dials.autonomy;
+  const paused = await invoke('pause', { authority });
+  assert.equal(paused.ok, true, JSON.stringify(paused.error));
+  assert.equal((await f.core.state()).state.paused, true);
+  await assert.rejects(invoke('continue', {}), error => /Human authority/u.test(error.stdout + error.stderr));
+  const resumed = await invoke('continue', { authority: { ...authority, instruction: 'Carry on.' } });
+  assert.equal(resumed.ok, true, JSON.stringify(resumed.error));
+  const { state } = await f.core.state();
+  assert.equal(state.paused, false);
+  assert.deepEqual(state.dials.autonomy, before, 'continuing never changes autonomy');
+});

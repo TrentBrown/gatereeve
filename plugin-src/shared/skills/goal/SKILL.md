@@ -85,6 +85,24 @@ last approval, an amendment must pin it before milestones pass.
   host writes the PR). Rules about *how* to test still apply.
   Production, data deletion and harness or system approval prompts are not
   covered.
+- **Review rounds.** Round 6 is not a park while the review converges: from
+  round 6 to round 10 GateReeve records a `ROUND_CONTINUATION` before each
+  round and continues while the open blocking findings go down (or are none).
+  It refuses the round, using no round, when they stop going down or past round
+  10: then park. From round 5, if a reviewer is UNAVAILABLE, re-review the same
+  candidate before changing the source; an incomplete round cannot show
+  convergence, and the refusal names that recovery instead of a park.
+  Adjudication stays refused from round 6.
+- **Spec rows.** A rubric row a boundary reviewer checks may need only
+  evidence that exists before acceptance: the PR is open, ready, unmerged, on
+  the candidate head and closes the issue. Leave `review.publish`, its
+  readback and `goal.terminal ready-pr` to the endpoint, outside the rubric,
+  or mark the row `After merge:`; `spec.validate` refuses them otherwise. If
+  such a row is found later, amend it in-mandate under autonomous-evaluator
+  authority; it is not a park.
+- **Deliverables.** A deliverable kept in the feature folder (a report, an
+  evidence note) is reviewed source: commit it before preparing the
+  candidate. Only the workflow's own records there stay out of the review.
 - **Stay active.** While local verification or independent reviews are pending,
   reconnect to the existing job; use `review.progress` or
   `gatereeve review watch --follow` for reviewers. For hosted CI or review bots
@@ -104,8 +122,10 @@ last approval, an amendment must pin it before milestones pass.
   5. ask through the harness question tool with the PR link, the blocker and
      your recommended options.
 
-  A human `run.continue` resumes the run. Never bypass a protection or change
-  the mandate.
+  A human `run.continue` (`gatereeve run continue <file>`) resumes the run and
+  keeps it at goal with its authorization. Never clear a park by changing
+  autonomy: setting it to supervised drops the implementation authorization.
+  Never bypass a protection or change the mandate.
 
   These blocker and endpoint steps are the hosted delivery procedure. Follow
   the delivery procedure `status`/`next` names (`delivery.procedure`): inside

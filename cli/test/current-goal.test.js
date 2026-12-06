@@ -171,6 +171,10 @@ test('a goal run parks behind an open PR with blockers and only a human continue
   const resumed = await f.request('run.continue', { authority: { ...human, instruction: 'Use the other provider and carry on.' } }, 'continue');
   assert.equal(resumed.state.park, null);
   assert.equal(resumed.state.dials.autonomy.value, 'goal');
+  // Clearing the park keeps the implementation authorization (issue #230).
+  assert.equal(resumed.state.phase, parked.state.phase);
+  assert.equal(resumed.state.handBack, null);
+  assert.deepEqual(resumed.state.decisions.map(row => row.event), parked.state.decisions.map(row => row.event));
   status = await snapshot(f);
   assert.equal(status.goal.terminal, null);
 });
