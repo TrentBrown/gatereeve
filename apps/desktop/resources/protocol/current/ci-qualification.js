@@ -12,6 +12,41 @@ import { CODE_HEALTH, codeHealthRequired, codeHealthWaiver, receiptVerdict } fro
 // Verification was recorded (validation-scope.js).
 export const CI_QUALIFICATION = 'ci-after-convergence/1';
 
+// Adds a declared ciRequiredChecks plan to per-alias job sets. A list applies
+// to every selected repository; an object names jobs per repository alias.
+function addPlanned(planned, value) {
+  const named = name => typeof name === 'string' && name.trim();
+  if (Array.isArray(value)) { for (const name of value) if (named(name)) for (const set of planned.values()) set.add(name); }
+  else if (value && typeof value === 'object') for (const [alias, names] of Object.entries(value)) if (planned.has(alias) && Array.isArray(names)) for (const name of names) if (named(name)) planned.get(alias).add(name);
+}
+
+// How CI qualification will cover each receipt of a local Verification that
+// declares a hosted CI plan (#226-#228). Recorded on runner.validation so the
+// reviewers who assess the plan see the enforced route:
+// - hostedJob: the receipt's check (`ciCheck`, else its purpose) is a planned
+//   job of its repository, which qualification requires to pass;
+// - unplannedJob: its `ciCheck` names a job the plan omits; it is covered only
+//   when the final run requires and passes that job, or by a same-tree rerun;
+// - sameTreeRerun: no hosted job covers it (for example a cross-repository
+//   contract check that needs a sibling checkout); the final ci Verification
+//   must rerun it on the identical tree, or qualification fails it by name;
+// - codeHealth: code-health receipts, which follow their own coverage rules.
+export function plannedCiCoverage(receipts, plan, aliases) {
+  const planned = new Map(aliases.map(alias => [alias, new Set()]));
+  addPlanned(planned, plan);
+  const coverage = { policy: CI_QUALIFICATION, hostedJob: [], unplannedJob: [], sameTreeRerun: [], codeHealth: [],
+    rule: 'Qualification fails a receipt that neither a passing required job of the final hosted run covers nor a passing receipt of the same check (repository, command and arguments) on the identical tree in the final ci Verification. Every planned job must be a passing required job. Code health is rerun on the identical tree (or covered by its retained receipt, waiver or opt-out).' };
+  for (const receipt of receipts ?? []) {
+    const check = receipt.ciCheck ?? receipt.purpose;
+    const row = { repository: receipt.repository, purpose: receipt.purpose, command: [receipt.command, ...(receipt.args ?? [])].join(' ') };
+    if (receipt.purpose === CODE_HEALTH) coverage.codeHealth.push(row);
+    else if (planned.get(receipt.repository)?.has(check)) coverage.hostedJob.push({ ...row, job: check });
+    else if (receipt.ciCheck) coverage.unplannedJob.push({ ...row, job: receipt.ciCheck });
+    else coverage.sameTreeRerun.push(row);
+  }
+  return coverage;
+}
+
 const describe = receipt => `${receipt.repository}: ${receipt.purpose} (${[receipt.command, ...receipt.args].join(' ')})`;
 
 export async function isCiVerification(core, ref) {
@@ -39,10 +74,7 @@ export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, mem
   // Planned jobs per repository alias; a plain list applies to every selected
   // repository, so one repository's passing job never satisfies another's plan.
   const planned = new Map(candidate.repositories.map(repo => [repo.alias, new Set()]));
-  const plan = value => {
-    if (Array.isArray(value)) { for (const name of value) if (typeof name === 'string' && name.trim()) for (const set of planned.values()) set.add(name); }
-    else if (value && typeof value === 'object') for (const [alias, names] of Object.entries(value)) if (planned.has(alias) && Array.isArray(names)) for (const name of names) if (typeof name === 'string' && name.trim()) planned.get(alias).add(name);
-  };
+  const plan = value => addPlanned(planned, value);
   for (const ref of consumedRefs) {
     if (ref.hash === ciRef.hash) continue;
     try {

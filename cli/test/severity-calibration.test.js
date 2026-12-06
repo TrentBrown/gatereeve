@@ -61,8 +61,8 @@ test('only light-run reviewers receive the documentation bar (AC6)', () => {
 });
 
 test('the review contract version moved and keeps retained qualification rules (AC8)', () => {
-  assert.equal(REVIEW_CONTRACT_VERSION, 'gatereeve-review/2026-11-c2');
-  assert.equal(retainedContractQualifies({ reviewContract: 'sha256:old', reviewContractVersion: 'gatereeve-review/2026-11-c1' }, 'sha256:new'), true,
+  assert.equal(REVIEW_CONTRACT_VERSION, 'gatereeve-review/2026-12-c3');
+  assert.equal(retainedContractQualifies({ reviewContract: 'sha256:old', reviewContractVersion: 'gatereeve-review/2026-11-c2' }, 'sha256:new'), true,
     'a result retained under the previous version keeps its recorded qualification');
   assert.equal(retainedContractQualifies({ reviewContract: 'sha256:old', reviewContractVersion: REVIEW_CONTRACT_VERSION }, 'sha256:new'), false,
     'within the new version the fingerprint must match');
