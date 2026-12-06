@@ -123,3 +123,13 @@ and the full workflow follows; the agent does not pre-empt that classifier.
 - 2026-12-06: `TrentBrown/warren` lists `.github/workflows/acceptance.yml` as
   `disabled_fork`, the #231 instance shape; `TrentBrown/fleet` has no
   workflows.
+- 2026-12-06: pull-request detection reads only the top-level `on:` key; a
+  plain text match counted `workflow_run` conditions as triggers. Code health
+  caps new files at 200 lines, so the hosted-CI half lives in
+  `current/grant-setup-ci.js`, and the model-name check moved to
+  `contracts.js` to keep `warren-lifecycle.js` within its 500-line limit.
+- 2026-12-06: the check run on live repositories: TrentBrown/fleet reports
+  both #231 gaps (no code-health setup, no pull-request workflow) as
+  blocking; TrentBrown/warren and TrentBrown/gatereeve are ready (Warren with
+  non-blocking notes: `ui-design-review.yml` disabled_manually, two missing
+  secrets).
