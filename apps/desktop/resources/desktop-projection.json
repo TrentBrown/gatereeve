@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:78a68a33d6fdaf53dd15b366715d349dcc7010615302d860782761d1e220a02c",
+  "protocolHash": "sha256:20a4c8d74223d81da5437a384d7a2f9424220b36eec1ad976bda038e7ffb1ebf",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -132,8 +132,8 @@
     },
     {
       "path": "current/evidence.js",
-      "size": 24304,
-      "sha256": "ad9b72ea8c1a460d1edb146440197fbcdb0ae588a88c8fa5b33af28d82333c77"
+      "size": 24493,
+      "sha256": "6f97fb6a14ed62fcf37a3519eaf630833470c10c7bf8e4cd4fb2cfc225ff29ec"
     },
     {
       "path": "current/execution.js",
@@ -164,6 +164,11 @@
       "path": "current/github-issues.js",
       "size": 9590,
       "sha256": "deb8f0b2753a15fd3a36112566e666abafc289aaf33043f36f7dd409d616a831"
+    },
+    {
+      "path": "current/goal-continuation-rule.js",
+      "size": 4176,
+      "sha256": "72765f169d3f51d05f4a201a94763c9c156a9c07f980be5f5107db4204a67902"
     },
     {
       "path": "current/goal.js",
@@ -197,8 +202,8 @@
     },
     {
       "path": "current/planning.js",
-      "size": 13583,
-      "sha256": "4f22a60462e334d6ff551cc2a12b5934e263ba3d9929098d5aa1e031fe06b618"
+      "size": 11362,
+      "sha256": "436eb17b6bfbf53bea067108f2326a197f63928251f14b5be8607febac48e902"
     },
     {
       "path": "current/pre-tool-use.js",
@@ -237,13 +242,18 @@
     },
     {
       "path": "current/round-continuation.js",
-      "size": 5792,
-      "sha256": "d53c4adb66d4333960bc2f4bf2561bef9446526a7145831473e2adb91d4332c7"
+      "size": 6521,
+      "sha256": "b3285f26de7304ba79f900df64b608461ef153921a4375abf7d7dd021153dacf"
     },
     {
       "path": "current/round-policy.js",
-      "size": 16311,
-      "sha256": "06484fc0a8cb4f6db56e723e85448cff1d896d8882021e7e93516b777626f7bf"
+      "size": 12172,
+      "sha256": "c87bb292adbfe507869aaff16645a1af6f3de2041ae51f24e34eb502c4e18e60"
+    },
+    {
+      "path": "current/rubric-lifecycle.js",
+      "size": 2376,
+      "sha256": "3d9171360976df9f387c094d30f9e3596ac5bcb150f4b4a62eb040f469c7be41"
     },
     {
       "path": "current/run-store.js",

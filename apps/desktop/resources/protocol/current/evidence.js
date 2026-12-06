@@ -199,6 +199,11 @@ export function repositoryIdentity(repository) {
     // before then keep their identity.
     keepPullRequestsClosed: false, featureBaseSha: repository.featureBaseSha ?? null };
 }
+// The dirty-source refusal names an uncommitted feature-folder deliverable
+// and its remedy (issue #236).
+const dirtySource = (repository, home, path) => home && path.startsWith(`${home}/`) && path.endsWith('.md')
+  ? `Application source is dirty: ${repository.alias} (${path}). A Markdown file in the feature folder that is not a workflow record is a deliverable and part of the reviewed source: commit it, or move it out of the feature folder`
+  : `Application source is dirty: ${repository.alias}`;
 export async function assertClean(repository, store) {
   await assertRepositoryRoot(repository);
   const local = relative(await realpath(repository.path), store.home).split(sep).join('/');
@@ -235,9 +240,7 @@ export async function assertClean(repository, store) {
     }
     return excluded(path, home, bytes);
   };
-  const dirty = path => home && path.startsWith(`${home}/`) && path.endsWith('.md')
-    ? `Application source is dirty: ${repository.alias} (${path}). A Markdown file in the feature folder that is not a workflow record is a deliverable and part of the reviewed source: commit it, or move it out of the feature folder`
-    : `Application source is dirty: ${repository.alias}`;
+  const dirty = path => dirtySource(repository, home, path);
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]; if (!entry) continue;
     requireThat(await bookkeeping(entry.slice(3)), dirty(entry.slice(3)));

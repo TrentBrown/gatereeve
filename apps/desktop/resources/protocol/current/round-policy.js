@@ -1,4 +1,5 @@
 import { requireThat, identity } from './contracts.js';
+import { GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY } from './goal-continuation-rule.js';
 
 // Round policy (spec AC6, interview D7, D14, D23). One review scope is a slice
 // PR candidate scope, the feature-final review or one planning document. One
@@ -12,12 +13,6 @@ export const ROUND_POLICY = 'round-policy/1';
 export const NARROW_FROM = 4;
 export const HANDBACK_AT = 6;
 export const ROUND_CHOICES = Object.freeze(['continue', 'split']);
-// Goal round continuation (issue #230, Trent 2026-12-06: "Auto-continue to a
-// cap"). In a goal run, round 6 to GOAL_ROUND_CAP of a scope continue without
-// the human while the open blocking findings go down.
-export const GOAL_ROUND_CAP = 10;
-export const GOAL_CONTINUATION_POLICY = 'goal-round-continuation/1';
-export const GOAL_CONTINUATION_RULE = `In a goal run, round r (${HANDBACK_AT} <= r <= ${GOAL_ROUND_CAP}) of a review scope continues without the human when round r-1 is complete (every reporting provider's latest report in it is PASS or FAIL, with two providers for a boundary round) and its open blocking count is 0 or lower than the latest complete round before it; otherwise, and past round ${GOAL_ROUND_CAP}, the scope hands back. A report's open blocking count is its non-low findings flagged blocking plus its present dispositions of earlier non-low blocking findings.`;
 
 export const boundaryScope = candidate => candidate.scope === 'FEATURE' ? 'feature-final' : 'slice';
 export const planningScope = artifact => `planning:${artifact}`;
@@ -125,12 +120,14 @@ export function humanRoundDecision(state, scope) {
 // valid only while the run is at goal under the autonomy grant that recorded
 // it. Any autonomy change voids it.
 export function roundDecision(state, scope, round = state.reviewScopes?.[scope]?.round ?? null) {
-  const human = humanRoundDecision(state, scope);
-  if (human) return human;
-  if (round === null || round < HANDBACK_AT || state.dials?.autonomy?.value !== 'goal') return null;
+  return humanRoundDecision(state, scope) ?? goalContinuationDecision(state, scope, round);
+}
+function goalContinuationDecision(state, scope, round) {
+  const autonomy = state.dials?.autonomy;
+  if (round === null || round < HANDBACK_AT || autonomy?.value !== 'goal') return null;
   const latest = latestContinuation(state, scope, round);
-  return latest?.outcome === 'continue' && latest.autonomy === state.dials.autonomy.event
-    ? { choice: 'continue', round, policy: latest.policy?.id ?? GOAL_CONTINUATION_POLICY, event: latest.event } : null;
+  if (latest?.outcome !== 'continue' || latest.autonomy !== autonomy.event) return null;
+  return { choice: 'continue', round, policy: GOAL_CONTINUATION_POLICY, event: latest.event };
 }
 // Why a goal run may not start round `next`: a recoverable incomplete round
 // names its recovery; the cap and findings that stopped going down park.
@@ -189,46 +186,3 @@ export function roundStatus(state, { light = false, goal = false } = {}) {
   return { policy: ROUND_POLICY, scopes, advice };
 }
 
-// The open blocking count of one review report (issue #230): its non-low
-// findings flagged blocking, plus its present dispositions of earlier non-low
-// blocking findings (`known`: finding ID -> finding). Each ID counts once.
-export function openBlocking(report, known = new Map()) {
-  const open = new Set();
-  for (const finding of report?.findings ?? []) if (finding?.blocking && severityOf(finding) !== 'low') open.add(finding.id ?? finding);
-  for (const row of report?.dispositions ?? []) {
-    const earlier = known.get(row?.id);
-    if (row?.status === 'present' && earlier?.blocking && severityOf(earlier) !== 'low') open.add(row.id);
-  }
-  return open.size;
-}
-// One round's evidence from each provider's latest report in it (its
-// perspective, whatever the outcome). `reports`: [{provider, report}] in run
-// order; `report` null when unreadable. Complete when at least `providers`
-// providers report and each one's latest report is a validated PASS or FAIL.
-export function roundEvidence(round, revision, reports, known, providers) {
-  const latest = new Map();
-  for (const row of reports) latest.set(row.provider, row.report);
-  const values = [...latest.values()];
-  const complete = latest.size >= providers && values.every(report => report && ['PASS', 'FAIL'].includes(report.outcome) && !report.unvalidatedVerdict && !report.invalidVerdictContract);
-  return { round, revision, complete, blocking: complete ? values.reduce((sum, report) => sum + openBlocking(report, known), 0) : null };
-}
-// The goal continuation rule for round `round` of a scope (issue #230).
-// `rounds`: the scope's per-round evidence rows of its current epoch.
-export function continuationOutcome(rounds, round) {
-  const byRound = [...rounds].sort((a, b) => a.round - b.round);
-  const previous = byRound.find(row => row.round === round - 1) ?? null;
-  const row = item => ({ round: item.round, revision: item.revision ?? null, complete: item.complete, blocking: item.blocking });
-  if (round > GOAL_ROUND_CAP)
-    return { outcome: 'hand-back', kind: 'cap', reason: `round ${round} is past the goal continuation cap (round ${GOAL_ROUND_CAP})`, compared: previous ? [row(previous)] : [] };
-  if (!previous?.complete)
-    return { outcome: 'hand-back', kind: 'incomplete', reason: `round ${round - 1} has no complete review, so convergence cannot be shown`, compared: previous ? [row(previous)] : [] };
-  if (previous.blocking === 0)
-    return { outcome: 'continue', kind: 'clear', reason: `round ${round - 1} has no open blocking findings`, compared: [row(previous)] };
-  const earlier = byRound.filter(item => item.round < round - 1 && item.complete).at(-1) ?? null;
-  if (!earlier)
-    return { outcome: 'hand-back', kind: 'no-baseline', reason: `round ${round - 1} has ${previous.blocking} open blocking findings and no earlier complete round to compare`, compared: [row(previous)] };
-  const compared = [row(earlier), row(previous)];
-  return previous.blocking < earlier.blocking
-    ? { outcome: 'continue', kind: 'converging', reason: `open blocking findings went down from ${earlier.blocking} (round ${earlier.round}) to ${previous.blocking} (round ${previous.round})`, compared }
-    : { outcome: 'hand-back', kind: 'not-converging', reason: `findings stopped going down: ${earlier.blocking} open blocking findings in round ${earlier.round}, ${previous.blocking} in round ${previous.round}`, compared };
-}

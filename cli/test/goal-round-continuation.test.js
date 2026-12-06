@@ -11,8 +11,8 @@ import { project } from '../../plugin-src/shared/resources/protocol/current/core
 import { boundaryReviews } from '../../plugin-src/shared/resources/protocol/current/boundary-review.js';
 import { eligibleResidualRisk } from '../../plugin-src/shared/resources/protocol/current/autonomous.js';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
-import { continuationOutcome, openBlocking, roundEvidence, roundDecision, roundHandBack, roundStatus, refuseLateAdjudication,
-  assertRoundOpen, GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY, ROUND_POLICY } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
+import { roundDecision, roundHandBack, roundStatus, refuseLateAdjudication, assertRoundOpen, ROUND_POLICY } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
+import { continuationOutcome, openBlocking, roundEvidence, GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY } from '../../plugin-src/shared/resources/protocol/current/goal-continuation-rule.js';
 import { fixture, human, evaluator, reviewConfig } from './helpers/lightweight-fixture.js';
 import { selection } from './helpers/paired-review-fixture.js';
 import { revise, seedRounds, reviewers } from './helpers/round-fixture.js';
