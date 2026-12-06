@@ -44,13 +44,28 @@ export function redactDeep(value, redact) {
   return value;
 }
 
+const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'];
+const bareOrigin = url => url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password;
+// The optional external console origin for human-facing links (#248): an
+// HTTPS origin that is not loopback, such as a tailnet address. Null when unset.
+export function consoleOrigin(consoleUrl) {
+  if (consoleUrl === undefined || consoleUrl === null) return null;
+  let url = null;
+  try { url = new URL(consoleUrl); } catch { url = null; }
+  requireThat(typeof consoleUrl === 'string' && url && url.protocol === 'https:' && bareOrigin(url) && !LOOPBACK.includes(url.hostname),
+    'consoleUrl must be an https origin that other devices can open (no path, query or credentials, not loopback)');
+  return url;
+}
+
 // Warren questions API client (spec AC5). Same transport rules as the
 // lifecycle client: trusted HTTPS or loopback, no redirects, bounded time.
-export function warrenQuestionsClient({ baseUrl, token, fetcher = fetch, timeoutMs = 15000 }) {
+// Human-facing page links use `consoleUrl`, else a non-loopback `baseUrl`;
+// with neither, `pageUrl` is null rather than a link only the host can open.
+export function warrenQuestionsClient({ baseUrl, token, consoleUrl = null, fetcher = fetch, timeoutMs = 15000 }) {
   const origin = new URL(baseUrl);
-  requireThat(origin.pathname === '/' && !origin.search && !origin.hash && !origin.username && !origin.password
-    && (origin.protocol === 'https:' || (origin.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname))),
+  requireThat(bareOrigin(origin) && (origin.protocol === 'https:' || (origin.protocol === 'http:' && LOOPBACK.includes(origin.hostname))),
   'Warren endpoint must be a trusted HTTPS origin or host-local loopback');
+  const pages = consoleOrigin(consoleUrl) ?? (LOOPBACK.includes(origin.hostname) ? null : origin);
   requireThat(typeof token === 'string' && token.length > 0, 'Warren operator credential is required');
   const call = async (path, { method = 'GET', body } = {}) => {
     const response = await fetcher(new URL(path, origin), { method, redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
@@ -73,7 +88,7 @@ export function warrenQuestionsClient({ baseUrl, token, fetcher = fetch, timeout
     answer: async (questionId, body) => question(await call(`/questions/${id(questionId)}/answer`, { method: 'POST', body })),
     withdraw: async (questionId, body) => question(await call(`/questions/${id(questionId)}/withdraw`, { method: 'POST', body })),
     outcome: async (questionId, body) => question(await call(`/questions/${id(questionId)}/outcome`, { method: 'POST', body })),
-    pageUrl: questionId => new URL(`/questions/${id(questionId)}`, origin).href,
+    pageUrl: questionId => { id(questionId); return pages ? new URL(`/questions/${questionId}`, pages).href : null; },
   };
 }
 
@@ -102,10 +117,13 @@ export function githubComments({ exec = args => run('gh', args, { maxBuffer: 16 
 
 // Slack DM through chat.postMessage (Fleet SlackNotifier pattern). Never
 // throws: a failure is a receipt, and workflow state never depends on it.
+// `beforeSend` runs immediately before the request, so a caller can record
+// that a send may have happened (#241).
 export function slackSender({ token = process.env.SLACK_BOT_TOKEN, userId = process.env.SLACK_TARGET_USER_ID, fetcher = fetch, timeoutMs = 15000 } = {}) {
-  return async text => {
+  return async (text, { beforeSend = () => {} } = {}) => {
     if (!token || !userId) return { status: 'not-configured' };
     if (/\s/u.test(token) || !/^[UW][A-Z0-9]{2,20}$/u.test(userId)) return { status: 'failed', reason: 'invalid_configuration' };
+    await beforeSend();
     let response;
     try {
       response = await fetcher('https://slack.com/api/chat.postMessage', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
@@ -147,7 +165,7 @@ export function warrenQuestionRequest(record, { workflowId, projectId, runId, ke
     recommendedOptionId: record.recommended.option, labels: [FALSE_BLOCK_LABEL], links,
   };
 }
-export function parkComment(record, { key, workflowId, owner, questionUrl = null, replaces = null }) {
+export function parkComment(record, { key, workflowId, owner, questionUrl = null, questionId = null, replaces = null }) {
   return [
     parkMarker(key), `@${owner} a GateReeve workflow parked and needs your answer.`, '',
     ...(replaces ? [`_This replaces the earlier question ${replaces}, whose answer could not be applied._`, ''] : []),
@@ -156,7 +174,10 @@ export function parkComment(record, { key, workflowId, owner, questionUrl = null
     '', '**Options**', ...record.options.map(option => optionLine(option, record.recommended.option)),
     '', `**Recommended:** ${record.recommended.option}: ${record.recommended.reason}`, '',
     questionUrl ? `**Answer in the Warren inbox:** ${questionUrl}`
-      : ['**The Warren inbox is unavailable. Answer on the host with:**', '```', ...record.options.map(option => answerCommand(workflowId, option)), '```'].join('\n'),
+      : [questionId
+        ? `**Answer in the Warren inbox:** question \`${questionId}\`. This host has no external console address, so there is no link; set \`consoleUrl\` in the host configuration to add one. On the host you can also answer with:`
+        : '**The Warren inbox is unavailable. Answer on the host with:**',
+      '```', ...record.options.map(option => answerCommand(workflowId, option)), '```'].join('\n'),
   ].join('\n');
 }
 export const slackLine = (record, { workflowId, link, replaces = null }) =>

@@ -174,5 +174,6 @@ export function sweepDependencies(host, { cli, hostConfig, env = process.env }) 
 }
 export function sweepRedactor(host, env = process.env) {
   return hostRedactor({ values: [host.credentialToken, ...environmentSecrets(env)].filter(Boolean),
-    paths: [host.config.tokenFile, host.config.policyFile, host.config.ledgerRoot, host.config.checkpointRoot, host.config.dataRoot].filter(Boolean) });
+    paths: [host.config.tokenFile, host.config.policyFile, host.config.ledgerRoot, host.config.checkpointRoot, host.config.dataRoot,
+      host.config.leaseDirectory, host.config.installation?.packageRoot].filter(Boolean) });
 }

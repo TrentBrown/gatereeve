@@ -10,6 +10,7 @@ import { CurrentStore } from './store.js';
 import { executeWarrenReview } from './warren-review-host.js';
 import { reviewRequestIdentity,retainBoundaryIntent,retainPlanningIntent } from './warren-review-request.js';
 import { MAX_OUTPUT_BYTES } from '../local-agent-adapters.js';
+import { leaseRequest } from './warren-lease-retry.js';
 
 const HASH=/^sha256:[0-9a-f]{64}$/u;
 const ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u;
@@ -134,19 +135,27 @@ export async function openWarrenReviewTransport({ledger,root,workflowId,writer,r
       await new Promise((resolve,reject)=>{server.close(error=>error?reject(error):resolve());server.closeAllConnections()})}};
 }
 
-export function reviewTransportClient(lease,{fetcher=fetch}={}){
+function reviewLease(lease){
   requireThat(exact(lease,['schemaVersion','endpoint','token','workflowId','writer','descriptors'])&&lease.schemaVersion===1
     && /^[0-9a-f]{64}$/u.test(lease.token)&&/^wf-[0-9a-f]{32}$/u.test(lease.workflowId)
     && exact(lease.writer,['runId','requestId'])&&exact(lease.descriptors,['codex','claude-code']),'Invalid native review lease');
   const url=new URL(lease.endpoint);
   requireThat(url.protocol==='http:'&&url.hostname==='127.0.0.1'&&url.pathname===ROUTE&&url.port
     && !url.search&&!url.hash&&!url.username&&!url.password,'Native review endpoint is not host-local loopback');
+  return lease;
+}
+// With `reload` (the workload's lease file), an undelivered intent is
+// retried against a successor coordinator's lease (#247).
+export function reviewTransportClient(lease,{fetcher=fetch,reload=null,reconnect={}}={}){
+  reviewLease(lease);
+  const reloadLease=reload&&(async()=>reviewLease(await reload()));
   const invoke=async(request,hooks)=>{
     const intent=hooks.warrenIntent;
     requireThat(intent&&HASH.test(intent.eventId)&&intent.requestDigest===reviewRequestIdentity(request),'Native review must use its exact retained intent');
     const body={schemaVersion:1,eventId:intent.eventId,requestDigest:intent.requestDigest};
-    const response=await fetcher(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(1900000),
-      headers:{authorization:'Bearer '+lease.token,'content-type':'application/json'},body:JSON.stringify(body)});
+    const response=await leaseRequest({lease,reload:reloadLease,...reconnect},current=>
+      fetcher(new URL(current.endpoint),{method:'POST',redirect:'error',signal:AbortSignal.timeout(1900000),
+        headers:{authorization:'Bearer '+current.token,'content-type':'application/json'},body:JSON.stringify(body)}));
     if(!response.ok){await response.body?.cancel();throw Error('Native review intent rejected (HTTP '+response.status+')')}
     const reader=response.body.getReader(),chunks=[];let bytes=0;
     try{for(;;){const item=await reader.read();if(item.done)break;bytes+=item.value.byteLength;

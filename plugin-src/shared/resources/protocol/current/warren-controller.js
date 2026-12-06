@@ -13,6 +13,7 @@ import { authorizeWarrenHandoff,reconcileWarrenDelivery } from './warren-deliver
 import { CurrentStore } from './store.js';
 import { project } from './core.js';
 import { writeLeaseFile,removeLeaseFiles } from './warren-lease-files.js';
+import { requireWarrenSandboxMounts } from './warren-mounts.js';
 
 const SHA=/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 const terminal=new Set(['succeeded','failed','cancelled','interrupted']);
@@ -68,12 +69,14 @@ function expectedBase(admission,lifecycle){
 }
 // A reserved but unresolved dispatch is always reconciled first. The exact
 // prompt and request identity are deterministic across process restarts.
-export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client,bootstrapConfig,continuation=null,tracker=githubIssueTracker(),revalidatedUnsent=false}){
+export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client,bootstrapConfig,continuation=null,tracker=githubIssueTracker(),revalidatedUnsent=false,
+  mounts=requireWarrenSandboxMounts}){
   identifier(requestId,'dispatch request');
   let {admission,lifecycle}=verified(ledger,workflowId);
   const p=admission.preparation,baseCommit=expectedBase(admission,lifecycle);
   requireThat(SHA.test(baseCommit)&&!lifecycle.active&&!lifecycle.cancelled,'Existing active workload or invalid source lease');
-  requireGovernedDeliveryCapability(await client.instance());
+  const instance=await client.instance();
+  requireGovernedDeliveryCapability(instance);
   const response=await client.project(admission.warren.projectId),project=response.project??response;
   requireThat(project.id===admission.warren.projectId&&githubRepository(project.gitUrl)===p.repository
     &&project.defaultBranch===p.source.target,'Observed Warren project differs from admitted repository');
@@ -101,6 +104,10 @@ export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client
     // A durable explicitly unsent intent is recoverable by its exact
     // original request. The atomic submit claim below still permits one POST.
   }
+  // #249: before anything is reserved or sent, the workload's sandbox must
+  // mount its package, Node toolchain and lease directory. Reconciling an
+  // already-sent dispatch (above) is never blocked by this check.
+  await mounts({instance,project,bootstrapConfig});
   // First observe that no other live run exists for this dedicated project;
   // its lease mount is exclusive. This is not a general multi-tenant mount.
   requireThat((await client.runs(admission.warren.projectId)).every(row=>terminal.has(row.state)),

@@ -161,7 +161,7 @@ export async function runSweepCommand(host, { cli, hostConfig, budgetSeconds }) 
 export function sweepDependencies(host, { cli, hostConfig, env = process.env }) {
   const token = host.credentialToken;
   return {
-    questions: warrenQuestionsClient({ baseUrl: host.config.baseUrl, token }),
+    questions: warrenQuestionsClient({ baseUrl: host.config.baseUrl, token, consoleUrl: host.config.consoleUrl }),
     github: githubComments(),
     slack: slackSender({ token: env.SLACK_BOT_TOKEN, userId: env.SLACK_TARGET_USER_ID }),
     cancel: ({ workflowId, operationId, human }) => cancelWarrenOperator({ host, workflowId, operationId, human }),
@@ -174,5 +174,6 @@ export function sweepDependencies(host, { cli, hostConfig, env = process.env }) 
 }
 export function sweepRedactor(host, env = process.env) {
   return hostRedactor({ values: [host.credentialToken, ...environmentSecrets(env)].filter(Boolean),
-    paths: [host.config.tokenFile, host.config.policyFile, host.config.ledgerRoot, host.config.checkpointRoot, host.config.dataRoot].filter(Boolean) });
+    paths: [host.config.tokenFile, host.config.policyFile, host.config.ledgerRoot, host.config.checkpointRoot, host.config.dataRoot,
+      host.config.leaseDirectory, host.config.installation?.packageRoot].filter(Boolean) });
 }
