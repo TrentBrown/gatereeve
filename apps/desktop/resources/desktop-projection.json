@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:669f0fb35febc8985202c8f0c45338d11e3454c210bfce6bf889bb6e0030a59a",
+  "protocolHash": "sha256:9a26aa2ff198940e60581dea0959c70779ab893c33681df5ee0216fbbd3aba36",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -422,8 +422,8 @@
     },
     {
       "path": "current/warren-questions.js",
-      "size": 13413,
-      "sha256": "e28baa1dbee1c684588563dcc79dbf3cb58bc29a71b6e8754ae15ba0e82b73c2"
+      "size": 13532,
+      "sha256": "a41d593174aa1b2ec5495e66541e52b3c103ca65cec90bb07a88b6e9c2ba0c55"
     },
     {
       "path": "current/warren-review-host.js",

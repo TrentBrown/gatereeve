@@ -135,11 +135,15 @@ export function slackSender({ token = process.env.SLACK_BOT_TOKEN, userId = proc
       if (['TimeoutError', 'AbortError'].includes(error?.name)) return { status: 'uncertain', reason: 'timeout' };
       return { status: 'failed', reason: 'unreachable' };
     }
-    let body;
-    try { body = await response.json(); } catch { return { status: 'uncertain', reason: 'unreadable_response' }; }
-    if (response.ok && body?.ok === true) return { status: 'sent' };
-    return { status: 'failed', reason: String(body?.error ?? `http_${response.status}`).replace(/[^a-z_0-9]/gu, '').slice(0, 64) || 'unknown' };
+    return slackReceipt(response);
   };
+}
+// The receipt for a Slack response that arrived.
+async function slackReceipt(response) {
+  let body;
+  try { body = await response.json(); } catch { return { status: 'uncertain', reason: 'unreadable_response' }; }
+  if (response.ok && body?.ok === true) return { status: 'sent' };
+  return { status: 'failed', reason: String(body?.error ?? `http_${response.status}`).replace(/[^a-z_0-9]/gu, '').slice(0, 64) || 'unknown' };
 }
 
 // ---- Rendering (redaction is applied by the caller's redactor) ----
