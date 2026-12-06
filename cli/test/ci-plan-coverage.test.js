@@ -41,7 +41,7 @@ test('plannedCiCoverage classifies each receipt by the qualification rules', () 
 test('the alternative assurance names the enforced route only when a plan is declared', async () => {
   const candidate = { repositories: [{ alias: 'app' }] };
   const planned = await validationScope({ validation: { kind: 'alternative', reason: 'r', scope: 's', ciRequiredChecks: ['test'] } }, candidate);
-  assert.match(planned.assurance, /^Proposed by implementer; .* CI qualification after convergence enforces the plan: ciCoverage names/);
+  assert.match(planned.assurance, /^Proposed by implementer; .* CI qualification after convergence enforces the plan: ciCoverage names each receipt a planned hosted job covers, each one whose ciCheck names an unplanned job \(covered only if the final run requires and passes that job, or by a rerun\) and each one the final ci Verification must rerun on the identical tree\.$/);
   const bare = await validationScope({ validation: { kind: 'alternative', reason: 'r', scope: 's' } }, candidate);
   assert.equal(bare.assurance, 'Proposed by implementer; actual local receipts and sufficiency require independent assessment.');
 });
