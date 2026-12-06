@@ -44,23 +44,20 @@ export function redactDeep(value, redact) {
   return value;
 }
 
-const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'];
-const bareOrigin = url => url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password;
+const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'], bareOrigin = url => url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password;
 // The optional external console origin for human-facing links (#248): an
 // HTTPS origin that is not loopback, such as a tailnet address. Null when unset.
 export function consoleOrigin(consoleUrl) {
   if (consoleUrl === undefined || consoleUrl === null) return null;
-  let url = null;
-  try { url = new URL(consoleUrl); } catch { url = null; }
-  requireThat(typeof consoleUrl === 'string' && url && url.protocol === 'https:' && bareOrigin(url) && !LOOPBACK.includes(url.hostname),
+  const url = typeof consoleUrl === 'string' && URL.canParse(consoleUrl) ? new URL(consoleUrl) : null;
+  requireThat(url && url.protocol === 'https:' && bareOrigin(url) && !LOOPBACK.includes(url.hostname),
     'consoleUrl must be an https origin that other devices can open (no path, query or credentials, not loopback)');
   return url;
 }
 
-// Warren questions API client (spec AC5). Same transport rules as the
-// lifecycle client: trusted HTTPS or loopback, no redirects, bounded time.
-// Human-facing page links use `consoleUrl`, else a non-loopback `baseUrl`;
-// with neither, `pageUrl` is null rather than a link only the host can open.
+// Warren questions API client (spec AC5): trusted HTTPS or loopback, no
+// redirects, bounded time. Page links use `consoleUrl`, else a non-loopback
+// `baseUrl`, else none (#248).
 export function warrenQuestionsClient({ baseUrl, token, consoleUrl = null, fetcher = fetch, timeoutMs = 15000 }) {
   const origin = new URL(baseUrl);
   requireThat(bareOrigin(origin) && (origin.protocol === 'https:' || (origin.protocol === 'http:' && LOOPBACK.includes(origin.hostname))),
@@ -138,7 +135,6 @@ export function slackSender({ token = process.env.SLACK_BOT_TOKEN, userId = proc
     return slackReceipt(response);
   };
 }
-// The receipt for a Slack response that arrived.
 async function slackReceipt(response) {
   let body;
   try { body = await response.json(); } catch { return { status: 'uncertain', reason: 'unreadable_response' }; }
