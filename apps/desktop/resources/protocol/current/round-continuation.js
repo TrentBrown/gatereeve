@@ -57,19 +57,27 @@ const reviewResults = async (core, job) => {
 // incomplete report, as does a job that ended without a result. A review job
 // whose input is unreadable cannot be placed in a round, so no convergence can
 // be shown at all.
+// A review job's place: its provider, when it finished, and whether it is a
+// selection-tagged review of this scope and epoch (counted) or only learned.
+// Null when its input is unreadable.
+async function placeJob(core, job, scope, epoch) {
+  const input = await readJson(core, job.input);
+  if (!input) return null;
+  const policy = input.roundPolicy;
+  return { provider: input.configuration?.provider ?? 'unknown', round: policy?.round, finished: job.finishedSequence ?? job.abandoned?.sequence ?? job.sequence,
+    counted: Boolean(policy && input.configuration?.reviewerSelection && policy.scope === scope && (policy.epoch ?? 0) === epoch) };
+}
 async function boundaryRounds(core, state, scope) {
   const entry = state.reviewScopes[scope], epoch = scopeEpoch(state, scope);
   const rounds = collector();
   let unplaced = false;
   const jobs = Object.values(state.jobs ?? {}).filter(job => job.gates?.includes('review') && (job.finished || job.abandoned)).sort((a, b) => a.sequence - b.sequence);
   for (const job of jobs) {
-    const input = await readJson(core, job.input);
-    if (!input) { unplaced = true; continue; }
-    const policy = input.roundPolicy, provider = input.configuration?.provider ?? 'unknown';
-    const counted = policy && input.configuration?.reviewerSelection && policy.scope === scope && (policy.epoch ?? 0) === epoch;
-    const finished = job.finishedSequence ?? job.abandoned?.sequence ?? job.sequence;
+    const placed = await placeJob(core, job, scope, epoch);
+    if (!placed) { unplaced = true; continue; }
     for (const report of await reviewResults(core, job)) {
-      if (counted) rounds.add(policy.round, provider, report, job.sequence, finished); else rounds.learn(provider, report, finished);
+      if (placed.counted) rounds.add(placed.round, placed.provider, report, job.sequence, placed.finished);
+      else rounds.learn(placed.provider, report, placed.finished);
     }
   }
   return entry.revisions.map(row => unplaced ? { round: row.round, revision: row.revision, complete: false, blocking: null }
