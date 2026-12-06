@@ -1,6 +1,6 @@
+import './helpers/private-scratch.js';
 // Grant-time repository setup check (#231) and the explicit Warren dispatch
 // model (warren#7). Git is real; the GitHub API is an in-memory fake.
-import './helpers/private-scratch.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdtemp, mkdir, realpath, rm, writeFile, chmod } from 'node:fs/promises';
