@@ -1,0 +1,12 @@
+# #184 race scenario on unmodified main (4a5e87c3), Mac, 42 `yes` hogs, 2026-12-05.
+# Command: node wrapper-race.mjs <repo> 400 16 (scenario as in verification-load.md (a)).
+# Captured from the terminal: the harness prints one ORPHAN line per orphan
+# (53 in all; only the last 7 lines were kept) and then its JSON summary.
+ORPHAN child 12156; wrapper {"code":null,"signal":"SIGTERM"}
+ORPHAN child 12164; wrapper {"code":null,"signal":"SIGTERM"}
+ORPHAN child 12199; wrapper {"code":null,"signal":"SIGTERM"}
+ORPHAN child 12348; wrapper {"code":null,"signal":"SIGTERM"}
+ORPHAN child 12362; wrapper {"code":null,"signal":"SIGTERM"}
+ORPHAN child 12406; wrapper {"code":null,"signal":"SIGTERM"}
+ORPHAN child 12421; wrapper {"code":null,"signal":"SIGTERM"}
+{"iterations":400,"orphans":53,"wrapperSignalOk":347,"other":0}

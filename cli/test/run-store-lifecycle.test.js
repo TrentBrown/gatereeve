@@ -369,9 +369,12 @@ while (ok < 20) {
   else { console.error(result.error.message); process.exit(3); }
 }
 process.stdout.write(JSON.stringify({ ok, failed, kinds: [...kinds] }));`;
-    const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'], env: process.env });
-    let out = ''; child.stdout.on('data', chunk => { out += chunk; });
-    child.on('exit', code => code === 0 ? resolve(JSON.parse(out)) : reject(new Error(`worker ${tag} exited ${code}`)));
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+    // Issue #190: the failure names the worker's own error (its stderr), not just its exit code.
+    let out = '', err = ''; child.stdout.on('data', chunk => { out += chunk; }); child.stderr.on('data', chunk => { err += chunk; });
+    child.on('error', reject);
+    child.on('close', (code, signal) => code === 0 ? resolve(JSON.parse(out))
+      : reject(new Error(`worker ${tag} exited ${code ?? signal}: ${err.trim().split('\n').slice(-20).join('\n') || '(no stderr)'}`)));
   });
   const results = await Promise.all([worker(w.repo, 'one'), worker(second, 'two')]);
   assert.deepEqual(results.map(row => row.ok), [20, 20]);

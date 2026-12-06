@@ -128,6 +128,31 @@ block, so any fdinfo read hangs and fails the test. The test also covers each
 detection path. The existing real-handle tests (hard link, live cwd) now run
 on Linux without lsof installed.
 
+## Hosted evidence after the mitigation
+
+Counted on 2026-12-05 for #196 over every attempt of every Plugin CI run, for
+the "Ubuntu 24.04 acceptance" job (the only job that aborted):
+
+| Period | Completed jobs | Failed with a file-level `signal: 'SIGABRT'` |
+|---|---|---|
+| 2026-11-25 until #186 merged (2026-12-01 23:42 UTC) | 99 | 22 (28 failed in all) |
+| After #186, to 2026-12-05 | 24 | 0 (23 passed; 1 unrelated assertion failure) |
+
+The load proof for #196 is recorded in
+`docs/issues/tb-flaky-tests/verification-load.md`. On a GitHub-hosted
+`ubuntu-24.04` runner under CPU stress:
+- the reproduction aborted in 10 of 10 runs;
+- the affected files died by SIGABRT in 1 of 5 runs with a background
+  `lsof -nP -F0fDin` loop (the pre-#186 trigger);
+- with no such loop, they had 0 signal deaths in 20 runs of each file.
+
+If an abort recurs, the isolated-test harness
+(`cli/test/helpers/isolated-tests.js`) now fails with the shard, the file and
+the signal, for example `Shard 2/4: …/current-core.test.js died by SIGABRT
+(known libuv epoll abort, issue #196; see docs/libuv-abort.md)`. It does not
+retry. Look for a process reading epoll fdinfo on the host (lsof, a
+monitoring agent) at that time.
+
 ## Residual risk
 
 - The libuv bug remains. Anything else that reads a Node process's epoll fdinfo

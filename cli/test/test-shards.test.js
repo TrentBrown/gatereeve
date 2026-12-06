@@ -16,7 +16,7 @@ test('isolated groups cover every case once, preserve focused filters and propag
   await writeFile(file, `import {isolatedTests} from ${JSON.stringify(helper)};
 import {appendFileSync} from 'node:fs';
 const test=isolatedTests(import.meta.url);
-for(let i=0;i<8;i++)test('case '+i,()=>{appendFileSync(${JSON.stringify(record)},i+'\\n');appendFileSync(${JSON.stringify(record)}+'-roots',process.env.GATEREEVE_SCRATCH_ROOT+'\\n');if(process.env.FIXTURE_FAILURE==='1'&&i===3)throw new Error('intentional child failure');});`);
+for(let i=0;i<8;i++)test('case '+i,()=>{appendFileSync(${JSON.stringify(record)},i+'\\n');appendFileSync(${JSON.stringify(record)}+'-roots',process.env.GATEREEVE_SCRATCH_ROOT+'\\n');if(process.env.FIXTURE_FAILURE==='1'&&i===3)throw new Error('intentional child failure');if(process.env.FIXTURE_SIGNAL==='1'&&i===1)process.kill(process.pid,'SIGTERM');});`);
   const env = { ...process.env }; delete env.NODE_TEST_CONTEXT; delete env.GATEREEVE_TEST_SHARD;
   const run = (args = [], additions = {}) => execute(process.execPath, ['--test', ...args, file], { env: { ...env, ...additions } });
   const complete = await run();
@@ -31,6 +31,24 @@ for(let i=0;i<8;i++)test('case '+i,()=>{appendFileSync(${JSON.stringify(record)}
   assert.equal(await readFile(record, 'utf8'), '2\n');
   await assert.rejects(run([], { FIXTURE_FAILURE: '1' }), error => error.code === 1 && /intentional child failure/.test(error.stdout));
   await assert.rejects(run([], { GATEREEVE_TEST_SHARD: JSON.stringify({ path: file, index: 4, shards: 4 }) }), error => error.code === 1);
+  // Issue #196: a shard file process that dies by a signal is named, with its shard, file and signal.
+  await assert.rejects(run([], { FIXTURE_SIGNAL: '1' }), error => error.code === 1
+    && new RegExp(`Isolated test groups failed: Shard 2/4: ${file.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')} died by SIGTERM`, 'u').test(error.stdout + error.stderr));
+});
+
+test('shard signal deaths are parsed from TAP and named (#196)', async () => {
+  const { shardSignalDeaths, shardFailureMessage } = await import('./helpers/isolated-tests.js');
+  const aborted = ['TAP version 13', '# Subtest: ok case', 'ok 1 - ok case', '  ---', '  duration_ms: 1', '  ...',
+    '# Subtest: /work/cli/test/current-core.test.js', 'not ok 1 - /work/cli/test/current-core.test.js', '  ---', '  duration_ms: 109923.0',
+    "  location: '/work/cli/test/current-core.test.js:1:1'", "  failureType: 'testCodeFailure'", '  exitCode: ~', "  signal: 'SIGABRT'", "  error: 'test failed'", '  ...', '1..10'].join('\n');
+  assert.deepEqual(shardSignalDeaths(aborted), [{ file: '/work/cli/test/current-core.test.js', signal: 'SIGABRT' }]);
+  assert.equal(shardFailureMessage('2/4', aborted),
+    'Shard 2/4: /work/cli/test/current-core.test.js died by SIGABRT (known libuv epoll abort, issue #196; see docs/libuv-abort.md)');
+  // An ordinary failing case (no signal) and a nested subtest's fields are not signal deaths.
+  const ordinary = ['not ok 1 - case 3', '  ---', "  error: 'intentional child failure'", '  ...', '    # Subtest: nested', "      signal: 'SIGTERM'"].join('\n');
+  assert.deepEqual(shardSignalDeaths(ordinary), []);
+  assert.equal(shardFailureMessage('1/4', ordinary), null);
+  assert.deepEqual(shardSignalDeaths(''), []);
 });
 
 test('every CLI test file imports the private scratch helper first', async () => {
