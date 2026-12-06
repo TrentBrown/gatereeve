@@ -17,9 +17,17 @@ gave you; it carries the lease environment the managed operations need.
    code-health check in each round when the run requires it. Prepare an
    assessed hosted CI plan in the Verification configuration
    (`validation.ciRequiredChecks` names the actual hosted jobs; set
-   `checks[i].ciCheck` where a hosted job covers that receipt). After every
-   candidate replacement, rerun each required runner gate (including
-   `dependency-scan`) on the exact new candidate. Both independent reviews
+   `checks[i].ciCheck` where a hosted job covers that receipt). The recorded
+   `validation.ciCoverage` sorts every receipt: `hostedJob` (a planned job
+   covers it), `unplannedJob` (its `ciCheck` names a job the plan omits),
+   `sameTreeRerun` (no hosted job covers it) and `codeHealth` (covered by its
+   own retained-receipt rule). The host requires only the planned jobs, so it
+   covers any other receipt, `unplannedJob` rows included, only through a
+   planned job or, for a file-existence check (`test -f <path>`) of a candidate
+   file, a rerun on the identical tree. Any other uncovered receipt blocks final
+   readiness: add an `unplannedJob` row's job to the plan, and note that a
+   check that needs a sibling checkout does not fit a managed workload. After every candidate replacement, rerun each required runner
+   gate (including `dependency-scan`) on the exact new candidate. Both independent reviews
    assess the final local Verification.
 3. **Hand off.** When `delivery.next` names step `handoff`, run
    `warren handoff --cwd <workspace>`. It records the qualified local

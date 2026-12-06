@@ -85,7 +85,9 @@ for(const preGoal of [false,true])test('host qualifies approved preparation and 
   const client={instance:async()=>({version:'0.19.3',capabilities:{governedDelivery:true}}),project:async()=>({project:{id:projectId,gitUrl:'https://github.com/example/project.git',defaultBranch:'main'}}),
     dispatch:()=>assert.fail('admission validation must not dispatch')};
   const input={preparation,warren:{instanceId:'fixture-instance',projectId},package:{version:'0.1.0',digest:digest(bytes)},
-    mandate:{goal:'Fixture only',constraints:['No merge']},authority:human,continuationAllowance:1};
+    mandate:{goal:'Fixture only',constraints:['No merge']},authority:human,continuationAllowance:1,
+    // warren#7: one variant pins the dispatch model, which bootstrap must carry into its identity check.
+    ...(preGoal?{model:'claude-opus-5-5'}:{})};
   const checkpointRoot=join(root,'retained');await mkdir(checkpointRoot,{mode:0o700});
   const ledger=new WarrenLifecycle(join(root,'ledger'));t.after(()=>ledger.close());
   const host={context,runtime,tracker,client,installation:{archive,packageRoot},adapters:adapters(),observedInstanceId:'fixture-instance',ledger,checkpointRoot};

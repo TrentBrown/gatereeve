@@ -33,7 +33,8 @@ export async function validationScope(configuration, candidate, fetchRun = fetch
       && Object.entries(planned).every(([alias, list]) => candidate.repositories.some(repo => repo.alias === alias) && names(list)), 'ciRequiredChecks must name CI jobs, as a list or per selected repository alias');
     const normalizedPlan = planned === undefined ? undefined : Array.isArray(planned) ? [...new Set(planned)] : Object.fromEntries(Object.entries(planned).map(([alias, list]) => [alias, [...new Set(list)]]));
     return { kind: 'alternative', reason: scope.reason, scope: scope.scope, ...(normalizedPlan ? { ciRequiredChecks: normalizedPlan } : {}),
-      assurance: 'Proposed by implementer; actual local receipts and sufficiency require independent assessment.' };
+      assurance: `Proposed by implementer; actual local receipts and sufficiency require independent assessment.${normalizedPlan
+        ? ' CI qualification after convergence enforces the plan: ciCoverage names each receipt a planned hosted job covers, each one whose ciCheck names an unplanned job (covered only if the final run requires and passes that job, or by a rerun) and each one the final ci Verification must rerun on the identical tree.' : ''}` };
   }
   requireThat(scope.kind === 'ci' && Array.isArray(scope.runs) && scope.runs.length > 0, 'Validation scope needs CI runs or an explicit alternative');
   const runs = [];
