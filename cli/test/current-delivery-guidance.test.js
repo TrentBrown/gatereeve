@@ -463,4 +463,7 @@ test('a managed goal FEATURE with an open high parks without a PR before handoff
       followUps: { undecided: ['F1'], openHigh: ['F1'] }, park: { pr: null, blockers: ['F1'] } }));
     assert.deepEqual([parked.next.step, parked.next.command], ['parked', null], mode);
   }
+  // A park recorded before any candidate (a planning clarification) waits too.
+  const early = await status(core, recorded({ autonomy: 'goal', warren, candidate: false, park: { pr: null, blockers: ['clarify'] } }));
+  assert.deepEqual([early.next.step, early.next.command], ['parked', null]);
 });

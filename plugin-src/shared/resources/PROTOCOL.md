@@ -1319,8 +1319,9 @@ gate reported, to a recorded decision before Completion (issue #148). Format
   (a FEATURE candidate, or integration equal to release). Under goal
   autonomy `goal.terminal` is not `ready-pr` while a follow-up is undecided,
   and an undecided high asks for `goal.park` (without `pr` in a
-  Warren-managed workload); the agent applies the policy
-  defaults before publishing the ready summary. Follow-up events make a
+  Warren-managed workload). In hosted delivery the agent applies the policy
+  defaults before publishing the ready summary; in a Warren-managed workload
+  the host applies them during finalization. Follow-up events make a
   published ready record stale. Light runs follow the same rules.
 - **Surfaces.** `status.followUps` (records, counts, undecided, open highs,
   defaults, next step); the `review.publish` summary lists every follow-up
