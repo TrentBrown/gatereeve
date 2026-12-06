@@ -131,7 +131,7 @@ function fakeCore(objects, local = {}) {
 const ref = hash => ({ hash, bytes: 1, format: 'json' });
 const boundaryState = jobs => ({ dials: { autonomy: { value: 'goal', event: 'grant' } }, reviewScopeHistory: [],
   reviewScopes: { slice: { scope: 'slice', round: 5, revisions: [4, 5].map(round => ({ round, revision: `rev-${round}` })), decisions: [], continuations: [] } }, jobs });
-const reviewInput = (round, provider) => ({ roundPolicy: { scope: 'slice', epoch: 0, round }, configuration: { provider, reviewerSelection: 'selection' } });
+const reviewInput = (round, provider, history = []) => ({ roundPolicy: { scope: 'slice', epoch: 0, round }, configuration: { provider, reviewerSelection: 'selection' }, history: history.map(ref) });
 const passReport = { gate: 'review', outcome: 'PASS', findings: [] };
 const failReport = { gate: 'review', outcome: 'FAIL', findings: [{ id: 'x', blocking: true, severity: 'high' }] };
 
@@ -153,13 +153,13 @@ test('R1/F2: boundary rounds count an unreadable result, a result-less job and a
 
 test('R1/F20: a report\'s count uses the findings known when it was made; a later re-report never rewrites it', async () => {
   const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
-  const objects = { 'sha256:i3c': reviewInput(3, 'codex'), 'sha256:i3a': reviewInput(3, 'claude-code'), 'sha256:i4c': reviewInput(4, 'codex'), 'sha256:i4a': reviewInput(4, 'claude-code'),
-    'sha256:i5c': reviewInput(5, 'codex'), 'sha256:i5a': reviewInput(5, 'claude-code'),
-    'sha256:r3c': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'old', blocking: true, severity: 'high' }] },
+  const objects = { 'sha256:i3c': reviewInput(3, 'codex'), 'sha256:i3a': reviewInput(3, 'claude-code'), 'sha256:i4c': reviewInput(4, 'codex', ['sha256:r3c']), 'sha256:i4a': reviewInput(4, 'claude-code', ['sha256:r3c']),
+    'sha256:i5c': reviewInput(5, 'codex', ['sha256:r3c', 'sha256:r4c']), 'sha256:i5a': reviewInput(5, 'claude-code', ['sha256:r3c', 'sha256:r4c']),
+    'sha256:r3c': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'codex/old', blocking: true, severity: 'high' }] },
     // Round 4: the earlier finding is still present and one more blocks.
-    'sha256:r4c': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'new4', blocking: true, severity: 'high' }], dispositions: [{ id: 'codex/old', status: 'present' }] },
+    'sha256:r4c': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'codex/new4', blocking: true, severity: 'high' }], dispositions: [{ id: 'codex/old', status: 'present' }] },
     // Round 5 re-reports the earlier ID as non-blocking and has one other blocker.
-    'sha256:r5c': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'old', blocking: false, severity: 'medium' }, { id: 'new5', blocking: true, severity: 'high' }] },
+    'sha256:r5c': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'codex/old', blocking: false, severity: 'medium' }, { id: 'codex/new5', blocking: true, severity: 'high' }] },
     'sha256:pass': passReport };
   const job = (sequence, input, result) => ({ gates: ['review'], finished: true, sequence, input: ref(input), results: [ref(result)] });
   const jobs = { a: job(1, 'sha256:i3c', 'sha256:r3c'), b: job(2, 'sha256:i3a', 'sha256:pass'), c: job(3, 'sha256:i4c', 'sha256:r4c'), d: job(4, 'sha256:i4a', 'sha256:pass'),
@@ -173,23 +173,25 @@ test('R1/F20: a report\'s count uses the findings known when it was made; a late
 
 test('R1/F26: a peer of the same round never changes how a report\'s present disposition is counted', async () => {
   const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
-  const objects = { 'sha256:i4c': reviewInput(4, 'codex'), 'sha256:i4a': reviewInput(4, 'claude-code'), 'sha256:i5c': reviewInput(5, 'codex'), 'sha256:i5a': reviewInput(5, 'claude-code'),
-    'sha256:r4c': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'x', blocking: true, severity: 'high' }] },
-    // Round 5, started together: codex re-reports x as non-blocking; claude marks codex/x present.
-    'sha256:r5c': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'x', blocking: false, severity: 'medium' }] },
+  // Both round-5 attempts were given the round-4 history; claude's is a transient retry that starts after codex finished.
+  const objects = { 'sha256:i4c': reviewInput(4, 'codex'), 'sha256:i4a': reviewInput(4, 'claude-code'),
+    'sha256:i5c': reviewInput(5, 'codex', ['sha256:r4c']), 'sha256:i5a': reviewInput(5, 'claude-code', ['sha256:r4c']),
+    'sha256:r4c': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'codex/x', blocking: true, severity: 'high' }] },
+    // Round 5: codex re-reports x as non-blocking; claude marks codex/x present.
+    'sha256:r5c': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'codex/x', blocking: false, severity: 'medium' }] },
     'sha256:r5a': { gate: 'review', outcome: 'FAIL', findings: [], dispositions: [{ id: 'codex/x', status: 'present' }] }, 'sha256:pass': passReport };
   const job = (sequence, finishedSequence, input, result) => ({ gates: ['review'], finished: true, sequence, finishedSequence, input: ref(input), results: [ref(result)] });
   const state = boundaryState({ a: job(1, 2, 'sha256:i4c', 'sha256:r4c'), b: job(1, 3, 'sha256:i4a', 'sha256:pass'),
-    c: job(4, 5, 'sha256:i5c', 'sha256:r5c'), d: job(4, 6, 'sha256:i5a', 'sha256:r5a') });
+    c: job(4, 5, 'sha256:i5c', 'sha256:r5c'), d: job(6, 7, 'sha256:i5a', 'sha256:r5a') });
   const rows = await scopeRounds(fakeCore(objects), state, [], 'slice');
-  assert.deepEqual(rows.map(row => [row.round, row.blocking]), [[4, 1], [5, 1]], 'claude\'s present x counts against the round-4 definition it was given');
+  assert.deepEqual(rows.map(row => [row.round, row.blocking]), [[4, 1], [5, 1]], 'claude\'s present x counts against the round-4 definition its history held');
   assert.equal(continuationOutcome(rows, 6).kind, 'not-converging');
 });
 
 test('R1/F27: a present disposition whose raising result is unreadable leaves the round incomplete', async () => {
   const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
-  const objects = { 'sha256:i4c': reviewInput(4, 'codex'), 'sha256:i4a': reviewInput(4, 'claude-code'), 'sha256:i5c': reviewInput(5, 'codex'), 'sha256:i5a': reviewInput(5, 'claude-code'),
-    'sha256:i3c': reviewInput(3, 'codex'),
+  const objects = { 'sha256:i4c': reviewInput(4, 'codex', ['sha256:lost']), 'sha256:i4a': reviewInput(4, 'claude-code', ['sha256:lost']),
+    'sha256:i5c': reviewInput(5, 'codex', ['sha256:lost']), 'sha256:i5a': reviewInput(5, 'claude-code', ['sha256:lost']), 'sha256:i3c': reviewInput(3, 'codex'),
     'sha256:present': { gate: 'review', outcome: 'FAIL', findings: [], dispositions: [{ id: 'codex/x', status: 'present' }] }, 'sha256:pass': passReport };
   const job = (sequence, input, result) => ({ gates: ['review'], finished: true, sequence, input: ref(input), results: [ref(result)] });
   // The round-3 result that raised x is unreadable.
@@ -200,11 +202,25 @@ test('R1/F27: a present disposition whose raising result is unreadable leaves th
   assert.equal(continuationOutcome(rows, 6).kind, 'incomplete');
 });
 
+test('R1/F28: the latest definition a reviewer was given governs, and a lost later definition makes the count unknown', async () => {
+  const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
+  const early = { gate: 'review', outcome: 'FAIL', findings: [{ id: 'codex/y', blocking: false, severity: 'medium' }] };
+  const later = { gate: 'review', outcome: 'FAIL', findings: [{ id: 'codex/y', blocking: true, severity: 'high' }] };
+  const present = { gate: 'review', outcome: 'FAIL', findings: [], dispositions: [{ id: 'codex/y', status: 'present' }] };
+  const build = laterReadable => ({ 'sha256:i4c': reviewInput(4, 'codex', ['sha256:early', 'sha256:later']), 'sha256:i4a': reviewInput(4, 'claude-code', ['sha256:early', 'sha256:later']),
+    'sha256:i5c': reviewInput(5, 'codex', ['sha256:early', 'sha256:later']), 'sha256:i5a': reviewInput(5, 'claude-code', ['sha256:early', 'sha256:later']),
+    'sha256:early': early, ...(laterReadable ? { 'sha256:later': later } : {}), 'sha256:present': present, 'sha256:pass': passReport });
+  const job = (sequence, input, result) => ({ gates: ['review'], finished: true, sequence, input: ref(input), results: [ref(result)] });
+  const state = boundaryState({ a: job(1, 'sha256:i4c', 'sha256:present'), b: job(2, 'sha256:i4a', 'sha256:pass'), c: job(3, 'sha256:i5c', 'sha256:present'), d: job(4, 'sha256:i5a', 'sha256:pass') });
+  assert.deepEqual((await scopeRounds(fakeCore(build(true)), state, [], 'slice')).map(row => [row.round, row.complete, row.blocking]), [[4, true, 1], [5, true, 1]]);
+  assert.deepEqual((await scopeRounds(fakeCore(build(false)), state, [], 'slice')).map(row => [row.round, row.complete, row.blocking]), [[4, false, null], [5, false, null]]);
+});
+
 test('R1/F24: present dispositions of findings from an earlier epoch or scope still count', async () => {
   const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
   const earlier = { roundPolicy: { scope: 'slice', epoch: 0, round: 2 }, configuration: { provider: 'codex', reviewerSelection: 'selection' } };
-  const at = (round, provider) => ({ roundPolicy: { scope: 'slice', epoch: 1, round }, configuration: { provider, reviewerSelection: 'selection' } });
-  const objects = { 'sha256:e0': earlier, 'sha256:r0': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'kept', blocking: true, severity: 'high' }] },
+  const at = (round, provider) => ({ roundPolicy: { scope: 'slice', epoch: 1, round }, configuration: { provider, reviewerSelection: 'selection' }, history: [ref('sha256:r0')] });
+  const objects = { 'sha256:e0': earlier, 'sha256:r0': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'codex/kept', blocking: true, severity: 'high' }] },
     'sha256:i4c': at(4, 'codex'), 'sha256:i4a': at(4, 'claude-code'), 'sha256:i5c': at(5, 'codex'), 'sha256:i5a': at(5, 'claude-code'),
     'sha256:present': { gate: 'review', outcome: 'FAIL', findings: [], dispositions: [{ id: 'codex/kept', status: 'present' }] }, 'sha256:pass': passReport };
   const job = (sequence, input, result) => ({ gates: ['review'], finished: true, sequence, input: ref(input), results: [ref(result)] });

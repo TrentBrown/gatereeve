@@ -18,30 +18,17 @@ async function readLinked(core, hash) {
   } catch { return null; }
 }
 
-// Collects per-round reports. Each report's open blocking count is fixed
-// against the findings of the reviews that finished before it started, the
-// history it was given (provider-qualified ID first wins, raw ID latest
-// wins, as review history reads it): a peer of the same round or a later
-// report never changes it. Every review of the run is learned, whatever its
-// scope or epoch, because a later report may mark any earlier finding present.
+// Planning reviews in run order. One reviewer reviews the document's
+// revisions in turn, so each report is counted against the findings of every
+// earlier review of the artifact (latest definition of an ID wins).
 function collector() {
-  const reports = new Map(), learned = [];
-  const knownBefore = sequence => {
-    const known = new Map();
-    for (const row of learned.filter(item => item.finished < sequence).sort((a, b) => a.finished - b.finished)) {
-      for (const finding of (row.report?.findings ?? []).filter(item => item?.id)) {
-        if (!known.has(`${row.provider}/${finding.id}`)) known.set(`${row.provider}/${finding.id}`, finding);
-        known.set(finding.id, finding);
-      }
-    }
-    return known;
-  };
-  return { reports,
-    learn(provider, report, finished) { learned.push({ provider, report, finished }); },
-    add(round, provider, report, started, finished) {
+  const reports = new Map(), known = new Map();
+  const learn = report => { for (const finding of (report?.findings ?? []).filter(item => item?.id)) known.set(finding.id, finding); };
+  return { reports, learn,
+    add(round, report) {
       if (!reports.has(round)) reports.set(round, []);
-      reports.get(round).push({ provider, report, blocking: report ? openBlocking(report, knownBefore(started)) : null });
-      learned.push({ provider, report, finished });
+      reports.get(round).push({ provider: 'planning', report, blocking: report ? openBlocking(report, known) : null });
+      learn(report);
     } };
 }
 const reviewResults = async (core, job) => {
@@ -52,36 +39,61 @@ const reviewResults = async (core, job) => {
   }
   return reports.length ? reports : [null];
 };
-// Boundary reviews by their recorded jobs, in run order: a job's own input
-// names its round and provider, so an unreadable result still counts as an
-// incomplete report, as does a job that ended without a result. A review job
-// whose input is unreadable cannot be placed in a round, so no convergence can
-// be shown at all.
-// A review job's place: its provider, when it finished, and whether it is a
-// selection-tagged review of this scope and epoch (counted) or only learned.
-// Null when its input is unreadable.
+// The finding definitions a boundary reviewer was given: its retained input
+// history, in order, the latest definition of an ID winning (as the verdict
+// validator's ledger reads it), disclosed unvalidated findings included.
+// Null when an entry is unreadable: what the reviewer saw cannot be shown.
+async function historyDefinitions(core, refs) {
+  const known = new Map();
+  for (const ref of refs ?? []) {
+    const entry = await readJson(core, ref);
+    if (!entry) return null;
+    if (entry.gate !== 'review') continue;
+    for (const finding of [...(entry.unvalidatedFindings ?? []), ...(entry.unvalidatedVerdict?.findings ?? []), ...(entry.findings ?? [])])
+      if (finding?.id) known.set(finding.id, finding);
+  }
+  return known;
+}
+const hasPresent = report => (report?.dispositions ?? []).some(row => row?.status === 'present');
+// A boundary report's open blocking count against the history it was given;
+// unknown (null) when it marks a finding present but that history is unreadable.
+function boundaryCount(report, known) {
+  if (!report) return null;
+  if (!known) return hasPresent(report) ? null : openBlocking(report, new Map());
+  return openBlocking(report, known);
+}
+// A review job's place: its input, provider and round, and whether it is a
+// selection-tagged review of this scope and epoch. Null when its input is
+// unreadable.
 async function placeJob(core, job, scope, epoch) {
   const input = await readJson(core, job.input);
   if (!input) return null;
   const policy = input.roundPolicy;
-  return { provider: input.configuration?.provider ?? 'unknown', round: policy?.round, finished: job.finishedSequence ?? job.abandoned?.sequence ?? job.sequence,
+  return { input, provider: input.configuration?.provider ?? 'unknown', round: policy?.round,
     counted: Boolean(policy && input.configuration?.reviewerSelection && policy.scope === scope && (policy.epoch ?? 0) === epoch) };
 }
+// Boundary reviews by their recorded jobs, in run order: a job's own input
+// names its round, provider and the history it was given, so each report is
+// counted against exactly the definitions its reviewer saw (a retry or repair
+// turn shares its round's baseline). An unreadable result counts as an
+// incomplete report, as does a job that ended without a result. A review job
+// whose input is unreadable cannot be placed in a round, so no convergence can
+// be shown at all.
 async function boundaryRounds(core, state, scope) {
   const entry = state.reviewScopes[scope], epoch = scopeEpoch(state, scope);
-  const rounds = collector();
+  const reports = new Map();
   let unplaced = false;
   const jobs = Object.values(state.jobs ?? {}).filter(job => job.gates?.includes('review') && (job.finished || job.abandoned)).sort((a, b) => a.sequence - b.sequence);
   for (const job of jobs) {
     const placed = await placeJob(core, job, scope, epoch);
     if (!placed) { unplaced = true; continue; }
-    for (const report of await reviewResults(core, job)) {
-      if (placed.counted) rounds.add(placed.round, placed.provider, report, job.sequence, placed.finished);
-      else rounds.learn(placed.provider, report, placed.finished);
-    }
+    if (!placed.counted) continue;
+    const known = await historyDefinitions(core, placed.input.history);
+    if (!reports.has(placed.round)) reports.set(placed.round, []);
+    for (const report of await reviewResults(core, job)) reports.get(placed.round).push({ provider: placed.provider, report, blocking: boundaryCount(report, known) });
   }
   return entry.revisions.map(row => unplaced ? { round: row.round, revision: row.revision, complete: false, blocking: null }
-    : roundEvidence(row.round, row.revision, rounds.reports.get(row.round) ?? [], new Map(), 2));
+    : roundEvidence(row.round, row.revision, reports.get(row.round) ?? [], new Map(), 2));
 }
 // A planning round is its latest attempt (one reviewer): a completed review
 // (PLANNING_REVIEWED) or a launched attempt that ended without one (its
@@ -104,8 +116,8 @@ async function planningRounds(core, state, events, scope) {
     const attempt = await planningAttempt(core, event, artifact);
     const row = attempt ? roundOfReview(entry, attempt.subject, event.recordedAt) : null;
     // One reviewer per planning review: it saw every earlier review.
-    if (row) rounds.add(row.round, 'planning', attempt.report, event.sequence, event.sequence);
-    else if (attempt) rounds.learn('planning', attempt.report, event.sequence);
+    if (row) rounds.add(row.round, attempt.report);
+    else if (attempt) rounds.learn(attempt.report);
   }
   return entry.revisions.map(row => roundEvidence(row.round, row.revision, rounds.reports.get(row.round) ?? [], new Map(), 1));
 }

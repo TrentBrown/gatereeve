@@ -78,3 +78,10 @@
   peer changed how a present disposition counted; counts now use only reviews
   finished before the report started) and F27 (a present disposition of an
   unknown finding now makes the count unknown and the round incomplete).
+- 2026-12-06: Slice review round 5. Claude PASS (low L6). Codex FAIL with
+  mandate FAIL: F26 still present for retries and repair turns sharing a
+  round's baseline, and F28 (a lost later definition fell back to an older
+  one). Fixed by counting each boundary report against the definitions in
+  its own retained input history; an unreadable history entry makes a present
+  disposition's count unknown (round incomplete). The next slice round is
+  round 6, which the installed GateReeve hands back to the human.
