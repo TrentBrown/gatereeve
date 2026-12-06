@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:368d46c488832dc5292e444dcbb266638f720c04074f8c0cdec8bee8c41c167f",
+  "protocolHash": "sha256:d010ccc901b6596fbd05c5307a12c6fed0672d19f706da6a393aede4cc0d2bc3",
   "contract": "gatereeve/current/8",
-  "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
+  "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
     {
       "path": "agent-workflow.js",
@@ -62,8 +62,8 @@
     },
     {
       "path": "current/contracts.js",
-      "size": 26839,
-      "sha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4"
+      "size": 27019,
+      "sha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe"
     },
     {
       "path": "current/core.js",
@@ -171,9 +171,14 @@
       "sha256": "96a42a156d5605b0402f531023532bea02483a1d066933fcc9725c975187f756"
     },
     {
+      "path": "current/grant-setup-ci.js",
+      "size": 9505,
+      "sha256": "1568345bc54f6cca088c014e9bd9f002182add5dad478f173030d00efcd32d38"
+    },
+    {
       "path": "current/grant-setup.js",
-      "size": 12708,
-      "sha256": "c5809a7d6bebeff1c310c0e9c607db6a100b043751d8a854a4e39fe0b921b4ac"
+      "size": 3783,
+      "sha256": "774d2cce02f6f3dc204d63194a677876e63e6831dd6551ffe5b9bfe0026d36c9"
     },
     {
       "path": "current/issue-preparation.js",
@@ -372,8 +377,8 @@
     },
     {
       "path": "current/warren-lifecycle.js",
-      "size": 41848,
-      "sha256": "e6a36cc27b6a5f82d88c8200acb7af200e9c7ba75001d9c278657cd4ce3ecf24"
+      "size": 41680,
+      "sha256": "6c0bdcecd78231d12982f191bf9cd02f8ade203e15c33da778093bb85cfcbb79"
     },
     {
       "path": "current/warren-local-source.js",
@@ -382,8 +387,8 @@
     },
     {
       "path": "current/warren-operator.js",
-      "size": 47242,
-      "sha256": "49435603f8a4db1e2d900f247dbed4f2290367be6e6369bc22e34590eda5a153"
+      "size": 47336,
+      "sha256": "b870d2785bdbdc80f328c8a45f3afe2f18bc974323b5a71027fbae78e133fb00"
     },
     {
       "path": "current/warren-park-ledger.js",
@@ -397,8 +402,8 @@
     },
     {
       "path": "current/warren-policy.js",
-      "size": 8759,
-      "sha256": "a06d2f9937e58a2d139890eaf049762ebb6ff9fd2469a4c826f89bf3b6290f0b"
+      "size": 8669,
+      "sha256": "6b4870d2623fd99e853bb14629333ea63b0eb36b37de8111af93a36696ce4fcd"
     },
     {
       "path": "current/warren-questions.js",

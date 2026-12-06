@@ -337,6 +337,7 @@
       "current/warren-park-ledger.js",
       "current/warren-policy.js",
       "current/grant-setup.js",
+      "current/grant-setup-ci.js",
       "current/warren-questions.js",
       "current/warren-sweep.js",
       "current/warren-sweep-notify.js",

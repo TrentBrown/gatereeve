@@ -6,15 +6,14 @@
 // admission identity; the sweep and coordinator only ever read that snapshot.
 import { lstat, realpath, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { requireThat, identity, digest } from './contracts.js';
+import { requireThat, identity, digest, validModel } from './contracts.js';
 
 export const POLICY_MAX_BYTES = 64 * 1024;
 const TOP = ['schemaVersion', 'authority', 'continuationAllowance', 'codeHealthOptOut', 'ciRemedies', 'model'];
 const REPOSITORY = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/u;
-const MODEL = /^[A-Za-z0-9._-]{1,100}$/u;
 // Trent's decision, 2026-12-06: "Opus 5.5 default" for Warren dispatch.
 export const DEFAULT_DISPATCH_MODEL = 'claude-opus-5-5';
-export const validModel = value => typeof value === 'string' && MODEL.test(value);
+export { validModel };
 
 function fail(file, key, message) {
   requireThat(false, `Policy file ${file}: ${key}: ${message}`);

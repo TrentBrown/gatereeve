@@ -57,7 +57,9 @@ export async function requireDispatchSetup({context,preparation,policy,api=githu
 // differs and is refused at registration.
 export function dispatchAdmissionInput({ledger,preparation,grant,policy,warren,pinned}){
   const base={preparation,authority:grant.authority,mandate:grant.mandate,continuationAllowance:grant.continuationAllowance,warren,package:pinned};
-  const existing=ledger.find(workflowAdmission(base).workflowId)?.admission??null;
+  let existing=null;
+  try{existing=ledger.status(workflowAdmission(base).workflowId).admission}
+  catch(error){if(!/Unknown logical workflow/u.test(error.message))throw error}
   if(existing&&grant.model===undefined)
     return {existing,input:existing.model===undefined?base:{...base,model:existing.model}};
   return {existing,input:{...base,model:resolveDispatchModel({grant,policy})}};

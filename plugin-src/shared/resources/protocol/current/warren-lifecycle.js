@@ -4,11 +4,10 @@
 import { DatabaseSync } from 'node:sqlite';
 import { lstatSync, mkdirSync, openSync, closeSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { identity, canonical, requireThat, authority, identifier } from './contracts.js';
+import { identity, canonical, requireThat, authority, identifier, validModel } from './contracts.js';
 import { storeKeyFor } from '../../storage/run-stores.js';
 import { governedAuthorization, observeGovernedDelivery } from './warren-api.js';
 import { parkAnswer } from './warren-park.js';
-import { validModel } from './warren-policy.js';
 
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 const HASH = /^sha256:[0-9a-f]{64}$/u;
@@ -24,9 +23,8 @@ const exact = (value, keys) => value && typeof value === 'object' && !Array.isAr
 // provider qualification, preparation approvals and source on the host.
 // `model` (warren#7) is optional only so admissions recorded before it keep
 // their identity; every new dispatch resolves and pins one.
-const ADMISSION_KEYS = ['preparation', 'warren', 'package', 'mandate', 'authority', 'continuationAllowance'];
 export function workflowAdmission(input) {
-  requireThat(exact(input, ADMISSION_KEYS) || exact(input, [...ADMISSION_KEYS, 'model']) && validModel(input.model),
+  requireThat(exact(input, ['preparation', 'warren', 'package', 'mandate', 'authority', 'continuationAllowance', ...(Object.hasOwn(input ?? {}, 'model') ? ['model'] : [])]) && (!Object.hasOwn(input, 'model') || validModel(input.model)),
     'Admission requires exact preparation, Warren identity, package, mandate, human authority and continuation allowance, and an optional valid model');
   const { preparation: p, warren, package: pinned, mandate } = input;
   requireThat(p?.schemaVersion === 1 && p.kind === 'gatereeve-issue-preparation' && HASH.test(p.preparationId)
@@ -122,9 +120,6 @@ export class WarrenLifecycle {
       this.db.prepare('INSERT INTO workflows VALUES (?,?,?,?,?)').run(admission.workflowId, admission.issueKey, storeKey, canonical(admission), canonical(state));
       return state;
     });
-  }
-  find(workflowId) {
-    return this.db.prepare('SELECT id FROM workflows WHERE id=?').get(workflowId) ? this.status(workflowId) : null;
   }
   status(workflowId) {
     const row = this.db.prepare('SELECT admission,state FROM workflows WHERE id=?').get(workflowId);

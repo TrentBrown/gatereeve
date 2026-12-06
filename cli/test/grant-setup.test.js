@@ -231,7 +231,6 @@ test('operator grant accepts an optional model; dispatch input pins it and repla
   assert.notEqual(replay.existing, null);
   assert.equal(replay.input.model, undefined);
   assert.equal(workflowAdmission(replay.input).admissionId, workflowAdmission(legacy).admissionId);
-  assert.equal(ledger.find('wf-' + '0'.repeat(32)), null);
 });
 
 test('Warren dispatch refuses a blocking setup gap, naming it with the policy snippet, and honours a recorded opt-out', async t => {
