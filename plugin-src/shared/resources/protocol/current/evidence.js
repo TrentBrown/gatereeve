@@ -240,10 +240,9 @@ export async function assertClean(repository, store) {
     }
     return excluded(path, home, bytes);
   };
-  const dirty = path => dirtySource(repository, home, path);
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]; if (!entry) continue;
-    requireThat(await bookkeeping(entry.slice(3)), dirty(entry.slice(3)));
+    requireThat(await bookkeeping(entry.slice(3)), dirtySource(repository, home, entry.slice(3)));
     if (/[RC]/u.test(entry.slice(0, 2))) requireThat(await bookkeeping(entries[++i]), 'Renamed application source is dirty');
   }
 }
