@@ -216,6 +216,21 @@ test('R1/F28: the latest definition a reviewer was given governs, and a lost lat
   assert.deepEqual((await scopeRounds(fakeCore(build(false)), state, [], 'slice')).map(row => [row.round, row.complete, row.blocking]), [[4, false, null], [5, false, null]]);
 });
 
+test('R1/F29: an unvalidated re-report in the history never overrides a validated definition', async () => {
+  const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
+  const valid = { gate: 'review', outcome: 'FAIL', findings: [{ id: 'codex/z', blocking: true, severity: 'high' }] };
+  const invalid = { gate: 'review', outcome: 'UNAVAILABLE', findings: [], invalidVerdictContract: true,
+    unvalidatedFindings: [{ id: 'codex/z', blocking: false, severity: 'low' }], unvalidatedVerdict: { findings: [{ id: 'codex/z', blocking: false, severity: 'low' }] } };
+  const present = { gate: 'review', outcome: 'FAIL', findings: [], dispositions: [{ id: 'codex/z', status: 'present' }] };
+  const history = ['sha256:valid', 'sha256:invalid'];
+  const objects = { 'sha256:i4c': reviewInput(4, 'codex', history), 'sha256:i4a': reviewInput(4, 'claude-code', history),
+    'sha256:i5c': reviewInput(5, 'codex', history), 'sha256:i5a': reviewInput(5, 'claude-code', history),
+    'sha256:valid': valid, 'sha256:invalid': invalid, 'sha256:present': present, 'sha256:pass': passReport };
+  const job = (sequence, input, result) => ({ gates: ['review'], finished: true, sequence, input: ref(input), results: [ref(result)] });
+  const state = boundaryState({ a: job(1, 'sha256:i4c', 'sha256:present'), b: job(2, 'sha256:i4a', 'sha256:pass'), c: job(3, 'sha256:i5c', 'sha256:present'), d: job(4, 'sha256:i5a', 'sha256:pass') });
+  assert.deepEqual((await scopeRounds(fakeCore(objects), state, [], 'slice')).map(row => [row.round, row.complete, row.blocking]), [[4, true, 1], [5, true, 1]]);
+});
+
 test('R1/F24: present dispositions of findings from an earlier epoch or scope still count', async () => {
   const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
   const earlier = { roundPolicy: { scope: 'slice', epoch: 0, round: 2 }, configuration: { provider: 'codex', reviewerSelection: 'selection' } };

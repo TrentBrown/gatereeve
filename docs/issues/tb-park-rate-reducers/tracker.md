@@ -85,3 +85,9 @@
   its own retained input history; an unreadable history entry makes a present
   disposition's count unknown (round incomplete). The next slice round is
   round 6, which the installed GateReeve hands back to the human.
+- 2026-12-06: Slice review round 6. Claude PASS (mandate PASS; lows L5, L6
+  present-low). Codex FAIL, one finding F29 (unvalidated definitions
+  overrode validated ones; fixed: only validated findings define an ID).
+  Open blocking findings per round: 19, 4, 2, 2, 2, 1. The installed
+  GateReeve hands the slice scope back at round 6, so the run parks for the
+  human's review-rounds decision before round 7.

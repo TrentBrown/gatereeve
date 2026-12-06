@@ -40,17 +40,17 @@ const reviewResults = async (core, job) => {
   return reports.length ? reports : [null];
 };
 // The finding definitions a boundary reviewer was given: its retained input
-// history, in order, the latest definition of an ID winning (as the verdict
-// validator's ledger reads it), disclosed unvalidated findings included.
-// Null when an entry is unreadable: what the reviewer saw cannot be shown.
+// history, in order, the latest validated definition of an ID winning, as the
+// verdict validator's ledger reads it. Unvalidated findings of a
+// contract-invalid result never define or override one. Null when an entry is
+// unreadable: what the reviewer saw cannot be shown.
 async function historyDefinitions(core, refs) {
   const known = new Map();
   for (const ref of refs ?? []) {
     const entry = await readJson(core, ref);
     if (!entry) return null;
     if (entry.gate !== 'review') continue;
-    for (const finding of [...(entry.unvalidatedFindings ?? []), ...(entry.unvalidatedVerdict?.findings ?? []), ...(entry.findings ?? [])])
-      if (finding?.id) known.set(finding.id, finding);
+    for (const finding of entry.findings ?? []) if (finding?.id) known.set(finding.id, finding);
   }
   return known;
 }
