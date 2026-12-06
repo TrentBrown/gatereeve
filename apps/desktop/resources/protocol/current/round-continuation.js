@@ -18,25 +18,30 @@ async function readLinked(core, hash) {
   } catch { return null; }
 }
 
-// Collects per-round reports in run order. Each report's open blocking count
-// is fixed when it is added, against the findings of earlier reports only
-// (provider-qualified ID first wins, raw ID latest wins, as review history
-// reads it), so a later report never rewrites an earlier round's count. Every
-// earlier review of the run is learned, whatever its scope or epoch, because a
-// later report may mark any earlier finding present.
+// Collects per-round reports. Each report's open blocking count is fixed
+// against the findings of the reviews that finished before it started, the
+// history it was given (provider-qualified ID first wins, raw ID latest
+// wins, as review history reads it): a peer of the same round or a later
+// report never changes it. Every review of the run is learned, whatever its
+// scope or epoch, because a later report may mark any earlier finding present.
 function collector() {
-  const reports = new Map(), known = new Map();
-  const learn = (provider, report) => {
-    for (const finding of (report?.findings ?? []).filter(item => item?.id)) {
-      if (!known.has(`${provider}/${finding.id}`)) known.set(`${provider}/${finding.id}`, finding);
-      known.set(finding.id, finding);
+  const reports = new Map(), learned = [];
+  const knownBefore = sequence => {
+    const known = new Map();
+    for (const row of learned.filter(item => item.finished < sequence).sort((a, b) => a.finished - b.finished)) {
+      for (const finding of (row.report?.findings ?? []).filter(item => item?.id)) {
+        if (!known.has(`${row.provider}/${finding.id}`)) known.set(`${row.provider}/${finding.id}`, finding);
+        known.set(finding.id, finding);
+      }
     }
+    return known;
   };
-  return { reports, known, learn,
-    add(round, provider, report) {
+  return { reports,
+    learn(provider, report, finished) { learned.push({ provider, report, finished }); },
+    add(round, provider, report, started, finished) {
       if (!reports.has(round)) reports.set(round, []);
-      reports.get(round).push({ provider, report, blocking: report ? openBlocking(report, known) : null });
-      learn(provider, report);
+      reports.get(round).push({ provider, report, blocking: report ? openBlocking(report, knownBefore(started)) : null });
+      learned.push({ provider, report, finished });
     } };
 }
 const reviewResults = async (core, job) => {
@@ -62,12 +67,13 @@ async function boundaryRounds(core, state, scope) {
     if (!input) { unplaced = true; continue; }
     const policy = input.roundPolicy, provider = input.configuration?.provider ?? 'unknown';
     const counted = policy && input.configuration?.reviewerSelection && policy.scope === scope && (policy.epoch ?? 0) === epoch;
+    const finished = job.finishedSequence ?? job.abandoned?.sequence ?? job.sequence;
     for (const report of await reviewResults(core, job)) {
-      if (counted) rounds.add(policy.round, provider, report); else rounds.learn(provider, report);
+      if (counted) rounds.add(policy.round, provider, report, job.sequence, finished); else rounds.learn(provider, report, finished);
     }
   }
   return entry.revisions.map(row => unplaced ? { round: row.round, revision: row.revision, complete: false, blocking: null }
-    : roundEvidence(row.round, row.revision, rounds.reports.get(row.round) ?? [], rounds.known, 2));
+    : roundEvidence(row.round, row.revision, rounds.reports.get(row.round) ?? [], new Map(), 2));
 }
 // A planning round is its latest attempt (one reviewer): a completed review
 // (PLANNING_REVIEWED) or a launched attempt that ended without one (its
@@ -89,10 +95,11 @@ async function planningRounds(core, state, events, scope) {
   for (const event of events) {
     const attempt = await planningAttempt(core, event, artifact);
     const row = attempt ? roundOfReview(entry, attempt.subject, event.recordedAt) : null;
-    if (row) rounds.add(row.round, 'planning', attempt.report);
-    else if (attempt) rounds.learn('planning', attempt.report);
+    // One reviewer per planning review: it saw every earlier review.
+    if (row) rounds.add(row.round, 'planning', attempt.report, event.sequence, event.sequence);
+    else if (attempt) rounds.learn('planning', attempt.report, event.sequence);
   }
-  return entry.revisions.map(row => roundEvidence(row.round, row.revision, rounds.reports.get(row.round) ?? [], rounds.known, 1));
+  return entry.revisions.map(row => roundEvidence(row.round, row.revision, rounds.reports.get(row.round) ?? [], new Map(), 1));
 }
 export async function scopeRounds(core, state, events, scope) {
   if (!state.reviewScopes?.[scope]) return [];

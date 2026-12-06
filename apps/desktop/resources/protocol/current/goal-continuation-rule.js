@@ -10,9 +10,15 @@ const openFinding = finding => Boolean(finding?.blocking) && finding.severity !=
 // The open blocking count of one review report: its non-low findings flagged
 // blocking, plus its present dispositions of earlier non-low blocking findings
 // (`known`: finding ID -> finding). Each ID counts once.
+// A present disposition of a finding whose definition is not known (for
+// example its raising result is unreadable) makes the count unknown: null,
+// never a lower number.
 export function openBlocking(report, known = new Map()) {
   const open = new Set((report?.findings ?? []).filter(openFinding).map(finding => finding.id ?? finding));
-  for (const row of report?.dispositions ?? []) if (row?.status === 'present' && openFinding(known.get(row.id))) open.add(row.id);
+  for (const row of (report?.dispositions ?? []).filter(item => item?.status === 'present')) {
+    if (!known.has(row.id)) return null;
+    if (openFinding(known.get(row.id))) open.add(row.id);
+  }
   return open.size;
 }
 const completeReport = report => Boolean(report) && ['PASS', 'FAIL'].includes(report.outcome) && !report.unvalidatedVerdict && !report.invalidVerdictContract;
@@ -21,11 +27,12 @@ const completeReport = report => Boolean(report) && ['PASS', 'FAIL'].includes(re
 // in run order; `report` null when unreadable; `blocking`, when given, is the
 // report's count against the findings known when it was made. Complete when
 // at least `providers` providers report and each one's latest report is a
-// validated PASS or FAIL.
+// validated PASS or FAIL whose count is known.
 export function roundEvidence(round, revision, reports, known, providers) {
-  const latest = [...new Map(reports.map(row => [row.provider, row])).values()];
-  const complete = latest.length >= providers && latest.every(row => completeReport(row.report));
-  return { round, revision, complete, blocking: complete ? latest.reduce((sum, row) => sum + (row.blocking ?? openBlocking(row.report, known)), 0) : null };
+  const latest = [...new Map(reports.map(row => [row.provider, row])).values()]
+    .map(row => ({ ...row, count: row.blocking !== undefined ? row.blocking : openBlocking(row.report, known) }));
+  const complete = latest.length >= providers && latest.every(row => completeReport(row.report) && row.count !== null);
+  return { round, revision, complete, blocking: complete ? latest.reduce((sum, row) => sum + row.count, 0) : null };
 }
 const row = item => ({ round: item.round, revision: item.revision ?? null, complete: item.complete, blocking: item.blocking });
 const handBack = (kind, reason, compared) => ({ outcome: 'hand-back', kind, reason, compared });

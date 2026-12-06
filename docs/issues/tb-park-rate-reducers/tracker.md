@@ -74,3 +74,7 @@
   F24 (earlier-epoch findings did not count through present dispositions;
   now every review of the run is learned, current-epoch reports counted)
   and F25 (the reported pair decision is now bound to the reviewed revision).
+- 2026-12-06: Slice review round 4. Claude PASS. Codex FAIL F26 (a same-round
+  peer changed how a present disposition counted; counts now use only reviews
+  finished before the report started) and F27 (a present disposition of an
+  unknown finding now makes the count unknown and the round incomplete).

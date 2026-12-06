@@ -61,8 +61,12 @@ test('R1: open blocking counts low findings out, present dispositions in, and ea
     ['old-advice', { id: 'old-advice', blocking: false, severity: 'medium' }]]);
   const report = { outcome: 'FAIL', findings: [{ id: 'a', blocking: true, severity: 'high' }, { id: 'b', blocking: true, severity: 'medium' }, { id: 'c', blocking: true, severity: 'low' },
     { id: 'd', blocking: false, severity: 'high' }, { id: 'e', blocking: true }],
-  dispositions: [{ id: 'old-high', status: 'present' }, { id: 'old-low', status: 'present' }, { id: 'old-advice', status: 'present' }, { id: 'a', status: 'present' }] };
+  dispositions: [{ id: 'old-high', status: 'present' }, { id: 'old-low', status: 'present' }, { id: 'old-advice', status: 'present' }, { id: 'old-high', status: 'present' }] };
   assert.equal(openBlocking(report, known), 4, 'a, b, the unrated e and the present old-high; low, non-blocking and duplicate IDs do not count');
+  // F27: a present disposition of a finding whose definition is unknown makes the count unknown, never lower.
+  assert.equal(openBlocking({ outcome: 'FAIL', findings: [], dispositions: [{ id: 'lost', status: 'present' }] }, known), null);
+  assert.deepEqual(roundEvidence(5, 'rev', [{ provider: 'codex', report: { outcome: 'FAIL', findings: [], dispositions: [{ id: 'lost', status: 'present' }] } }, { provider: 'claude-code', report: { outcome: 'PASS', findings: [] } }], known, 2),
+    { round: 5, revision: 'rev', complete: false, blocking: null });
   const pass = { outcome: 'PASS', findings: [] };
   // Two providers with PASS/FAIL latest reports: complete; the count is their sum.
   assert.deepEqual(roundEvidence(5, 'rev', [{ provider: 'codex', report }, { provider: 'claude-code', report: pass }], known, 2), { round: 5, revision: 'rev', complete: true, blocking: 4 });
@@ -165,6 +169,35 @@ test('R1/F20: a report\'s count uses the findings known when it was made; a late
   const rows = await scopeRounds(fakeCore(objects), state, [], 'slice');
   assert.deepEqual(rows.map(row => [row.round, row.blocking]), [[3, 1], [4, 2], [5, 1]]);
   assert.equal(continuationOutcome(rows, 6).outcome, 'continue');
+});
+
+test('R1/F26: a peer of the same round never changes how a report\'s present disposition is counted', async () => {
+  const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
+  const objects = { 'sha256:i4c': reviewInput(4, 'codex'), 'sha256:i4a': reviewInput(4, 'claude-code'), 'sha256:i5c': reviewInput(5, 'codex'), 'sha256:i5a': reviewInput(5, 'claude-code'),
+    'sha256:r4c': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'x', blocking: true, severity: 'high' }] },
+    // Round 5, started together: codex re-reports x as non-blocking; claude marks codex/x present.
+    'sha256:r5c': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'x', blocking: false, severity: 'medium' }] },
+    'sha256:r5a': { gate: 'review', outcome: 'FAIL', findings: [], dispositions: [{ id: 'codex/x', status: 'present' }] }, 'sha256:pass': passReport };
+  const job = (sequence, finishedSequence, input, result) => ({ gates: ['review'], finished: true, sequence, finishedSequence, input: ref(input), results: [ref(result)] });
+  const state = boundaryState({ a: job(1, 2, 'sha256:i4c', 'sha256:r4c'), b: job(1, 3, 'sha256:i4a', 'sha256:pass'),
+    c: job(4, 5, 'sha256:i5c', 'sha256:r5c'), d: job(4, 6, 'sha256:i5a', 'sha256:r5a') });
+  const rows = await scopeRounds(fakeCore(objects), state, [], 'slice');
+  assert.deepEqual(rows.map(row => [row.round, row.blocking]), [[4, 1], [5, 1]], 'claude\'s present x counts against the round-4 definition it was given');
+  assert.equal(continuationOutcome(rows, 6).kind, 'not-converging');
+});
+
+test('R1/F27: a present disposition whose raising result is unreadable leaves the round incomplete', async () => {
+  const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
+  const objects = { 'sha256:i4c': reviewInput(4, 'codex'), 'sha256:i4a': reviewInput(4, 'claude-code'), 'sha256:i5c': reviewInput(5, 'codex'), 'sha256:i5a': reviewInput(5, 'claude-code'),
+    'sha256:i3c': reviewInput(3, 'codex'),
+    'sha256:present': { gate: 'review', outcome: 'FAIL', findings: [], dispositions: [{ id: 'codex/x', status: 'present' }] }, 'sha256:pass': passReport };
+  const job = (sequence, input, result) => ({ gates: ['review'], finished: true, sequence, input: ref(input), results: [ref(result)] });
+  // The round-3 result that raised x is unreadable.
+  const state = boundaryState({ z: job(1, 'sha256:i3c', 'sha256:lost'), a: job(2, 'sha256:i4c', 'sha256:present'), b: job(3, 'sha256:i4a', 'sha256:pass'),
+    c: job(4, 'sha256:i5c', 'sha256:present'), d: job(5, 'sha256:i5a', 'sha256:pass') });
+  const rows = await scopeRounds(fakeCore(objects), state, [], 'slice');
+  assert.deepEqual(rows.map(row => [row.round, row.complete, row.blocking]), [[4, false, null], [5, false, null]]);
+  assert.equal(continuationOutcome(rows, 6).kind, 'incomplete');
 });
 
 test('R1/F24: present dispositions of findings from an earlier epoch or scope still count', async () => {
