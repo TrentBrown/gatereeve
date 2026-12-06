@@ -1,6 +1,6 @@
 import { identity } from './contracts.js';
 import { HANDBACK_AT, currentRevision, humanRoundDecision, latestContinuation, scopeEpoch } from './round-policy.js';
-import { GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY, GOAL_CONTINUATION_RULE, roundEvidence, continuationOutcome } from './goal-continuation-rule.js';
+import { GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY, GOAL_CONTINUATION_RULE, roundEvidence, continuationOutcome, openBlocking } from './goal-continuation-rule.js';
 
 // Goal round continuation (issue #230): before a review of a new revision
 // starts round 6 or later of a scope in a goal run, evaluate the policy over
@@ -18,15 +18,16 @@ async function readLinked(core, hash) {
   } catch { return null; }
 }
 
-// Collects per-round reports in run order and every finding by its
-// provider-qualified ID (first wins) and raw ID (latest wins, as review
-// history reads it); later reports disposition either form.
+// Collects per-round reports in run order. Each report's open blocking count
+// is fixed when it is added, against the findings of earlier reports only
+// (provider-qualified ID first wins, raw ID latest wins, as review history
+// reads it), so a later report never rewrites an earlier round's count.
 function collector() {
   const reports = new Map(), known = new Map();
   return { reports, known,
     add(round, provider, report) {
       if (!reports.has(round)) reports.set(round, []);
-      reports.get(round).push({ provider, report });
+      reports.get(round).push({ provider, report, blocking: report ? openBlocking(report, known) : null });
       for (const finding of (report?.findings ?? []).filter(item => item?.id)) {
         if (!known.has(`${provider}/${finding.id}`)) known.set(`${provider}/${finding.id}`, finding);
         known.set(finding.id, finding);

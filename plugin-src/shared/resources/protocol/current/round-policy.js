@@ -102,8 +102,8 @@ export function assertRoundOpen(state, scope, revision, goal = false) {
   if (goal) {
     // A policy continue covers the exact revision it evaluated (a human
     // decision covers the scope).
-    const next = scoped.round + 1, decision = roundDecision(state, scope, next);
-    requireThat(next < HANDBACK_AT || (decision && (!decision.policy || decision.revision === revision)), goalRefusal(state, scope, next));
+    const next = scoped.round + 1;
+    requireThat(next < HANDBACK_AT || roundDecision(state, scope, next, revision), goalRefusal(state, scope, next));
     return;
   }
   requireThat(scoped.round < HANDBACK_AT || roundDecision(state, scope),
@@ -121,14 +121,15 @@ export function humanRoundDecision(state, scope) {
 // human's, or else the goal policy's latest `continue` for exactly that round,
 // valid only while the run is at goal under the autonomy grant that recorded
 // it. Any autonomy change voids it.
-export function roundDecision(state, scope, round = state.reviewScopes?.[scope]?.round ?? null) {
-  return humanRoundDecision(state, scope) ?? goalContinuationDecision(state, scope, round);
+// With `revision`, a policy continue covers only the revision it evaluated.
+export function roundDecision(state, scope, round = state.reviewScopes?.[scope]?.round ?? null, revision = null) {
+  return humanRoundDecision(state, scope) ?? goalContinuationDecision(state, scope, round, revision);
 }
-function goalContinuationDecision(state, scope, round) {
+function goalContinuationDecision(state, scope, round, revision) {
   const autonomy = state.dials?.autonomy;
   if (round === null || round < HANDBACK_AT || autonomy?.value !== 'goal') return null;
   const latest = latestContinuation(state, scope, round);
-  if (latest?.outcome !== 'continue' || latest.autonomy !== autonomy.event) return null;
+  if (latest?.outcome !== 'continue' || latest.autonomy !== autonomy.event || (revision !== null && latest.revision !== revision)) return null;
   return { choice: 'continue', round, policy: GOAL_CONTINUATION_POLICY, revision: latest.revision, event: latest.event };
 }
 // Why a goal run may not start round `next`: a recoverable incomplete round
@@ -160,8 +161,8 @@ export function scheduledBlocking(finding, { round = null, regression = false } 
 // continue, amend (which resets the counter), waive or split. In a goal run
 // the continuation policy's `continue` for the round also qualifies it;
 // otherwise a goal run parks.
-export function roundHandBack(state, scope, round, goal) {
-  if (round === null || round < HANDBACK_AT || roundDecision(state, scope, round)) return null;
+export function roundHandBack(state, scope, round, goal, revision = null) {
+  if (round === null || round < HANDBACK_AT || roundDecision(state, scope, round, revision)) return null;
   const latest = goal ? latestContinuation(state, scope, round) : null;
   return goal
     ? `Review scope ${scope} reached round ${round}${latest ? ` (${latest.reason})` : ''}: a goal run records goal.park with the PR and round evidence; adjudication past round ${HANDBACK_AT - 1} is refused`
@@ -177,7 +178,8 @@ export function roundStatus(state, { light = false, goal = false } = {}) {
   const scopes = Object.values(state.reviewScopes ?? {}).map(entry => {
     const latest = entry.continuations?.at(-1);
     return { scope: entry.scope, round: entry.round, band: band(entry.round),
-      decision: roundDecision(state, entry.scope, entry.round), handBack: roundHandBack(state, entry.scope, entry.round, goal),
+      decision: roundDecision(state, entry.scope, entry.round, entry.revisions.at(-1)?.revision ?? null),
+      handBack: roundHandBack(state, entry.scope, entry.round, goal, entry.revisions.at(-1)?.revision ?? null),
       ...(latest ? { continuation: { round: latest.round, outcome: latest.outcome, kind: latest.kind, reason: latest.reason, cap: latest.policy?.cap ?? GOAL_ROUND_CAP, event: latest.event } } : {}) };
   });
   const advice = [];

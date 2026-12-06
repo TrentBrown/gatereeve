@@ -17,13 +17,15 @@ export function openBlocking(report, known = new Map()) {
 }
 const completeReport = report => Boolean(report) && ['PASS', 'FAIL'].includes(report.outcome) && !report.unvalidatedVerdict && !report.invalidVerdictContract;
 // One round's evidence from each provider's latest report in it (its
-// perspective, whatever the outcome). `reports`: [{provider, report}] in run
-// order; `report` null when unreadable. Complete when at least `providers`
-// providers report and each one's latest report is a validated PASS or FAIL.
+// perspective, whatever the outcome). `reports`: [{provider, report, blocking?}]
+// in run order; `report` null when unreadable; `blocking`, when given, is the
+// report's count against the findings known when it was made. Complete when
+// at least `providers` providers report and each one's latest report is a
+// validated PASS or FAIL.
 export function roundEvidence(round, revision, reports, known, providers) {
-  const latest = [...new Map(reports.map(row => [row.provider, row.report])).values()];
-  const complete = latest.length >= providers && latest.every(completeReport);
-  return { round, revision, complete, blocking: complete ? latest.reduce((sum, report) => sum + openBlocking(report, known), 0) : null };
+  const latest = [...new Map(reports.map(row => [row.provider, row])).values()];
+  const complete = latest.length >= providers && latest.every(row => completeReport(row.report));
+  return { round, revision, complete, blocking: complete ? latest.reduce((sum, row) => sum + (row.blocking ?? openBlocking(row.report, known)), 0) : null };
 }
 const row = item => ({ round: item.round, revision: item.revision ?? null, complete: item.complete, blocking: item.blocking });
 const handBack = (kind, reason, compared) => ({ outcome: 'hand-back', kind, reason, compared });

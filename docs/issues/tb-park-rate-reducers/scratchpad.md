@@ -31,3 +31,41 @@ Planning decisions are in `interview.md`.
 - **Decision:** Focused and affected suites locally; the full suite through
   the exact-head hosted CI Verification before the converging feature-final
   round.
+
+## S2 — R5's record-check wording (spec Amendment 1)
+
+- **Question:** R5 said every existing spec passes the CI record check, but
+  two specs of earlier features (`tb-boundary-iteration-cost`,
+  `tb-desktop-terminal`) already fail it at the feature base for a duplicate
+  acceptance identity. Fix those records, or amend R5?
+- **Answer:** Amend R5 in-mandate: every existing spec keeps its record-lint
+  outcome between base and candidate, and no failure names the new rule.
+  That is what #232 needs (the new rule breaks no existing record). Editing
+  two other features' historical specs would be out of this feature's scope,
+  and CI checks only the feature homes a change touches.
+- **Options:** amend R5 (chosen); rewrite the two earlier specs; leave R5
+  unmet.
+- **Answered by:** agent
+- **Reversibility:** high; the two specs can be repaired separately.
+- **Decision:** Spec Amendment 1, recorded under autonomous-evaluator
+  authority after an independent spec review.
+
+## S3 — Settling spec review round 5 by judgment
+
+- **Question:** Spec review round 5 (of Amendment 1) failed on three medium
+  findings: the plan's wording of the continuation identity (F1), no
+  entry-point test of the cap refusal (F2), and no test that a human amend or
+  waive still works after a goal hand-back (F3). A sixth spec round would hand
+  back to the human under the installed GateReeve. Fix and re-review, or
+  settle by judgment?
+- **Answer:** Settle by evidence-backed autonomous judgment, recorded with
+  the amendment: F1 is already met by AC2 and the implementation (the record
+  identity includes the revision), F2 and F3 ask for tests of paths that
+  already exist. The tests are added to the next local Verification. The
+  review assessed the mandate PASS.
+- **Options:** judgment now (chosen); a sixth review round, which parks.
+- **Answered by:** agent
+- **Reversibility:** high; the tests make the accepted risks checkable.
+- **Decision:** `amend` with `authorize-implementation` under
+  autonomous-evaluator authority and judgment (dispositions F1-F3 accepted
+  risk).

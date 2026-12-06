@@ -57,7 +57,7 @@ export async function planningSchedule(core, state, artifact, cited, result) {
   const blockers = result.findings.filter(finding => scheduledBlocking(finding, { round, regression: regression(finding) }));
   const outcome = result.outcome === 'FAIL' && round !== null && round >= NARROW_FROM && !blockers.length
     && result.findings.some(finding => finding.blocking) ? 'PASS' : result.outcome;
-  return { round, blockers, outcome, handBack: roundHandBack(state, scope, round, isGoal(state)) };
+  return { round, blockers, outcome, handBack: roundHandBack(state, scope, round, isGoal(state), cited.subject) };
 }
 
 // Delegated autonomy (spec AC5, design §4). A human delegates one named run

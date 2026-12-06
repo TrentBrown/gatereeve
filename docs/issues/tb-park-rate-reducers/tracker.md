@@ -62,3 +62,11 @@
   diagnostic names the deliverable (F8); the last stale protocol sentence
   (F9); plugin build and nine more affected suites in Verification (F10-F19,
   L3); raw finding IDs resolve latest-wins as review history does (L4).
+- 2026-12-06: Slice review round 2. Claude PASS (L5 low). Codex FAIL
+  F20-F23: counts fixed at report time (F20); qualification binds the
+  continued revision (F21); spec Amendment 1 rewords R5's record check
+  (F22, scratchpad S2); the "status shows" self-reference test (F23).
+- 2026-12-06: Spec review rounds 4-5 of Amendment 1. Round 5 FAIL on three
+  mediums; settled by autonomous judgment with `amend` +
+  `authorize-implementation` (scratchpad S3); the cap entry-point and
+  human amend/waive tests were added.

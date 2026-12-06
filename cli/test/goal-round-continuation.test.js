@@ -88,9 +88,12 @@ function goalState({ autonomy = 'goal', round = 6, continuation = null, decision
 const continued = (round = 6, extra = {}) => ({ reviewScope: 'slice', epoch: 0, round, outcome: 'continue', kind: 'converging', reason: 'went down', policy: { id: GOAL_CONTINUATION_POLICY, cap: 10 }, autonomy: 'grant', event: 'c', ...extra });
 
 test('R2/R3: a continue covers only its own round, only under the goal grant that recorded it; a human continue covers every later round', () => {
-  const state = goalState({ continuation: continued(6) });
+  const state = goalState({ continuation: continued(6, { revision: 'r' }) });
   assert.equal(roundDecision(state, 'slice', 6).policy, GOAL_CONTINUATION_POLICY);
-  assert.equal(roundHandBack(state, 'slice', 6, true), null, 'the continued round 6 qualifies');
+  assert.equal(roundHandBack(state, 'slice', 6, true, 'r'), null, 'the continued round 6 qualifies for the revision it evaluated');
+  // Qualifying another revision (a restored earlier candidate) as round 6 is not covered.
+  assert.match(roundHandBack(state, 'slice', 6, true, 'restored'), /reached round 6.*goal\.park/u);
+  assert.equal(roundDecision(state, 'slice', 6, 'restored'), null);
   assert.equal(roundDecision(state, 'slice', 7), null, 'round 7 needs its own evaluation');
   assert.equal(roundDecision(goalState({ continuation: continued(6, { outcome: 'hand-back', kind: 'not-converging', reason: 'stopped' }) }), 'slice', 6), null);
   // Any autonomy change voids it: a new goal grant, or leaving goal.
@@ -142,6 +145,26 @@ test('R1/F2: boundary rounds count an unreadable result, a result-less job and a
   assert.deepEqual(await rows(boundaryState({ ...jobs, e: job(5, 'sha256:i5a', []) })), [[4, true, 2], [5, false, null]]);
   // A review job whose input is unreadable cannot be placed: no round shows convergence.
   assert.deepEqual(await rows(boundaryState({ ...jobs, e: job(5, 'sha256:lost-input', ['sha256:r5c']) })), [[4, false, null], [5, false, null]]);
+});
+
+test('R1/F20: a report\'s count uses the findings known when it was made; a later re-report never rewrites it', async () => {
+  const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
+  const objects = { 'sha256:i3c': reviewInput(3, 'codex'), 'sha256:i3a': reviewInput(3, 'claude-code'), 'sha256:i4c': reviewInput(4, 'codex'), 'sha256:i4a': reviewInput(4, 'claude-code'),
+    'sha256:i5c': reviewInput(5, 'codex'), 'sha256:i5a': reviewInput(5, 'claude-code'),
+    'sha256:r3c': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'old', blocking: true, severity: 'high' }] },
+    // Round 4: the earlier finding is still present and one more blocks.
+    'sha256:r4c': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'new4', blocking: true, severity: 'high' }], dispositions: [{ id: 'codex/old', status: 'present' }] },
+    // Round 5 re-reports the earlier ID as non-blocking and has one other blocker.
+    'sha256:r5c': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'old', blocking: false, severity: 'medium' }, { id: 'new5', blocking: true, severity: 'high' }] },
+    'sha256:pass': passReport };
+  const job = (sequence, input, result) => ({ gates: ['review'], finished: true, sequence, input: ref(input), results: [ref(result)] });
+  const jobs = { a: job(1, 'sha256:i3c', 'sha256:r3c'), b: job(2, 'sha256:i3a', 'sha256:pass'), c: job(3, 'sha256:i4c', 'sha256:r4c'), d: job(4, 'sha256:i4a', 'sha256:pass'),
+    e: job(5, 'sha256:i5c', 'sha256:r5c'), f: job(6, 'sha256:i5a', 'sha256:pass') };
+  const state = boundaryState(jobs);
+  state.reviewScopes.slice.revisions = [3, 4, 5].map(round => ({ round, revision: `rev-${round}` }));
+  const rows = await scopeRounds(fakeCore(objects), state, [], 'slice');
+  assert.deepEqual(rows.map(row => [row.round, row.blocking]), [[3, 1], [4, 2], [5, 1]]);
+  assert.equal(continuationOutcome(rows, 6).outcome, 'continue');
 });
 
 test('R1/F1: a launched planning attempt that failed after a completed review leaves its round incomplete', async () => {
@@ -370,4 +393,43 @@ test('R3: supervised, delegated and mandated runs keep the round-6 hand-back and
     await assert.rejects(f.request('review.execute', {}, 'review-r7'), /reached round 6: the review is not qualifying until the human records continue or split/u);
     assert.equal(launches(), 0);
   }
+});
+
+test('R2: past round 10 a goal scope is refused at the entry point with the cap reason and a park instruction', async t => {
+  const f = await goalRun(t);
+  await seedRounds(f, 10);
+  await revise(f, { 'app.js': 'export const answer = 42; // r11\n' }, 'r11');
+  const launches = reviewers(f, resolving);
+  await assert.rejects(f.request('review.execute', {}, 'review-r11'),
+    /cannot start round 11: round 11 is past the goal continuation cap \(round 10\)\. A goal run records goal\.park/u);
+  assert.equal(launches(), 0);
+  const { state } = await f.core.state();
+  assert.equal(state.reviewScopes.slice.round, 10);
+  assert.deepEqual(state.reviewScopes.slice.continuations.map(row => [row.round, row.outcome, row.kind]), [[11, 'hand-back', 'cap']]);
+});
+
+test('R3: after a goal hand-back, a human re-authorization of a changed brief resets the rounds, and a review waiver is still accepted', async t => {
+  const f = await goalRun(t);
+  await seedRounds(f, 3);
+  await round(f, 'r4', { codex: [finding('app.js')] });
+  await round(f, 'r5', { codex: [finding('app.js')] });
+  await revise(f, { 'app.js': 'export const answer = 42; // r6\n' }, 'r6');
+  reviewers(f, resolving);
+  await assert.rejects(f.request('review.execute', {}, 'review-r6'), /findings stopped going down/u);
+  // A waiver of the review gate for this candidate is a separate human decision the policy does not block.
+  let { state } = await f.core.state();
+  const waived = await f.request('human.decide', { kind: 'waive', gates: ['review'], subject: state.candidate.hash,
+    authority: { ...human, instruction: 'Waive the review for this candidate.' }, reason: 'Accept the residual review risk', consequences: 'Acceptance without a qualifying review' }, 'waive-review');
+  assert.ok(waived.state.decisions.some(row => row.kind === 'waive' && row.gates.includes('review')));
+  // The light run's amendment: the human re-authorizes a changed brief, which resets every scope.
+  const brief = join(f.home, 'brief.md');
+  await writeFile(brief, (await readFile(brief, 'utf8')).replace('app.js only.', 'app.js and other.js only.'));
+  await f.request('human.decide', { kind: 'authorize-implementation', subject: (await f.core.commitments()).subject,
+    authority: { ...human, instruction: 'The changed brief is right.' }, reason: 'Changed scope', consequences: 'Rounds restart' }, 'reauthorize');
+  ({ state } = await f.core.state());
+  assert.deepEqual(state.reviewScopes, {}, 'every scope was reset');
+  await revise(f, { 'app.js': 'export const answer = 42; // after reset\n' }, 'reset');
+  reviewers(f, resolving);
+  await f.request('review.execute', {}, 'review-after-reset');
+  assert.equal((await f.core.state()).state.reviewScopes.slice.round, 1);
 });
