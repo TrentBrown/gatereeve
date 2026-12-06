@@ -1,6 +1,7 @@
 // Minimal host policy file (spec AC6, design D9 and Change C1). A hand-edited,
 // private JSON file named by the host config's `policyFile` pre-authorizes
-// three kinds of authority question at dispatch. Dispatch reads and validates
+// three kinds of authority question at dispatch, and may name the dispatch
+// model (warren#7). Dispatch reads and validates
 // the live file once and snapshots it into the workflow ledger outside the
 // admission identity; the sweep and coordinator only ever read that snapshot.
 import { lstat, realpath, readFile } from 'node:fs/promises';
@@ -8,8 +9,12 @@ import { resolve } from 'node:path';
 import { requireThat, identity, digest } from './contracts.js';
 
 export const POLICY_MAX_BYTES = 64 * 1024;
-const TOP = ['schemaVersion', 'authority', 'continuationAllowance', 'codeHealthOptOut', 'ciRemedies'];
+const TOP = ['schemaVersion', 'authority', 'continuationAllowance', 'codeHealthOptOut', 'ciRemedies', 'model'];
 const REPOSITORY = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/u;
+const MODEL = /^[A-Za-z0-9._-]{1,100}$/u;
+// Trent's decision, 2026-12-06: "Opus 5.5 default" for Warren dispatch.
+export const DEFAULT_DISPATCH_MODEL = 'claude-opus-5-5';
+export const validModel = value => typeof value === 'string' && MODEL.test(value);
 
 function fail(file, key, message) {
   requireThat(false, `Policy file ${file}: ${key}: ${message}`);
@@ -56,6 +61,7 @@ export function validatePolicy(value, file = 'policy') {
   if (value.continuationAllowance !== undefined) validateAllowance(file, value.continuationAllowance);
   if (value.codeHealthOptOut !== undefined) validateOptOut(file, value.codeHealthOptOut);
   if (value.ciRemedies !== undefined) validateRemedies(file, value.ciRemedies);
+  if (value.model !== undefined && !validModel(value.model)) fail(file, 'model', 'must be a model name of 1-100 letters, digits, dots, dashes or underscores');
   return structuredClone(value);
 }
 
@@ -85,6 +91,14 @@ export function policyAuthority(snapshot) {
 }
 
 // Code-health opt-out applies at dispatch only (#216 option B, design C1).
+// The model a new dispatch pins in its admission: the grant's, else the
+// policy file's, else the default. Every new dispatch names one explicitly.
+export function resolveDispatchModel({ grant = null, policy = null } = {}) {
+  const model = grant?.model ?? policy?.policy.model ?? DEFAULT_DISPATCH_MODEL;
+  requireThat(validModel(model), 'Dispatch model must be a model name of 1-100 letters, digits, dots, dashes or underscores');
+  return model;
+}
+
 export function policyOptsOutCodeHealth(snapshot, repository) {
   const list = snapshot?.policy.codeHealthOptOut?.repositories ?? [];
   return list.some(item => item.toLowerCase() === String(repository).toLowerCase());
@@ -115,6 +129,8 @@ export function policySnippet(fragment, { repository, allowance = null } = {}) {
   if (fragment?.kind === 'extend-allowance') {
     const total = Number.isSafeInteger(allowance) ? allowance + fragment.by : fragment.by;
     body = { continuationAllowance: { autoExtendBy: fragment.by, maxTotal: total } };
+  } else if (fragment?.kind === 'code-health-opt-out') {
+    body = { codeHealthOptOut: { repositories: [repository] } };
   } else if (fragment?.kind === 'remedy' && fragment.ci) {
     body = { ciRemedies: [{ repository, failedJob: fragment.ci.failedJob, failedStep: fragment.ci.failedStep, remedy: fragment.text }] };
   }

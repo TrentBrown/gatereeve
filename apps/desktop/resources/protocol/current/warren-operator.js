@@ -18,7 +18,8 @@ import { reconcileWarrenDelivery } from './warren-delivery-host.js';
 import { CurrentStore } from './store.js';
 import { project,CurrentCore } from './core.js';
 import { contentIdentity } from './evidence.js';
-import { loadPolicyFile,policyOptsOutCodeHealth,policyAuthority,policyCiRemedy } from './warren-policy.js';
+import { loadPolicyFile,policyOptsOutCodeHealth,policyAuthority,policyCiRemedy,resolveDispatchModel,validModel } from './warren-policy.js';
+import { inspectGrantSetup,describeGrantSetup,githubApi } from './grant-setup.js';
 import { recordPolicySnapshot,policySnapshot } from './warren-park-ledger.js';
 import { codeHealthRequired,optOutSubject } from './code-health.js';
 
@@ -34,6 +35,32 @@ export async function applyDispatchPolicy({context,policy,repository}){
   return core.execute({operation:'human.decide',operationId:'policy-code-health-'+policy.digest.slice(7,39),input:{kind:'opt-out-code-health',
     subject:optOutSubject(state),authority:policyAuthority(policy),reason:'The host policy file pre-authorizes the code-health opt-out for '+repository,
     consequences:'Every other required verification, review and acceptance gate remains in force'}});
+}
+
+// #231: refuse dispatch while the target repository lacks what acceptance
+// needs, naming every gap with its remedy and any paste-ready policy snippet.
+// Runs after the policy opt-out is recorded, so a recorded opt-out counts.
+export async function requireDispatchSetup({context,preparation,policy,api=githubApi(),root=context.workspaceRoot}){
+  const core=await CurrentCore.at(context,{},{mode:'read'});
+  const {state}=await core.state();
+  const report=await inspectGrantSetup({root,commit:preparation.source.head,repository:preparation.repository,policy,api,
+    codeHealthOptOut:codeHealthRequired(state)?null:{source:'recorded on the prepared run'}});
+  const snippets=report.gaps.flatMap(gap=>gap.snippets?.policyFile?[`Policy file snippet for ${gap.id}:\n${gap.snippets.policyFile}`]:[]);
+  requireThat(report.ready,['Target repository is not set up for governed acceptance; dispatch refused:',describeGrantSetup(report),...snippets].join('\n'));
+  return report;
+}
+
+// warren#7: a new dispatch pins its model in the admission (grant, then
+// policy file, then the default). A replay keeps the model its workflow was
+// admitted with (none for one admitted before the pin), so a later policy
+// edit cannot change its identity; a grant naming another model still
+// differs and is refused at registration.
+export function dispatchAdmissionInput({ledger,preparation,grant,policy,warren,pinned}){
+  const base={preparation,authority:grant.authority,mandate:grant.mandate,continuationAllowance:grant.continuationAllowance,warren,package:pinned};
+  const existing=ledger.find(workflowAdmission(base).workflowId)?.admission??null;
+  if(existing&&grant.model===undefined)
+    return {existing,input:existing.model===undefined?base:{...base,model:existing.model}};
+  return {existing,input:{...base,model:resolveDispatchModel({grant,policy})}};
 }
 
 const terminal=new Set(['succeeded','failed','cancelled','interrupted']);
@@ -57,7 +84,9 @@ async function privateDir(path){
 
 export async function readWarrenOperatorGrant(path){
   const grant=await privateFile(path);
-  requireThat(exact(grant,['authority','mandate','continuationAllowance']),'Operator grant must contain authority, mandate and finite allowance');
+  const keys=['authority','mandate','continuationAllowance'];
+  requireThat(exact(grant,keys)||exact(grant,[...keys,'model'])&&validModel(grant.model),
+    'Operator grant must contain authority, mandate and finite allowance, and an optional valid model');
   authority(grant.authority);
   return grant;
 }
@@ -108,11 +137,13 @@ function bindOperator(host,workflowId){
 export async function admitAndDispatchWarren({host,preparation,grant,cwd,requestId}){
   identifier(requestId,'dispatch request');
   const c=host.config,context=await resolveWorkflowContext({cwd});
-  const input={preparation,...grant,warren:{instanceId:c.instanceId,projectId:c.projectId},package:c.package};
-  const admission=workflowAdmission(input);
   // Host policy (#224 AC6): read and validated once, here, before any effect.
   const policy=c.policyFile?await loadPolicyFile(c.policyFile):null;
+  const {existing:prior,input}=dispatchAdmissionInput({ledger:host.ledger,preparation,grant,policy,warren:{instanceId:c.instanceId,projectId:c.projectId},pinned:c.package});
+  const admission=workflowAdmission(input);
   if(policy)await applyDispatchPolicy({context,policy,repository:preparation.repository});
+  // An admitted workflow was checked at its first dispatch; replays are not re-gated.
+  if(!prior)await requireDispatchSetup({context,preparation,policy,api:host.githubApi});
   const admitted=await admitPreparedWarrenWorkflow(input,{...host,context,installation:c.installation,observedInstanceId:c.instanceId});
   if(policy)recordPolicySnapshot(host.ledger,admission.workflowId,policy);
   const lifecycle=admitted.state;

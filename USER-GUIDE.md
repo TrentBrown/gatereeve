@@ -195,6 +195,26 @@ when you start, or after you have led the interview yourself. The agent then:
 - may use the test methods it needs, and lists them on the PR (in a
   Warren-managed workload, in its final report; the host writes the PR).
 
+Before granting, the skill checks that the repository is set up for what
+acceptance needs, and reports every gap to you while you are still there.
+It does the same for each sibling repository a goal run launches work in:
+
+    node <plugin-root>/resources/protocol/grant-check.js --cwd /path/to/repo
+
+The check exits 1 for a **blocking** gap:
+- no committed code-health setup (`.habit-hooks/config.toml` and
+  `.habit-hooks/gatereeve/config.toml`) and no opt-out;
+- GitHub Actions disabled;
+- no active committed workflow that runs on pull requests;
+- the Actions setting or the workflow states can't be read.
+
+A missing referenced secret, or a disabled pull-request workflow while another
+one stays active, is reported without blocking. Each gap names its remedy and
+the answers that settle it in the grant: fix the setup first, opt out of code
+health (the report includes the `run.start` fragment and a host policy file
+snippet), or, for a standalone run only, accept local CI in the mandate
+constraints.
+
 It ends in one of two states:
 - **Ready:** a ready, unmerged final PR. In a Warren-managed workload the agent
   hands the converged feature to the host, which pushes it, opens the PR and
@@ -437,7 +457,8 @@ the workload. Both native reviewer subscriptions must pass actual independent
 preflight; a version string or discovered binary is not qualification.
 
 Supply the finalized preparation JSON and a private human grant JSON containing
-the exact mandate, recorded human authority and finite continuation allowance:
+the exact mandate, recorded human authority and finite continuation allowance.
+The grant may also name the workload's `model`.
 
     gatereeve warren dispatch preparation.json --host-config host.json \
       --grant grant.json --request-id issue-123-first --cwd /path/to/prepared/worktree
@@ -454,6 +475,17 @@ archive and installed bytes are checked, not just the version. Bootstrap recheck
 the actual mounted package file inventory and toolchain path against the host
 observation; a new workload cannot deliver without its retained exact runtime pin. The token
 file is the private Warren operator-client JSON, never an argument or prompt.
+
+Before admission, dispatch runs the same repository setup check as a goal
+grant against the prepared commit. A blocking gap refuses dispatch and names
+each gap with its remedy, plus a policy-file snippet where one applies. Warren
+delivery needs hosted CI, so a hosted-CI gap has no policy override: fix the
+setup and dispatch again.
+
+Every new dispatch names its model explicitly, as Warren's `modelOverride`:
+the grant's `model`, else the policy file's `model`, else `claude-opus-5-5`.
+The model is pinned in the admission, and continuations reuse it. A workflow
+admitted before this pin keeps sending no model.
 
 Dispatch observes one logical workflow through local handoff, exact Warren
 delivery and exact-head hosted CI. The controller publishes final acceptance
@@ -589,14 +621,16 @@ GitHub and Slack tokens, secret patterns, and the private host paths.
 
 **Host policy file.** An optional `policyFile` key in the host configuration
 names a private JSON file (mode 0600, one link, at most 64 KiB) that
-pre-authorizes three kinds of answer at dispatch:
+pre-authorizes three kinds of answer at dispatch, and can set the dispatch
+model:
 
     {
       "schemaVersion": 1,
       "authority": { "instruction": "Standing instruction in your words", "context": "Who, when, why" },
       "continuationAllowance": { "autoExtendBy": 2, "maxTotal": 6 },
       "codeHealthOptOut": { "repositories": ["owner/name"] },
-      "ciRemedies": [{ "repository": "owner/name", "failedJob": "test", "failedStep": "npm test", "remedy": "..." }]
+      "ciRemedies": [{ "repository": "owner/name", "failedJob": "test", "failedStep": "npm test", "remedy": "..." }],
+      "model": "claude-opus-5-5"
     }
 
 How the policy applies:
@@ -612,11 +646,13 @@ How the policy applies:
   - `continuationAllowance` extends an exhausted allowance instead of asking,
     up to `maxTotal`.
   - `ciRemedies` act like `--ci-remedy-policy` for a matching job and step.
+  - `model` is the dispatch model when the grant names none.
 - **Low follow-ups:** accept-risk is already the built-in default, so the file
   has no key for it.
 - **Snippets:** after an allowance or CI-remedy answer, the inbox outcome and
   the GitHub comment show a paste-ready snippet that would have pre-authorized
-  it. The console never writes policy.
+  it. A code-health setup gap found before dispatch shows the
+  `codeHealthOptOut` snippet. The console never writes policy.
 
 ## Common operating patterns
 
