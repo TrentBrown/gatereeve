@@ -40,6 +40,10 @@ Never push, open, update or merge a PR, run `review.publish`,
 `merge.prepare` or `merge.execute`, or call `slice.backup`. Do not alter the
 package, leases, credentials or other repositories.
 
+**Follow-ups.** The host applies the follow-up policy defaults during
+finalization. An open high follow-up has no default: `next` reports step
+`park` before the handoff.
+
 **Blockers.** When you cannot continue, record `goal.park` without `pr`
 (blockers, evidence and a structured question; PROTOCOL.md, Park record) so the
 host can ask the human, then end without claiming delivery or acceptance. Do

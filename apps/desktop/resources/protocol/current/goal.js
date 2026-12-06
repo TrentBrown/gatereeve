@@ -138,6 +138,10 @@ export async function parkGoal(core, input, operation, readPullRequest) {
 // Recorded by review.publish when a goal run's final FEATURE candidate summary
 // is published on an open, unmerged PR (draft or ready for review) whose head
 // is the candidate head.
+// A goal FEATURE is ready only when every candidate repository's PR carries
+// the current candidate's published summary (issue #220).
+export const everyRepositoryPublished = (state, candidate) => candidate.repositories.every(repo =>
+  (state.publications ?? []).some(item => item.candidate === state.candidate?.hash && item.repository === repo.alias));
 export const decisionsIdentity = decisions => identity(decisions.map(({ file, heading, body }) => ({ file, heading, body })));
 export function readyRecord(state, candidate, publication, pr, decisions = []) {
   if (!isGoal(state) || candidate.scope !== 'FEATURE') return null;
@@ -158,7 +162,8 @@ export function goalStatus(state, milestones = [], decisions = [], followUps = n
       ? 'record goal.park without a PR, naming them; the Warren host asks the human' : 'record goal.park with the PR listing them and ask the human'}` };
   if (followUps?.unavailable?.length || followUps?.undecided?.length) return { condition, terminal: null, decisions: listed, followUps: followUps.undecided,
     reason: followUps.unavailable.length ? `Follow-ups unavailable: ${followUps.unavailable.join('; ')}`
-      : `Follow-up(s) ${followUps.undecided.join(', ')} are undecided: apply the policy defaults (followup.decide defaults: true) and publish the review summary again` };
+      : state.warren ? `Follow-up(s) ${followUps.undecided.join(', ')} are undecided: the Warren host applies the policy defaults during finalization after your handoff`
+        : `Follow-up(s) ${followUps.undecided.join(', ')} are undecided: apply the policy defaults (followup.decide defaults: true) and publish the review summary again` };
   const ready = state.goalReady;
   const acceptance = milestones.find(item => item.name === 'acceptance');
   const decisionsCurrent = ready && ready.decisions === decisionsIdentity(decisions);

@@ -26,7 +26,7 @@ import { selectReviewers, executeBoundaryReviews, boundaryReviews, pairWaiverRep
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
 import { countRound, resetRounds, closeScope, recordRoundDecision, planningScope, roundStatus, HANDBACK_AT, ROUND_CHOICES } from './round-policy.js';
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
-import { parkGoal, readyRecord, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
+import { parkGoal, readyRecord, everyRepositoryPublished, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { evaluateTripwires, describeHits, hitKey } from './tripwires.js';
 import { qualifyDependencyScan, compactDependencyScan, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
 import { isDelegated, isAutonomous, isGoal, hasRunAuthority, requireProtection, guardDelegatedAction, reviewPlanning, delegatedPlanningAuthority, assertBriefScopeUnchanged, briefScopeChanged, briefScope, applyDelegation, delegationStatus, briefLines } from './delegation.js';
@@ -1774,7 +1774,8 @@ export class CurrentCore {
         if (!state.publications.some(item => item.candidate === record.candidate && item.repository === record.repository && item.number === record.number
           && item.head === record.head && identity(item.review) === identity(record.review)))
           state = (await this.append(state, 'REVIEW_PUBLISHED', record, { id: `${operation.id}-published`, hash: identity(record) })).state;
-        const ready = readyRecord(state, { scope: published.scope }, published, published.observed ?? {}, isGoal(state) ? await agentDecisions(this.context.featureHome) : []);
+        // A multi-repository candidate is ready only once every repository's PR carries the current summary.
+        const ready = everyRepositoryPublished(state, await this.store.json(state.candidate)) && readyRecord(state, { scope: published.scope }, published, published.observed ?? {}, isGoal(state) ? await agentDecisions(this.context.featureHome) : []);
         if (ready && JSON.stringify(state.goalReady && { ...state.goalReady, at: undefined, event: undefined }) !== JSON.stringify({ ...ready, at: undefined, event: undefined }))
           await this.append(state, 'GOAL_READY', ready, { id: `${operation.id}-goal-ready`, hash: identity(ready) });
         return published;

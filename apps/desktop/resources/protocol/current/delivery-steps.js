@@ -69,6 +69,9 @@ export function managedNext(ctx) {
       { operation: 'warren.await-delivery', entryPoint: 'cli',
         command: `gatereeve warren await-delivery --lease-file "$GATEREEVE_WARREN_CHECKPOINT_LEASE" --event ${event} --commit ${commit}` });
   }
+  // An open high has no default, and host finalization hands it back: park first.
+  if (ctx.followUps?.openHigh?.length) return step('park', `Open high follow-up(s) ${ctx.followUps.openHigh.join(', ')} have no default: record goal.park without pr so the host asks the human, then end.`,
+    render(entry, { operation: 'goal.park', cwd, cli: 'gatereeve run park <file holding blockers, evidence and question; no pr>' }), { actor: 'agent' });
   return step('handoff', 'Hand the converged FEATURE to the host; it pushes, opens the PR, runs hosted CI and publishes.',
     render(entry, { operation: 'warren.handoff', cwd, cli: `gatereeve warren handoff --cwd ${quote(cwd)}` }));
 }

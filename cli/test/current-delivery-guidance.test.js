@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deliveryStatus, selectMode, recordedWarren, workflowIdFor, PROCEDURES, BOOTSTRAP_GRANT_PREFIX } from '../../plugin-src/shared/resources/protocol/current/delivery-guidance.js';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
-import { goalStatus } from '../../plugin-src/shared/resources/protocol/current/goal.js';
+import { goalStatus, everyRepositoryPublished } from '../../plugin-src/shared/resources/protocol/current/goal.js';
 
 // Delivery guidance chosen by recorded run state (issue #220). These tests
 // drive the pure progress function with recorded state and a local Git double.
@@ -436,4 +436,24 @@ test('the goal condition and open-high reason follow the recorded delivery mode'
   assert.match(managed.condition, /goal\.park recorded without a PR; the host asks the human/);
   assert.doesNotMatch(managed.condition, /open PR|question tool/);
   assert.match(managed.reason, /record goal\.park without a PR/);
+  // Defaultable follow-ups in a managed run are the host's to decide at finalization.
+  const undecided = goalStatus({ ...goal, warren: { workflowId: 'wf-1' } }, [], [], { openHigh: [], undecided: ['F2'], unavailable: [] });
+  assert.match(undecided.reason, /Warren host applies the policy defaults during finalization/);
+  assert.doesNotMatch(undecided.reason, /publish the review summary/);
+});
+
+test('a multi-repository goal FEATURE is ready only when every repository carries the published summary', () => {
+  const candidate = { repositories: [{ alias: 'app' }, { alias: 'lib' }] };
+  const state = { candidate: { hash: CANDIDATE }, publications: [{ repository: 'app', candidate: CANDIDATE }] };
+  assert.equal(everyRepositoryPublished(state, candidate), false);
+  assert.equal(everyRepositoryPublished({ ...state, publications: [...state.publications, { repository: 'lib', candidate: 'sha256:old' }] }, candidate), false);
+  assert.equal(everyRepositoryPublished({ ...state, publications: [...state.publications, { repository: 'lib', candidate: CANDIDATE }] }, candidate), true);
+});
+
+test('a managed goal FEATURE with an open high parks without a PR before handoff', async () => {
+  const warren = { admissionId: `sha256:${'1'.repeat(64)}`, workflowId: `wf-${'2'.repeat(32)}` };
+  const core = fakeCore({ runtime: { warrenCheckpoint: {}, warrenReview: {} } });
+  const result = await status(core, recorded({ autonomy: 'goal', warren, acceptance: { allowed: false, missing: [HOSTED_CI] }, followUps: { undecided: ['F1'], openHigh: ['F1'] } }));
+  assert.deepEqual([result.next.step, result.next.operation], ['park', 'goal.park']);
+  assert.match(result.next.label, /without pr/);
 });

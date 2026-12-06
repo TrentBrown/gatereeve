@@ -1554,7 +1554,8 @@ mode itself.
   `follow-ups` (a goal run decides them before publishing), `park` (a goal run
   with an open high follow-up, which has no default), `ready` (goal
   endpoint), `authorize`, `merge`, `next-slice` or `complete`; Warren-managed
-  `handoff`, `await-delivery`, `ready`, or `host` outside the workload;
+  `park` (an open high follow-up, before handoff), `handoff`,
+  `await-delivery`, `ready`, or `host` outside the workload;
   `unsupported` (no command). For a multi-repository candidate the overall
   step is the earliest any repository has not finished, `repositories` lists
   each repository's own step and commands, and a later recorded step for a
