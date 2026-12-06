@@ -97,3 +97,7 @@
   Claude PASS; Codex F30 (an "After merge:" phrase in Pass/Evidence was
   exempt as if it were the Criterion marker; now only text that names the
   marker itself is exempt).
+- 2026-12-06: Slice round 8. Claude PASS (L7 low). Codex F30 still present:
+  a digit or punctuation after "After merge:" was exempt. Now only "the
+  After merge: marker", closing punctuation directly after the colon, or the
+  end of the text names the marker; any evidence after the colon is flagged.

@@ -5,12 +5,14 @@
 // row that also names tests is still flagged. The `After merge:` marker
 // exempts a row only in its Criterion field; in Pass or Evidence the phrase is
 // flagged unless the text names the marker itself: "After merge:" followed by
-// the word marker, by punctuation or by nothing ("mark it After merge:").
+// the word marker, by closing punctuation right after the colon, or by nothing
+// ("the After merge: marker", "mark it After merge:)"). Any evidence after the
+// colon, words, numbers or an opening bracket, is flagged.
 const AFTER_MERGE_ROW = /^after merge:/iu;
 const POST_ACCEPTANCE = Object.freeze([
   ['goal.terminal', /\bgoal\.terminal\b/iu], ['GOAL_READY', /\bGOAL_?READY\b/u], ['REVIEW_PUBLISHED', /\bREVIEW_?PUBLISHED\b/u],
   ['after acceptance', /\bafter acceptance\b/iu], ['post-acceptance', /\bpost-acceptance\b/iu], ['once acceptance', /\bonce acceptance\b/iu],
-  ['after merge', /\bafter merge\b(?!:\s*(?:marker\b|[^\sA-Za-z]|$))/iu], ['post-merge', /\bpost-merge\b/iu], ['after the PR merges', /\bafter the (?:PR|pull request) (?:merges|is merged|has merged)\b/iu]]);
+  ['after merge', /\bafter merge\b(?!:\s*marker\b|:[)\]"'`,.;]|:\s*$)/iu], ['post-merge', /\bpost-merge\b/iu], ['after the PR merges', /\bafter the (?:PR|pull request) (?:merges|is merged|has merged)\b/iu]]);
 // A readback of the review publication, or the ready-pr state of this run,
 // may be stated across both fields, so they are read together. ready-pr on
 // its own is a state features test as behaviour; with a reference to this
