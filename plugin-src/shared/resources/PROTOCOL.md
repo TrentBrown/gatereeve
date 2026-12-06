@@ -646,7 +646,18 @@ receipt the reviews
 consumed is covered, either because its `ciCheck` (else its `purpose`) is among
 the run's passing required checks, or because the final Verification carries a
 passing receipt of the same check on the identical tree. An uncovered receipt
-fails the check by name. A qualified CI Verification keeps the converged reviews
+fails the check by name. A local alternative Verification that declares the
+plan records how qualification will cover each of its receipts in
+`runner.validation.ciCoverage` (policy `ci-after-convergence/1`): `hostedJob`
+lists the receipts a planned job covers, `unplannedJob` the receipts whose
+`ciCheck` names a job the plan omits (covered only if the final run requires and
+passes that job, or by a rerun), `sameTreeRerun` the receipts the final `ci`
+Verification must rerun on the identical tree, and `codeHealth` the code-health
+receipts. Plan a check that no hosted job can run (for example a
+cross-repository contract or console check that needs a sibling checkout) with
+no `ciCheck` and stable arguments, and rerun it in the final `ci` Verification.
+Reviewers assess such a check itself; its absence from the hosted plan is not a
+plan gap, because qualification enforces the rerun. A qualified CI Verification keeps the converged reviews
 qualifying and reusable (`review.execute` reuses them; reuse reason
 `ci-qualified`); `milestone.check` shows the result as `ciQualification` on the
 verification outcome. A `ci` Verification for a different tree is rejected naming
