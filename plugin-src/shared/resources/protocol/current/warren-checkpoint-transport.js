@@ -6,6 +6,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { identity, identifier, requireThat } from './contracts.js';
 import { exportWorkflowCheckpoint, restoreWorkflowCheckpoint, retainWarrenCheckpoint } from './warren-checkpoint.js';
 import { warrenContinuationEvidence } from './warren-continuation-evidence.js';
+import { leaseRequest } from './warren-lease-retry.js';
 
 const LIMIT=256*1024*1024;
 const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)
@@ -140,21 +141,28 @@ export async function openCheckpointTransport({ledger,root,workflowId,writer,lim
   };
 }
 
-// Only accepts a loopback lease, not arbitrary URLs; never logs payloads,
-// credentials, private runner comparison material, or host filesystem paths.
-export function checkpointTransportClient(lease,{fetcher=fetch,limit=LIMIT}={}){
+function checkpointLease(lease){
   requireThat(exact(lease,['schemaVersion','endpoint','token','workflowId','writer'])
     && lease.schemaVersion===1&&privateToken.test(lease.token)&&/^wf-[0-9a-f]{32}$/u.test(lease.workflowId)
     && exact(lease.writer,['runId','requestId']),'Invalid checkpoint lease');
-  requireThat(Number.isSafeInteger(limit)&&limit>0&&limit<=LIMIT,'Invalid checkpoint transport limit');
   const endpoint=new URL(lease.endpoint);
   requireThat(endpoint.protocol==='http:'&&endpoint.hostname==='127.0.0.1'&&endpoint.pathname===ROUTE
     && !endpoint.username&&!endpoint.password&&!endpoint.search&&!endpoint.hash&&endpoint.port,'Checkpoint endpoint must be host-local loopback');
+  return lease;
+}
+// Only accepts a loopback lease, not arbitrary URLs; never logs payloads,
+// credentials, private runner comparison material, or host filesystem paths.
+// With `reload` (the workload's lease file), an undelivered request is
+// retried against a successor coordinator's lease (#247).
+export function checkpointTransportClient(lease,{fetcher=fetch,limit=LIMIT,reload=null,reconnect={}}={}){
+  checkpointLease(lease);
+  requireThat(Number.isSafeInteger(limit)&&limit>0&&limit<=LIMIT,'Invalid checkpoint transport limit');
+  const reloadLease=reload&&(async()=>checkpointLease(await reload()));
   const request=async(method,body,path=ROUTE)=>{
-    const url=new URL(path,endpoint);
-    const response=await fetcher(url,{method,redirect:'error',signal:AbortSignal.timeout(180000),
-      headers:{authorization:'Bearer '+lease.token,...(body?{'content-type':'application/json'}:{})},
-      ...(body?{body:JSON.stringify(body)}:{})});
+    const response=await leaseRequest({lease,reload:reloadLease,...reconnect},current=>
+      fetcher(new URL(path,current.endpoint),{method,redirect:'error',signal:AbortSignal.timeout(180000),
+        headers:{authorization:'Bearer '+current.token,...(body?{'content-type':'application/json'}:{})},
+        ...(body?{body:JSON.stringify(body)}:{})}));
     if(!response.ok){await response.body?.cancel();throw Error('Checkpoint handoff rejected (HTTP '+response.status+')')}
     const reader=response.body.getReader(),chunks=[];let bytes=0;
     try{

@@ -1,6 +1,6 @@
 // Trusted host-side coordinator for a single admitted whole-workflow run.
 // This module is intentionally not a generic Warren job scheduler.
-import { lstat,realpath,open,unlink } from 'node:fs/promises';
+import { lstat,realpath } from 'node:fs/promises';
 import { join,resolve,dirname } from 'node:path';
 import { identity,requireThat,identifier } from './contracts.js';
 import { githubRepository,githubIssueTracker } from './github-issues.js';
@@ -12,6 +12,7 @@ import { retainWarrenSourceBundle,restoreWarrenWorkflowSources } from './warren-
 import { authorizeWarrenHandoff,reconcileWarrenDelivery } from './warren-delivery-host.js';
 import { CurrentStore } from './store.js';
 import { project } from './core.js';
+import { writeLeaseFile,removeLeaseFiles } from './warren-lease-files.js';
 
 const SHA=/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 const terminal=new Set(['succeeded','failed','cancelled','interrupted']);
@@ -142,12 +143,11 @@ async function privateDir(path){
     'Private host lease directory required');
   return path;
 }
-async function leaseFile(path,value){
-  const file=await open(path,'wx',0o600);
-  try{await file.writeFile(JSON.stringify(value)+'\n');await file.sync()}finally{await file.close()}
-}
 // Create only the two scoped mounted leases after actual run identity is
-// observed. The caller has already provisioned the dedicated private mount.
+// observed. The caller has already provisioned the dedicated private mount
+// and settled it (#247): an adopted lease of the same active writer is
+// replaced atomically. `close` removes the files once the writer has ended;
+// `release` stops serving but leaves them for a successor coordinator.
 export async function connectWarrenWorkflow({ledger,workflowId,writer,client,dataRoot,checkpointRoot,sourceRoot,reviewRoot,leaseDirectory,adapters,bootstrapConfig,
   tracker=githubIssueTracker()}){
   const {admission,lifecycle}=verified(ledger,workflowId),p=admission.preparation;
@@ -171,22 +171,18 @@ export async function connectWarrenWorkflow({ledger,workflowId,writer,client,dat
     observeProtection:async()=>tracker.observeProtection(p.repository,p.source.target),
     retainSource:({candidateRef,candidate})=>retainWarrenSourceBundle({root:sourceRoot,workflowId,candidateRef,candidate,
       repository,repositoryKey:'github.com/'+p.repository,featureId:p.featureId})});
-  let review,checkpointFile=false,reviewFile=false;
+  let review;
   try{
     review=await openWarrenReviewTransport({ledger,root:reviewRoot,workflowId,writer,repository,adapters,sourceBindings});
-    await leaseFile(join(leaseDirectory,'checkpoint.json'),{lease:cp.lease,
-      options:{runId:p.authority.runId,...p.authority.store}});checkpointFile=true;
-    await leaseFile(join(leaseDirectory,'review.json'),review.lease);reviewFile=true;
-    return {repository,close:async()=>{
-      await review.close();await cp.close();
-      await unlink(join(leaseDirectory,'checkpoint.json'));await unlink(join(leaseDirectory,'review.json'));
-    }};
+    await writeLeaseFile(leaseDirectory,'checkpoint.json',{lease:cp.lease,options:{runId:p.authority.runId,...p.authority.store}});
+    await writeLeaseFile(leaseDirectory,'review.json',review.lease);
   }catch(error){
+    // The writer is still active: stop serving, never remove its leases.
     await review?.close();await cp.close();
-    if(checkpointFile)await unlink(join(leaseDirectory,'checkpoint.json'));
-    if(reviewFile)await unlink(join(leaseDirectory,'review.json'));
     throw error;
   }
+  const release=async()=>{await review.close();await cp.close()};
+  return {repository,release,close:async()=>{await release();await removeLeaseFiles(leaseDirectory)}};
 }
 // A single observed step (suitable for a bounded host service loop). Only a
 // qualified current handoff can initiate delivery; execution success alone

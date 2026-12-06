@@ -25,6 +25,16 @@ test('operator initializes its absent private scratch root; never adopts an unre
   const path=dir('host.json');await writeFile(path,JSON.stringify(config),{mode:0o600});
   const host=await openWarrenOperator(path);host.close();
   assert.equal(JSON.parse(await readFile(join(dir('scratch'),'owner.json'),'utf8')).kind,'gatereeve-scratch/1');
+  // #248: an optional external console origin; anything else is refused.
+  await writeFile(path,JSON.stringify({...config,consoleUrl:'https://playpen.tail.example'}));
+  const withConsole=await openWarrenOperator(path);assert.equal(withConsole.config.consoleUrl,'https://playpen.tail.example');withConsole.close();
+  for(const consoleUrl of ['http://playpen.tail.example','https://127.0.0.1:8090','https://playpen.tail.example/inbox']){
+    await writeFile(path,JSON.stringify({...config,consoleUrl}));
+    await assert.rejects(openWarrenOperator(path),/consoleUrl must be an https origin/,consoleUrl);
+  }
+  await writeFile(path,JSON.stringify({...config,unknownKey:true}));
+  await assert.rejects(openWarrenOperator(path),/Invalid dedicated Warren operator configuration/);
+  await writeFile(path,JSON.stringify(config));
   const invalid=dir('unregistered');await mkdir(invalid,{mode:0o700});
   await writeFile(path,JSON.stringify({...config,scratchRoot:invalid}));
   await assert.rejects(openWarrenOperator(path),/owner.json/);

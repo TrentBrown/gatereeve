@@ -11,6 +11,7 @@ import { checkpointTransportClient } from './warren-checkpoint-transport.js';
 import { exportWorkflowCheckpoint } from './warren-checkpoint.js';
 import { CurrentStore } from './store.js';
 import { reviewTransportClient } from './warren-review-transport.js';
+import { readLeaseWithin } from './warren-lease-retry.js';
 
 const exact=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)
   && Object.keys(obj).sort().join(',')===[...keys].sort().join(',');
@@ -21,21 +22,24 @@ async function privateJson(leasePath){
     && info.size<=16384,'Private workload checkpoint lease is required');
   return JSON.parse(await readFile(path,'utf8'));
 }
-export async function workloadCheckpointConfig(leasePath) {
-  const value=await privateJson(leasePath);
+// Every lease read waits out a coordinator handoff within the bounded
+// reconnect window (#247); `reconnect` ({windowSeconds, wait}) is a seam.
+export async function workloadCheckpointConfig(leasePath,reconnect={}) {
+  const value=await readLeaseWithin(()=>privateJson(leasePath),reconnect);
   requireThat(exact(value,['lease','options'])&&exact(value.options,['runId','storeId','storeKey'])
     && HASH.test(value.options.storeKey)&&typeof value.options.storeId==='string'&&value.options.storeId,
   'Invalid workload checkpoint configuration');
   identifier(value.options.runId,'workflow run');
-  return {client:checkpointTransportClient(value.lease),options:value.options,lease:value.lease};
+  const reload=async()=>(await privateJson(leasePath)).lease;
+  return {client:checkpointTransportClient(value.lease,{reload,reconnect}),options:value.options,lease:value.lease};
 }
 // Read-only exit handshake: only the host's durable acknowledgement, not
 // the workload's own handoff assertion, permits a successful delivery exit.
-export async function awaitWarrenDelivery({leasePath,eventId,commit,timeoutSeconds=300}){
+export async function awaitWarrenDelivery({leasePath,eventId,commit,timeoutSeconds=300,reconnect={}}){
   requireThat(/^sha256:[a-f0-9]{64}$/u.test(eventId)&&/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u.test(commit)
     && Number.isSafeInteger(timeoutSeconds)&&timeoutSeconds>0&&timeoutSeconds<=1800,
   'Exact handoff event/commit and bounded delivery wait required');
-  const {client}=await workloadCheckpointConfig(leasePath);
+  const {client}=await workloadCheckpointConfig(leasePath,reconnect);
   const deadline=Date.now()+timeoutSeconds*1000;
   do{
     const ack=await client.delivery();
@@ -80,14 +84,14 @@ export async function restoreWarrenWorkload({leasePath,root}){
 // lost acknowledgement. Never accept an older local history or start a new
 // logical run. Local mutation is not delivered until checkpoint publication
 // succeeds. The same operation may be inspected/reconciled after failure.
-export async function withWarrenCheckpointRuntime({leasePath,reviewLeasePath,root},runtime,operation,fn){
-  const {client,options,lease}=await workloadCheckpointConfig(leasePath);
+export async function withWarrenCheckpointRuntime({leasePath,reviewLeasePath,root,reconnect={}},runtime,operation,fn){
+  const {client,options,lease}=await workloadCheckpointConfig(leasePath,reconnect);
   let review=null;
   if(reviewLeasePath){
-    const reviewLease=await privateJson(reviewLeasePath);
+    const reviewLease=await readLeaseWithin(()=>privateJson(reviewLeasePath),reconnect);
     requireThat(reviewLease.workflowId===lease.workflowId&&identity(reviewLease.writer)===identity(lease.writer),
       'Native review and checkpoint leases do not identify the same active workload');
-    review=reviewTransportClient(reviewLease);
+    review=reviewTransportClient(reviewLease,{reload:()=>privateJson(reviewLeasePath),reconnect});
   }
   requireThat(root,'An explicit isolated workload run-store root is required');
   root=await realpath(root);

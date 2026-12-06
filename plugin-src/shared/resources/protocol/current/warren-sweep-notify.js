@@ -71,25 +71,39 @@ async function notifyWarren(ctx, n) {
 async function notifyGithub(ctx, n) {
   if (!channelDue(n.park, n.key, 'github') || !ctx.canCall(31000)) return;
   const warren = parkOf(ctx.ledger, n.workflowId, n.park.parkId).posts[n.key]?.warren;
-  const questionUrl = warren?.status === 'sent' ? warren.url : null;
+  const questionUrl = warren?.status === 'sent' ? warren.url ?? null : null;
+  const questionId = warren?.status === 'sent' ? warren.questionId : null;
   const owner = n.admission.preparation.repository.split('/')[0];
   try {
     let url = await ctx.deps.github.find(n.target.repository, n.target.number, parkMarker(n.key));
     if (!url) {
       post(ctx, n, 'github', 'pending');
       url = await ctx.deps.github.post(n.target.repository, n.target.number,
-        ctx.redact(parkComment(n.record, { key: n.key, workflowId: n.workflowId, owner, questionUrl, replaces: n.replaces })));
+        ctx.redact(parkComment(n.record, { key: n.key, workflowId: n.workflowId, owner, questionUrl, questionId, replaces: n.replaces })));
     }
     post(ctx, n, 'github', 'sent', { url });
   } catch (error) { post(ctx, n, 'github', 'failed', failure(ctx, error)); }
 }
+// The human-facing link for a question: the inbox page when it has an
+// external address, else the GitHub comment, else the issue or PR (#248).
+function questionLink(posts, target) {
+  const warren = posts?.warren?.status === 'sent' ? posts.warren.url : null;
+  return warren ?? posts?.github?.url ?? `https://github.com/${target.repository}/issues/${target.number}`;
+}
 async function notifySlack(ctx, n) {
   const fresh = parkOf(ctx.ledger, n.workflowId, n.park.parkId);
+  // A send a killed sweep had started may have been delivered (#241). An
+  // unmarked `pending` comes from an earlier version that recorded it before
+  // the request, so it may have been delivered too.
+  const left = fresh.posts[n.key]?.slack;
+  if (left?.status === 'sending' || left?.status === 'pending' && left.twoStep !== true) {
+    post(ctx, n, 'slack', 'uncertain', { reason: 'interrupted' }); return;
+  }
   if (!channelDue(fresh, n.key, 'slack') || !ctx.canCall()) return;
-  const posts = fresh.posts[n.key];
-  const link = posts.warren?.status === 'sent' ? posts.warren.url : posts.github?.url ?? `https://github.com/${n.target.repository}/issues/${n.target.number}`;
-  post(ctx, n, 'slack', 'pending');
-  const receipt = await ctx.deps.slack(ctx.redact(slackLine(n.record, { workflowId: n.workflowId, link, replaces: n.replaces })));
+  const link = questionLink(fresh.posts[n.key], n.target);
+  post(ctx, n, 'slack', 'pending', { twoStep: true });
+  const receipt = await ctx.deps.slack(ctx.redact(slackLine(n.record, { workflowId: n.workflowId, link, replaces: n.replaces })),
+    { beforeSend: () => post(ctx, n, 'slack', 'sending') });
   post(ctx, n, 'slack', receipt.status, receipt.reason ? { reason: receipt.reason } : {});
 }
 // Post the current question once per channel: inbox first, so the comment can link it.

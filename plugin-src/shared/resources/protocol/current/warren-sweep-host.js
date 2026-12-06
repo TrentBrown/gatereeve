@@ -161,7 +161,7 @@ export async function runSweepCommand(host, { cli, hostConfig, budgetSeconds }) 
 export function sweepDependencies(host, { cli, hostConfig, env = process.env }) {
   const token = host.credentialToken;
   return {
-    questions: warrenQuestionsClient({ baseUrl: host.config.baseUrl, token }),
+    questions: warrenQuestionsClient({ baseUrl: host.config.baseUrl, token, consoleUrl: host.config.consoleUrl }),
     github: githubComments(),
     slack: slackSender({ token: env.SLACK_BOT_TOKEN, userId: env.SLACK_TARGET_USER_ID }),
     cancel: ({ workflowId, operationId, human }) => cancelWarrenOperator({ host, workflowId, operationId, human }),
