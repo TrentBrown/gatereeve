@@ -17,8 +17,13 @@ gave you; it carries the lease environment the managed operations need.
    code-health check in each round when the run requires it. Prepare an
    assessed hosted CI plan in the Verification configuration
    (`validation.ciRequiredChecks` names the actual hosted jobs; set
-   `checks[i].ciCheck` where a hosted job covers that receipt). After every
-   candidate replacement, rerun each required runner gate (including
+   `checks[i].ciCheck` where a hosted job covers that receipt). The recorded
+   `validation.ciCoverage` lists each receipt no planned job covers under
+   `sameTreeRerun`. The host reruns such a receipt on the identical tree only
+   when it is a file-existence check (`test -f <path>`) of a candidate file;
+   any other uncovered receipt blocks final readiness, so a check that needs a
+   sibling checkout does not fit a managed workload. After every candidate
+   replacement, rerun each required runner gate (including
    `dependency-scan`) on the exact new candidate. Both independent reviews
    assess the final local Verification.
 3. **Hand off.** When `delivery.next` names step `handoff`, run
