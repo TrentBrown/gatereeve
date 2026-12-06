@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:f88aff3cc6031815d99902c6e4c387a5a926db5b4d2a3d8f6641756968f537ed",
+  "protocolHash": "sha256:380c59cb08292b47b6ea29f70c1528be14c442ede90e89de64c3b8946b570ac7",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -342,8 +342,8 @@
     },
     {
       "path": "current/warren-console.js",
-      "size": 1743,
-      "sha256": "3cc355d871db23b2537710b4cadf5d8696adba3142a88ba5934147fd2a72b91b"
+      "size": 2107,
+      "sha256": "b8fa50f5120fc23afb4779c136e51d020c73c76683afaccfa86091d3cb8854d2"
     },
     {
       "path": "current/warren-continuation-evidence.js",
