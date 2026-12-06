@@ -219,9 +219,12 @@ requires current mandatory proof and acceptance authority; no intermediate PR
 or hosted CI is needed. The final FEATURE boundary still requires hosted CI and
 the applicable PR policy on the exact reviewed head.
 
-For a hosted slice run (explicit `gatereeve run start --slice-delivery hosted`
-or an existing legacy run), the intended code must be committed, pushed and
-synchronized with the PR head using the configured delivery policy. Evidence
+For a standalone hosted slice run (explicit `gatereeve run start
+--slice-delivery hosted` or an existing legacy run), the intended code must be
+committed, pushed and synchronized with the PR head using the configured
+delivery policy. A Warren-managed workload never pushes or opens PRs itself:
+hosted slice delivery is unsupported there, and its accepted FEATURE goes to
+the host through `gatereeve warren handoff`. Evidence
 does not become accepted simply because either type of boundary was started.
 
 Review the resulting evidence and residual risks before requesting another
@@ -246,7 +249,8 @@ procedure `status` names: the hosted PR path for a standalone run, or the
 host-owned handoff in a Warren-managed workload. Release merge remains
 separately authorized.
 
-If you explicitly selected hosted slice delivery, continue using small
+In a standalone run where you explicitly selected hosted slice delivery
+(never a Warren-managed workload, where it is unsupported), continue using small
 sequential PRs: submit the slice, wait for its authorized merge into the
 integration branch, update that branch, and create the next delivery branch
 while keeping the stable feature ID and cumulative record. Hosted delivery

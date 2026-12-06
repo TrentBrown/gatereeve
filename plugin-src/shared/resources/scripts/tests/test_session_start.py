@@ -219,6 +219,15 @@ class SessionStartStateTests(unittest.TestCase):
                                   "Continue to a ready final PR", "PR description", "host's acknowledgement", "Warren-managed"):
                     self.assertNotIn(mode_text, context)
 
+    def test_missing_delivery_field_does_not_repeat_an_older_cores_goal_condition(self) -> None:
+        data = governed("full", "goal")
+        data["goal"] = {"terminal": None, "condition": "status reports a ready unmerged PR or an open blocker PR"}
+        data.pop("delivery", None)
+        context = render_context(data)
+        self.assertNotIn("ready unmerged PR", context)
+        self.assertNotIn("ready-pr", context)
+        self.assertIn("Goal condition: status reports a terminal goal.terminal", context)
+
     def test_new_run_guidance_defaults_to_local(self) -> None:
         self.assertIn("sliceDelivery=local (explicit hosted opt-out)", render_context(NO_RUN))
 

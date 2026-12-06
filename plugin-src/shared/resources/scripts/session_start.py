@@ -131,7 +131,9 @@ def _managed(data: dict[str, Any]) -> bool:
 
 def _goal_guidance(data: dict[str, Any]) -> str:
     goal = data.get("goal") if isinstance(data.get("goal"), dict) else {}
-    condition = _text(goal.get("condition"), "status reports goal.terminal ready-pr or parked")
+    # An older core's condition predates delivery modes; it is not repeated.
+    fallback = "status reports a terminal goal.terminal"
+    condition = _text(goal.get("condition"), fallback) if _delivery(data) is not None else fallback
     terminal = goal.get("terminal") or "not yet terminal"
     return (
         f"This is a goal run (terminal: {terminal}): the human is not watching. Goal condition: {condition} "
