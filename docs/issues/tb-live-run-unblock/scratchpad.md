@@ -63,3 +63,17 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** treat every 401 like a refused connection until the window
   ends (would also mask a genuinely revoked lease for 15 minutes).
 - **Reversibility:** Reversible; one condition in `leaseRequest`.
+
+## S5 - The answer path keeps its recorded inbox url
+
+- **Context:** Boundary round 2 found that `notifyGithub` reused a stored
+  (possibly loopback, pre-#248) inbox url; it now derives the link from the
+  question ID like Slack and the digest. `applyAnswer` also reads the stored
+  url, but only to name the question inside the continuation remedy text.
+- **Decision:** Leave `applyAnswer` unchanged. The remedy text is part of the
+  continuation's recorded identity, which a retried or CLI-matched answer must
+  reproduce exactly, and it is read by the workload, not opened by a human.
+- **Answered by:** agent
+- **Alternatives:** derive it too (would change the remedy, and so the
+  request identity, of an answer recorded before the upgrade).
+- **Reversibility:** Reversible in a later contract version.

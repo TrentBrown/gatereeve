@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:552f9d441db9720ffea618dbc70cd3cc062b08f9982bdf57c179d40e739968bb",
+  "protocolHash": "sha256:bc48988cf2915bca89ca6ee94fcd7a5efe0437d6999947a375e81c0b8f470d46",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -457,8 +457,8 @@
     },
     {
       "path": "current/warren-sweep-notify.js",
-      "size": 12083,
-      "sha256": "3f12a943fef97af69f358d5a9209f7979d9b90b24f46d697d246fd112c89ffc5"
+      "size": 12166,
+      "sha256": "ae935d90fce91b5a1862e5895067aacc4fcfb9d94a2fc2d29c21360f8b6ff6ba"
     },
     {
       "path": "current/warren-sweep.js",

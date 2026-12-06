@@ -103,6 +103,10 @@ test('review round 1 lows: an exhausted two-step pending fails, a recorded loopb
   o.deps.slack = fakeSlack();
   await o.run();
   assert.ok(!o.deps.slack.messages[0].includes('127.0.0.1'), 'the loopback link is not reused');
+  o.deps.github.failPost = false;
+  await o.run();
+  const comment = o.deps.github.comments.at(-1).body;
+  assert.ok(!comment.includes('127.0.0.1') && /question `q1`/u.test(comment), 'the GitHub comment does not reuse it either');
   assert.ok(o.deps.slack.messages[0].endsWith('/issues/7'), 'Slack falls back to the issue');
   o.advance(25 * 3600 * 1000);
   await o.run();

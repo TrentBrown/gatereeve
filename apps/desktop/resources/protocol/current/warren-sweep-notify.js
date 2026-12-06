@@ -71,8 +71,9 @@ async function notifyWarren(ctx, n) {
 async function notifyGithub(ctx, n) {
   if (!channelDue(n.park, n.key, 'github') || !ctx.canCall(31000)) return;
   const warren = parkOf(ctx.ledger, n.workflowId, n.park.parkId).posts[n.key]?.warren;
-  const questionUrl = warren?.status === 'sent' ? warren.url ?? null : null;
   const questionId = warren?.status === 'sent' ? warren.questionId : null;
+  // Derived, never the stored url: one recorded before #248 may be loopback.
+  const questionUrl = questionId ? ctx.deps.questions.pageUrl(questionId) : null;
   const owner = n.admission.preparation.repository.split('/')[0];
   try {
     let url = await ctx.deps.github.find(n.target.repository, n.target.number, parkMarker(n.key));
