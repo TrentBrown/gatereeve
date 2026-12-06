@@ -9,7 +9,7 @@ Operational task breakdown derived from the plan.
 
 ## I-1 - Goal runs continue past round 6 while converging (#230)
 
-- **Status:** open
+- **Status:** in-review
 - **Estimate:** medium
 - **Plan steps:** P1, P2, P3
 - **Rubric criteria:** R1, R2, R3, R4
@@ -22,7 +22,7 @@ every review entry point, unchanged behaviour outside goal runs, and the
 
 ## I-2 - Reject post-acceptance evidence in rubric rows (#232)
 
-- **Status:** open
+- **Status:** in-review
 - **Estimate:** small
 - **Plan steps:** P4
 - **Rubric criteria:** R5
@@ -33,7 +33,7 @@ The specification rule, the planning policy bump and the guidance.
 
 ## I-3 - Feature-folder deliverables are source (#236)
 
-- **Status:** open
+- **Status:** in-review
 - **Estimate:** small
 - **Plan steps:** P5
 - **Rubric criteria:** R6

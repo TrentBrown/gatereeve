@@ -9,14 +9,14 @@
 
 | # | Criterion (short) | Status | Review | Notes |
 |---|-------------------|--------|----|-------|
-| R1 | Continuation rule | NOT YET | - | Planned for P1 / I-1 |
-| R2 | Recording and enforcement | NOT YET | - | Planned for P2 / I-1 |
-| R3 | Unchanged elsewhere | NOT YET | - | Planned for P2 / I-1 |
-| R4 | Clearing a park | NOT YET | - | Planned for P3 / I-1 |
-| R5 | Post-acceptance rubric rows | NOT YET | - | Planned for P4 / I-2 |
-| R6 | Feature-folder deliverables | NOT YET | - | Planned for P5 / I-3 |
-| R7 | Documentation | NOT YET | - | Planned for P6 / I-4 |
-| R8 | Delivered endpoint (boundary part) | NOT YET | - | Planned for P7 / I-4 |
+| R1 | Continuation rule | IMPLEMENTED | pending | `continuationOutcome`, `openBlocking`, `roundEvidence` in round-policy.js; unit tests in goal-round-continuation.test.js |
+| R2 | Recording and enforcement | IMPLEMENTED | pending | `ROUND_CONTINUATION` from round-continuation.js at review.execute, gate.execute and planning.review; integration tests |
+| R3 | Unchanged elsewhere | IMPLEMENTED | pending | Supervised and mandated keep the hand-back; adjudication stays refused; existing round-policy tests unchanged |
+| R4 | Clearing a park | IMPLEMENTED | pending | `gatereeve run continue` / `run pause`; CLI test; goal skill guidance |
+| R5 | Post-acceptance rubric rows | IMPLEMENTED | pending | planning-facts/3 rule in planning.js; tests in current-planning.test.js; four guidance surfaces |
+| R6 | Feature-folder deliverables | IMPLEMENTED | pending | `excluded()` in evidence.js; dirty-source remedy; feature-folder-source.test.js |
+| R7 | Documentation | IMPLEMENTED | pending | PROTOCOL, goal skill, spec-draft, spec-validate, pr-boundary, WORKFLOW, USER-GUIDE; `checks/docs-scope-check.mjs` |
+| R8 | Delivered endpoint (boundary part) | NOT YET | - | `checks/pr-receipt.mjs` after the PR opens; feature-final review only |
 
 ## Review Log
 
