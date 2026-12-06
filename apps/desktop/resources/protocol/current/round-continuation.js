@@ -21,17 +21,22 @@ async function readLinked(core, hash) {
 // Collects per-round reports in run order. Each report's open blocking count
 // is fixed when it is added, against the findings of earlier reports only
 // (provider-qualified ID first wins, raw ID latest wins, as review history
-// reads it), so a later report never rewrites an earlier round's count.
+// reads it), so a later report never rewrites an earlier round's count. Every
+// earlier review of the run is learned, whatever its scope or epoch, because a
+// later report may mark any earlier finding present.
 function collector() {
   const reports = new Map(), known = new Map();
-  return { reports, known,
+  const learn = (provider, report) => {
+    for (const finding of (report?.findings ?? []).filter(item => item?.id)) {
+      if (!known.has(`${provider}/${finding.id}`)) known.set(`${provider}/${finding.id}`, finding);
+      known.set(finding.id, finding);
+    }
+  };
+  return { reports, known, learn,
     add(round, provider, report) {
       if (!reports.has(round)) reports.set(round, []);
       reports.get(round).push({ provider, report, blocking: report ? openBlocking(report, known) : null });
-      for (const finding of (report?.findings ?? []).filter(item => item?.id)) {
-        if (!known.has(`${provider}/${finding.id}`)) known.set(`${provider}/${finding.id}`, finding);
-        known.set(finding.id, finding);
-      }
+      learn(provider, report);
     } };
 }
 const reviewResults = async (core, job) => {
@@ -55,9 +60,11 @@ async function boundaryRounds(core, state, scope) {
   for (const job of jobs) {
     const input = await readJson(core, job.input);
     if (!input) { unplaced = true; continue; }
-    const policy = input.roundPolicy;
-    if (!policy || !input.configuration?.reviewerSelection || policy.scope !== scope || (policy.epoch ?? 0) !== epoch) continue;
-    for (const report of await reviewResults(core, job)) rounds.add(policy.round, input.configuration.provider ?? 'unknown', report);
+    const policy = input.roundPolicy, provider = input.configuration?.provider ?? 'unknown';
+    const counted = policy && input.configuration?.reviewerSelection && policy.scope === scope && (policy.epoch ?? 0) === epoch;
+    for (const report of await reviewResults(core, job)) {
+      if (counted) rounds.add(policy.round, provider, report); else rounds.learn(provider, report);
+    }
   }
   return entry.revisions.map(row => unplaced ? { round: row.round, revision: row.revision, complete: false, blocking: null }
     : roundEvidence(row.round, row.revision, rounds.reports.get(row.round) ?? [], rounds.known, 2));
@@ -83,6 +90,7 @@ async function planningRounds(core, state, events, scope) {
     const attempt = await planningAttempt(core, event, artifact);
     const row = attempt ? roundOfReview(entry, attempt.subject, event.recordedAt) : null;
     if (row) rounds.add(row.round, 'planning', attempt.report);
+    else if (attempt) rounds.learn('planning', attempt.report);
   }
   return entry.revisions.map(row => roundEvidence(row.round, row.revision, rounds.reports.get(row.round) ?? [], rounds.known, 1));
 }

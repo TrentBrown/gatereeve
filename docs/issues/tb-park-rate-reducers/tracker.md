@@ -70,3 +70,7 @@
   mediums; settled by autonomous judgment with `amend` +
   `authorize-implementation` (scratchpad S3); the cap entry-point and
   human amend/waive tests were added.
+- 2026-12-06: Slice review round 3. Claude PASS (low L-epoch). Codex FAIL
+  F24 (earlier-epoch findings did not count through present dispositions;
+  now every review of the run is learned, current-epoch reports counted)
+  and F25 (the reported pair decision is now bound to the reviewed revision).

@@ -167,6 +167,23 @@ test('R1/F20: a report\'s count uses the findings known when it was made; a late
   assert.equal(continuationOutcome(rows, 6).outcome, 'continue');
 });
 
+test('R1/F24: present dispositions of findings from an earlier epoch or scope still count', async () => {
+  const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
+  const earlier = { roundPolicy: { scope: 'slice', epoch: 0, round: 2 }, configuration: { provider: 'codex', reviewerSelection: 'selection' } };
+  const at = (round, provider) => ({ roundPolicy: { scope: 'slice', epoch: 1, round }, configuration: { provider, reviewerSelection: 'selection' } });
+  const objects = { 'sha256:e0': earlier, 'sha256:r0': { gate: 'review', outcome: 'FAIL', findings: [{ id: 'kept', blocking: true, severity: 'high' }] },
+    'sha256:i4c': at(4, 'codex'), 'sha256:i4a': at(4, 'claude-code'), 'sha256:i5c': at(5, 'codex'), 'sha256:i5a': at(5, 'claude-code'),
+    'sha256:present': { gate: 'review', outcome: 'FAIL', findings: [], dispositions: [{ id: 'codex/kept', status: 'present' }] }, 'sha256:pass': passReport };
+  const job = (sequence, input, result) => ({ gates: ['review'], finished: true, sequence, input: ref(input), results: [ref(result)] });
+  const state = boundaryState({ a: job(1, 'sha256:e0', 'sha256:r0'), b: job(2, 'sha256:i4c', 'sha256:present'), c: job(3, 'sha256:i4a', 'sha256:pass'),
+    d: job(4, 'sha256:i5c', 'sha256:present'), e: job(5, 'sha256:i5a', 'sha256:pass') });
+  // The scope was reset once (epoch 1).
+  state.reviewScopeHistory = [{ scope: 'slice', closed: { reason: 'amendment' } }];
+  const rows = await scopeRounds(fakeCore(objects), state, [], 'slice');
+  assert.deepEqual(rows.map(row => [row.round, row.complete, row.blocking]), [[4, true, 1], [5, true, 1]]);
+  assert.equal(continuationOutcome(rows, 6).kind, 'not-converging');
+});
+
 test('R1/F1: a launched planning attempt that failed after a completed review leaves its round incomplete', async () => {
   const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
   const state = { dials: { autonomy: { value: 'goal', event: 'grant' } }, reviewScopeHistory: [],
@@ -255,6 +272,7 @@ test('R2: a converging goal scope records a continue for round 6 that qualifies 
   assert.equal(reviewedPair.round.round, 6);
   assert.ok(reviewedPair.members.every(member => !/reached round 6/u.test(member.qualification ?? '')), reviewedPair.summary);
   assert.equal(reviewedPair.round.decision.policy, GOAL_CONTINUATION_POLICY);
+  assert.equal(reviewedPair.round.decision.revision, contentIdentity(reviewed), 'the reported decision is the one for the reviewed revision');
   assert.equal((await f.request('status')).rounds.scopes[0].continuation.outcome, 'continue');
   // Round 6 was clean, so round 7 continues under its own record.
   await round(f, 'r7');

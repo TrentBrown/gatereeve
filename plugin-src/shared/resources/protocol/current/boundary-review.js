@@ -249,7 +249,7 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
     : members.every(member => effective(member) === 'PASS' && !member.qualification) ? 'PASS' : 'UNAVAILABLE';
   const severities = pairedSeverities(members);
   return { selection: selected, members, outcome, severities, initialEstablished: Boolean(initial), initialProof: initial,
-    round: { scope: schedule.scope, round: schedule.round, handBack: schedule.handBack, decision: roundDecision(state, schedule.scope, schedule.round) },
+    round: { scope: schedule.scope, round: schedule.round, handBack: schedule.handBack, decision: roundDecision(state, schedule.scope, schedule.round, contentIdentity(candidate)) },
     identity: identity({ selection: selected.event, results: members.map(member => member.ref?.hash ?? null) }),
     summary: members.map(member => `${member.reviewer.modelProvider}: ${member.result.outcome}${effective(member) !== member.result.outcome ? ` (${effective(member)} under the round ${schedule.round} schedule; demoted: ${member.demotedFindings.join(', ')})` : ''}: ${member.result.summary}${member.unreconciledFindings?.length ? ` Unreconciled prior findings: ${member.unreconciledFindings.join(', ')}.` : ''}${member.incompleteDelta ? ' Changed-path or interaction coverage is incomplete.' : ''}`).join('\n') };
 }
