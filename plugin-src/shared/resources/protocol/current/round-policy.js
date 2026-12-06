@@ -100,8 +100,10 @@ export function assertRoundOpen(state, scope, revision, goal = false) {
   const scoped = state.reviewScopes?.[scope];
   if (!scoped || currentRevision(state, scope, revision)) return;
   if (goal) {
-    const next = scoped.round + 1;
-    requireThat(next < HANDBACK_AT || roundDecision(state, scope, next), goalRefusal(state, scope, next));
+    // A policy continue covers the exact revision it evaluated (a human
+    // decision covers the scope).
+    const next = scoped.round + 1, decision = roundDecision(state, scope, next);
+    requireThat(next < HANDBACK_AT || (decision && (!decision.policy || decision.revision === revision)), goalRefusal(state, scope, next));
     return;
   }
   requireThat(scoped.round < HANDBACK_AT || roundDecision(state, scope),
@@ -127,7 +129,7 @@ function goalContinuationDecision(state, scope, round) {
   if (round === null || round < HANDBACK_AT || autonomy?.value !== 'goal') return null;
   const latest = latestContinuation(state, scope, round);
   if (latest?.outcome !== 'continue' || latest.autonomy !== autonomy.event) return null;
-  return { choice: 'continue', round, policy: GOAL_CONTINUATION_POLICY, event: latest.event };
+  return { choice: 'continue', round, policy: GOAL_CONTINUATION_POLICY, revision: latest.revision, event: latest.event };
 }
 // Why a goal run may not start round `next`: a recoverable incomplete round
 // names its recovery; the cap and findings that stopped going down park.

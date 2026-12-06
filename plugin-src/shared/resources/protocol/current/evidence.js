@@ -243,7 +243,7 @@ export async function assertClean(repository, store) {
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]; if (!entry) continue;
     requireThat(await bookkeeping(entry.slice(3)), dirtySource(repository, home, entry.slice(3)));
-    if (/[RC]/u.test(entry.slice(0, 2))) requireThat(await bookkeeping(entries[++i]), 'Renamed application source is dirty');
+    if (/[RC]/u.test(entry.slice(0, 2))) { const source = entries[++i]; requireThat(await bookkeeping(source), `Renamed ${dirtySource(repository, home, source).replace(/^Application/u, 'application')}`); }
   }
 }
 // A light run has no rubric: its single criterion is the brief's goal and scope.

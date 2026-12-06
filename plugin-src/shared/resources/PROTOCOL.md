@@ -618,7 +618,10 @@ A round is counted (`ROUND_COUNTED`) when the first review of a new revision
 starts, on every entry path: `review.execute`, an individual selection-tagged
 `gate.execute` review, or a planning review. A provider error, timeout or
 malformed output therefore still uses its round. A new revision past round 6 is
-refused without the human decision. A review run under this policy records
+refused without the human decision, except that in a goal run a round from 6
+to 10 also starts under the goal round continuation's `continue` for that
+round and revision, and a goal run's round 6 itself does not start without
+one. A review run under this policy records
 `roundPolicy` in its input.
 
 Every execution input records `reviewContractVersion`. A result retained from an

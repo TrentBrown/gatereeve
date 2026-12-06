@@ -53,3 +53,12 @@
   remedy text and the amendment guidance.
 - 2026-12-06: Spec review round 3 PASS (mandate PASS);
   `authorize-implementation` recorded under autonomous-evaluator authority.
+- 2026-12-06: Slice review round 1 (R1-R7). Claude Opus 5.5 PASS with lows
+  L1-L4. Codex gpt-6.2-sol FAIL, F1-F19: failed planning retries and
+  unreadable individual results now count as incomplete (F1, F2); a
+  continuation binds the exact revision (F3); delegated entry-point,
+  planning-judgment, CLI goal-park and self-reference tests added (F4-F6,
+  L1, L2); an all-feature record-lint compatibility check (F7); the rename
+  diagnostic names the deliverable (F8); the last stale protocol sentence
+  (F9); plugin build and nine more affected suites in Verification (F10-F19,
+  L3); raw finding IDs resolve latest-wins as review history does (L4).

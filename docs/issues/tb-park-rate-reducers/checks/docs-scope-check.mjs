@@ -30,7 +30,8 @@ for (const [path, phrases] of Object.entries(surfaces)) {
 }
 // The old unconditional wording: a goal run parks at round 6.
 const old = [/round 6 hands back to the human \(a goal run parks[;)]/u, /at round 6 stop for the human \(continue, amend, waive or split; a goal run records `goal\.park`/u,
-  /In a goal run the hand-back is `goal\.park` with the PR and round evidence/u];
+  /In a goal run the hand-back is `goal\.park` with the PR and round evidence/u,
+  /A new revision past round 6 is refused without the human decision\. /u];
 for (const path of [...Object.keys(surfaces), 'README.md', 'plugin-src/shared/skills/software-development-workflow/SKILL.md']) {
   const text = read(path);
   for (const pattern of old) check(!pattern.test(text), `${path} no longer states the old rule ${pattern.source.slice(0, 50)}`);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:555abfbdf113a76acbdaddd9c6d4236b8fa18558bc1a24feb5dedbb321c9b400",
+  "protocolHash": "sha256:7b5b5bad2512a560b5dfdd930429d3bacd3e1b7946ede5a052fb5dcfaf35e9ba",
   "contract": "gatereeve/current/8",
   "contractSha256": "2cdd698e9ea223d2e2753ff2b4df337b54acb49c479a874538243d44cfcec2f4",
   "files": [
@@ -132,8 +132,8 @@
     },
     {
       "path": "current/evidence.js",
-      "size": 24456,
-      "sha256": "176be1fb197da0e3b6455547d2f321349f61d90c42e507c64689658cc69ccf90"
+      "size": 24536,
+      "sha256": "62c50ecdd19a214bd2aa448342d688b262214805c7b66a34300abc18750a5c4d"
     },
     {
       "path": "current/execution.js",
@@ -242,13 +242,13 @@
     },
     {
       "path": "current/round-continuation.js",
-      "size": 6521,
-      "sha256": "b3285f26de7304ba79f900df64b608461ef153921a4375abf7d7dd021153dacf"
+      "size": 7568,
+      "sha256": "70a1fc486a213596fb8e72651c3b5798e09021fa1371c726a44db49e1ec50181"
     },
     {
       "path": "current/round-policy.js",
-      "size": 12172,
-      "sha256": "c87bb292adbfe507869aaff16645a1af6f3de2041ae51f24e34eb502c4e18e60"
+      "size": 12386,
+      "sha256": "7409846423a1029d1edeeec49c854fbdf5d50a2a916ae8baeaf5dd374a1d7565"
     },
     {
       "path": "current/rubric-lifecycle.js",

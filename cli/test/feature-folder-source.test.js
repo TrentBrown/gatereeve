@@ -74,10 +74,17 @@ test('R6: an uncommitted deliverable makes the source dirty, and the refusal nam
   const head = (await git(f.repo, ['rev-parse', 'HEAD'])).trim();
   await assert.rejects(capture(f, 'dirty', head),
     new RegExp(`Application source is dirty: app \\(${HOME}/report\\.md\\)\\. A Markdown file in the feature folder that is not a workflow record is a deliverable and part of the reviewed source: commit it, or move it out of the feature folder`, 'u'));
-  // An uncommitted workflow record stays bookkeeping, not dirty source.
+  // A staged rename of a committed deliverable into a reserved name names the deliverable too.
   await rm(join(f.repo, HOME, 'report.md'));
+  await put(f, { [`${HOME}/analysis.md`]: '# Analysis\nCommitted deliverable.\n' });
+  const renamed = await commit(f, 'deliverable');
+  await git(f.repo, ['mv', `${HOME}/analysis.md`, `${HOME}/verification.md`]);
+  await assert.rejects(capture(f, 'renamed', renamed),
+    new RegExp(`Renamed application source is dirty: app \\(${HOME}/analysis\\.md\\)\\. A Markdown file in the feature folder .*commit it, or move it out of the feature folder`, 'u'));
+  await git(f.repo, ['mv', `${HOME}/verification.md`, `${HOME}/analysis.md`]);
+  // An uncommitted workflow record stays bookkeeping, not dirty source.
   await put(f, { [`${HOME}/tracker.md`]: '# Tracker\n', [`${HOME}/follow-ups.md`]: '# Follow-ups\n' });
-  await capture(f, 'clean', head);
+  await capture(f, 'clean', renamed);
 });
 
 test('R6: a candidate recorded under the earlier classification is refused; a fresh candidate of the same commit passes', async t => {

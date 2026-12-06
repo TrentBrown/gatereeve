@@ -169,7 +169,8 @@ test('a rubric row naming post-acceptance evidence fails spec validation (#232)'
   }
   // ready-pr with a reference to this run's own status, in one field or across both.
   for (const [pass, evidence] of [['This run reaches ready-pr', 'receipt'], ['value is 42', 'Run status shows `ready-pr`'], ['status reports ready-pr', 'log'],
-    ['the run\'s status is ready-pr', 'log'], ['the run ends at ready-pr', 'log'], ['ready-pr', 'this PR is open'], ['`ready-pr`', 'the run reports it']]) {
+    ['the run\'s status is ready-pr', 'log'], ['the run ends at ready-pr', 'log'], ['ready-pr', 'this PR is open'], ['`ready-pr`', 'the run reports it'],
+    ['the run reaches ready-pr', 'log'], ['the run shows ready-pr', 'log'], ['ready-pr', 'the run status log'], ['ready-pr', 'this pull request is open']]) {
     assert.match(rules(row(pass, evidence)).join(), /names this run's ready-pr state/u, `${pass} / ${evidence}`);
   }
   const failed = await validatePlanning(row('value is 42', 'receipt after acceptance'));

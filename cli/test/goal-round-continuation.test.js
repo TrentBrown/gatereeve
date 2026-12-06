@@ -106,11 +106,60 @@ test('R2/R3: a continue covers only its own round, only under the goal grant tha
   assert.equal(roundHandBack(human, 'slice', 9, true), null);
   // A goal run may not start round 7 without a decision for round 7.
   assert.throws(() => assertRoundOpen(goalState({ continuation: continued(6) }), 'slice', 'new', true), /cannot start round 7: no goal continuation was recorded for round 7.*goal\.park/u);
-  assert.doesNotThrow(() => assertRoundOpen(goalState({ continuation: continued(7) }), 'slice', 'new', true));
+  assert.doesNotThrow(() => assertRoundOpen(goalState({ continuation: continued(7, { revision: 'new' }) }), 'slice', 'new', true));
+  // A policy continue covers only the revision it evaluated.
+  assert.throws(() => assertRoundOpen(goalState({ continuation: continued(7, { revision: 'other' }) }), 'slice', 'new', true), /cannot start round 7/u);
   // Status shows the latest evaluation.
   const status = roundStatus(goalState({ round: 5, continuation: continued(6, { outcome: 'hand-back', kind: 'cap', reason: 'past the cap' }) }), { goal: true });
   assert.deepEqual(status.scopes[0].continuation, { round: 6, outcome: 'hand-back', kind: 'cap', reason: 'past the cap', cap: 10, event: 'c' });
   assert.match(status.advice.join('\n'), /Goal continuation of slice round 6: past the cap/u);
+});
+
+// A fake core over in-memory retained objects, for the evidence loaders.
+function fakeCore(objects, local = {}) {
+  return { store: {
+    async json(ref) { const all = { ...objects, ...local }; if (!Object.hasOwn(all, ref.hash)) throw new Error('missing object'); return all[ref.hash]; },
+    async localBytes(path) { const hash = `sha256:${path.split('/').at(-1)}`; if (!Object.hasOwn(local, hash)) throw new Error('missing'); return Buffer.from(JSON.stringify(local[hash])); } } };
+}
+const ref = hash => ({ hash, bytes: 1, format: 'json' });
+const boundaryState = jobs => ({ dials: { autonomy: { value: 'goal', event: 'grant' } }, reviewScopeHistory: [],
+  reviewScopes: { slice: { scope: 'slice', round: 5, revisions: [4, 5].map(round => ({ round, revision: `rev-${round}` })), decisions: [], continuations: [] } }, jobs });
+const reviewInput = (round, provider) => ({ roundPolicy: { scope: 'slice', epoch: 0, round }, configuration: { provider, reviewerSelection: 'selection' } });
+const passReport = { gate: 'review', outcome: 'PASS', findings: [] };
+const failReport = { gate: 'review', outcome: 'FAIL', findings: [{ id: 'x', blocking: true, severity: 'high' }] };
+
+test('R1/F2: boundary rounds count an unreadable result, a result-less job and an unplaceable job as incomplete', async () => {
+  const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
+  const objects = { 'sha256:i4c': reviewInput(4, 'codex'), 'sha256:i4a': reviewInput(4, 'claude-code'), 'sha256:i5c': reviewInput(5, 'codex'), 'sha256:i5a': reviewInput(5, 'claude-code'),
+    'sha256:r4c': failReport, 'sha256:r4a': failReport, 'sha256:r5c': passReport, 'sha256:r5a': passReport };
+  const job = (sequence, input, results) => ({ gates: ['review'], finished: true, sequence, input: ref(input), results: results.map(ref) });
+  const jobs = { a: job(1, 'sha256:i4c', ['sha256:r4c']), b: job(2, 'sha256:i4a', ['sha256:r4a']), c: job(3, 'sha256:i5c', ['sha256:r5c']), d: job(4, 'sha256:i5a', ['sha256:r5a']) };
+  const rows = async (state, extra = {}) => (await scopeRounds(fakeCore({ ...objects, ...extra }), state, [], 'slice')).map(row => [row.round, row.complete, row.blocking]);
+  assert.deepEqual(await rows(boundaryState(jobs)), [[4, true, 2], [5, true, 0]]);
+  // A later individual review of round 5 whose result is unreadable: incomplete, never the earlier PASS.
+  assert.deepEqual(await rows(boundaryState({ ...jobs, e: job(5, 'sha256:i5c', ['sha256:lost']) })), [[4, true, 2], [5, false, null]]);
+  // A later job that ended without a result.
+  assert.deepEqual(await rows(boundaryState({ ...jobs, e: job(5, 'sha256:i5a', []) })), [[4, true, 2], [5, false, null]]);
+  // A review job whose input is unreadable cannot be placed: no round shows convergence.
+  assert.deepEqual(await rows(boundaryState({ ...jobs, e: job(5, 'sha256:lost-input', ['sha256:r5c']) })), [[4, false, null], [5, false, null]]);
+});
+
+test('R1/F1: a launched planning attempt that failed after a completed review leaves its round incomplete', async () => {
+  const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
+  const state = { dials: { autonomy: { value: 'goal', event: 'grant' } }, reviewScopeHistory: [],
+    reviewScopes: { 'planning:spec': { scope: 'planning:spec', round: 5, decisions: [], continuations: [],
+      revisions: [{ round: 4, revision: 'doc-4', at: '2026-12-06T00:00:01Z' }, { round: 5, revision: 'doc-5', at: '2026-12-06T00:00:03Z' }] } } };
+  const reviewed = (subject, result, at) => ({ type: 'PLANNING_REVIEWED', recordedAt: at, payload: { artifact: 'spec', subject, result: ref(result) } });
+  const objects = { 'sha256:p4': { outcome: 'FAIL', findings: [{ id: 'S1', blocking: true, severity: 'high' }, { id: 'S2', blocking: true, severity: 'medium' }] },
+    'sha256:p5': { outcome: 'FAIL', findings: [{ id: 'S3', blocking: true, severity: 'high' }] } };
+  const events = [reviewed('doc-4', 'sha256:p4', '2026-12-06T00:00:02Z'), reviewed('doc-5', 'sha256:p5', '2026-12-06T00:00:04Z')];
+  const rows = async (list, local = {}) => (await scopeRounds(fakeCore(objects, local), state, list, 'planning:spec')).map(row => [row.round, row.complete, row.blocking]);
+  assert.deepEqual(await rows(events), [[4, true, 2], [5, true, 1]]);
+  const failed = { kind: 'planning-review', failedAttempt: true, artifact: 'spec', subject: 'doc-5', outcome: 'UNAVAILABLE' };
+  const observation = { type: 'OBSERVATION', recordedAt: '2026-12-06T00:00:05Z', payload: { kind: 'artifact', outcome: 'UNAVAILABLE', links: ['sha256:attempt'] } };
+  assert.deepEqual(await rows([...events, observation], { 'sha256:attempt': failed }), [[4, true, 2], [5, false, null]]);
+  // A failed attempt of another document is not this scope's.
+  assert.deepEqual(await rows([...events, observation], { 'sha256:attempt': { ...failed, artifact: 'design' } }), [[4, true, 2], [5, true, 1]]);
 });
 
 test('R3: adjudication and autonomous planning judgment stay refused in continued rounds', () => {
@@ -269,7 +318,7 @@ test('R2: a goal planning scope continues while its single-review rounds converg
   const f = await fixture(t, { rigor: 'light', authorize: false, autonomy: goal });
   evaluator(f, { planning: 'FAIL' });
   // Planning findings: round 4 has two blocking findings, round 5 one, then round 6 continues.
-  const counts = [2, 2, 2, 2, 1, 0];
+  const counts = [2, 2, 2, 2, 1, 0, 0];
   let call = 0;
   const run = f.core.runtime.evaluator.runStage;
   f.core.runtime.evaluator.runStage = async request => {
@@ -283,19 +332,31 @@ test('R2: a goal planning scope continues while its single-review rounds converg
     result.receipt.digests.output = sha256Digest(result.output);
     return result;
   };
-  for (let r = 1; r <= 6; r++) {
+  const review = async r => {
     const brief = join(f.home, 'brief.md');
     await writeFile(brief, `${await readFile(brief, 'utf8')}- planning round ${r} note\n`);
     await f.request('planning.review', { artifact: 'brief', configuration: reviewConfig }, `brief-review-${r}`);
-  }
+  };
+  for (let r = 1; r <= 6; r++) await review(r);
   const { state } = await f.core.state();
   assert.equal(state.reviewScopes['planning:brief'].round, 6);
   assert.deepEqual(state.reviewScopes['planning:brief'].continuations.map(row => [row.round, row.outcome, row.kind, row.evidence.compared.map(item => item.blocking)]),
     [[6, 'continue', 'converging', [2, 1]]]);
+  // Autonomous planning judgment stays refused in the continued rounds 6 and 7 (R3).
+  const judge = async label => {
+    const now = (await f.core.state()).state;
+    return f.request('human.decide', { kind: 'authorize-implementation', subject: (await f.core.commitments()).subject, reason: 'Judgment', consequences: 'May implement',
+      authority: { kind: 'autonomous-evaluator', delegation: now.dials.autonomy.event, evaluation: now.planningReviews.at(-1).event,
+        judgment: { reason: 'Settle the review', mandateRebuttal: 'none', dispositions: [], evidence: [now.planningReviews.at(-1).result] } } }, label);
+  };
+  await assert.rejects(judge('judge-6'), /Adjudication at round 6 is refused/u);
+  await review(7);
+  assert.deepEqual((await f.core.state()).state.reviewScopes['planning:brief'].continuations.map(row => [row.round, row.outcome, row.kind]), [[6, 'continue', 'converging'], [7, 'continue', 'clear']]);
+  await assert.rejects(judge('judge-7'), /Adjudication at round 7 is refused/u);
 });
 
-test('R3: supervised and mandated runs keep the round-6 hand-back and record no continuation', async t => {
-  for (const autonomy of [null, { value: 'mandated', authority: { ...human, instruction: 'Run run-one mandated.' }, mandate }]) {
+test('R3: supervised, delegated and mandated runs keep the round-6 hand-back and record no continuation', async t => {
+  for (const autonomy of [null, { value: 'delegated', authority: { ...human, instruction: 'Delegate run-one.' } }, { value: 'mandated', authority: { ...human, instruction: 'Run run-one mandated.' }, mandate }]) {
     const f = await goalRun(t, autonomy);
     await seedRounds(f, 3);
     await round(f, 'r4', { codex: [finding('app.js')] });
