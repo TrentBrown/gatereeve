@@ -41,7 +41,7 @@ async function workflowFiles(root, commit) {
   }));
 }
 
-const uncommented = text => text.split('\n').map(line => line.replace(/(^|\s)#.*$/u, '')).join('\n');
+const uncommented = text => text.split(/\r?\n/u).map(line => line.replace(/(^|\s)#.*$/u, '')).join('\n');
 // Whether the top-level `on:` key names pull_request(_target): inline
 // (`on: [push, pull_request]`) or as a direct child key or list item. Other
 // mentions (a workflow_run condition, a step) are not triggers.
@@ -52,7 +52,7 @@ function runsOnPullRequest(lines) {
   if (inline) return TRIGGER.test(inline);
   const block = [];
   for (const line of lines.slice(start + 1)) {
-    if (/^\S/u.test(line)) break;
+    if (/^[^\s-]/u.test(line)) break;
     if (line.trim()) block.push(line);
   }
   const indent = Math.min(...block.map(line => line.length - line.trimStart().length));
@@ -77,7 +77,7 @@ async function read(api, path, absent = []) {
 async function secretNames(api, repository) {
   const base = `repos/${repository}`;
   const lists = [await read(api, `${base}/actions/secrets?per_page=100`),
-    await read(api, `${base}/actions/organization-secrets?per_page=100`, [403, 404, 422])];
+    await read(api, `${base}/actions/organization-secrets?per_page=100`, [404, 422])];
   const environments = await read(api, `${base}/environments?per_page=100`, [404]);
   lists.push(environments);
   for (const environment of environments.value?.environments ?? [])
@@ -120,22 +120,29 @@ function unverifiedGaps(repository, facts) {
     ['Run the check with a GitHub login that can read the repository\'s Actions settings'])];
 }
 
-function actionGaps(repository, facts) {
-  const unverified = unverifiedGaps(repository, facts);
-  if (unverified.length && facts.actionsEnabled !== false) return unverified;
-  if (facts.actionsEnabled === false)
-    return [ciGap('actions-disabled', true, `GitHub Actions is disabled for ${repository}`,
-      [`Enable Actions: Settings > Actions > General, or gh api -X PUT repos/${repository}/actions/permissions -F enabled=true`])];
+const enable = (repository, item) => `gh workflow enable ${item.path.split('/').pop()} --repo ${repository}`;
+// Every definite gap is reported together; only a state GitHub reports as
+// `active` counts as verified (a workflow GitHub has not listed is unknown).
+function workflowGaps(repository, facts) {
   if (!facts.workflows.length)
     return [ciGap('no-pull-request-workflow', true, `${repository} has no committed workflow in ${WORKFLOW_DIR} that runs on pull requests`,
       ['Commit a workflow that runs the project checks on pull_request'])];
-  const active = facts.workflows.filter(item => item.state === null || item.state === 'active');
+  if (facts.stateError) return [];
+  const active = facts.workflows.filter(item => item.state === 'active');
+  const unlisted = facts.workflows.filter(item => item.state === null);
   const disabled = facts.workflows.filter(item => item.state !== null && item.state !== 'active');
-  if (!active.length)
-    return [ciGap('pull-request-workflows-disabled', true, `Every pull-request workflow in ${repository} is disabled: ${disabled.map(item => `${item.path} (${item.state})`).join(', ')}`,
-      disabled.map(item => `Enable ${item.path}: gh workflow enable ${item.path.split('/').pop()} --repo ${repository}`))];
-  return disabled.map(item => ciGap('pull-request-workflow-disabled', false, `${item.path} in ${repository} is ${item.state}`,
-    [`Enable it if acceptance needs it: gh workflow enable ${item.path.split('/').pop()} --repo ${repository}`]));
+  const disabledGap = blocking => disabled.map(item => ciGap('pull-request-workflow-disabled', blocking, `${item.path} in ${repository} is ${item.state}`,
+    [`Enable it${blocking ? '' : ' if acceptance needs it'}: ${enable(repository, item)}`]));
+  if (active.length) return disabledGap(false);
+  return [...disabledGap(true), ...unlisted.map(item => ciGap('pull-request-workflow-unlisted', true,
+    `GitHub does not list ${item.path} for ${repository}, and no pull-request workflow is verified active`,
+    ['Merge the workflow to the default branch, or enable Actions workflows for the repository, then check again']))];
+}
+
+function actionGaps(repository, facts) {
+  const actions = facts.actionsEnabled === false ? [ciGap('actions-disabled', true, `GitHub Actions is disabled for ${repository}`,
+    [`Enable Actions: Settings > Actions > General, or gh api -X PUT repos/${repository}/actions/permissions -F enabled=true`])] : [];
+  return [...actions, ...unverifiedGaps(repository, facts), ...workflowGaps(repository, facts)];
 }
 
 function secretGaps(repository, facts) {

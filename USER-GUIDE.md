@@ -205,7 +205,8 @@ The check exits 1 for a **blocking** gap:
 - no committed code-health setup (`.habit-hooks/config.toml` and
   `.habit-hooks/gatereeve/config.toml`) and no opt-out;
 - GitHub Actions disabled;
-- no active committed workflow that runs on pull requests;
+- no committed workflow that runs on pull requests, or none that GitHub
+  lists as active;
 - the Actions setting or the workflow states can't be read.
 
 A missing referenced secret, or a disabled pull-request workflow while another
@@ -476,8 +477,9 @@ the actual mounted package file inventory and toolchain path against the host
 observation; a new workload cannot deliver without its retained exact runtime pin. The token
 file is the private Warren operator-client JSON, never an argument or prompt.
 
-Before admission, dispatch runs the same repository setup check as a goal
-grant against the prepared commit. A blocking gap refuses dispatch and names
+Before admitting a new workflow, dispatch runs the same repository setup
+check as a goal grant against the prepared commit (a replay of an admitted
+workflow is not re-checked). A blocking gap refuses dispatch and names
 each gap with its remedy, plus a policy-file snippet where one applies. Warren
 delivery needs hosted CI, so a hosted-CI gap has no policy override: fix the
 setup and dispatch again.

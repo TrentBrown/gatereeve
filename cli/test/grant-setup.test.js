@@ -69,6 +69,9 @@ test('workflow facts find pull-request triggers and referenced secrets, ignoring
   assert.equal(workflowFacts('"on":\n  pull_request:\n    types: [opened]\n').pullRequest, true);
   assert.equal(workflowFacts('on:\n  push:\n    paths: [pull_request]\n').pullRequest, false, 'only direct children of on: count');
   assert.equal(workflowFacts('jobs: {}\n').pullRequest, false);
+  assert.equal(workflowFacts('on:\r\n  pull_request:\r\njobs: {}\r\n').pullRequest, true, 'CRLF line endings');
+  assert.equal(workflowFacts('on: [push, pull_request]\r\n').pullRequest, true, 'CRLF inline');
+  assert.equal(workflowFacts('on:\n- push\n- pull_request\njobs: {}\n').pullRequest, true, 'zero-indent sequence');
   const facts = workflowFacts("on: pull_request\nenv:\n  A: ${{ secrets.API_KEY }}\n  B: ${{ secrets['OTHER'] }}\n  T: ${{ secrets.GITHUB_TOKEN }}\n  # C: ${{ secrets.COMMENTED }}\n");
   assert.deepEqual(facts.secrets, ['API_KEY', 'OTHER']);
 });
@@ -97,6 +100,8 @@ test('missing code-health setup blocks with the run.start fragment and a valid p
   validatePolicy(snippet, 'snippet');
   assert.deepEqual(Object.keys(JSON.parse(gap.snippets.runStart).codeHealth), ['optOut', 'authority']);
   assert.match(describeGrantSetup(report), /^BLOCKING code-health-setup: /u);
+  assert.match(describeGrantSetup(report), /\n {2}remedy: Set up Habit Hooks/u);
+  assert.match(describeGrantSetup(report), /\n {2}grant option: Opt out of code health/u);
   const policy = { digest: 'sha256:' + '1'.repeat(64), policy: { schemaVersion: 1, authority: { instruction: 'x', context: 'y' }, codeHealthOptOut: { repositories: ['Example/Project'] } } };
   const viaPolicy = await check(root, fakeApi(), { policy });
   assert.equal(viaPolicy.ready, true);
@@ -108,19 +113,30 @@ test('missing code-health setup blocks with the run.start fragment and a valid p
   assert.deepEqual((await check(partial, fakeApi())).codeHealth.missing, [CODE_HEALTH_SETUP_PATHS[1]]);
 });
 
-test('definite hosted-CI gaps block: Actions disabled, no pull-request workflow, every one disabled', async t => {
+test('definite hosted-CI gaps block: Actions disabled, no pull-request workflow, none verified active', async t => {
   const root = await repository(t, { ...SETUP, '.github/workflows/ci.yml': PR_WORKFLOW });
   const disabled = await check(root, fakeApi({ [`repos/${REPO}/actions/permissions`]: { enabled: false } }));
   assert.deepEqual(ids(disabled), ['actions-disabled:true']);
   assert.equal(disabled.hostedCi.actionsEnabled, false);
   assert.match(disabled.gaps[0].remedies[0], /actions\/permissions -F enabled=true/u);
   const forked = await check(root, fakeApi({ [`repos/${REPO}/actions/workflows`]: { total_count: 1, workflows: [{ path: '.github/workflows/ci.yml', state: 'disabled_fork' }] } }));
-  assert.deepEqual(ids(forked), ['pull-request-workflows-disabled:true']);
+  assert.deepEqual(ids(forked), ['pull-request-workflow-disabled:true']);
   assert.match(forked.gaps[0].summary, /disabled_fork/u);
+  assert.match(forked.gaps[0].remedies[0], /gh workflow enable ci\.yml --repo example\/project/u);
+  const unlisted = await check(root, fakeApi({ [`repos/${REPO}/actions/workflows`]: { total_count: 0, workflows: [] } }));
+  assert.deepEqual(ids(unlisted), ['pull-request-workflow-unlisted:true'], 'a workflow GitHub has not listed is not verified active');
   const pushOnly = await repository(t, { ...SETUP, '.github/workflows/release.yml': 'on: push\n', '.github/workflows/nested/ci.yml': PR_WORKFLOW });
   assert.deepEqual(ids(await check(pushOnly, fakeApi())), ['no-pull-request-workflow:true'], 'nested directories are not workflows');
   const none = await repository(t, SETUP);
   assert.deepEqual(ids(await check(none, fakeApi())), ['no-pull-request-workflow:true']);
+  // Every definite gap is reported together, not only the first.
+  assert.deepEqual(ids(await check(none, fakeApi({ [`repos/${REPO}/actions/permissions`]: { enabled: false } }))),
+    ['actions-disabled:true', 'no-pull-request-workflow:true']);
+  assert.deepEqual(ids(await check(none, fakeApi({ [`repos/${REPO}/actions/permissions`]: 403 }))),
+    ['hosted-ci-unverified:true', 'no-pull-request-workflow:true']);
+  const bare = await repository(t, {});
+  assert.deepEqual(ids(await check(bare, fakeApi({ [`repos/${REPO}/actions/permissions`]: { enabled: false } }))),
+    ['code-health-setup:true', 'actions-disabled:true', 'no-pull-request-workflow:true']);
 });
 
 test('one disabled workflow beside an active one, and a missing secret, are reported without blocking', async t => {
@@ -152,6 +168,10 @@ test('unreadable Actions facts block as unverified; unreadable secrets only warn
   assert.equal(secrets.hostedCi.status, 'unknown');
   assert.deepEqual(secrets.hostedCi.secrets.unverified, ['API_KEY']);
   assert.match(secrets.warnings[0], /Could not verify the referenced secrets \(API_KEY\)/u);
+  const orgForbidden = await check(root, fakeApi({ [`repos/${REPO}/actions/organization-secrets`]: 403 }));
+  assert.equal(orgForbidden.complete, false, 'a 403 on organization secrets is unverified, not an empty list');
+  assert.deepEqual(orgForbidden.hostedCi.secrets.unverified, ['API_KEY']);
+  assert.equal(orgForbidden.gaps.some(gap => gap.id === 'missing-secret'), false);
   const paged = await check(root, fakeApi({ [`repos/${REPO}/actions/secrets`]: { total_count: 101, secrets: [{ name: 'OTHER' }] } }));
   assert.equal(paged.complete, false, 'a truncated listing never proves a secret missing');
 });
@@ -241,7 +261,8 @@ test('Warren dispatch refuses a blocking setup gap, naming it with the policy sn
   await assert.rejects(requireDispatchSetup({ context: f.context, preparation, policy: null, api: fakeApi(), root: f.repo }),
     error => /dispatch refused/u.test(error.message) && /BLOCKING code-health-setup/u.test(error.message) && /"codeHealthOptOut"/u.test(error.message));
   await assert.rejects(requireDispatchSetup({ context: f.context, preparation, policy: null, root: f.repo,
-    api: fakeApi({ [`repos/${REPO}/actions/permissions`]: { enabled: false } }) }), /BLOCKING actions-disabled/u);
+    api: fakeApi({ [`repos/${REPO}/actions/permissions`]: { enabled: false } }) }),
+  error => /BLOCKING actions-disabled/u.test(error.message) && /remedy: Enable Actions/u.test(error.message) && /grant option: /u.test(error.message));
   const optedOut = await fixture(t, { codeHealth: false, files: { '.github/workflows/ci.yml': PR_WORKFLOW } });
   const report = await requireDispatchSetup({ context: optedOut.context, preparation: { repository: REPO, source: { head: (await git(optedOut.repo, ['rev-parse', 'HEAD'])).trim() } },
     policy: null, api: fakeApi(), root: optedOut.repo });

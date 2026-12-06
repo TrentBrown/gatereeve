@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:d010ccc901b6596fbd05c5307a12c6fed0672d19f706da6a393aede4cc0d2bc3",
+  "protocolHash": "sha256:e58ec0e0b40654214a2e7b109351e41d3875035671727aa89fcc0119d94b592f",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -172,13 +172,13 @@
     },
     {
       "path": "current/grant-setup-ci.js",
-      "size": 9505,
-      "sha256": "1568345bc54f6cca088c014e9bd9f002182add5dad478f173030d00efcd32d38"
+      "size": 9920,
+      "sha256": "102d5cc5711c197dc565e8eddcbee13609734cde49dbec7f6c43fcfa040fcce6"
     },
     {
       "path": "current/grant-setup.js",
-      "size": 3783,
-      "sha256": "774d2cce02f6f3dc204d63194a677876e63e6831dd6551ffe5b9bfe0026d36c9"
+      "size": 3938,
+      "sha256": "fd3f8d87b031b112b51a1a57e78c0b20e608f1f3787c377b7d04cfb9b427652a"
     },
     {
       "path": "current/issue-preparation.js",
@@ -317,8 +317,8 @@
     },
     {
       "path": "current/warren-bootstrap.js",
-      "size": 10945,
-      "sha256": "edb180d0c8edcc9ac7ca5bb9e44f313f788529e62a34509b483d1b84f61ef223"
+      "size": 11005,
+      "sha256": "b54d7b44d7a351fc28e9609abf9ac01025a57c8524516be85bd44e580c90d49b"
     },
     {
       "path": "current/warren-checkpoint-runtime.js",

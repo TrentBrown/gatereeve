@@ -48,8 +48,10 @@ export async function inspectGrantSetup({ root, commit = 'HEAD', repository, pol
     hostedCi: ci.report, gaps, warnings: ci.warnings };
 }
 
-// One readable line per gap and warning, for refusals and terminal output.
+// Each gap with its remedies and grant options, then the warnings, for
+// refusals and terminal output.
 export function describeGrantSetup(report) {
-  return [...report.gaps.map(gap => `${gap.blocking ? 'BLOCKING' : 'gap'} ${gap.id}: ${gap.summary}`),
-    ...report.warnings.map(warning => `warning: ${warning}`)].join('\n');
+  return [...report.gaps.flatMap(gap => [`${gap.blocking ? 'BLOCKING' : 'gap'} ${gap.id}: ${gap.summary}`,
+    ...gap.remedies.map(remedy => `  remedy: ${remedy}`), ...gap.grantOptions.map(option => `  grant option: ${option}`)]),
+  ...report.warnings.map(warning => `warning: ${warning}`)].join('\n');
 }
