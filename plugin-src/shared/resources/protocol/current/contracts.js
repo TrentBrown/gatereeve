@@ -8,6 +8,8 @@ export const DIALS = Object.freeze({ rigor: Object.freeze(['full', 'light']), au
 // `mandated` was called `autonomous` before spec A1. Requests and retained
 // records that say `autonomous` stay valid and are read as `mandated`.
 export const LEGACY_AUTONOMY = Object.freeze({ autonomous: 'mandated' });
+// A model name as Warren and the CLIs accept it (warren#7 dispatch model).
+export const validModel = value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,100}$/u.test(value);
 export const autonomyAlias = value => Object.hasOwn(LEGACY_AUTONOMY, value) ? LEGACY_AUTONOMY[value] : value;
 // Normalize a recorded dial value (STARTED choice or DIAL_SET) on replay.
 export const DECISION_KINDS = Object.freeze(['approve-design', 'approve-spec', 'authorize-implementation', 'accept', 'waive', 'amend', 'policy-amend', 'authorize-merge', 'authorize-standing', 'revoke-standing', 'stay-light', 'review-rounds', 'approve-code-health-config', 'opt-out-code-health']);

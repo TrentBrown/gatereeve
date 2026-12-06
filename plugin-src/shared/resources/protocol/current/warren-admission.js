@@ -12,7 +12,8 @@ import { identity, digest, requireThat } from './contracts.js';
 import { inspectIssuePreparation } from './issue-preparation.js';
 import { CurrentCore } from './core.js';
 import { codeHealthRequired, optOutSubject } from './code-health.js';
-import { CONFIG_PATH, readCommitted } from '../../code-health/scope.js';
+import { readCommitted } from '../../code-health/scope.js';
+import { CODE_HEALTH_SETUP_PATHS } from './grant-setup.js';
 import { requireProtection } from './delegation.js';
 import { githubIssueTracker, githubRepository } from './github-issues.js';
 import { workflowAdmission } from './warren-lifecycle.js';
@@ -125,7 +126,7 @@ export async function qualifyWarrenAdmission(input,{context,client,tracker=githu
   // is only a necessary prerequisite, not a sensor/tool qualification.
   const {state:preparedState}=await core.state();
   if(codeHealthRequired(preparedState)){
-    for(const path of [CONFIG_PATH,'.habit-hooks/gatereeve/config.toml']){
+    for(const path of CODE_HEALTH_SETUP_PATHS){
       requireThat(await readCommitted(context.workspaceRoot,p.source.head,path)!==null,
         'Required code-health setup missing at the prepared commit: '+path
         +'; complete approved setup before dispatch or record a human opt-out (subject '+optOutSubject(preparedState)+')');
