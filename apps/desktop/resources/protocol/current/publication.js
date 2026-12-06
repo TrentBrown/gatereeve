@@ -137,6 +137,27 @@ export function withDecisions(section, decisions) {
   for (const entry of decisions) lines.push(`- \`${inline(entry.file)}\` ${inline(entry.heading)}`);
   return section.replace(SUMMARY_END, () => `${lines.join('\n')}\n${SUMMARY_END}`);
 }
+// Park handback channel #224 (spec AC4, R8): amendments a human made by
+// answering a park question, listed with the verbatim note, the question link
+// and the spec.md change they pinned.
+const PARK_ANSWER_CONTEXT = /\b(?:Warren question|CLI answer|park sha256:)/u;
+export function humanAnswerAmendments(state) {
+  return (state.decisions ?? []).filter(item => item.kind === 'amend' && item.authority?.kind === 'human-confirmed'
+    && PARK_ANSWER_CONTEXT.test(String(item.authority.context ?? '')));
+}
+export function withHumanAmendments(section, state) {
+  const amendments = humanAnswerAmendments(state);
+  if (!amendments.length) return section;
+  const lines = ['', '**Requirements changed mid-run by human answer**'];
+  for (const item of amendments) {
+    const context = String(item.authority.context);
+    const link = /https?:\/\/[^\s()<>]+/u.exec(context)?.[0] ?? /Warren question \S+|CLI answer \S+/u.exec(context)?.[0] ?? 'question';
+    const before = item.previousDocuments?.['spec.md']?.hash, after = item.documents?.['spec.md']?.hash;
+    const diff = before && after ? `spec.md ${before.slice(7, 19)} → ${after.slice(7, 19)}` : 'spec.md unchanged';
+    lines.push(`- "${inline(item.authority.instruction)}" (${inline(link)}; ${diff})`);
+  }
+  return section.replace(SUMMARY_END, () => `${lines.join('\n')}\n${SUMMARY_END}`);
+}
 // Spec AC4: an opted-out run says so where the human reviews the PR.
 export function withCodeHealth(section, status) {
   if (!status?.policy || status.required) return section;
@@ -188,7 +209,7 @@ async function reviewTarget(core, input) {
   const found = await followUpRecords(core);
   const followUps = followUpSummary({ ...found, records: await redactedRecords(core, state, found.records, input.repository) });
   return { state, candidate, pin, repository, ownerRepo, review, number: input.number, dependencyScan,
-    section: withFollowUps(withDependencyScan(withCodeHealth(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), codeHealthStatus(state)),
+    section: withFollowUps(withDependencyScan(withCodeHealth(withHumanAmendments(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), state), codeHealthStatus(state)),
       dependencyScan, (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE)), followUps) };
 }
 async function readPullRequest(core, path, ownerRepo, number) {

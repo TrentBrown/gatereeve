@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { identity, canonical, requireThat, authority, identifier } from './contracts.js';
 import { storeKeyFor } from '../../storage/run-stores.js';
 import { governedAuthorization, observeGovernedDelivery } from './warren-api.js';
+import { parkAnswer } from './warren-park.js';
 
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 const HASH = /^sha256:[0-9a-f]{64}$/u;
@@ -167,16 +168,17 @@ export class WarrenLifecycle {
   }
   // Record the intent before external POST. An unresolved intention is never
   // automatically retried under a fresh request ID (Warren dedupe is ephemeral).
-  reserve(workflowId, operationId, continuation = null) {
+  reserve(workflowId, operationId, continuation = null) { // A park answer (#224 AC3) rides along; bounded fields keep their exact shape.
+    const {answer,...rest}=continuation??{},checked=continuation===null?null:rest;if(answer!==undefined)parkAnswer(answer);
     return this.change(workflowId,operationId,{kind:'reserve',continuation},state => {
       requireThat(!state.cancelled && !state.active && !state.pending,'Workflow is cancelled or already has an active or ambiguous workload');
       if (state.workloads.length === 0) requireThat(continuation === null && state.phase === 'admitted','Initial workload must be reserved first');
       else {
         const minimal=['failure','progress','remedy','remediable'],classified=[...minimal,'failureClass'];
         const pinned=[...classified,'checkpointId'];
-        const pinnedMode=exact(continuation,[...pinned,'ciTrigger'])&&['explicit','automatic'].includes(continuation.ciTrigger);
-        requireThat((exact(continuation,minimal)||exact(continuation,classified)&&HASH.test(continuation.failureClass)
-          ||(exact(continuation,pinned)||pinnedMode)&&HASH.test(continuation.failureClass)&&continuation.checkpointId===state.checkpoint?.checkpointId)
+        const pinnedMode=exact(checked,[...pinned,'ciTrigger'])&&['explicit','automatic'].includes(continuation.ciTrigger);
+        requireThat((exact(checked,minimal)||exact(checked,classified)&&HASH.test(continuation.failureClass)
+          ||(exact(checked,pinned)||pinnedMode)&&HASH.test(continuation.failureClass)&&continuation.checkpointId===state.checkpoint?.checkpointId)
           &&HASH.test(continuation.failure)&&HASH.test(continuation.progress)&&nonempty(continuation.remedy)&&typeof continuation.remediable==='boolean',
         'Continuation requires a retained failure and substantive progress pin, remedy, and feasibility');
         const priorWork=state.workloads.at(-1);
@@ -193,10 +195,11 @@ export class WarrenLifecycle {
         const previous = priorWork.continuation;
         const blocker = state.continuations >= state.allowance ? 'continuation allowance exhausted'
           : !continuation.remediable ? 'non-remediable failure'
-          : (previous?.failureClass??previous?.failure) === (continuation.failureClass??continuation.failure) && previous?.progress === continuation.progress ? 'repeated failure without retained progress'
+          : !continuation.answer /* a human park answer is new information (#224) */ && (previous?.failureClass??previous?.failure) === (continuation.failureClass??continuation.failure) && previous?.progress === continuation.progress ? 'repeated failure without retained progress'
           : null;
         if (blocker) { state.phase='parked'; state.blocker=blocker; return; }
-        requireThat(state.phase === 'workload-ended','Continuation must follow an observed workload end');
+        requireThat(state.phase === 'workload-ended'||continuation.answer&&state.phase==='parked'&&state.blocker!=='continuation allowance exhausted',
+          'Continuation must follow an observed workload end'); // a human answer may resume a judgment park (#224)
       }
       state.pending={requestId:operationId,continuation:structuredClone(continuation),submission:'reserved'};
       state.phase='dispatch-pending'; state.blocker=null;state.handback=null;

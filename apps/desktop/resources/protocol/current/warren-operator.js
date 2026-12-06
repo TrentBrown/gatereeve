@@ -16,8 +16,25 @@ import { githubIssueTracker } from './github-issues.js';
 import { finalizeWarrenHost } from './warren-finalize.js';
 import { reconcileWarrenDelivery } from './warren-delivery-host.js';
 import { CurrentStore } from './store.js';
-import { project } from './core.js';
+import { project,CurrentCore } from './core.js';
 import { contentIdentity } from './evidence.js';
+import { loadPolicyFile,policyOptsOutCodeHealth,policyAuthority,policyCiRemedy } from './warren-policy.js';
+import { recordPolicySnapshot,policySnapshot } from './warren-park-ledger.js';
+import { codeHealthRequired,optOutSubject } from './code-health.js';
+
+// Pre-dispatch policy (#216 option B): a code-health opt-out the policy names
+// for this repository is recorded on the prepared run before admission, as a
+// human decision citing the policy authority and snapshot digest. A recorded
+// opt-out or completed setup is never overridden.
+export async function applyDispatchPolicy({context,policy,repository}){
+  if(!policyOptsOutCodeHealth(policy,repository))return null;
+  const core=await CurrentCore.at(context,{},{mode:'write'});
+  const {state}=await core.state();
+  if(!codeHealthRequired(state))return null;
+  return core.execute({operation:'human.decide',operationId:'policy-code-health-'+policy.digest.slice(7,39),input:{kind:'opt-out-code-health',
+    subject:optOutSubject(state),authority:policyAuthority(policy),reason:'The host policy file pre-authorizes the code-health opt-out for '+repository,
+    consequences:'Every other required verification, review and acceptance gate remains in force'}});
+}
 
 const terminal=new Set(['succeeded','failed','cancelled','interrupted']);
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===[...keys].sort().join(',');
@@ -46,8 +63,10 @@ export async function readWarrenOperatorGrant(path){
 }
 export async function openWarrenOperator(configPath,{cancellationOnly=false}={}){
   const c=await privateFile(configPath);
-  requireThat(exact(c,['schemaVersion','instanceId','projectId','baseUrl','tokenFile','dataRoot','ledgerRoot',
-    'checkpointRoot','sourceRoot','reviewRoot','leaseDirectory','scratchRoot','installation','reviewers','package'])
+  const hostKeys=['schemaVersion','instanceId','projectId','baseUrl','tokenFile','dataRoot','ledgerRoot',
+    'checkpointRoot','sourceRoot','reviewRoot','leaseDirectory','scratchRoot','installation','reviewers','package'];
+  // Optional host policy file (#224 AC6): validated by dispatch, never by the sweep.
+  requireThat((exact(c,hostKeys)||exact(c,[...hostKeys,'policyFile'])&&absolute(c.policyFile))
     &&c.schemaVersion===1&&typeof c.instanceId==='string'&&typeof c.projectId==='string'
     &&exact(c.installation,['archive','packageRoot','nodePath'])
     &&Object.values(c.installation).every(absolute)&&exact(c.package,['version','digest']),
@@ -73,7 +92,7 @@ export async function openWarrenOperator(configPath,{cancellationOnly=false}={})
   const adapters=cancellationOnly?null:{'claude-code':createClaudeCodeAgentAdapter({executable:claude.executable,model:claude.model}),
     codex:createCodexAgentAdapter({executable:codex.executable,model:codex.model,environment:{...process.env,CODEX_HOME:codex.home}})};
   const ledger=new WarrenLifecycle(c.ledgerRoot);
-  return {config:c,client,ledger,adapters,checkpointRoot:c.checkpointRoot,sourceRoot:c.sourceRoot,reviewRoot:c.reviewRoot,
+  return {config:c,client,ledger,adapters,credentialToken:credential.token,checkpointRoot:c.checkpointRoot,sourceRoot:c.sourceRoot,reviewRoot:c.reviewRoot,
     leaseDirectory:c.leaseDirectory,dataRoot:c.dataRoot,bootstrapConfig:{packageRoot:c.installation.packageRoot,nodePath:c.installation.nodePath,leaseDirectory:c.leaseDirectory},
     close:()=>ledger.close()};
 }
@@ -91,7 +110,11 @@ export async function admitAndDispatchWarren({host,preparation,grant,cwd,request
   const c=host.config,context=await resolveWorkflowContext({cwd});
   const input={preparation,...grant,warren:{instanceId:c.instanceId,projectId:c.projectId},package:c.package};
   const admission=workflowAdmission(input);
+  // Host policy (#224 AC6): read and validated once, here, before any effect.
+  const policy=c.policyFile?await loadPolicyFile(c.policyFile):null;
+  if(policy)await applyDispatchPolicy({context,policy,repository:preparation.repository});
   const admitted=await admitPreparedWarrenWorkflow(input,{...host,context,installation:c.installation,observedInstanceId:c.instanceId});
+  if(policy)recordPolicySnapshot(host.ledger,admission.workflowId,policy);
   const lifecycle=admitted.state;
   const existing=lifecycle.workloads.find(work=>work.requestId===requestId);
   if(existing)return {workflowId:admission.workflowId,state:lifecycle,replayed:true};
@@ -229,7 +252,7 @@ function ciRemedy(observed,remedy){
   return 'Observed exact hosted CI attempt '+observed.run+'/'+observed.attempt+' failed: '+observed.observed.jobs.filter(job=>job.conclusion==='failure').map(job=>job.name).join(', ')+
     '. Substantive bounded remedy: '+remedy+'. Reverify, independently review and update the same PR; never merge.';
 }
-export async function continueWarrenAfterEnd({host,workflowId,requestId,remedy}){
+export async function continueWarrenAfterEnd({host,workflowId,requestId,remedy,answer=null}){
   const {admission,lifecycle}=bindOperator(host,workflowId);
   requireThat(typeof remedy==='string'&&remedy.trim().length>0&&remedy.length<=4000
     &&!lifecycle.active&&!lifecycle.cancelled,'A stopped, reconciled workflow and concrete in-mandate remedy are required');
@@ -248,7 +271,7 @@ export async function continueWarrenAfterEnd({host,workflowId,requestId,remedy})
   const failureClass=identity({execution:work.execution,reason:run.failureReason??delivery.reason??delivery.outcome});
   const continuation={failure:identity({runId:work.runId,execution:work.execution,delivery,reason:run.failureReason??null}),
     failureClass,checkpointId:lifecycle.checkpoint.checkpointId,progress:await retainedProgress(host,workflowId),
-    remedy:endedRemedy(work,delivery,remedy),remediable:true};
+    remedy:endedRemedy(work,delivery,remedy),remediable:true,...(answer?{answer}:{})};
   return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation});
 }
 export async function extendWarrenOperator({host,workflowId,operationId,grantPath}){
@@ -302,7 +325,7 @@ async function retryKnownUnsent({host,workflowId,policy=null,tracker=host.tracke
   }
   return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation,tracker,revalidatedUnsent:revalidated});
 }
-export async function continueWarrenAfterTargetDrift({host,workflowId,requestId,tracker=githubIssueTracker()},
+export async function continueWarrenAfterTargetDrift({host,workflowId,requestId,tracker=githubIssueTracker(),answer=null},
   {observeBlocked=observeWarrenBlockedDelivery,progress=retainedProgress}={}){
   const {lifecycle}=bindOperator(host,workflowId);
   if(lifecycle.pending){
@@ -323,10 +346,11 @@ export async function continueWarrenAfterTargetDrift({host,workflowId,requestId,
   const continuation={failure:identity(receipt),failureClass:identity({kind:'target-drift',branch:proof.targetBranch}),
     checkpointId:lifecycle.checkpoint.checkpointId,progress:await progress(host,workflowId),remediable:true,
     remedy:'Observed protected release target '+proof.targetBranch+' advanced by ordinary fast-forward from '+proof.target+' to '+currentTarget+
-      '. Restore the exact prior delivered topic and incorporate only the newly pinned release target, preserve original feature base and mandate, revalidate and independently review a new FEATURE head before exact delivery to the same PR. Never merge a development sink or directly push.'};
+      '. Restore the exact prior delivered topic and incorporate only the newly pinned release target, preserve original feature base and mandate, revalidate and independently review a new FEATURE head before exact delivery to the same PR. Never merge a development sink or directly push.'
+      +(answer?' Then apply the human park answer: '+answer.remedy:''),...(answer?{answer}:{})};
   return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation,tracker});
 }
-export async function continueWarrenAfterCi({host,workflowId,requestId,run,attempt,remedy,policy=null},
+export async function continueWarrenAfterCi({host,workflowId,requestId,run,attempt,remedy,policy=null,answer=null},
   {observeAttempt=observeWarrenHostedCi,observeSet=observeWarrenHostedSet,observeBlocked=observeWarrenBlockedDelivery,progress=retainedProgress}={}){
   const {lifecycle}=bindOperator(host,workflowId);
   requireThat(typeof remedy==='string'&&remedy.trim().length>0&&remedy.length<=4000,'A concrete in-mandate changed remedy is required');
@@ -356,7 +380,7 @@ export async function continueWarrenAfterCi({host,workflowId,requestId,run,attem
   const retained=state.hostedCi.findLast(row=>row.commit===observation.commit&&row.run===String(run)&&row.attempt===String(attempt));
   const failureClass=identity(retained.observed.jobs.filter(job=>job.conclusion==='failure').map(job=>({name:job.name,steps:job.steps.filter(step=>step.conclusion==='failure').map(step=>step.name).sort()})).sort((a,b)=>a.name.localeCompare(b.name)));
   const continuation={failure:identity(retained),failureClass,checkpointId:state.checkpoint.checkpointId,progress:await progress(host,workflowId),
-    remedy:ciRemedy(retained,remedy),remediable:true,ciTrigger:policy?'automatic':'explicit'};
+    remedy:ciRemedy(retained,remedy),remediable:true,ciTrigger:policy?'automatic':'explicit',...(answer?{answer}:{})};
   return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation});
 }
 export async function finalizeWarrenOperator(options){
@@ -408,10 +432,17 @@ export async function discoverWarrenHostedCi({host,workflowId,tracker=githubIssu
 }
 // A terminal delivery/CI blocker is a handback, not a ready result.
 // With no exact current delivery, no new Git or PR effect is authorized.
+// The handback record. Its phase and failing CI step name the cause for the
+// park sweep (#224 R2, review CR8-1).
+function handbackRecord(lifecycle,result,blockers){
+  const cause={...(typeof result.phase==='string'?{phase:result.phase}:{}),...(result.ci?{ci:result.ci}:{})};
+  return {runId:lifecycle.workloads.at(-1)?.runId,checkpointId:lifecycle.checkpoint.checkpointId,blockers,...cause};
+}
+const failedCiStep=(job,step)=>job&&step?{failedJob:job.name,failedStep:step.name}:null;
 async function blockedHandback(host,workflowId,result,blockers,publish=publishWarrenBlockedDraft){
   const {lifecycle}=bindOperator(host,workflowId);
   if(lifecycle.cancelled||lifecycle.active||lifecycle.pending||!lifecycle.checkpoint||!lifecycle.workloads.length)return result;
-  const handback={runId:lifecycle.workloads.at(-1)?.runId,checkpointId:lifecycle.checkpoint.checkpointId,blockers};
+  const handback=handbackRecord(lifecycle,result,blockers);
   if(!same(lifecycle.handback??null,handback))
     host.ledger.recordHandback(workflowId,'handback-'+identity({handback,revision:lifecycle.revision}).slice(7),handback);
   if(!lifecycle.workloads.some(w=>w.delivery?.result?.outcome==='delivered'))return {...result,handback};
@@ -512,11 +543,17 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
     try{
       const failed=knownWarrenCiFailure(ci);
       const individual=failed?await observeAttempt({...host,workflowId,run:failed.run,attempt:failed.attempt}):null;
-      if(!individual||!matchesWarrenCiRemedy(individual,policy,workflowId))
-        return handback({ready:false,phase:'blocked-ci',observation:ci},
+      // Explicit --ci-remedy-policy wins for its job/step; the dispatch
+      // policy snapshot fills the rest (#224 AC6). Never the live file.
+      const failedJob=individual?.observed?.jobs?.find(job=>job.conclusion==='failure'),failedStep=failedJob?.steps?.find(step=>step.conclusion==='failure');
+      const snapshot=policySnapshot(lifecycle);
+      const effective=snapshot&&failedJob&&failedStep?policyCiRemedy(snapshot,{workflowId,repository:bindOperator(host,workflowId).admission.preparation.repository,
+        failedJob:failedJob.name,failedStep:failedStep.name,explicit:policy&&matchesWarrenCiRemedy(individual,policy,workflowId)?policy:null}):policy;
+      if(!individual||!matchesWarrenCiRemedy(individual,effective,workflowId))
+        return handback({ready:false,phase:'blocked-ci',observation:ci,ci:failedCiStep(failedJob,failedStep)},
           [ci.blocker??'Hosted CI does not cover every reviewed local receipt',...ci.uncovered.map(row=>'Uncovered receipt: '+row.purpose)].slice(0,20));
       const requestId='ci-'+identity({head:ci.commit,run:failed.run,attempt:failed.attempt,allowance:lifecycle.allowance,...(lifecycle.resumeEpoch?{resumeEpoch:lifecycle.resumeEpoch}:{})}).slice(7);
-      const result=await continueCi({host,workflowId,requestId,run:failed.run,attempt:failed.attempt,remedy:policy.remedy,policy});
+      const result=await continueCi({host,workflowId,requestId,run:failed.run,attempt:failed.attempt,remedy:effective.remedy,policy:effective});
       if(!result.state?.active)return handback({ready:false,phase:result.state?.phase,blocker:result.state?.blocker,observation:ci},[result.state?.blocker??'Continuation could not be admitted',ci.blocker??'Hosted CI is not qualified']);
     }catch(error){
       const latest=bindOperator(host,workflowId).lifecycle;

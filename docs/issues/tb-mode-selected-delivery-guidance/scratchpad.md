@@ -259,3 +259,20 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
   re-review).
 - **Answered by:** agent
 - **Reversibility:** Text only.
+
+## S16 - Align managed blockers with #224's in-workload park
+
+- **Context:** Merging `main` for PR #223 brought #224: `goal.park` now accepts
+  a managed workload's park without `pr`, and the Warren bootstrap prompt tells
+  the agent to record it. This branch's managed guidance said not to record
+  `goal.park`.
+- **Options:** (a) keep "do not park" (contradicts the merged contract);
+  (b) follow #224 and amend AC6 in-mandate; (c) park for the human.
+- **Decision:** (b). Spec Amendment 2, recorded as an autonomous in-mandate
+  amendment after an independent spec review. The guidance in PROTOCOL.md,
+  WORKFLOW.md, the goal and software-development-workflow skills,
+  `pr-boundary.md`, `delivery-warren-managed.md`, SessionStart and the
+  USER-GUIDE now says to park without `pr` and end.
+- **Answered by:** agent
+- **Reversibility:** Text only; the core behaviour comes from #224.
+

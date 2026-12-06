@@ -171,7 +171,8 @@ def _goal_delivery(data: dict[str, Any]) -> str:
         return (
             "This run's Warren admission is recorded: the host owns Git delivery. Never push or open a PR; "
             "hand off with warren handoff and wait for the host acknowledgement, as the Warren-managed procedure says. "
-            "At a real blocker, report it truthfully and end without claiming delivery; do not record goal.park."
+            "At a real blocker, record goal.park without pr (a structured question the host asks the human) "
+            "and end without claiming delivery; never open a PR to park behind."
         )
     return (
         "For hosted CI or review bots on an existing PR, wait with a PR watcher instead of ending the turn. "

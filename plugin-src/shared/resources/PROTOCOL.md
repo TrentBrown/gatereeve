@@ -54,7 +54,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `run.pause`, `run.continue` | Actual `authority` instruction; continuation never follows merely from elapsed time. A human `run.continue` also clears a goal park |
 | `followup.decide` | Exactly `followUps` (1 to 512 IDs) or `select` (`{status?, severity?, origin?}`, at least one key), exactly one of `decision` (`accept-risk`, `new-work`, `reject`) or `defaults: true`, `reason`, `authority` (`human-confirmed`, or `policy-default` with `defaults: true`), optional `pr` (issue backlink) and `prRepository` (the PR's repository alias; required with `pr` when the workspace has more than one repository). An issue filed in the PR's repository links `#N`; one filed in another repository links the PR URL, or `PR N (repository name withheld)` when the URL contains a `followUpRedactions` name. Records one `FOLLOW_UP_DECIDED` event and regenerates `follow-ups.md`; `new-work` files a GitHub issue first (see Follow-up records) |
 | `followup.list`, `followup.render` | Read the run's follow-up records (counts, undecided IDs, open highs, policy defaults and the next step), or regenerate `follow-ups.md` in the feature folder |
-| `goal.park` | Goal autonomy only: `pr: {repository, number}`, non-empty `blockers` and `evidence`. The PR must be open (draft or ready for review) and its description must list every blocker. Records `PARKED`; `status` `goal.terminal` becomes `parked` (see Goal autonomy) |
+| `goal.park` | Goal autonomy only: `pr: {repository, number}`, non-empty `blockers` and `evidence`, and a structured `question` (see Park record). The PR must be open (draft or ready for review) and its description must list every blocker. Inside a managed Warren workload `pr` is refused: the host owns delivery and reads the question back from the checkpoint. Records `PARKED` with the full park `record`; `status` `goal.terminal` becomes `parked` and `goal.park.record` shows it (see Goal autonomy) |
 
 Unsupported old operations are rejected. Start a current run; do not replay,
 convert, overwrite or delete old locks/journals. A resume with missing approvals
@@ -566,8 +566,8 @@ are not counted. `status.rounds` shows each scope, its round and band, and advic
   rounds keep the round 4-5 band; a split ends the scope, so each part starts at
   round 1. A new revision is not reviewed past round
   6 until then. In a goal run the hand-back is `goal.park` with the PR and round
-  evidence; in a Warren-managed workload, which has no PR to park behind, the
-  agent reports the hand-back as a blocker and ends (Delivery procedures). `review.adjudicate` (and autonomous planning judgment) at round 6 or
+  evidence; in a Warren-managed workload the park names no PR (`goal.park`
+  without `pr`; the host asks the human) and the agent ends (Delivery procedures). `review.adjudicate` (and autonomous planning judgment) at round 6 or
   later is refused.
 
 A round is counted (`ROUND_COUNTED`) when the first review of a new revision
@@ -1318,7 +1318,7 @@ gate reported, to a recorded decision before Completion (issue #148). Format
   high (`open high follow-up`) when the candidate targets the release branch
   (a FEATURE candidate, or integration equal to release). Under goal
   autonomy `goal.terminal` is not `ready-pr` while a follow-up is undecided,
-  and an undecided high asks for `goal.park` (reported as a blocker in a
+  and an undecided high asks for `goal.park` (without `pr` in a
   Warren-managed workload); the agent applies the policy
   defaults before publishing the ready summary. Follow-up events make a
   published ready record stale. Light runs follow the same rules.
@@ -1919,8 +1919,26 @@ that authority, `goal` adds attendance rules for a human who is not watching.
   `goal.park`, pauses the native goal, and asks through the harness question
   tool. A human `run.continue` clears the park, and the run stays `goal`.
   Leaving goal autonomy also clears it. In a Warren-managed workload (see
-  Delivery procedures) there is no PR to park behind: the agent reports the
-  blocker and ends without claiming delivery.
+  Delivery procedures) the park names no PR: the agent records `goal.park`
+  without `pr`, the host reads the question back from the checkpoint, and the
+  agent ends without claiming delivery.
+- **Park record.** Every park carries one machine-readable question
+  (`question`):
+  - `question`: one or two sentences, at most 500 characters.
+  - `reasonClass`: `authority`, `judgment`, `clarification` or `external`.
+  - `options`: 1 to 4 entries `{id, label, consequences, authorizes}`, where
+    `authorizes` is a grant fragment of kind `remedy {text, ci?}`, `retry`,
+    `accept-risk {followUps}` or `new-work {followUps}`.
+  - `recommended: {option, reason}`.
+  - Optional `context.followsQuestion`, which a clarification park uses to
+    name the earlier question it follows.
+
+  GateReeve adds the standard options Direction, Amend the requirements,
+  Handle in T3 and Cancel, so a question has at most 8. The recorded `record`
+  adds `parkId`, `context` (blockers, evidence, PR, run ID) and
+  `classifiedBy: agent`. Warren hosts build the same record for host-side
+  handbacks (`classifiedBy: host`); a human may later reclassify a park as a
+  `false-block`.
 - **Testing permission.** A goal grant covers the test methods needed to prove
   the change, even where project files say to ask first. Each method used is
   listed where the delivery procedure publishes the change: the PR description

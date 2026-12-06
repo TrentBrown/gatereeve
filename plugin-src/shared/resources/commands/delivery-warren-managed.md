@@ -40,9 +40,11 @@ Never push, open, update or merge a PR, run `review.publish`,
 `merge.prepare` or `merge.execute`, or call `slice.backup`. Do not alter the
 package, leases, credentials or other repositories.
 
-**Blockers.** When you cannot continue, report the blocker truthfully and end
-without claiming delivery or acceptance. Do not open a PR or record
-`goal.park`; the managed workload has no PR to park behind.
+**Blockers.** When you cannot continue, record `goal.park` without `pr`
+(blockers, evidence and a structured question; PROTOCOL.md, Park record) so the
+host can ask the human, then end without claiming delivery or acceptance. Do
+not open a PR to park behind; the host reads the question back from the
+checkpoint.
 
 Outside the workload (an operator reading the run), `delivery.next` names
 step `host`: delivery belongs to the admitted workload and its host; inspect

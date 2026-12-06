@@ -60,7 +60,8 @@ run after a human-led interview, use the `goal` skill
 - At a real blocker, follow the delivery procedure `next` names: in hosted
   delivery keep an open PR listing every blocker, record `goal.park`, then ask
   through the question tool (a human `run.continue` resumes the run); in a
-  Warren-managed workload report the blocker and end without claiming delivery.
+  Warren-managed workload record `goal.park` without `pr` (the host asks the
+  human) and end without claiming delivery.
 - End at a ready, unmerged final PR (in a Warren-managed workload, at the
   host's acknowledgement of the handoff).
 

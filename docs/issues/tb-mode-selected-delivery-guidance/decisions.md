@@ -37,5 +37,6 @@ publication, preparation and the Python PR context.
 
 ## DEC-5 - Managed blockers and finalization (D10, S3, S4)
 
-A managed workload reports blockers and ends; the bootstrap prompt is
+A managed workload records a blocker as `goal.park` without `pr` and ends
+(spec Amendment 2, after #224); the bootstrap prompt is
 unchanged; host finalization accepts the publication record.

@@ -200,7 +200,7 @@ class SessionStartStateTests(unittest.TestCase):
         self.assertIn("Current candidate: warren-managed", context)
         self.assertIn("next step handoff: gatereeve warren handoff --cwd '/workspace'", context)
         self.assertIn("the host owns Git delivery. Never push or open a PR", context)
-        self.assertIn("do not record goal.park", context)
+        self.assertIn("record goal.park without pr", context)
         self.assertNotIn("open or keep the PR", context)
         self.assertNotIn("wait with a PR watcher", context)
 

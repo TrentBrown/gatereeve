@@ -54,7 +54,7 @@ export function managedWarrenBootstrap({nodePath,packageRoot,leaseDirectory,revi
     'After every candidate replacement, rerun each required runner gate (including dependency-scan) on the exact new candidate; content-equivalent earlier runner evidence is not sufficient for host delivery. Assess the final local Verification in both independent reviews.',
     'When full local FEATURE convergence is qualified, call '+g+' warren handoff --cwd /workspace',
     'Wait for the exact host acknowledgement using '+g+' warren await-delivery --lease-file '+cp+' --event <event returned by handoff> --commit <exact commit returned by handoff>',
-    'End the agent only after that acknowledgement; if blocked, report the blocker truthfully and end without claiming delivery or acceptance.'
+    'End the agent only after that acknowledgement. If blocked, record '+g+' run park <file> with blockers, evidence and a structured question (no pr; see PROTOCOL.md Park record) so the host can ask the human, then end without claiming delivery or acceptance.'
   ].join('\n');
 }
 function verified(ledger,id){
@@ -166,6 +166,7 @@ export async function connectWarrenWorkflow({ledger,workflowId,writer,client,dat
   requireThat(run.baseCommit===baseCommit&&run.branch===p.source.branch,'Live bootstrap source differs from retained dispatch');
   const cp=await openCheckpointTransport({ledger,root:checkpointRoot,workflowId,writer,sourceBindings,
     bootstrapScope:{kind:isContinuation?'continuation':'initial',baseCommit,branch:p.source.branch,configuration,
+      ...(lifecycle.workloads.at(-1).continuation?.answer?{answer:lifecycle.workloads.at(-1).continuation.answer}:{}),
       ...(lifecycle.verification.package?.inventoryDigest?{runtime:{...lifecycle.verification.package,packageRoot:bootstrapConfig?.packageRoot,nodePath:bootstrapConfig?.nodePath?await realpath(bootstrapConfig.nodePath):undefined}}:{})},
     observeProtection:async()=>tracker.observeProtection(p.repository,p.source.target),
     retainSource:({candidateRef,candidate})=>retainWarrenSourceBundle({root:sourceRoot,workflowId,candidateRef,candidate,

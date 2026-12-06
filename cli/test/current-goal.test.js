@@ -13,6 +13,7 @@ import { sha256Digest } from '../../plugin-src/shared/resources/protocol/agent-w
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { currentSnapshot } from '../../plugin-src/shared/resources/protocol/current/adapter.js';
+const question = { question: 'Which provider should the second review use?', reasonClass: 'external', options: [{ id: 'retry', label: 'Retry', consequences: 'Retries discovery.', authorizes: { kind: 'retry' } }], recommended: { option: 'retry', reason: 'Transient.' } };
 
 const mandate = { goal: 'Export the constant answer.', constraints: ['Keep the public export named answer.'] };
 const grantAs = (f, value, id = value) => f.request('run.set-dial', { dial: 'autonomy', value, actor: 'human', runId: 'run-one',
@@ -137,14 +138,14 @@ test('goal delivery reports ready-pr at a published final PR and never authorize
   assert.equal((await snapshot(f)).goal.terminal, 'ready-pr', 'restoring the reviewed record restores readiness');
   // A park recorded at a ready PR takes precedence over ready-pr.
   f.gh.pr.body += '\nNeeds a product decision on naming.';
-  await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: ['Needs a product decision on naming.'], evidence: ['Two valid names.'] }, 'park-ready');
+  await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: ['Needs a product decision on naming.'], evidence: ['Two valid names.'], question }, 'park-ready');
   assert.equal((await snapshot(f)).goal.terminal, 'parked');
 });
 
 test('a goal run parks behind an open PR with blockers and only a human continue resumes it', async t => {
   const f = await fixture(t);
   openPr(f, 'topic', f.release, f.base, 'Blocked.\n- The second review provider is unavailable.\n');
-  const park = { pr: { repository: 'app', number: 12 }, blockers: ['The second review provider is unavailable.'], evidence: ['Provider discovery found one provider.'] };
+  const park = { pr: { repository: 'app', number: 12 }, blockers: ['The second review provider is unavailable.'], evidence: ['Provider discovery found one provider.'], question };
   await assert.rejects(f.request('goal.park', park, 'park-supervised'), /only to a goal run/);
   await grant(f);
   const { pr: _omitted, ...withoutPr } = park;
@@ -174,11 +175,51 @@ test('a goal run parks behind an open PR with blockers and only a human continue
   assert.equal(status.goal.terminal, null);
 });
 
+test('goal.park requires a structured question and records the full park record (spec R1)', async t => {
+  const f = await fixture(t);
+  openPr(f, 'topic', f.release, f.base, 'Blocked.\n- Needs a naming decision.\n');
+  await grant(f);
+  const base = { pr: { repository: 'app', number: 12 }, blockers: ['Needs a naming decision.'], evidence: ['Two valid names.'] };
+  await assert.rejects(f.request('goal.park', base, 'no-question'), /requires a structured question/);
+  await assert.rejects(f.request('goal.park', { ...base, question: { ...question, reasonClass: 'false-block' } }, 'bad-class'), /reasonClass must be one of authority, judgment, clarification, external/);
+  const five = Array.from({ length: 5 }, (_, i) => ({ id: `o${i}`, label: `Option ${i}`, consequences: 'c', authorizes: { kind: 'retry' } }));
+  await assert.rejects(f.request('goal.park', { ...base, question: { ...question, options: five } }, 'five'), /1-4 options/);
+  await assert.rejects(f.request('goal.park', { ...base, question: { ...question, options: [{ ...question.options[0], authorizes: { kind: 'retry', extra: 1 } }] } }, 'extra-key'), /unsupported field/);
+  await assert.rejects(f.request('goal.park', { ...base, question: { ...question, options: [{ ...question.options[0], authorizes: { kind: 'extend-allowance', by: 2 } }] } }, 'host-kind'), /not allowed here/);
+  await assert.rejects(f.request('goal.park', { ...base, question: { ...question, recommended: { option: 'nope', reason: 'x' } } }, 'bad-rec'), /must name one of its options/);
+  const parked = await f.request('goal.park', { ...base, question }, 'park');
+  const record = parked.state.park.record;
+  assert.match(record.parkId, /^sha256:[a-f0-9]{64}$/u);
+  assert.equal(record.classifiedBy, 'agent');
+  assert.equal(record.reasonClass, 'external');
+  assert.deepEqual(record.context.blockers, base.blockers);
+  assert.equal(record.context.runId, 'run-one');
+  assert.equal(record.context.pr.number, 12);
+  assert.equal(record.recommended.option, 'retry');
+  assert.deepEqual(record.options.map(item => item.id), ['retry', 'direction', 'amend', 'handle-in-t3', 'cancel']);
+  assert.equal((await snapshot(f)).goal.park.record.parkId, record.parkId);
+});
+
+test('inside a managed Warren workload goal.park takes no PR and records the question for the host (spec R1)', async t => {
+  const f = await fixture(t);
+  await grant(f);
+  f.core.runtime.warrenCheckpoint = { flush: async () => {} };
+  const base = { blockers: ['The amendment is ambiguous.'], evidence: ['Two readings of the note.'],
+    question: { ...question, reasonClass: 'clarification', context: { followsQuestion: 'q-earlier' } } };
+  await assert.rejects(f.request('goal.park', { ...base, pr: { repository: 'app', number: 12 } }, 'managed-pr'), /takes no pr/);
+  const parked = await f.request('goal.park', base, 'managed-park');
+  assert.equal(parked.state.park.pr, null);
+  assert.equal(parked.state.park.managed, true);
+  assert.equal(parked.state.park.record.context.followsQuestion, 'q-earlier');
+  assert.equal(parked.state.park.record.reasonClass, 'clarification');
+  assert.match((await snapshot(f)).goal.reason, /Parked for the Warren host/);
+});
+
 test('leaving goal autonomy clears a park and removes the goal object', async t => {
   const f = await fixture(t);
   openPr(f, 'topic', f.release, f.base, 'Needs production credentials.');
   await grant(f);
-  await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: ['Needs production credentials.'], evidence: ['Deploy step requires a secret.'] }, 'park');
+  await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: ['Needs production credentials.'], evidence: ['Deploy step requires a secret.'], question }, 'park');
   const back = await f.request('run.set-dial', { dial: 'autonomy', value: 'supervised', actor: 'agent', reason: 'Return control' }, 'back');
   assert.equal(back.state.park, null);
   assert.equal((await snapshot(f)).goal, null);

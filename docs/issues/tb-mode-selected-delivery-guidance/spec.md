@@ -187,8 +187,9 @@ silent best effort:
   (#217) forbids pushing, PR operations and `review.publish`, keeps local
   slice checkpoints, ends with `warren handoff` then `warren await-delivery`,
   states that the host's final Verification references the retained local
-  code-health receipt, and says to report a blocker and end without a PR or
-  `goal.park`, and that a managed hosted SLICE is unsupported.
+  code-health receipt, and says to record a blocker as `goal.park` without
+  `pr` (Amendment 2) and end without a PR, and that a managed hosted SLICE is
+  unsupported.
 - **AC7. Other guidance is mode-neutral.** WORKFLOW.md, PROTOCOL.md,
   light-run.md, pr-review.md, the goal, software-development-workflow and
   workflow-pr-boundary skills, SessionStart, USER-GUIDE.md, cli/README.md,
@@ -256,3 +257,16 @@ Append spec amendments here. Do not remove or weaken original criteria.
 - **Why:** with the old wording no boundary review could evidence R9; Codex
   rated it UNAVAILABLE in rounds 5 and 6.
 
+### Amendment 2 - A managed workload parks without a PR (#224)
+
+- **Old AC6 (managed procedure):** report a blocker and end without a PR or
+  `goal.park`.
+- **New AC6:** record the blocker as `goal.park` without `pr` (blockers,
+  evidence and the structured question of PROTOCOL.md's Park record), then end
+  without claiming delivery; never open a PR to park behind.
+- **Why:** #224, merged to `main` after this spec was approved, made
+  `goal.park` accept a managed workload's park without `pr` and made the Warren
+  bootstrap prompt tell the agent to record it, so the host can ask the human.
+  Keeping the old wording would contradict the merged contract. The mandate
+  (#217 managed procedure, guidance selected from recorded state) is
+  unchanged; R4 and R5 assess the new wording.

@@ -15,6 +15,13 @@ async function loadResource(name) {
   throw new Error('GateReeve Warren lifecycle resources are missing');
 }
 
+// One status line per park record (#224): class, reclassification, state, question.
+export function parkLine(park){
+  const state=park.closed?'closed: '+park.closed.reason:park.answer?'answered: '+park.answer.optionId:park.needsT3?'needs T3':'open';
+  const reclassified=park.reclassifiedAs?' -> '+park.reclassifiedAs:'';
+  return `Park ${park.parkId.slice(7,19)}: ${park.record.reasonClass}${reclassified} (${park.record.classifiedBy}) ${state}: ${park.record.question}`;
+}
+
 export function warrenCommands() {
   const root=new Command('warren').description('Admit, run and observe logical workflows coordinated with Warren');
   const operator=()=>loadResource('warren-operator.js');
@@ -147,6 +154,29 @@ export function warrenCommands() {
       const result=ops.resumeWarrenOperator({host,workflowId:workflow,operationId:options.operationId,human});
       console.log(JSON.stringify({workflowId:workflow,phase:result.state.phase,allowance:result.state.allowance}));
     },{cancellationOnly:true}));
+  root.command('sweep').description('One-shot park sweep: notify new parks once per channel, act on answers, recover dead controllers, daily digest')
+    .requiredOption('--host-config <path>','Private operator configuration')
+    .option('--budget-seconds <n>','Stop starting new work after this many seconds','240')
+    .action(async options=>withHost(options,async(_ops,host)=>{
+      const hostDeps=await loadResource('warren-sweep-host.js');
+      const {redact,...result}=await hostDeps.runSweepCommand(host,{cli:process.argv[1],hostConfig:resolve(options.hostConfig),budgetSeconds:options.budgetSeconds});
+      console.log((redact??(value=>value))(JSON.stringify(result)));
+      // 2: out of budget (resumes next sweep); 1: a workflow visit failed.
+      if(result.incomplete)process.exitCode=2;else if(result.failures?.length)process.exitCode=1;
+    }));
+  root.command('answer').description('Fallback answer to a parked workflow\'s question (same semantics as the Warren inbox)')
+    .argument('<workflow>','Logical workflow ID')
+    .requiredOption('--host-config <path>','Private operator configuration')
+    .requiredOption('--option <id>','Option ID from the park question')
+    .option('--note <text>','Free-text note (required for direction and amend)')
+    .option('--label <id>','Answer label, e.g. false-block',(value,previous)=>[...previous,value],[])
+    .action(async(workflow,options)=>withHost(options,async(_ops,host)=>{
+      const {answerFromCli}=await loadResource('warren-answer.js'),hostDeps=await loadResource('warren-sweep-host.js');
+      const deps=hostDeps.sweepDependencies(host,{cli:process.argv[1],hostConfig:resolve(options.hostConfig)});
+      const result=await answerFromCli({ledger:host.ledger,workflowId:workflow,optionId:options.option,note:options.note??null,labels:options.label,
+        questions:deps.questions,redact:hostDeps.sweepRedactor(host)});
+      console.log(JSON.stringify({workflowId:workflow,...result}));
+    },{cancellationOnly:true}));
   root.command('status').description('Inspect the durable host-side lifecycle and workload correlation (not acceptance)')
     .argument('<workflow>','Logical workflow ID')
     .option('--ledger-root <path>','Host lifecycle ledger directory',join(homedir(),'.local/share/gatereeve/warren-workflows'))
@@ -168,6 +198,7 @@ export function warrenCommands() {
           if(state.blocker) console.log(`Blocker: ${state.blocker}`);
           if(result.workflow?.pullRequest)console.log(`PR: ${result.workflow.pullRequest.url} (last observed delivered head ${result.workflow.pullRequest.head})`);
           for(const blocker of result.workflow?.handback?.blockers??[])console.log(`Handback: ${blocker}`);
+          for(const park of state.parks??[])console.log(parkLine(park));
           for(const run of state.workloads) console.log(`${run.instanceId}/${run.runId}: ${run.execution}`);
         }
       } finally {ledger.close();}

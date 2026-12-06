@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { requireThat, text, identity } from './contracts.js';
 import { isGoal } from './delegation.js';
+import { validateAgentQuestion, agentParkRecord } from './warren-park.js';
 
 // The one provenance-tagged decision record (spec AC6): entries marked
 // "Answered by: agent" in these feature documents, identified by file+heading.
@@ -100,21 +101,35 @@ function textList(value, label) {
   return value.map(item => text(item, label));
 }
 
-// Operation goal.park: the agent records that it advanced as far as it can and
-// an open PR (draft or ready for review) lists the blockers. Only a human run.continue clears it.
+// Operation goal.park: the agent records that it advanced as far as it can,
+// with one structured question (park handback channel, spec AC1). Outside a
+// managed Warren workload an open PR (draft or ready for review) lists the
+// blockers; inside one the host owns delivery, so no PR is named and the host
+// reads the PARKED question back from the checkpoint. Only a human
+// run.continue clears it.
 export async function parkGoal(core, input, operation, readPullRequest) {
-  requireThat(input && Object.keys(input).every(key => ['pr', 'blockers', 'evidence'].includes(key)), 'Unsupported goal park field');
-  const pr = prReference(input.pr);
+  requireThat(input && Object.keys(input).every(key => ['pr', 'blockers', 'evidence', 'question'].includes(key)), 'Unsupported goal park field');
+  const managed = Boolean(core.runtime?.warrenCheckpoint);
+  requireThat(input.question !== undefined, 'goal.park requires a structured question (question, reasonClass, options, recommended)');
+  const question = validateAgentQuestion(input.question);
+  if (managed) requireThat(input.pr === undefined, 'Inside a managed Warren workload the host owns delivery: goal.park takes no pr');
+  const pr = managed ? null : prReference(input.pr);
   const blockers = textList(input.blockers, 'Park blocker');
   const evidence = textList(input.evidence, 'Park evidence');
   const { state } = await core.state();
   requireThat(isGoal(state), `goal.park applies only to a goal run; this run is ${state.dials.autonomy.value}`);
   requireThat(!state.park, 'The run is already parked; a human run.continue resumes it');
-  const observed = await readPullRequest(core, pr);
-  requireThat(observed.state === 'OPEN', `PR #${pr.number} must be open to carry a park (it is ${observed.state})`);
-  const missing = blockers.filter(blocker => !String(observed.body ?? '').includes(blocker));
-  requireThat(!missing.length, `PR #${pr.number} description must list every blocker; missing: ${missing.join('; ')}`);
-  return core.append(state, 'PARKED', { pr: { ...pr, head: observed.headRefOid, isDraft: Boolean(observed.isDraft) }, blockers, evidence }, operation);
+  let parkedPr = null;
+  if (pr) {
+    const observed = await readPullRequest(core, pr);
+    requireThat(observed.state === 'OPEN', `PR #${pr.number} must be open to carry a park (it is ${observed.state})`);
+    const missing = blockers.filter(blocker => !String(observed.body ?? '').includes(blocker));
+    requireThat(!missing.length, `PR #${pr.number} description must list every blocker; missing: ${missing.join('; ')}`);
+    parkedPr = { ...pr, head: observed.headRefOid, isDraft: Boolean(observed.isDraft) };
+  }
+  const record = agentParkRecord({ question, scope: { runId: state.runId, sequence: state.eventCount },
+    context: { runId: state.runId, blockers, evidence, pr: parkedPr, managed } });
+  return core.append(state, 'PARKED', { pr: parkedPr, blockers, evidence, managed, record }, operation);
 }
 
 // Recorded by review.publish when a goal run's final FEATURE candidate summary
@@ -132,7 +147,7 @@ export function goalStatus(state, milestones = [], decisions = [], followUps = n
   if (!isGoal(state)) return null;
   const condition = goalCondition(state);
   const listed = decisions.map(({ file, heading }) => ({ file, heading }));
-  if (state.park) return { condition, terminal: 'parked', decisions: listed, reason: `Parked behind PR #${state.park.pr.number}: ${state.park.blockers.join('; ')}`, park: state.park };
+  if (state.park) return { condition, terminal: 'parked', decisions: listed, reason: `${state.park.pr ? `Parked behind PR #${state.park.pr.number}` : 'Parked for the Warren host'}: ${state.park.blockers.join('; ')}`, park: state.park };
   // Follow-ups (issue #148, interview D3): a ready PR needs every follow-up
   // decided; an open high has no default, so the run parks for the human.
   if (followUps?.openHigh?.length) return { condition, terminal: null, decisions: listed, followUps: followUps.openHigh,

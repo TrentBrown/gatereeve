@@ -170,7 +170,7 @@ test('operational guidance separates local slice authority from hosted PR action
     /`review\.publish`/u, /explainer/u, /`authorize-merge`/u, /`EXTERNAL_BLOCKER`/u, /\*\*before\*\* publishing/u, /`ready`/u, /`goal\.park`/u, /PR watcher/u])
     assert.match(hosted, step);
   for (const step of [/`warren handoff --cwd <workspace>`/u, /`await-delivery`/u, /original passing local code-health receipt/u, /`unsupported`/u,
-    /Never push, open, update or merge a PR, run `review\.publish`/u, /Do not open a PR or record\s+`goal\.park`/u, /delivery-local-slice\.md/u])
+    /Never push, open, update or merge a PR, run `review\.publish`/u, /record `goal\.park` without `pr`/u, /Do\s+not open a PR to park behind/u, /delivery-local-slice\.md/u])
     assert.match(managed, step);
   assert.doesNotMatch(managed, /re-run the `code-health` check/u);
   assert.match(review, /a local SLICE retains them in the workflow store for\s+`slice\.integrate`/u);

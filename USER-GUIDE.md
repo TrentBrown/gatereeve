@@ -200,7 +200,8 @@ It ends in one of two states:
   hands the converged feature to the host, which pushes it, opens the PR and
   publishes the review.
 - **Parked:** at a real blocker, an open PR that lists the blockers, followed
-  by a question to you. A Warren-managed workload reports the blocker instead.
+  by a question to you. A Warren-managed workload parks without a PR; its host
+  asks you the question.
 
 Confirm or override any agent entry when you return. A park resumes with your
 `run.continue`.
@@ -445,7 +446,8 @@ The private host configuration is schemaVersion 1; it names instanceId,
 projectId, baseUrl, tokenFile, dataRoot, ledgerRoot, checkpointRoot,
 sourceRoot, reviewRoot, leaseDirectory, scratchRoot, installation
 (archive, packageRoot, nodePath), package (version, digest), and reviewers
-(claude-code executable/model, codex executable/model/home). Retained
+(claude-code executable/model, codex executable/model/home), and optionally
+policyFile (see Parks, the questions inbox and the sweep). Retained
 directories and configuration must be private and canonical; leave a new scratchRoot absent so its managed ownership record can be initialized. The package
 archive and installed bytes are checked, not just the version. Bootstrap rechecks
 the actual mounted package file inventory and toolchain path against the host
@@ -516,6 +518,104 @@ cancellation; it neither dispatches work nor increases the allowance.
 Status distinguishes the retained workflow
 and execution/delivery records; recorded-ready-pr is historical until live
 qualification is refreshed. The final PR is unmerged.
+
+### Parks, the questions inbox and the sweep
+
+When a Warren-managed workflow can't continue, it parks: the workload ends,
+the checkpoint is kept, and only a human answer resumes it. Each park carries
+one structured question:
+- the question itself;
+- its context (blockers, run, checkpoint, issue or PR);
+- 1 to 8 options, each stating exactly what it authorizes;
+- a recommended option;
+- a reason class: `authority`, `judgment`, `clarification` or `external`.
+
+Inside a workload the agent raises the question with `goal.park` and no PR.
+The host classifies its own handbacks, such as an exhausted allowance, failed
+CI or open high follow-ups.
+
+`gatereeve warren sweep` is a one-shot command for a Dagu timer (Fleet's
+`gatereeve-warren-sweep` job runs it every 5 minutes on Playpen). For every
+non-terminal workflow in the ledger, it:
+- **Posts new parks once per channel:**
+  - to the Warren questions inbox;
+  - as a GitHub comment on the PR, or on the issue when there is no PR yet;
+  - as one Slack DM line through the Daily Brief bot (`SLACK_BOT_TOKEN` and
+    `SLACK_TARGET_USER_ID` from Dagu's private environment).
+- **Retries only a failed channel:** a Slack DM at most 3 times, never one
+  whose delivery is uncertain. A channel failure never changes workflow state.
+- **Turns an answer into recorded human authority** and resumes from the
+  checkpoint: an allowance extension, a continuation remedy, a follow-up
+  decision, cancellation, or "handle in T3", which closes the question and
+  leaves the workflow parked. A late answer first catches up with release-target
+  drift.
+- **Rejects an answer it can't apply,** says why, and asks again, at most 3
+  times; after that the park is flagged "needs T3".
+- **Withdrawals:** a console withdrawal latches cancellation; a controller
+  withdrawal changes nothing.
+- **Controllers:** restarts a dead controller with a detached
+  `coordinate --recover-controller`.
+- **Digest:** sends one Slack digest a day of questions open longer than 24
+  hours and of "needs T3" parks.
+- **Budget:** stops starting new work after `--budget-seconds` (default 240).
+  It exits 2 and starts with the unvisited workflows next time.
+
+    gatereeve warren sweep --host-config host.json
+    gatereeve warren answer wf-... --host-config host.json --option extend-2
+    gatereeve warren answer wf-... --host-config host.json --option direction --note "Use the v2 API"
+    gatereeve warren answer wf-... --host-config host.json --option retry --label false-block
+
+**Fallback answers.** `warren answer` gives the same answer when the inbox
+can't be used.
+- **With the inbox:** when the inbox holds the open question, the command
+  answers it there.
+- **Without the inbox:** it records the answer in the ledger with CLI
+  provenance; a later sweep withdraws the stale inbox question.
+- **Refused:** notes matching a secret pattern, and a second answer to the
+  same park.
+
+**False blocks.** The `false-block` label marks a park as a GateReeve false
+block. The original class is kept beside it for park-rate counting.
+
+**Amendments.** An "Amend the requirements" answer is passed to the
+continuation word for word. The agent either asks a clarification question or
+records a human `amend` and restates it as a spec diff. The sweep posts that
+diff once, and the published review summary lists it under "Requirements
+changed mid-run by human answer".
+
+**Secrets.** Every surface the sweep writes is redacted: the Warren token,
+GitHub and Slack tokens, secret patterns, and the private host paths.
+
+**Host policy file.** An optional `policyFile` key in the host configuration
+names a private JSON file (mode 0600, one link, at most 64 KiB) that
+pre-authorizes three kinds of answer at dispatch:
+
+    {
+      "schemaVersion": 1,
+      "authority": { "instruction": "Standing instruction in your words", "context": "Who, when, why" },
+      "continuationAllowance": { "autoExtendBy": 2, "maxTotal": 6 },
+      "codeHealthOptOut": { "repositories": ["owner/name"] },
+      "ciRemedies": [{ "repository": "owner/name", "failedJob": "test", "failedStep": "npm test", "remedy": "..." }]
+    }
+
+How the policy applies:
+- **Validation:** dispatch validates the file. An invalid file is refused,
+  naming the key, and is never partly applied.
+- **Snapshot:** dispatch snapshots the file into the ledger. Later edits don't
+  affect a dispatched workflow, and the sweep never reads the live file.
+- **Precedence:** an explicit per-run input wins for the same kind and scope:
+  the grant's allowance, `--ci-remedy-policy`, or a recorded opt-out.
+- **What each kind does:**
+  - `codeHealthOptOut` records the human opt-out on the prepared run before
+    admission.
+  - `continuationAllowance` extends an exhausted allowance instead of asking,
+    up to `maxTotal`.
+  - `ciRemedies` act like `--ci-remedy-policy` for a matching job and step.
+- **Low follow-ups:** accept-risk is already the built-in default, so the file
+  has no key for it.
+- **Snippets:** after an allowance or CI-remedy answer, the inbox outcome and
+  the GitHub comment show a paste-ready snippet that would have pre-authorized
+  it. The console never writes policy.
 
 ## Common operating patterns
 

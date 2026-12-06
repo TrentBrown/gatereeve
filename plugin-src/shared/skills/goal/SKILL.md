@@ -96,7 +96,10 @@ last approval, an amendment must pin it before milestones pass.
   protection, or a usage limit you can still act on. When one stops you:
   1. advance as far as you can;
   2. open (or keep) the PR (draft or ready), and list every blocker in its description;
-  3. record `goal.park` `{pr: {repository, number}, blockers, evidence}`;
+  3. record `goal.park` `{pr: {repository, number}, blockers, evidence, question}`.
+     `question` is the structured park question (PROTOCOL.md, Park record): the
+     question, its `reasonClass`, 1–4 options with their grant fragments, and
+     your recommendation. Inside a managed Warren workload, omit `pr`;
   4. pause the native goal (`pause_goal` / `update_goal` blocked);
   5. ask through the harness question tool with the PR link, the blocker and
      your recommended options.
@@ -107,16 +110,16 @@ last approval, an amendment must pin it before milestones pass.
   These blocker and endpoint steps are the hosted delivery procedure. Follow
   the delivery procedure `status`/`next` names (`delivery.procedure`): inside
   a recorded Warren admission (`delivery-warren-managed.md`) the host owns Git
-  delivery, so never push or open a PR, report a blocker and end without
-  claiming delivery, and end after the host acknowledges your
+  delivery, so never push or open a PR; at a blocker record `goal.park` without
+  `pr` (the host asks the human) and end without claiming delivery, and end after the host acknowledges your
   `warren handoff`.
 - **Follow-ups.** Before publishing the final summary, apply the policy
   defaults to every undecided follow-up (`followup.decide` with
   `select: {status: "undecided"}`, `defaults: true` and
   `authority: {kind: "policy-default"}`): lows accept the risk, mediums and
   pre-existing conditions are filed as issues. An open high follow-up has no
-  default: park, or in a Warren-managed workload report it as a blocker
-  (PROTOCOL.md, Follow-up records).
+  default: park (in a Warren-managed workload, without `pr`; PROTOCOL.md,
+  Follow-up records).
 - **Endpoint.** In hosted delivery, stop at a ready, unmerged final PR:
   acceptance qualifies, every follow-up is decided and `review.publish` has
   published the current summary (`delivery.next` reports step `ready`). In a

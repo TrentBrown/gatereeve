@@ -41,8 +41,8 @@ remediation and delegation consistent with user/host instructions. Readiness doe
 not launch review. Explicit execution requests do. Review rounds follow the round
 policy (PROTOCOL.md): rounds 1-3 block non-low findings, rounds 4-5 only high
 findings and medium regressions of the previous fix, and round 6 hands back to the
-human (a goal run parks; a Warren-managed workload reports the hand-back as a
-blocker and ends). Iterate rounds on local commits with local Verification.
+human (a goal run parks; a Warren-managed workload parks without a PR and
+ends). Iterate rounds on local commits with local Verification.
 Delivery follows the procedure that `next` (or `status`) names in
 `delivery.procedure`, with the command for the next step in `delivery.next`.
 The core chooses it from the run's recorded state, never the agent:
@@ -120,7 +120,7 @@ scope needs fresh/wider evidence. Generate mechanical records through operations
   (non-blocking review findings and pre-existing conditions; PROTOCOL.md,
   Follow-up records). The defaults are one human answer; a goal run applies
   them before its delivery endpoint and parks on an open high (a Warren-managed
-  workload reports it as a blocker).
+  workload parks without a PR).
 
 When presenting a decision question to the human, record it first with
 `decision.ask` so the wait is measured. Record one concrete human decision with its actual quote/context and available
@@ -242,8 +242,8 @@ CI or review bots on an existing PR, wait with a PR watcher. Do not create an
 intermediate PR to wait for local work. Blockers and the endpoint follow the
 delivery procedure `next` names: in hosted delivery a real blocker gets an open PR
 listing it, then `goal.park`, then a question, and a human `run.continue` resumes
-the run; in a Warren-managed workload the agent reports the blocker and ends
-without claiming delivery, and the endpoint is the host's acknowledgement of the
+the run; in a Warren-managed workload the agent records `goal.park` without a PR
+(the host asks the human) and ends without claiming delivery, and the endpoint is the host's acknowledgement of the
 handoff. The grant
 also covers the test methods needed to prove the change, even where project
 files say to ask first. List each method where the delivery procedure publishes
