@@ -456,4 +456,11 @@ test('a managed goal FEATURE with an open high parks without a PR before handoff
   const result = await status(core, recorded({ autonomy: 'goal', warren, acceptance: { allowed: false, missing: [HOSTED_CI] }, followUps: { undecided: ['F1'], openHigh: ['F1'] } }));
   assert.deepEqual([result.next.step, result.next.operation], ['park', 'goal.park']);
   assert.match(result.next.label, /without pr/);
+  // Once parked, next waits for the human instead of commanding another park.
+  for (const [mode, data] of [['managed', { warren }], ['hosted', { tracking: true }]]) {
+    const parkedCore = mode === 'managed' ? core : fakeCore({ tracking: { app: HEAD } });
+    const parked = await status(parkedCore, recorded({ autonomy: 'goal', ...(data.warren ? { warren } : {}), acceptance: { allowed: true, missing: [] },
+      followUps: { undecided: ['F1'], openHigh: ['F1'] }, park: { pr: null, blockers: ['F1'] } }));
+    assert.deepEqual([parked.next.step, parked.next.command], ['parked', null], mode);
+  }
 });

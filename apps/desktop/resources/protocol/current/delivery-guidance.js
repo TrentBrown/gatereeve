@@ -93,6 +93,8 @@ function pastRequirements(mode, data, candidate) {
 }
 async function nextStep(ctx, mode) {
   if (mode === 'unsupported') return step('unsupported', ctx.reason);
+  // A recorded park waits for the human; only their run.continue resumes delivery.
+  if (ctx.state.park) return step('parked', 'The run is parked: wait for the human\'s answer and run.continue (in a Warren-managed workload the host asks it); do not record another park.');
   const missing = (ctx.acceptance.missing ?? []).filter(item => !HOSTED_CI.some(pattern => pattern.test(item)));
   if (mode === 'hosted') {
     ctx.ci = await ciVerification(ctx.core, ctx.acceptance, ctx.candidate);

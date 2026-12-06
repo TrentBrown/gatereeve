@@ -285,7 +285,8 @@ pre-existing condition becomes new work at any severity. A high review
 follow-up has no default; until you decide it, it blocks the release merge.
 To take the defaults, answer "accept the defaults" when the agent asks. Goal
 runs apply them on their own before the PR is ready and stop for you on an
-open high.
+open high; in a Warren-managed workload the host applies them when it
+finalizes the delivery.
 
 The PR's review summary lists every follow-up with its decision and issue
 link. `follow-ups.md` in the feature folder is a generated view (never edit

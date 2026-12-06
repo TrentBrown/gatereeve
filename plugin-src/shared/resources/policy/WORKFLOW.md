@@ -118,9 +118,10 @@ scope needs fresh/wider evidence. Generate mechanical records through operations
 - Completion: whole-feature acceptance, actual integration, required finalization
   proof, verified local evidence retention and a decision on every follow-up
   (non-blocking review findings and pre-existing conditions; PROTOCOL.md,
-  Follow-up records). The defaults are one human answer; a goal run applies
-  them before its delivery endpoint and parks on an open high (a Warren-managed
-  workload parks without a PR).
+  Follow-up records). The defaults are one human answer; a goal run in hosted
+  delivery applies them before its endpoint and parks on an open high. In a
+  Warren-managed workload the host applies them during finalization, and the
+  agent parks without a PR on an open high before its handoff.
 
 When presenting a decision question to the human, record it first with
 `decision.ask` so the wait is measured. Record one concrete human decision with its actual quote/context and available

@@ -1556,7 +1556,7 @@ mode itself.
   endpoint), `authorize`, `merge`, `next-slice` or `complete`; Warren-managed
   `park` (an open high follow-up, before handoff), `handoff`,
   `await-delivery`, `ready`, or `host` outside the workload;
-  `unsupported` (no command). For a multi-repository candidate the overall
+  `unsupported` (no command); `parked` (no command) while a park is recorded. For a multi-repository candidate the overall
   step is the earliest any repository has not finished, `repositories` lists
   each repository's own step and commands, and a later recorded step for a
   repository (its `ci` Verification, `REVIEW_PUBLISHED`, an `authorize-merge`
@@ -1888,12 +1888,14 @@ that authority, `goal` adds attendance rules for a human who is not watching.
   `parked` takes precedence over `ready-pr`. `ready-pr` requires all of the
   following:
   - the acceptance milestone qualifies for the current FEATURE candidate;
-  - every follow-up is decided (the agent applies the policy defaults; an
-    open high follow-up has no default, so the run parks; see Follow-up
-    records);
+  - every follow-up is decided (in hosted delivery the agent applies the
+    policy defaults; in a Warren-managed workload the host applies them
+    during finalization; an open high follow-up has no default, so the run
+    parks; see Follow-up records);
   - `review.publish` recorded the current summary on an open, unmerged PR
     whose head is the candidate head (`GOAL_READY`), draft or ready for
-    review.
+    review, for every repository of the candidate (`GOAL_READY` is recorded
+    only once each has a current publication).
 - **No-ask.** The PreToolUse hook denies the harness question tools
   (`AskUserQuestion`, `request_user_input`) in a goal run without an active
   park. The agent answers the question itself and records an

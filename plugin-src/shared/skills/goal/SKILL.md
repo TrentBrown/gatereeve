@@ -113,13 +113,14 @@ last approval, an amendment must pin it before milestones pass.
   delivery, so never push or open a PR; at a blocker record `goal.park` without
   `pr` (the host asks the human) and end without claiming delivery, and end after the host acknowledges your
   `warren handoff`.
-- **Follow-ups.** Before publishing the final summary, apply the policy
-  defaults to every undecided follow-up (`followup.decide` with
+- **Follow-ups.** In hosted delivery, before publishing the final summary,
+  apply the policy defaults to every undecided follow-up (`followup.decide` with
   `select: {status: "undecided"}`, `defaults: true` and
   `authority: {kind: "policy-default"}`): lows accept the risk, mediums and
   pre-existing conditions are filed as issues. An open high follow-up has no
-  default: park (in a Warren-managed workload, without `pr`; PROTOCOL.md,
-  Follow-up records).
+  default: park (PROTOCOL.md, Follow-up records). In a Warren-managed
+  workload the host applies the defaults during finalization; do not run
+  them yourself, and park without `pr` on an open high before the handoff.
 - **Endpoint.** In hosted delivery, stop at a ready, unmerged final PR:
   acceptance qualifies, every follow-up is decided and `review.publish` has
   published the current summary (`delivery.next` reports step `ready`). In a
