@@ -86,3 +86,27 @@ test('without an external link the comment names the question; Slack and the dig
   await h.run();
   assert.ok(h.deps.slack.messages.at(-1).includes(comment.url), 'the digest links the GitHub comment');
 });
+
+test('review round 1 lows: an exhausted two-step pending fails, a recorded loopback link is not reused, the digest always links (#241, #248)', async t => {
+  const fx = await ledgerFixture(t), h = harness(fx, { slack: killed('before') });
+  await h.run();
+  const key = () => questionKey(currentPark(fx.ledger.status(fx.workflowId).lifecycle));
+  fx.ledger.change(fx.workflowId, 'exhausted', { kind: 'fixture-exhausted' }, state => { state.parks.at(-1).posts[key()].slack.attempts = 3; });
+  h.deps.slack = fakeSlack();
+  await h.run();
+  assert.deepEqual([slackPost(fx).status, slackPost(fx).reason, h.deps.slack.messages.length], ['failed', 'interrupted', 0]);
+  // A link recorded by an earlier version, and a GitHub comment that never posted.
+  const old = await ledgerFixture(t, { issueId: 'issue-old-link', root: fx.root }), o = harness(old, { slack: killed('before') });
+  o.deps.github.failPost = true; o.deps.questions.pageUrl = () => null;
+  await o.run();
+  old.ledger.change(old.workflowId, 'old-link', { kind: 'fixture-old-link' }, state => { state.parks.at(-1).posts[questionKey(state.parks.at(-1))].warren.url = 'http://127.0.0.1:8090/questions/q1'; });
+  o.deps.slack = fakeSlack();
+  await o.run();
+  assert.ok(!o.deps.slack.messages[0].includes('127.0.0.1'), 'the loopback link is not reused');
+  assert.ok(o.deps.slack.messages[0].endsWith('/issues/7'), 'Slack falls back to the issue');
+  o.advance(25 * 3600 * 1000);
+  await o.run();
+  const digest = o.deps.slack.messages.at(-1);
+  assert.match(digest, /^GateReeve open questions:/u);
+  assert.ok(digest.includes('/issues/7') && !digest.includes('127.0.0.1'), 'the digest row links the issue');
+});
