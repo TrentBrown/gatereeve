@@ -137,6 +137,35 @@ test('hosted multi-repository progress takes the earliest unfinished step and li
   assert.equal(one.next.commands.length, 1);
 });
 
+// Issue #199 (tb-lifecycle-gaps AC2, AC3; R2, R3): a repository merged outside
+// GateReeve for the current candidate is done; the rest keep their own steps.
+test('hosted: a repository merged outside GateReeve is done; the others keep their own step; a closed run reports closed', async () => {
+  const outside = (repository, candidate = { hash: CANDIDATE }) => ({ repository, number: 7, candidate, baseBranch: 'main', governed: false });
+  const onlyCi = { acceptance: { allowed: false, missing: [HOSTED_CI] } };
+  for (const tracking of [{}, { app: HEAD }]) {
+    const result = await status(fakeCore({ repositories: ['app', 'lib'], tracking }), recorded({ ...onlyCi, outsideMerges: [outside('lib')] }));
+    assert.equal(result.next.step, tracking.app ? 'ci' : 'push');
+    assert.deepEqual(result.next.repositories.map(row => [row.alias, row.step, row.commands.length]), [['app', tracking.app ? 'ci' : 'push', 1], ['lib', 'done', 0]]);
+    assert.ok(result.next.commands.every(command => !command.includes('/work/lib') && !command.includes('fixture/lib')), 'no delivery action for the merged repository');
+  }
+  // After acceptance the merged repository needs no publication, authorization or merge.
+  const accepted = { acceptance: { allowed: true, missing: [] }, sliceDelivery: 'hosted' };
+  const publishing = await status(fakeCore({ repositories: ['app', 'lib'], tracking: { app: HEAD, lib: HEAD2 } }), recorded({ ...accepted, outsideMerges: [outside('lib')] }));
+  assert.deepEqual(publishing.next.repositories.map(row => [row.alias, row.step]), [['app', 'publish'], ['lib', 'done']]);
+  // An outside record of another candidate does not count.
+  const stale = await status(fakeCore({ repositories: ['app', 'lib'] }), recorded({ ...onlyCi, outsideMerges: [outside('lib', { hash: 'sha256:other' })] }));
+  assert.deepEqual(stale.next.repositories.map(row => row.step), ['push', 'push']);
+  // A SLICE whose repositories are all merged outside moves on to the next slice.
+  const slice = await status(fakeCore({ scope: 'SLICE', tracking: { app: HEAD } }), recorded({ ...accepted, outsideMerges: [outside('app')] }));
+  assert.equal(slice.next.step, 'next-slice');
+  // A closed run reports closed, with or without a candidate.
+  const closure = { kind: 'outside-merge', governed: false, event: 'sha256:x', merges: [{ repository: 'app', number: 7 }] };
+  for (const candidate of [true, false]) {
+    const closed = await status(fakeCore(), recorded({ candidate, closure, outsideMerges: [outside('app', candidate ? { hash: CANDIDATE } : null)] }));
+    assert.deepEqual([closed.next.step, closed.next.label], ['closed', 'Closed by an outside, ungoverned merge (app PR #7); no governed completion is recorded.']);
+  }
+});
+
 test('hosted after acceptance: publish, then authorize and merge from recorded steps, then complete', async () => {
   const core = fakeCore({ tracking: { app: HEAD } });
   const qualified = { acceptance: { allowed: true, missing: [] } };

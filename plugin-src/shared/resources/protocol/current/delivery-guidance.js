@@ -11,6 +11,7 @@ import { identity } from './contracts.js';
 import { step, prepareRun, requirementStep, localSliceNext, managedNext, ciVerification } from './delivery-steps.js';
 import { repairRun } from './delivery-prepare.js';
 import { hostedNext } from './delivery-hosted.js';
+import { outsideMerged, closureText } from './outside-merge.js';
 
 export const DELIVERY_MODES = Object.freeze(['local-slice', 'hosted', 'warren-managed', 'unsupported']);
 export const PROCEDURES = Object.freeze({
@@ -89,7 +90,7 @@ function pastRequirements(mode, data, candidate) {
   const hash = data.candidate.hash;
   if (mode === 'local-slice') return (data.localSlices ?? []).some(item => item.candidate?.hash === hash);
   if (mode === 'warren-managed') return data.warrenHandoff?.candidate?.hash === hash;
-  return candidate.repositories.every(repo => data.integrations?.[repo.alias]?.candidate?.hash === hash);
+  return candidate.repositories.every(repo => data.integrations?.[repo.alias]?.candidate?.hash === hash || outsideMerged(data, repo.alias));
 }
 async function nextStep(ctx, mode) {
   if (mode === 'unsupported') return step('unsupported', ctx.reason);
@@ -127,6 +128,8 @@ export async function deliveryStatus(core, data, { events = [], entry, cwd, issu
   const scopes = ['SLICE', 'FEATURE'].filter(scope => selectMode({ scope, sliceDelivery: basis.sliceDelivery, managed: basis.managed,
     repositories: core.context.repositories.length }).mode !== 'unsupported');
   // A recorded park, with or without a candidate, waits for the human's run.continue.
+  // A run closed by an outside merge (issue #199) has nothing left to deliver.
+  if (data.closure) return { ...result, next: step('closed', closureText(data.closure)) };
   if (data.park) return { ...result, next: step('parked', 'The run is parked: wait for the human\'s answer and run.continue (in a Warren-managed workload the host asks it); do not record another park.') };
   if (!data.candidate) return { ...result, next: step('prepare', 'Prepare a pinned candidate from clean source: choose an offered variant (a SLICE may narrow the criteria to the rows it covers).', await prepareRun(ctx, scopes)) };
   if (!candidate) return { ...result, next: step('requirements', 'The pinned candidate record is unavailable; inspect status.') };

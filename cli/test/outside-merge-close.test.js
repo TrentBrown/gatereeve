@@ -1,0 +1,95 @@
+import './helpers/private-scratch.js';
+// Outside merges close the run or let it move on (issue #199;
+// tb-lifecycle-gaps AC2, AC3; rubric R2, R3).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { outsideRun, mergeOnHost, mergedPr, publish, prepare, addRepository, NUMBER } from './helpers/outside-merge-fixture.js';
+import { deliveryStatus } from '../../plugin-src/shared/resources/protocol/current/delivery-guidance.js';
+import { observeIntegration } from '../../plugin-src/shared/resources/protocol/current/actions.js';
+
+const ENTRY = { cli: '/usr/local/bin/gatereeve', adapter: '/plugin/resources/protocol/plugin-adapter.js' };
+const next = async f => (await deliveryStatus(f.core, await f.request('status'), { events: await f.events(), entry: ENTRY, cwd: f.repo })).next;
+async function mergeAndReconcile(f, { repo = f.repo, head = f.head, base, number = NUMBER, alias = 'app', name = 'project' }, operationId) {
+  const merge = await mergeOnHost(repo, { base, head, number });
+  publish(f.host, mergedPr({ repo, head, merge, base, number, name }));
+  return f.reconcile({ repository: alias, number }, operationId);
+}
+const after = (events, type, hash) => events.slice(events.findIndex(event => event.hash === hash) + 1).some(event => event.type === type);
+
+test('R2, R3: a FEATURE outside merge closes the run: COMPLETE, ungoverned closure, cleanup, no completion milestone, reported everywhere', async t => {
+  const f = await outsideRun(t);
+  const recorded = await mergeAndReconcile(f, { base: f.release }, 'reconcile');
+  const status = await f.request('status');
+  assert.equal(status.phase, 'COMPLETE');
+  assert.deepEqual({ ...status.closure, at: undefined }, { kind: 'outside-merge', governed: false, event: recorded.event.hash, at: undefined,
+    merges: [{ repository: 'app', number: NUMBER, url: `https://github.com/fixture/project/pull/${NUMBER}`, event: recorded.event.hash }] });
+  assert.deepEqual(status.outsideMerges.map(item => [item.repository, item.number, item.governed]), [['app', NUMBER, false]]);
+  const events = await f.events();
+  assert.ok(after(events, 'SOURCE_CLEANUP', recorded.event.hash), 'owned source cleanup runs as after completion');
+  assert.equal(events.some(event => event.type === 'MILESTONE' && event.payload.name === 'completion'), false, 'no completion milestone');
+  // Reporting: hosted next, the completion check and a completion attempt name the ungoverned closure.
+  const step = await next(f);
+  assert.equal(step.step, 'closed');
+  assert.match(step.label ?? step.description ?? JSON.stringify(step), /Closed by an outside, ungoverned merge \(app PR #12\); no governed completion is recorded/u);
+  const completion = await f.request('milestone.check', { name: 'completion' });
+  assert.deepEqual([completion.allowed, completion.missing], [false, ['Closed by an outside, ungoverned merge (app PR #12); no governed completion is recorded.']]);
+  await assert.rejects(f.request('milestone.pass', { name: 'completion' }, 'complete'), /Closed by an outside, ungoverned merge/u);
+  // A closed run refuses later state changes as a complete run does.
+  await assert.rejects(f.request('run.set-dial', { dial: 'rigor', value: 'full', actor: 'agent', reason: 'Later change' }, 'dial'), /after completion/u);
+  assert.match((await f.request('milestone.check', { name: 'acceptance' })).missing.join('; '), /feature is complete/u);
+});
+
+test('R2: with no candidate, a release merge closes the run and an integration merge leaves next unchanged', async t => {
+  const closes = await outsideRun(t, { pinned: false });
+  await mergeAndReconcile(closes, { base: closes.release }, 'release');
+  assert.equal((await closes.request('status')).phase, 'COMPLETE');
+  const open = await outsideRun(t, { pinned: false });
+  const before = (await next(open)).step;
+  await mergeAndReconcile(open, { base: open.integration }, 'integration');
+  const status = await open.request('status');
+  assert.deepEqual([status.phase, status.closure ?? null, before, (await next(open)).step], ['IMPLEMENTING', null, 'prepare', 'prepare']);
+});
+
+test('R2: a SLICE outside merge moves on to the next slice, with distinct branches and with integration equal to release', async t => {
+  for (const branches of [{}, { integration: 'main', release: 'main' }]) {
+    const f = await outsideRun(t, { scope: 'SLICE', sliceDelivery: 'hosted', ...branches });
+    await mergeAndReconcile(f, { base: f.integration }, 'slice');
+    const status = await f.request('status');
+    assert.equal(status.closure ?? null, null, JSON.stringify(branches));
+    assert.notEqual(status.phase, 'COMPLETE');
+    const step = await next(f);
+    assert.equal(step.step, 'next-slice', JSON.stringify(branches));
+    assert.equal(step.operation ?? step.request?.operation ?? 'candidate.prepare', 'candidate.prepare');
+    assert.match(JSON.stringify(step.commands ?? step.command), /candidate|prepare/u);
+  }
+});
+
+test('R2: an earlier candidate\'s outside merge does not count toward a later FEATURE delivery', async t => {
+  const f = await outsideRun(t, { scope: 'SLICE', sliceDelivery: 'hosted' });
+  await mergeAndReconcile(f, { base: f.integration }, 'slice');
+  await prepare(f, 'FEATURE', undefined, 'candidate-feature');
+  assert.equal((await f.request('status')).closure ?? null, null, 'the slice record belongs to the earlier candidate');
+  await mergeAndReconcile(f, { base: f.release, number: 13 }, 'feature');
+  assert.equal((await f.request('status')).phase, 'COMPLETE');
+});
+
+test('R2: two repositories: one outside stays open with it done; an ungoverned INTEGRATED does not close; the governed last merge closes and cleans up', async t => {
+  const f = await outsideRun(t, { pinned: false });
+  const lib = await addRepository(f);
+  await prepare(f, 'FEATURE', [{ alias: 'app', repo: f.repo, head: f.head, base: f.base }, { alias: 'lib', repo: lib.repo, head: lib.head, base: lib.base }], 'candidate-two');
+  await mergeAndReconcile(f, { repo: lib.repo, head: lib.head, base: f.release, alias: 'lib', name: 'lib' }, 'lib');
+  // One repository merged outside: the run stays open (per-repository steps:
+  // current-delivery-guidance.test.js).
+  assert.equal((await f.request('status')).closure ?? null, null);
+  // app merges on the host; an observation without hostedChecks is not governed and does not close.
+  await mergeOnHost(f.repo, { base: f.release, head: f.head });
+  const { state } = await f.core.state();
+  await f.core.append(state, 'INTEGRATED', { candidate: state.candidate, repository: 'app', branch: f.release, integrationSha: f.head, receipt: state.candidate },
+    { id: 'manual-observe', hash: `sha256:${'e'.repeat(64)}` });
+  assert.equal((await f.request('status')).closure ?? null, null, 'an ungoverned INTEGRATED does not count');
+  // The protected merge's own observation (with hostedChecks) completes the delivery and closes the run.
+  const governed = await observeIntegration(f.core, { repository: 'app', branch: f.release, hostedChecks: { checks: 'none' } }, { id: 'governed-observe', hash: `sha256:${'f'.repeat(64)}` });
+  const status = await f.request('status');
+  assert.deepEqual([status.phase, status.closure.event, status.closure.governed], ['COMPLETE', governed.event.hash, false]);
+  assert.ok(after(await f.events(), 'SOURCE_CLEANUP', governed.event.hash), 'cleanup runs after the governed closing merge');
+});

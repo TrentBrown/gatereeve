@@ -67,3 +67,15 @@ test('repeated hosted observations deduplicate the same pull-request merge', () 
   observer.observe(snapshot(), pr); observer.observe(snapshot(), null); observer.observe(snapshot(), pr);
   assert.equal(emitted.length, 1);
 });
+
+// Issue #199 (tb-lifecycle-gaps AC3, R3): a run closed by an outside merge is
+// not announced as a governed completion.
+test('a run closed by an outside merge names the outside, ungoverned merge instead of a governed completion', () => {
+  const closure = { kind: 'outside-merge', governed: false, merges: [{ repository: 'app', number: 12 }] };
+  const closed = [...notificationCandidates({ featureId: 'feature', current: { phase: 'COMPLETE', closure } }).values()].find(item => item.kind === 'feature-complete');
+  assert.equal(closed.title, 'GateReeve run closed by an outside merge');
+  assert.equal(closed.body, 'feature closed through an outside, ungoverned merge (app PR #12); no governed completion is recorded.');
+  assert.doesNotMatch(closed.body, /completed its governed workflow/u);
+  const governed = [...notificationCandidates({ featureId: 'feature', current: { phase: 'COMPLETE' } }).values()].find(item => item.kind === 'feature-complete');
+  assert.equal(governed.body, 'feature has completed its governed workflow.');
+});

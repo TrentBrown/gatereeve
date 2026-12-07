@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:3fcdec903dfb12a53f65ca100bab137879c85d4c74a5fcb12ed54d99efafce38",
+  "protocolHash": "sha256:5eac419480cf3059d37e92628613038f82cdae456a238ad49378d9a570c9752b",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -22,8 +22,8 @@
     },
     {
       "path": "current/actions.js",
-      "size": 19817,
-      "sha256": "9d92c8cd06e6b272e3cd71d2325833ca1d3da2ef3626b8d70ddb586decbacaaa"
+      "size": 20065,
+      "sha256": "53ef1276eb27da1ed0609ab17c787bd616d031420e7285310a9ce57dea3803c2"
     },
     {
       "path": "current/adapter.js",
@@ -67,8 +67,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 141631,
-      "sha256": "bee6bee7a6e7a3e1968b5352b32770d7ba694b289ed01008fa601eaa91e6de74"
+      "size": 141017,
+      "sha256": "754de799f0f3475fc0757df438fb3751a6bbc27d46520a4525043a3a133e744c"
     },
     {
       "path": "current/coverage.js",
@@ -82,13 +82,13 @@
     },
     {
       "path": "current/delivery-guidance.js",
-      "size": 9254,
-      "sha256": "4d78f144ce62ee4bb9f6e4b30ccf437b5f9588bf39598d27fd5391588dc13169"
+      "size": 9525,
+      "sha256": "02c6b8718962626d2922d8228a97883446c359cd0ad9e48435ac42c1e5f74bb7"
     },
     {
       "path": "current/delivery-hosted.js",
-      "size": 13550,
-      "sha256": "47e6ecf8734e28aef535ec6df5004f105c6936f278cac21eda1814238b1dd3b5"
+      "size": 13891,
+      "sha256": "82f2866e55f75d1371e06bd9f53f46ea23fe0743e4ec026c5083596ecabb6582"
     },
     {
       "path": "current/delivery-prepare.js",
@@ -107,8 +107,8 @@
     },
     {
       "path": "current/delivery.js",
-      "size": 8792,
-      "sha256": "471e7942bdda2c897dc9a58b8727d94022002c1c5cd31030bd2de021a0e33e1a"
+      "size": 8918,
+      "sha256": "9401fb5781e304786380d86bf6870898d2c7c038dcb07d06ea83d788cc37e389"
     },
     {
       "path": "current/dependency-scan.js",
@@ -186,6 +186,11 @@
       "sha256": "54410f259a4d0232c890290e2163dac164c8dbb317d0acb1e89e3bf8eb8de254"
     },
     {
+      "path": "current/job-abandon.js",
+      "size": 3459,
+      "sha256": "46b2006af21471d1e7f02407705e03fa417c93ac6282775d8632690d7ed54232"
+    },
+    {
       "path": "current/local-slices.js",
       "size": 13867,
       "sha256": "e5bb4f29f8e5bba4aefc609e1d654dd9cabeddb88ce8789ad462046bbbf6b0df"
@@ -194,6 +199,11 @@
       "path": "current/observation.js",
       "size": 1950,
       "sha256": "a4858ffe4eb93754e4280ff1c4b50ab55503a47f6c2885daacc84af1602aa68a"
+    },
+    {
+      "path": "current/outside-merge.js",
+      "size": 10132,
+      "sha256": "4935a31a4f3a0039cb921c79987647e88593d0390f661a0def5f140c079e6242"
     },
     {
       "path": "current/pattern-inputs.js",

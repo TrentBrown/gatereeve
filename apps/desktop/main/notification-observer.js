@@ -31,7 +31,11 @@ function conditionCandidates(snapshot) {
     ));
   }
   if (snapshot?.current?.paused) result.push(candidate('state:suspended', 'suspended', 'GateReeve feature paused', `${snapshot.featureId} is paused.`));
-  if (snapshot?.current?.phase === 'COMPLETE') result.push(candidate(`complete:feature:${snapshot.featureId}`, 'feature-complete', 'GateReeve feature complete', `${snapshot.featureId} has completed its governed workflow.`));
+  // A run closed by an outside merge (issue #199) did not complete its governed workflow.
+  const closure = snapshot?.current?.closure;
+  if (snapshot?.current?.phase === 'COMPLETE' && closure) result.push(candidate(`complete:feature:${snapshot.featureId}`, 'feature-complete', 'GateReeve run closed by an outside merge',
+    `${snapshot.featureId} closed through an outside, ungoverned merge (${(closure.merges ?? []).map(item => `${item.repository} PR #${item.number}`).join(', ')}); no governed completion is recorded.`));
+  else if (snapshot?.current?.phase === 'COMPLETE') result.push(candidate(`complete:feature:${snapshot.featureId}`, 'feature-complete', 'GateReeve feature complete', `${snapshot.featureId} has completed its governed workflow.`));
   return result;
 }
 

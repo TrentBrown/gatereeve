@@ -171,7 +171,12 @@ export function currentCommands() {
   const abandonJob = command('abandon-job', 'Record that a runner or independent-assessment job whose process is verifiably gone will never finish')
     .requiredOption('--job <id>', 'Pending job ID from status')
     .requiredOption('--reason <text>', 'Why the job will never finish')
-    .action(options => run(options, 'job.abandon', { jobId: options.job, reason: options.reason }));
+    .option('--instruction <quote>', 'Observed human instruction; required for a job without an owner record, at least 24 hours old')
+    .option('--instruction-context <text>', 'Proposal/conversation context of that instruction')
+    .action(options => run(options, 'job.abandon', { jobId: options.job, reason: options.reason,
+      ...(options.instruction !== undefined || options.instructionContext !== undefined
+        ? { authority: { kind: 'human-confirmed', ...(options.instruction !== undefined ? { instruction: options.instruction } : {}),
+          ...(options.instructionContext !== undefined ? { context: options.instructionContext } : {}) } } : {}) }));
   // Live reviewer progress for the human (issue #147): one snapshot, or a
   // redraw every two seconds until every listed reviewer is in a final state.
   const review = new Command('review').description('Watch running reviewers; progress goes to the human only');
@@ -298,6 +303,12 @@ export function currentCommands() {
     .option('--number <number>', 'PR number (default: the single open PR from the delivery branch)', Number)
     .requiredOption('--source-repository <alias>', 'Pinned repository alias')
     .action(options => run(options, 'review.publish', { repository: options.sourceRepository, ...pr(options) }));
+  // Issue #199: record a PR merged outside GateReeve as an ungoverned merge.
+  const reconcile = command('reconcile-merge', 'Record a PR merged outside GateReeve as an observed, ungoverned merge; the run then moves on or closes')
+    .requiredOption('--number <number>', 'The merged PR number', Number)
+    .requiredOption('--source-repository <alias>', 'Configured repository alias')
+    .requiredOption('--reason <text>', 'Why the PR was merged outside GateReeve')
+    .action(options => run(options, 'integration.reconcile', { repository: options.sourceRepository, number: options.number, reason: options.reason }));
   const observe = command('observe-integration', 'Verify reviewed content on configured integration without asserting quality')
     .requiredOption('--source-repository <alias>', 'Pinned repository alias')
     .action(options => run(options, 'integration.observe', { repository: options.sourceRepository }));
@@ -334,5 +345,5 @@ export function currentCommands() {
     .action(async (file, options) => run(options, 'followup.decide', await readJsonFile(file))));
   followUps.addCommand(command('render', 'Regenerate follow-ups.md in the feature folder from the workflow records')
     .action(options => run(options, 'followup.render')));
-  return [status, coverage, database, ask, note, read, review, runCommand, workspace, spec, candidate, ready, gate, selectReviewers, reviewBoundary, adjudicateReview, abandonJob, decide, delegatedDecision, autonomousDecision, planningReview, apply, applyDelegation, milestone, merge, publish, observe, slice, delivery, followUps];
+  return [status, coverage, database, ask, note, read, review, runCommand, workspace, spec, candidate, ready, gate, selectReviewers, reviewBoundary, adjudicateReview, abandonJob, decide, delegatedDecision, autonomousDecision, planningReview, apply, applyDelegation, milestone, merge, publish, observe, reconcile, slice, delivery, followUps];
 }

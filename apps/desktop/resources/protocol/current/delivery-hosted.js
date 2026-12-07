@@ -4,6 +4,7 @@ import { deliveryBranches, configuredGit, delegationValidity } from './authoriza
 import { currentAuthorityDecisions, decisionHas } from './contracts.js';
 import { quote, render, step, humanFollowUps } from './delivery-render.js';
 import { prepareRun } from './delivery-prepare.js';
+import { outsideMerged } from './outside-merge.js';
 
 const GITHUB = /^(?:git@github\.com:|https:\/\/github\.com\/)([^/]+\/[^/]+?)(?:\.git)?$/u;
 
@@ -23,7 +24,8 @@ function recordsFor(ctx, alias) {
     everPublished: (state.publicationHistory ?? []).some(item => item.repository === alias && item.candidate === hash),
     // Only authority the core still qualifies (no revoked or expired grant), for the published PR.
     authorization: ctx.authorizations.findLast(item => item.action?.repository === alias && (!publication || item.action.number === publication.number)),
-    integrated: state.integrations?.[alias]?.candidate?.hash === hash,
+    // An outside merge of this delivery (issue #199) also finishes the repository's own delivery.
+    integrated: state.integrations?.[alias]?.candidate?.hash === hash || outsideMerged(state, alias),
     goalReady: state.goalReady?.candidate === hash && state.goalReady.repository === alias ? state.goalReady : undefined,
   };
 }
@@ -129,12 +131,14 @@ const publishRow = (ctx, repo, prefix) => cliRow(ctx, repo, { name: 'publish', o
 function beforeAcceptance(ctx, repos) {
   // Integrated everywhere: the live acceptance check no longer describes delivery.
   if (repos.every(repo => repo.integrated)) return null;
-  const unpushed = repos.filter(repo => !repo.pushed);
+  // A repository already merged (governed, or outside GateReeve: #199) is done; the rest act.
+  const pending = repos.filter(repo => !repo.integrated);
+  const unpushed = pending.filter(repo => !repo.pushed);
   if (unpushed.some(repo => !repo.branch)) return step('push', 'A candidate repository is not on a named delivery branch; check out its delivery branch first.');
   if (unpushed.length) return perRepository(ctx, 'push', 'Push the exact candidate head once, after the paired review qualifies.',
     unpushed.map(repo => shellRow(repo, 'push', pushCommand(repo))));
-  if (repos.some(repo => !repo.ownerRepo)) return step('ci', 'A candidate repository has no GitHub remote; hosted delivery needs one.');
-  return ctx.acceptance.allowed ? null : ciStep(ctx, repos);
+  if (pending.some(repo => !repo.ownerRepo)) return step('ci', 'A candidate repository has no GitHub remote; hosted delivery needs one.');
+  return ctx.acceptance.allowed ? null : ciStep(ctx, pending);
 }
 // The goal endpoint is the core's own terminal state, not a step inference.
 function goalSteps(ctx, repos) {

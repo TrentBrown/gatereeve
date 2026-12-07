@@ -2,6 +2,7 @@ import { hostname } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { identity, requireThat, decisionHas, autonomousValue, unattendedValue } from './contracts.js';
 import { prepareMerge, merge, observeIntegration } from './actions.js';
+import { closureText } from './outside-merge.js';
 import { configuredGit, qualifyingDecisions, standingValidity } from './authorization.js';
 
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code !== 'ESRCH'; } };
@@ -62,6 +63,7 @@ export async function resumeDelivery(core, input, operation) {
   await core.reconcileCompletedJobs();
   let { state } = await core.state();
   if (state.paused) return status('needs-attention', 'Feature is explicitly paused.', 'run.continue');
+  if (state.closure) return status('complete', closureText(state.closure));
   if (state.phase === 'COMPLETE') return status('complete', 'Feature completion is recorded.');
   const pending = Object.values(state.jobs).filter(job => !job.finished);
   if (pending.length) return status('running', 'Reconnect to existing work; no replacement launched.', 'observe', { jobs: pending.map(job => job.jobId) });

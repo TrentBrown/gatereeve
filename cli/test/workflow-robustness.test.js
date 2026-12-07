@@ -125,3 +125,76 @@ test('job.abandon accepts a gone runner job, refuses a live or delivery job, and
   await f.core.append((await f.core.state()).state, 'JOB_STARTED', { jobId: legacy, input: state.candidate, gates: ['verification'] }, { id: `start_${legacy}`, hash: `sha256:${'8'.repeat(64)}` });
   await assert.rejects(f.request('job.abandon', { jobId: legacy, reason: 'Fixture' }), /cannot be verified gone/u);
 });
+
+// Issue #198 (tb-lifecycle-gaps AC4, AC5; rubric R4, R5): a job without an
+// owner record is abandoned only with human-confirmed authority once it is at
+// least 24 hours old; owned jobs keep the process check, and authority never
+// replaces it or any other refusal.
+test('job.abandon: an ownerless job needs human authority and 24 hours; owned jobs and every other refusal are unchanged', async t => {
+  const f = await ready(t);
+  const [proof] = await verify(f, [check('process.exit(0)')]);
+  const qualify = async () => f.core.currentResult(proof, await f.core.store.json((await f.core.state()).state.candidate), (await f.core.state()).state, new Set(), new Map(), false);
+  const human = { kind: 'human-confirmed', instruction: 'Abandon the two stale jobs from the old runner host', context: 'Jobs left over from moving the verification runner (#198)' };
+  const { state } = await f.core.state();
+  const start = async (jobId, extra = {}, gates = ['verification']) => f.core.append((await f.core.state()).state, 'JOB_STARTED',
+    { jobId, input: state.candidate, gates, ...extra }, { id: `start_${jobId}`, hash: `sha256:${jobId.slice(0, 1).repeat(64)}` });
+  const abandoned = async () => (await f.core.state()).events.filter(event => event.type === 'JOB_ABANDONED').length;
+  const HOUR = 60 * 60 * 1000;
+  // Ownerless (predates owner records).
+  const ownerless = '2'.repeat(64);
+  await start(ownerless);
+  await assert.rejects(qualify(), /Pending execution/u);
+  await assert.rejects(f.request('job.abandon', { jobId: ownerless, reason: 'Stale' }), /predates owner records.*needs an observed human instruction/u);
+  await assert.rejects(f.request('job.abandon', { jobId: ownerless, reason: 'Stale', authority: { kind: 'policy-default' } }), /observed human instruction is required/u);
+  await assert.rejects(f.request('job.abandon', { jobId: ownerless, reason: 'Stale', authority: human }), /can be abandoned 24 hours after that/u, 'younger than 24 hours');
+  f.core.runtime.now = () => Date.now() + 23 * HOUR;
+  await assert.rejects(f.request('job.abandon', { jobId: ownerless, reason: 'Stale', authority: human }), /24 hours/u, 'still younger than 24 hours');
+  assert.equal(await abandoned(), 0);
+  f.core.runtime.now = () => Date.now() + 25 * HOUR;
+  const recorded = await f.request('job.abandon', { jobId: ownerless, reason: 'Stale runner job from before owner records', authority: human });
+  const { payload } = recorded.event;
+  const startedAt = (await f.core.state()).events.find(event => event.type === 'JOB_STARTED' && event.payload.jobId === ownerless).recordedAt;
+  assert.deepEqual([recorded.event.type, payload.owner, payload.authority, payload.startedAt, payload.basis, payload.reason],
+    ['JOB_ABANDONED', null, human, startedAt, 'ownerless-age', 'Stale runner job from before owner records']);
+  assert.ok(Date.parse(payload.observedAt) - Date.parse(startedAt) >= 24 * HOUR);
+  // No longer pending: its state carries `abandoned`, nothing counts it, older proof qualifies again.
+  const after = (await f.core.state()).state;
+  assert.ok(after.jobs[ownerless].abandoned);
+  assert.equal(Object.values(after.jobs).some(job => !job.finished && !job.abandoned), false, 'the pending-job check of source cleanup no longer counts it');
+  assert.equal((await qualify()).outcome, 'PASS');
+  // Owned, live: refused with and without authority.
+  const live = '3'.repeat(64);
+  await start(live, { owner: { processId: process.pid, processStartedAt: await processIdentity(process.pid) } });
+  await assert.rejects(f.request('job.abandon', { jobId: live, reason: 'Fixture' }), /still running/u);
+  await assert.rejects(f.request('job.abandon', { jobId: live, reason: 'Fixture', authority: human }), /authority cannot replace that check/u);
+  // Owned, gone: abandoned without authority, refused with it.
+  const gone = '4'.repeat(64);
+  await start(gone, { owner: { processId: process.pid, processStartedAt: 'a process that has exited' } });
+  await assert.rejects(f.request('job.abandon', { jobId: gone, reason: 'Fixture', authority: human }), /authority cannot replace that check/u);
+  assert.equal((await f.request('job.abandon', { jobId: gone, reason: 'Stopped by a time limit' })).event.payload.owner.processStartedAt, 'a process that has exited');
+  // Every other refusal holds without and with authority.
+  await f.core.append((await f.core.state()).state, 'JOB_ABANDONED', { jobId: live, reason: 'Fixture cleanup of the live stand-in' }, { id: 'fixture_abandon_live_2', hash: `sha256:${'8'.repeat(64)}` });
+  const delivery = '5'.repeat(64);
+  await start(delivery, { owner: { processId: process.pid, processStartedAt: 'gone' } }, ['finalization']);
+  const ownerlessDelivery = '6'.repeat(64);
+  await start(ownerlessDelivery, {}, ['finalization']);
+  const finishedJob = Object.values((await f.core.state()).state.jobs).find(job => job.finished).jobId;
+  const before = await abandoned();
+  for (const authority of [undefined, human]) {
+    const input = jobId => ({ jobId, reason: 'Fixture', ...(authority ? { authority } : {}) });
+    await assert.rejects(f.request('job.abandon', input('0'.repeat(64))), /Unknown job/u);
+    await assert.rejects(f.request('job.abandon', input(finishedJob)), /already finished/u);
+    await assert.rejects(f.request('job.abandon', input(ownerless)), /already abandoned/u);
+    await assert.rejects(f.request('job.abandon', input(delivery)), /Delivery jobs cannot be abandoned/u);
+    await assert.rejects(f.request('job.abandon', input(ownerlessDelivery)), /Delivery jobs cannot be abandoned/u);
+  }
+  // A job with a retained outcome is reconciled, never abandoned (here the
+  // outcome conflicts with its job, so reconciliation itself refuses).
+  const conflicting = '7'.repeat(64);
+  await start(conflicting);
+  await f.core.store.saveJob(conflicting, { runId: 'another-run', operation: { id: 'x', hash: 'sha256:x' }, results: [] });
+  for (const authority of [undefined, human])
+    await assert.rejects(f.request('job.abandon', { jobId: conflicting, reason: 'Fixture', ...(authority ? { authority } : {}) }), /Retained execution outcome/u);
+  assert.equal(await abandoned(), before, 'no refusal records anything');
+  delete f.core.runtime.now;
+});
