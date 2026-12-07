@@ -31,12 +31,16 @@ function conditionCandidates(snapshot) {
     ));
   }
   if (snapshot?.current?.paused) result.push(candidate('state:suspended', 'suspended', 'GateReeve feature paused', `${snapshot.featureId} is paused.`));
-  // A run closed by an outside merge (issue #199) did not complete its governed workflow.
-  const closure = snapshot?.current?.closure;
-  if (snapshot?.current?.phase === 'COMPLETE' && closure) result.push(candidate(`complete:feature:${snapshot.featureId}`, 'feature-complete', 'GateReeve run closed by an outside merge',
-    `${snapshot.featureId} closed through an outside, ungoverned merge (${(closure.merges ?? []).map(item => `${item.repository} PR #${item.number}`).join(', ')}); no governed completion is recorded.`));
-  else if (snapshot?.current?.phase === 'COMPLETE') result.push(candidate(`complete:feature:${snapshot.featureId}`, 'feature-complete', 'GateReeve feature complete', `${snapshot.featureId} has completed its governed workflow.`));
+  if (snapshot?.current?.phase === 'COMPLETE') result.push(completionCandidate(snapshot));
   return result;
+}
+// A run closed by an outside merge (issue #199) did not complete its governed workflow.
+function completionCandidate(snapshot) {
+  const closure = snapshot.current.closure, key = `complete:feature:${snapshot.featureId}`;
+  if (!closure) return candidate(key, 'feature-complete', 'GateReeve feature complete', `${snapshot.featureId} has completed its governed workflow.`);
+  const merges = (closure.merges ?? []).map(item => `${item.repository} PR #${item.number}`).join(', ');
+  return candidate(key, 'feature-complete', 'GateReeve run closed by an outside merge',
+    `${snapshot.featureId} closed through an outside, ungoverned merge (${merges}); no governed completion is recorded.`);
 }
 
 export function notificationCandidates(snapshot, pullRequest = null) {
