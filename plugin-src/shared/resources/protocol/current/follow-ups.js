@@ -96,26 +96,49 @@ async function reviewRecords(core, events) {
 // Pure derivation over retained review reports `{ref, report, input,
 // candidate, sequence}` in journal order (exported for tests of earlier
 // contracts' results).
+//
+// Identity (issue #243/#244 root cause): reviewers reuse local finding IDs
+// for different defects across rounds, so an ID alone is not a finding. A
+// raise continues an earlier finding only when the same report says it is
+// still `present` (or `present-low`) and its class and path match (each
+// compared when both carry it); every other raise starts its own row. A
+// disposition targets the latest row with that ID raised by a report in the
+// disposing report's supplied history, or else the latest raised before it.
+const continues = (earlier, later) => ['classId', 'path'].every(key => typeof earlier[key] !== 'string' || typeof later[key] !== 'string' || earlier[key] === later[key]);
 export function deriveReviewRecords(repositories, reports) {
-  reports = reports.map(item => ({ ...item, key: roundKey(item.input, item.ref.hash), provider: item.input?.configuration?.provider ?? item.ref.hash }));
+  reports = reports.map(item => ({ ...item, key: roundKey(item.input, item.ref.hash), provider: item.input?.configuration?.provider ?? item.ref.hash,
+    history: new Set((Array.isArray(item.input?.history) ? item.input.history : []).map(ref => ref?.hash).filter(hash => typeof hash === 'string')) }));
   // Pass 1, in journal order: each finding's first raise (origin) and latest
-  // report, and each round's perspectives (a provider's latest report). A
-  // report's own first raise of an ID is not a re-report.
-  const rows = new Map(), rounds = new Map();
+  // report, and each round's perspectives (a provider's latest report), keyed
+  // by row. A report's own first raise of an ID is not a re-report.
+  const rows = new Map(), rounds = new Map(), byId = new Map();
+  const target = (item, id) => {
+    const keys = byId.get(id) ?? [];
+    const shown = keys.filter(key => [...rows.get(key).raisedBy].some(hash => item.history.has(hash)));
+    return (shown.length ? shown : keys).at(-1) ?? null;
+  };
   for (const item of reports) {
     const round = rounds.get(item.key) ?? { sequence: item.sequence, perspectives: new Map() };
     round.sequence = Math.max(round.sequence, item.sequence);
-    const present = new Set(), resolved = new Set();
+    const present = new Set(), resolved = new Set(), own = new Map();
+    const stated = new Map((item.report.dispositions ?? []).map(row => [row?.id, row?.status]));
+    const targets = new Map([...new Set([...stated.keys(), ...(item.report.findings ?? []).map(row => row?.id)])].map(id => [id, target(item, id)]));
     for (const finding of item.report.findings ?? []) {
       if (!['high', 'medium', 'low'].includes(finding?.severity)) continue;
       const blocked = raisedBlocking(finding, item.input.roundPolicy, item.input.sweepRecords);
-      const known = rows.get(finding.id);
-      if (known) { if (known.origin !== item) present.add(finding.id); Object.assign(known, { latest: finding, blocked }); continue; }
-      rows.set(finding.id, { origin: item, first: finding, latest: finding, blocked, fixed: false, reopenedAt: -1 });
+      const earlier = targets.get(finding.id), carried = earlier && ['present', 'present-low'].includes(stated.get(finding.id)) && continues(rows.get(earlier).first, finding);
+      const key = carried ? earlier : own.get(finding.id) ?? `${item.ref.hash}\u0000${finding.id}`;
+      const known = rows.get(key);
+      if (known) { if (carried) { present.add(key); known.raisedBy.add(item.ref.hash); } Object.assign(known, { latest: finding, blocked }); continue; }
+      rows.set(key, { id: finding.id, origin: item, first: finding, latest: finding, blocked, fixed: false, reopenedAt: -1, raisedBy: new Set([item.ref.hash]) });
+      byId.set(finding.id, [...(byId.get(finding.id) ?? []), key]);
+      own.set(finding.id, key);
     }
-    for (const disposition of item.report.dispositions ?? []) {
-      if (disposition.status === 'present') present.add(disposition.id);
-      if (disposition.status === 'resolved') resolved.add(disposition.id);
+    for (const [id, status] of stated) {
+      const key = targets.get(id);
+      if (!key) continue;
+      if (status === 'present') present.add(key);
+      if (status === 'resolved') resolved.add(key);
     }
     round.perspectives.set(item.provider, { present, resolved });
     rounds.set(item.key, round);
@@ -124,22 +147,23 @@ export function deriveReviewRecords(repositories, reports) {
   // finding; otherwise a resolved disposition makes it fixed.
   for (const round of [...rounds.values()].sort((a, b) => a.sequence - b.sequence)) {
     const perspectives = [...round.perspectives.values()];
-    for (const [id, row] of rows) {
-      if (perspectives.some(item => item.present.has(id))) { if (row.fixed) Object.assign(row, { fixed: false, reopenedAt: round.sequence }); }
-      else if (perspectives.some(item => item.resolved.has(id))) row.fixed = true;
+    for (const [key, row] of rows) {
+      if (perspectives.some(item => item.present.has(key))) { if (row.fixed) Object.assign(row, { fixed: false, reopenedAt: round.sequence }); }
+      else if (perspectives.some(item => item.resolved.has(key))) row.fixed = true;
     }
   }
   const records = [];
-  for (const [id, row] of rows) {
+  for (const row of rows.values()) {
     if (row.blocked) continue;
-    const { origin, first, latest } = row;
+    const { id, origin, first, latest } = row;
     const dedupKey = `review:${origin.ref.hash}:${id}`;
     records.push({ format: FOLLOW_UP_FORMAT, id: followUpId(dedupKey), dedupKey, repository: repositoryOf(repositories, first.path, origin.candidate),
       origin: { kind: 'review', result: origin.ref.hash, findingId: id, provider: origin.input.configuration?.provider ?? null, model: origin.input.configuration?.model ?? null,
         reviewScope: origin.input.roundPolicy?.scope ?? null, round: Number.isSafeInteger(origin.input.roundPolicy?.round) ? origin.input.roundPolicy.round : null },
       finding: { findingId: id, classId: first.classId ?? null, class: first.classStatement ?? null, criterion: first.criterion ?? null, path: first.path ?? null,
         severity: severityOf(latest), failureScenario: latest.failureScenario ?? first.failureScenario ?? null },
-      reason: followUpReason(latest), fixed: row.fixed, reopenedAt: row.reopenedAt, recordedAt: origin.sequence });
+      // The retained reports that raised this finding (its origin first).
+      reports: [...row.raisedBy], reason: followUpReason(latest), fixed: row.fixed, reopenedAt: row.reopenedAt, recordedAt: origin.sequence });
   }
   return records;
 }

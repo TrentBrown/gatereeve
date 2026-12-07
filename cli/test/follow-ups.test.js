@@ -101,7 +101,10 @@ test('R1: round 4 demotes a medium and keeps a low; a regression-path finding, a
     codex: verdict => { verdict.findings[0].id = 'carried'; verdict.findings[1].id = 'low-4'; verdict.findings[2].id = 'on-fix'; } });
   const list = await records(f);
   const carried = byFinding(list, 'codex/carried');
-  assert.deepEqual([carried?.reason, carried?.origin.round], ['demoted', 3], 'blocked when raised, demoted when re-reported: a follow-up with its first origin');
+  // Without a `present` disposition the round-4 raise is its own finding
+  // (#243/#244): a follow-up from round 4; the blocking round-3 raise is not.
+  assert.deepEqual([carried?.reason, carried?.origin.round], ['demoted', 4], 'blocked when raised in round 3; the undisposed round-4 raise is its own, demoted follow-up');
+  assert.equal(list.filter(record => record.origin.findingId === 'codex/carried').length, 1, 'the blocking round-3 raise is still not a follow-up');
   assert.equal(byFinding(list, 'codex/low-4')?.reason, 'low');
   assert.equal(byFinding(list, 'codex/on-fix'), undefined, 'a medium on the previous fix\'s changed path is a regression and blocks');
   // Round 5: a fixed claim sweeps class-b; a new medium of that class is a missed site and blocks.
@@ -110,10 +113,13 @@ test('R1: round 4 demotes a medium and keeps a low; a regression-path finding, a
     patch: { codex: verdict => { verdict.findings[0].id = 'missed-site'; } } });
   await f.request('review.execute', { claims: [fixed('codex/carried', 'Fixed every site.')] }, 'round-5');
   assert.equal(byFinding(await records(f), 'codex/missed-site'), undefined, 'a missed site of a swept class blocks');
-  // A later blocking report of a follow-up removes it (its latest report blocked).
+  // A later blocking raise reusing the ID, with no `present` disposition, is
+  // its own (blocking) finding: the earlier low follow-up stays, and the
+  // blocking raise is not a follow-up (#243/#244). follow-up-identity.test.js
+  // covers a `present` continuation whose latest report blocks.
   await revise(f, { 'app.js': 'export const answer = 42; // r6\n' }, 'r6');
   await round(f, 6, [high({ path: 'app/other.js' })], { codex: verdict => { verdict.findings[0].id = 'low-4'; } });
-  assert.equal(byFinding(await records(f), 'codex/low-4'), undefined);
+  assert.deepEqual((await records(f)).filter(record => record.origin.findingId === 'codex/low-4').map(record => record.finding.severity), ['low']);
 });
 
 test('R1: a waived or adjudicated blocking finding is not a follow-up; a path outside every alias belongs to the first repository', async t => {
@@ -158,9 +164,13 @@ test('R1: resolved makes a follow-up fixed, unsupported leaves it, a peer still 
   assert.equal(at([round1, disposed(2, 'unsupported', 'unsupported')]).fixed, false, 'unsupported does not change the status');
   assert.equal(at([round1, disposed(2, 'resolved', 'present')]).fixed, false, 'a peer still marking it present keeps it open');
   assert.equal(at([round1, disposed(2, 'resolved', 'resolved')]).fixed, true, 'resolved by every perspective of the round');
-  const reopenedRounds = [round1, disposed(2, 'resolved', 'resolved'), [report('codex', 3, [raised], []), report('claude-code', 3, [], [])]];
+  // A re-report the reviewer says is still present reopens it; one without a
+  // `present` disposition is its own finding (#243/#244) and leaves it fixed.
+  const reopenedRounds = [round1, disposed(2, 'resolved', 'resolved'), [report('codex', 3, [raised], [{ id: 'L', status: 'present' }]), report('claude-code', 3, [], [])]];
   const reopened = at(reopenedRounds);
-  assert.deepEqual([reopened.fixed, reopened.reopenedAt], [false, reopenedRounds.flat().at(-1).sequence], 'a re-report after fixed reopens it');
+  assert.deepEqual([reopened.fixed, reopened.reopenedAt], [false, reopenedRounds.flat().at(-1).sequence], 'a re-report marked present after fixed reopens it');
+  const separate = deriveReviewRecords([{ alias: 'app' }], [round1, disposed(2, 'resolved', 'resolved'), [report('codex', 3, [raised], []), report('claude-code', 3, [], [])]].flat());
+  assert.deepEqual(separate.map(record => record.fixed), [true, false], 'an undisposed re-report is a separate finding; the first stays fixed');
   // A later `present` disposition after fixed reopens it too.
   const presentRounds = [round1, disposed(2, 'resolved', 'resolved'), disposed(3, 'present', 'resolved')];
   const byPresent = at(presentRounds);

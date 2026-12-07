@@ -103,15 +103,17 @@ async function readResult(core, ref) {
 }
 
 // Follow-up status (issue #148, spec AC9 and amendment 1): the current status
-// of each record on its finding rows (every retained report of that finding
-// ID) and on one follow-up row. Only rows whose stored content differs are
+// of each record on its finding rows (every retained report that raised
+// it) and on one follow-up row. Only rows whose stored content differs are
 // emitted (a decision, a fix, a reopening), keeping the stored observation
 // time otherwise. A record that stopped being a follow-up (its latest report
 // blocked) is withdrawn: its row loses `followUp` and records outcome
 // WITHDRAWN, and its finding rows lose `followUp`.
 async function followUpRows(core, events, { base, source, workflow, latestBody, storedIds, pending }) {
   const { records } = await followUpRecords(core, events);
-  const status = new Map(records.filter(record => record.origin.kind === 'review').map(record => [record.origin.findingId, record.status]));
+  // Keyed by report and finding ID: a reused ID in another report is another finding (#243/#244).
+  const status = new Map(records.filter(record => record.origin.kind === 'review')
+    .flatMap(record => (record.reports ?? [record.origin.result]).map(report => [`${report}\u0000${record.origin.findingId}`, record.status])));
   const observedAt = events.at(-1).recordedAt, rows = [];
   // `next(existing)` returns the row's intended body; emitted only on a change.
   const update = (id, next) => {
@@ -129,10 +131,10 @@ async function followUpRows(core, events, { base, source, workflow, latestBody, 
     try { result = await core.store.json(ref); } catch { continue; }
     if (result?.gate !== 'review') continue;
     for (const finding of result.findings ?? []) {
-      const id = `${source}:${ref.hash}:finding:${finding.id}`;
+      const id = `${source}:${ref.hash}:finding:${finding.id}`, key = `${ref.hash}\u0000${finding.id}`;
       // A row projected in this pass gets the field before it is written.
-      if (pending.has(id)) { if (status.has(finding.id)) pending.get(id).followUp = status.get(finding.id); continue; }
-      update(id, before => before && (status.has(finding.id) ? { ...before, followUp: status.get(finding.id) } : before.followUp !== undefined ? withoutFollowUp(before) : null));
+      if (pending.has(id)) { if (status.has(key)) pending.get(id).followUp = status.get(key); continue; }
+      update(id, before => before && (status.has(key) ? { ...before, followUp: status.get(key) } : before.followUp !== undefined ? withoutFollowUp(before) : null));
     }
   }
   const prefix = `${source}:${workflow}:follow-up:`, current = new Set();

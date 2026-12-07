@@ -114,8 +114,10 @@ test('R9: a follow-up whose finding blocks again is withdrawn from the store', a
   const store = await metricsStore(t);
   const { events } = journal();
   const blocked = objects();
-  // Round 2 re-reports L1 as a blocking high: it is no longer a follow-up.
-  blocked.set(H(50), { gate: 'review', input: { hash: H(51) }, receipt: { hash: H(52) }, outcome: 'FAIL', dispositions: [], findings: [finding('L1', { severity: 'high' })] });
+  // Round 2 says L1 is still present and re-reports it as a blocking high: it
+  // is no longer a follow-up. (Without the `present` disposition a reused ID
+  // is another finding; #243/#244.)
+  blocked.set(H(50), { gate: 'review', input: { hash: H(51) }, receipt: { hash: H(52) }, outcome: 'FAIL', dispositions: [{ id: 'L1', status: 'present', evidence: 'Still applies.' }], findings: [finding('L1', { severity: 'high' })] });
   blocked.set(H(51), policy(2)); blocked.set(H(52), { evaluator: { provider: 'codex', model: 'gpt-x' } });
   const all = [...events, { sequence: 7, hash: 'event-7', recordedAt: '2026-11-27T00:02:00.000Z', type: 'JOB_FINISHED', payload: { jobId: 'j5', results: [{ hash: H(50) }] } }];
   const core = { context: { workspaceRoot: '/project/gatereeve', featureId: 'feature', repositories: [{ alias: 'app' }] }, store: { home: '/runs/feature', json: async ref => blocked.get(ref.hash) },
