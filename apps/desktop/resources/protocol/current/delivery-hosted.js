@@ -24,8 +24,7 @@ function recordsFor(ctx, alias) {
     everPublished: (state.publicationHistory ?? []).some(item => item.repository === alias && item.candidate === hash),
     // Only authority the core still qualifies (no revoked or expired grant), for the published PR.
     authorization: ctx.authorizations.findLast(item => item.action?.repository === alias && (!publication || item.action.number === publication.number)),
-    // An outside merge of this delivery (issue #199) also finishes the repository's
-    // own delivery; the rule is shared with closure (outside-merge.js countedMerge).
+    // Merged outside (#199) or governed; the same rule as closure (countedMerge).
     integrated: countedMerge(state, alias), observedOnly: observedOnly(state, alias),
     goalReady: state.goalReady?.candidate === hash && state.goalReady.repository === alias ? state.goalReady : undefined,
   };
@@ -130,6 +129,7 @@ const publishRow = (ctx, repo, prefix) => cliRow(ctx, repo, { name: 'publish', o
 
 // Before acceptance qualifies: push every repository, then candidate-wide ci.
 function beforeAcceptance(ctx, repos) {
+  const reconcile = reconcileStep(ctx, repos); if (reconcile) return reconcile;
   // Integrated everywhere: the live acceptance check no longer describes delivery.
   if (repos.every(repo => repo.integrated)) return null;
   // A repository already merged (governed, or outside GateReeve: #199) is done; the rest act.
@@ -178,18 +178,15 @@ function recordedAuthorizations(ctx) {
     && (!item.delegation || delegationValidity(state, item, candidate).allowed) && (!item.standingGrant || grantInForce(state, item)));
 }
 
-// A delivery with an outside merge whose other repository was only observed
-// (INTEGRATED without hostedChecks): record that merge as outside too (#199).
-const reconcileRow = (ctx, repo) => cliRow(ctx, repo, { name: 'reconcile', operation: 'integration.reconcile',
-  cli: `gatereeve reconcile-merge --number ${repo.number ?? '<merged PR>'} --source-repository ${repo.alias} --reason <why it was merged outside GateReeve>`,
-  input: { repository: repo.alias, ...(repo.number ? { number: repo.number } : {}) } });
+// Next to an outside merge, an observed-only repository is reconciled too (#199).
+function reconcileStep(ctx, repos) {
+  const rows = repos.filter(repo => repo.observedOnly).map(repo => cliRow(ctx, repo, { name: 'reconcile', operation: 'integration.reconcile', input: { repository: repo.alias, ...(repo.number ? { number: repo.number } : {}) }, cli: `gatereeve reconcile-merge --number ${repo.number ?? '<merged PR>'} --source-repository ${repo.alias} --reason <why it was merged outside GateReeve>` }));
+  return rows.length ? perRepository(ctx, 'reconcile', 'This delivery has an outside merge; record each repository that was merged outside GateReeve (it was observed, not merged by the protected merge) with reconcile-merge.', rows) : null;
+}
 export async function hostedNext(ctx) {
   ctx.authorizations = recordedAuthorizations(ctx);
   const repos = await Promise.all(ctx.candidate.repositories.map(repo => hostedRepository(ctx, repo)));
   Object.assign(ctx, { repos, goal: ctx.state.dials.autonomy.value === 'goal' && ctx.candidate.scope === 'FEATURE' });
-  const observed = repos.filter(repo => repo.observedOnly);
-  if (observed.length) return perRepository(ctx, 'reconcile', 'This delivery has an outside merge; record each repository that was merged outside GateReeve (it was observed, not merged by the protected merge) with reconcile-merge.',
-    observed.map(repo => reconcileRow(ctx, repo)));
   const early = beforeAcceptance(ctx, repos);
   if (early) return early;
   const unpublished = repos.filter(repo => !repo.published);
