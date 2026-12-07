@@ -8,6 +8,7 @@ import { observeGovernedDelivery } from './warren-api.js';
 import { fetchValidationRun,validationScope } from './validation-scope.js';
 import { safeWarrenFileReceipt,retainedWarrenCodeHealth } from './warren-host-receipts.js';
 import { gh } from './actions.js';
+import { retriedRunnerRead,boundedGh } from './github-read.js';
 
 const same=(a,b)=>identity(a)===identity(b);
 
@@ -223,7 +224,8 @@ async function exactWarrenPrEditor(options,observe,run){
   const before=await observe(options),{admission,pr,proof,lifecycle}=before,p=admission.preparation;
   const endpoint='repos/'+p.repository+'/pulls/'+pr.number,root=process.cwd();
   const read=async()=>{
-    const row=JSON.parse(await run(root,['api',endpoint]));
+    // A transient read failure is reissued in place (#255); edits never are.
+    const row=JSON.parse(await retriedRunnerRead(run===gh?boundedGh:run,root,['api',endpoint]));
     requireThat(row.number===pr.number&&row.state==='open'&&!row.merged&&row.head?.sha===proof.commit
       &&row.head.ref===proof.branch&&row.base?.ref===proof.targetBranch&&row.base.sha===(before.currentTarget??proof.target)
       &&row.head.repo?.full_name?.toLowerCase()===p.repository&&row.base.repo?.full_name?.toLowerCase()===p.repository

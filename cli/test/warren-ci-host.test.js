@@ -32,7 +32,7 @@ test('pending, missing, failed and unmapped checks never provide complete passin
 
 test('host publication uses exact scoped REST body update, refuses unrelated writes',async()=>{
   const {warrenPublicationGithub}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
-  const calls=[],run=async(root,args)=>{calls.push({root,args});return 'ok'};
+  const calls=[],run=async(root,args)=>{calls.push({root,args});return args.includes('--json')?'{}':'ok'};
   const publish=warrenPublicationGithub('example/project',2,run);
   await publish('/repo',['pr','edit','2','--repo','example/project','--body','summary']);
   assert.deepEqual(calls[0].args,['api','--method','PATCH','repos/example/project/pulls/2','-f','body=summary']);

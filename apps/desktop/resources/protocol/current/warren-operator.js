@@ -24,6 +24,7 @@ import { inspectGrantSetup,describeGrantSetup,githubApi } from './grant-setup.js
 import { recordPolicySnapshot,policySnapshot } from './warren-park-ledger.js';
 import { consoleOrigin } from './warren-console.js';
 import { codeHealthRequired,optOutSubject } from './code-health.js';
+import { withTransientReadRetry } from './github-read.js';
 
 // Pre-dispatch policy (#216 option B): a code-health opt-out the policy names
 // for this repository is recorded on the prepared run before admission, as a
@@ -510,16 +511,25 @@ async function blockedHandback(host,workflowId,result,blockers,publish=publishWa
 // Automatic whole-workflow lifecycle: the host only coordinates the single
 // managed run and its genuine delivery/CI. A pre-approved exact failure
 // policy may trigger a bounded continuation; unknown failures park.
-export async function coordinateWarrenOperator({host,workflowId,policy=null,timeoutSeconds=1800,onObserved=()=>{},recoverController=false},
+// A transient GitHub read failure is reissued in place, only the read,
+// inside the coordinator's current deadline (#255; see github-read.js).
+// Returning closes the window: a sibling read still pausing stops at once.
+export async function coordinateWarrenOperator(options,io={}){
+  const stop=new AbortController();
+  const reads={deadline:0,closed:false,wait:io.wait??(ms=>delay(ms,undefined,{signal:stop.signal})),onObserved:options.onObserved??(()=>{})};
+  try{return await withTransientReadRetry(reads,()=>coordinateWithinWindow(options,io,reads))}
+  finally{reads.closed=true;stop.abort()}
+}
+async function coordinateWithinWindow({host,workflowId,policy=null,timeoutSeconds=1800,onObserved=()=>{},recoverController=false},
   {serve=serveWarrenOperator,observeBlocked=observeWarrenBlockedDelivery,discover=discoverWarrenHostedCi,
     observeAttempt=observeWarrenHostedCi,observeSet=observeWarrenHostedSet,continueTarget=continueWarrenAfterTargetDrift,continueCi=continueWarrenAfterCi,
-    finalize=finalizeWarrenOperator,publishBlocked=publishWarrenBlockedDraft,wait=delay}={}){
+    finalize=finalizeWarrenOperator,publishBlocked=publishWarrenBlockedDraft,wait=delay},reads){
   // Bound production effects above; controlled tests substitute the host/forge
   // observers, not the ledger, reserve, or protected workflow decisions.
   const handback=(result,blockers)=>blockedHandback(host,workflowId,result,blockers,publishBlocked);
   const unresolved=pending=>({ready:false,phase:'dispatch-pending',pendingRequestId:pending.requestId,
     blocker:pending.submission==='reserved'?'Exact intent remains unsent; retry the same request after capability/source recovery':'Exact dispatch response remains unresolved; reconcile the original request before any further dispatch'});
-  let deadline=Date.now()+timeoutSeconds*1000;
+  let deadline=reads.deadline=Date.now()+timeoutSeconds*1000;
   requireThat(Number.isSafeInteger(timeoutSeconds)&&timeoutSeconds>0&&timeoutSeconds<=3600,'Coordinator wait must be bounded');
   if(policy)requireThat(policy.workflowId===workflowId,'CI remedy policy belongs to another workflow');
   if(recoverController&&!bindOperator(host,workflowId).lifecycle.active)await serve({host,workflowId,recoverController:true,timeoutSeconds});
@@ -551,7 +561,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
       if(served?.state==='controller-handoff')return {ready:false,phase:'controller-handoff',active:served.active,blocker:served.blocker};
       // The workload's lifetime is not the coordinator's wait: what follows
       // (delivery, hosted CI, finalization) gets its own bounded window.
-      deadline=Math.max(deadline,Date.now()+timeoutSeconds*1000);
+      deadline=reads.deadline=Math.max(deadline,Date.now()+timeoutSeconds*1000);
       continue;
     }
     if(lifecycle.workloads.at(-1)?.delivery?.result?.outcome!=='delivered')

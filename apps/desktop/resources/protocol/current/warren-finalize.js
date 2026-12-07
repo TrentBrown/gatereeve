@@ -14,6 +14,7 @@ import { observeWarrenFinalDelivery,observeWarrenHostedSet,clearWarrenBlockedDra
 import { agentDecisions,goalStatus } from './goal.js';
 import { defaultDecision,followUpRecords,followUpSummary } from './follow-ups.js';
 import { gh } from './actions.js';
+import { retriedRunnerRead,boundedGh } from './github-read.js';
 import { HOST_RECEIPT_PATH } from './warren-host-receipts.js';
 import { qualifyHistoricalWarrenReview } from './warren-review-host.js';
 import { executionEnvironment,environmentChanges } from './environment.js';
@@ -154,7 +155,9 @@ export async function restoreFrozenWarrenSupport(store,handoff,featureHome){
 // project-card query (older installed gh fails on retired Projects classic).
 // Every non-body command stays on the existing read/observation adapter;
 // this host surface has no merge, branch or unrelated PR mutation authority.
-export function warrenPublicationGithub(repository,number,run=gh){
+export function warrenPublicationGithub(repository,number,run=gh,readRun=run===gh?boundedGh:run){
+  // Only a read is reissued after a transient failure (#255); writes never are.
+  const read=(root,args)=>retriedRunnerRead(readRun,root,args);
   return async(root,args)=>{
     if(args[0]==='pr'&&args[1]==='edit'){
       requireThat(args.length===7&&args[2]===String(number)&&args[3]==='--repo'
@@ -179,12 +182,12 @@ export function warrenPublicationGithub(repository,number,run=gh){
         &&(args.length===10&&args[6]==='--limit'&&args[7]==='100'||args.length===12&&args[6]==='--search'
           &&/^"gatereeve-follow-up:[a-f0-9]{64}" in:body$/u.test(args[7])&&args[8]==='--limit'&&args[9]==='20'),
         'Host follow-up observation must use the exact deduplicated search');
-      return run(root,args);
+      return read(root,args);
     }
     const apiArgs=args[0]==='api'&&args[1]==='--method'&&args[2]==='GET'?args.slice(3):args.slice(1);
     requireThat(args[0]==='api'&&!apiArgs.some(arg=>['--method','-X','--input','-f','--raw-field','-F','--field'].some(flag=>arg===flag||arg.startsWith(flag+'=')))
       ||args[0]==='pr'&&args[1]==='view','Host finalization is restricted to read-only GitHub observations and exact PR publication');
-    return run(root,args);
+    return read(root,args);
   };
 }
 
