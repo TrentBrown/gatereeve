@@ -1,9 +1,7 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { normalizeRemote } from '../../storage/run-stores.js';
 import { identity, requireThat } from './contracts.js';
+import { readGitHubJson } from './github-read.js';
 
-const run = promisify(execFile);
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
 const NUMBER = /^[1-9][0-9]*$/u;
 
@@ -27,8 +25,8 @@ export function parseGitHubIssue(reference, repository) {
 // The small tracker interface returns a stable issue identity and an immutable
 // snapshot. Authenticated host observations, not text in an issue, establish
 // repository and issue identity. Issue text never grants workflow authority.
-export function githubIssueTracker({ api = async path => JSON.parse((await run('gh', ['api', '--hostname', 'github.com', path],
-  { timeout: 30000, maxBuffer: 4 * 1024 * 1024 })).stdout), hostCommand = null } = {}) {
+// The default `api` is a read-only GET; a transient failure is marked (#255).
+export function githubIssueTracker({ api = path => readGitHubJson(['api', '--hostname', 'github.com', path]), hostCommand = null } = {}) {
   return {
     async observeBranch(repository, branch) {
       requireThat(REPOSITORY.test(repository) && /^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(branch), 'Invalid preparation branch reference');

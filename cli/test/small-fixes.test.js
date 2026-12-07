@@ -10,14 +10,17 @@ test('paginated gh reads use --paginate --jq (no --slurp) and join every page', 
   const calls = [];
   const run = async (executable, args) => {
     calls.push([executable, ...args]);
-    // gh prints one compact JSON value per line, page after page.
-    return { stdout: '{"id":1,"name":"a"}\n{"id":2,"name":"b"}\n{"id":3,"name":"c"}\n' };
+    // gh prints one compact {total_count, items} object per page (#255).
+    return { stdout: '{"total_count":3,"items":[{"id":1,"name":"a"},{"id":2,"name":"b"}]}\n{"total_count":3,"items":[{"id":3,"name":"c"}]}\n' };
   };
   assert.deepEqual(await paginatedItems(run, 'repos/o/r/actions/runs/1/attempts/1/jobs?per_page=100', 'jobs'),
     [{ id: 1, name: 'a' }, { id: 2, name: 'b' }, { id: 3, name: 'c' }]);
-  assert.deepEqual(calls, [['gh', 'api', 'repos/o/r/actions/runs/1/attempts/1/jobs?per_page=100', '--paginate', '--jq', '.jobs[]']]);
+  assert.deepEqual(calls, [['gh', 'api', 'repos/o/r/actions/runs/1/attempts/1/jobs?per_page=100', '--paginate', '--jq', '{total_count: .total_count, items: .jobs}']]);
   assert.ok(!calls[0].includes('--slurp'));
-  assert.deepEqual(await paginatedItems(async () => ({ stdout: '' }), 'p', 'jobs'), [], 'no jobs is an empty list');
+  assert.deepEqual(await paginatedItems(async () => ({ stdout: '{"total_count":0,"items":[]}\n' }), 'p', 'jobs'), [], 'no jobs is an empty list');
+  // An empty body, or pages short of total_count, is a transient read (#255).
+  await assert.rejects(paginatedItems(async () => ({ stdout: '' }), 'p', 'jobs'), { transient: true });
+  await assert.rejects(paginatedItems(async () => ({ stdout: '{"total_count":2,"items":[{"id":1}]}\n' }), 'p', 'jobs'), { transient: true });
 });
 
 test('escalation walks only roots that are still the recorded process', () => {

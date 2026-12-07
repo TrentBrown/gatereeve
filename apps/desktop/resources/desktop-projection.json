@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:2a346911bc0401f4194beade04e80da107e352cbea304dd73157df1c6faebd11",
+  "protocolHash": "sha256:10b74d6917ef658354d497f74acdc8b4134a6818a52f8f9fb0fbe09e665aa872",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -162,8 +162,13 @@
     },
     {
       "path": "current/github-issues.js",
-      "size": 9590,
-      "sha256": "deb8f0b2753a15fd3a36112566e666abafc289aaf33043f36f7dd409d616a831"
+      "size": 9523,
+      "sha256": "4f0f9809ce4dd3518c088243b57b695e6a2ffbf6110a736b3606dca26d414a1f"
+    },
+    {
+      "path": "current/github-read.js",
+      "size": 7489,
+      "sha256": "3555c8fa288e65bbb5de368d451b5f26ad5b5cb5bbc3f66d0165915022b89d07"
     },
     {
       "path": "current/goal-continuation-rule.js",
@@ -317,8 +322,8 @@
     },
     {
       "path": "current/validation-scope.js",
-      "size": 6366,
-      "sha256": "e03a2a970ec7671e9dace8ea3c994bffd50ae56785864360cd25fbcd758ab2d7"
+      "size": 6174,
+      "sha256": "5064792d118aa48beb64865f0aea24115f213421ac92b3d1b5d01c4aac0fd8d3"
     },
     {
       "path": "current/verdict-check-server.js",
@@ -362,8 +367,8 @@
     },
     {
       "path": "current/warren-ci-host.js",
-      "size": 22018,
-      "sha256": "ae942bc6c8582961d4983303f2c170a720e8e3c073f2a0338ae7d975481e8f45"
+      "size": 22197,
+      "sha256": "e7e7a594098db5f4ecd6ef67df22a85a1daf11762ea7fc4938180685031656e7"
     },
     {
       "path": "current/warren-console.js",
@@ -392,8 +397,8 @@
     },
     {
       "path": "current/warren-finalize.js",
-      "size": 22036,
-      "sha256": "27007375fb036b7f4b8a088688f525badfe1a16e1fafe57cd3ea1f859fd02231"
+      "size": 22278,
+      "sha256": "22dee690f75d9092159f5a3eb1323cf7116dad3fb110e2373a4f5528b052a807"
     },
     {
       "path": "current/warren-host-receipts.js",
@@ -432,8 +437,8 @@
     },
     {
       "path": "current/warren-operator.js",
-      "size": 49068,
-      "sha256": "0834f39ea6fbd819f0898c881f8f94492ee76c9b6511f0aadcaa0bca86020b2b"
+      "size": 49752,
+      "sha256": "43f4175b6bc930fccf0b5acb75de2cd5563811cdbb861d994bd871a58bfbda0a"
     },
     {
       "path": "current/warren-park-ledger.js",
