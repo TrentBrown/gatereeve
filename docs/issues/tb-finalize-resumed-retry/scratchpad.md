@@ -110,3 +110,41 @@ Design-phase decisions are interview entries 1-7 (`interview.md`).
   (hands back and parks the goal run).
 - **Reversibility:** reversible; the commitment only adds assertions.
 - **Decision:** (a).
+
+## 2026-12-07 — Boundary round 1: publication identity per generation
+
+- **Question:** Codex round 1 (codex/F1) showed that a second park answer
+  on the same delivered PR, finalized under the same applicable hosted
+  Verification operation, would reuse the flush's lifecycle operation ID
+  (`<op>-park-decided`, `<op>-park-retry`) with a different checkpoint, and
+  the ledger refuses that. How is it fixed?
+- **Answer:** Every host final checkpoint publication's lifecycle operation
+  ID also binds the prior generation it publishes from
+  (`hostPublicationOperation(step, prior)` = step + 12 hex of the prior
+  checkpoint ID). A later batch publishes from a new generation and gets a
+  new ID; a crash retry from the same generation replays. IDs stay within
+  the 128-character limit (longest 116). Tests publish two sequential Retry
+  answers and two sequential follow-up answers, and show the step-only ID
+  refused for the second.
+- **Answered by:** agent
+- **Options:** (a) bind every flush to the prior generation; (b) add the
+  park ID only to the park-answer flushes; (c) choose a fresh Verification
+  operation per attempt.
+- **Reversibility:** reversible; operation naming only. A publication that
+  already succeeded moved the generation, so no retained ID is reused.
+- **Decision:** (a). It covers every flush, including later defaults,
+  acceptance and publication after a new answer; (c) would re-run hosted
+  Verification needlessly.
+
+## 2026-12-07 — Boundary round 1: the policy-default host test
+
+- **Question:** Both reviewers found that R4's "existing policy-default host
+  test" in `current-code-health.test.js` never records a policy-default
+  decision. How is R4 evidenced?
+- **Answer:** A new test in that file publishes a scoped policy-default
+  `FOLLOW_UP_DECIDED` with a PR number through the real host checkpoint seam
+  and shows one without a PR number refused with the checkpoint unchanged.
+- **Answered by:** agent
+- **Options:** (a) add the test where R4 names it; (b) amend R4 to drop it.
+- **Reversibility:** reversible; a test only.
+- **Decision:** (a).

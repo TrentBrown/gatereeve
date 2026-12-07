@@ -26,3 +26,7 @@ Append pull-request review boundary entries here.
   coverage and rubric gaps, all accepted and tested (scratchpad); round 5
   FAIL on one non-regression medium, settled by the autonomous
   authorize-implementation with its commitment met in the tests.
+- 2026-12-07: boundary round 1 (FEATURE, PR #262 open). Codex FAIL: F1
+  (sequential park answers reuse the flush's lifecycle operation ID), F2
+  (R4's policy-default host test does not exercise a default); Claude FAIL
+  on the same R4 gap (claude-code/F1). All fixed with tests (scratchpad).
