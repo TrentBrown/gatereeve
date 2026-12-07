@@ -255,7 +255,10 @@ publication (`review.publish`, `publish-review` or "publication" with
 run's own status ("this run", "run status", "status shows", "this PR" and
 similar), or the phrases "after acceptance", "post-acceptance", "once
 acceptance", "after merge", "post-merge" or "after the PR merges". No field is
-exempt; operation names on their own are not flagged. The diagnostic names the
+exempt; operation names on their own are not flagged. In Pass and Evidence,
+only the marker written as a code span (`` `After merge:` ``) names the marker;
+"after merge" in prose is flagged. A field-list field includes its wrapped
+lines, up to a blank line, another field, a heading or the next requirement. The diagnostic names the
 row and the fix: keep only pre-acceptance evidence (the PR is open, ready,
 unmerged, on the candidate head and closes the issue) and leave publication and
 the goal endpoint outside the rubric, or mark the row `After merge:`. In a

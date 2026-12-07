@@ -101,3 +101,10 @@
   a digit or punctuation after "After merge:" was exempt. Now only "the
   After merge: marker", closing punctuation directly after the colon, or the
   end of the text names the marker; any evidence after the colon is flagged.
+- 2026-12-07: Slice round 9: both PASS with mandate PASS; slice checkpoint
+  recorded. Merged main (#246, #251; review contract c3 kept); featureBaseSha
+  is now 77cb420c. PR #252 ready. Feature-final round 1 (R1-R8, exact-head
+  ci Verification of run 47714840406): Claude PASS; Codex FAIL F1 (prose
+  "After merge: marker ..." was exempt; now only the code-span marker is) and
+  F2 (field-list rows dropped wrapped lines; the parser now keeps them), F3
+  low.

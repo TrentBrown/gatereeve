@@ -18,7 +18,8 @@ Use before planning from a spec.
      review publication, `ready-pr` together with this run's own status
      ("this run", "run status", "status shows", "this PR"), or the phrases
      "after acceptance", "post-acceptance", "once acceptance", "after
-     merge", "post-merge" or "after the PR merges". Fix it by keeping only
+     merge" (in prose; the marker named as a code span `` `After merge:` ``
+     is not flagged), "post-merge" or "after the PR merges". Fix it by keeping only
      pre-acceptance evidence in the row (the PR is open, ready, unmerged, on
      the candidate head and closes the issue), or by marking the row
      `After merge:`. In a mandated or goal run, an in-mandate amendment that

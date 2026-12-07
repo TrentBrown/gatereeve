@@ -151,7 +151,7 @@ const row = (pass, evidence, criterion = 'AC1 delivered') => spec(MODEL, undefin
 test('a rubric row naming post-acceptance evidence fails spec validation (#232)', async () => {
   const cases = [['`goal.terminal` reports ready', 'goal.terminal'], ['the GOAL_READY event exists', 'GOAL_READY'], ['a REVIEW_PUBLISHED event', 'REVIEW_PUBLISHED'],
     ['checked after acceptance qualifies', 'after acceptance'], ['post-acceptance summary present', 'post-acceptance'], ['once acceptance is recorded', 'once acceptance'],
-    ['comment posted after merge', 'after merge'], ['After merge: deployment smoke log', 'after merge'], ['logs after merge: smoke', 'after merge'], ['After merge: 10-minute deployment smoke log', 'after merge'], ['After merge: #230 closed', 'after merge'], ['After merge: (deploy log)', 'after merge'], ['after merge:10 runs', 'after merge'], ['post-merge package check', 'post-merge'], ['done after the PR merges', 'after the PR merges'], ['done after the pull request is merged', 'after the PR merges']];
+    ['comment posted after merge', 'after merge'], ['After merge: deployment smoke log', 'after merge'], ['After merge: marker file exists in the package', 'after merge'], ['the After merge: marker in prose', 'after merge'], ['logs after merge: smoke', 'after merge'], ['After merge: 10-minute deployment smoke log', 'after merge'], ['After merge: #230 closed', 'after merge'], ['After merge: (deploy log)', 'after merge'], ['after merge:10 runs', 'after merge'], ['post-merge package check', 'post-merge'], ['done after the PR merges', 'after the PR merges'], ['done after the pull request is merged', 'after the PR merges']];
   for (const [text, label] of cases) {
     for (const [pass, evidence, field] of [[text, 'unit test', 'Pass'], ['value is 42', text, 'Evidence']]) {
       const problems = rules(row(pass, evidence));
@@ -179,7 +179,7 @@ test('a rubric row naming post-acceptance evidence fails spec validation (#232)'
 });
 test('the post-acceptance rule passes After merge rows, operation names and the Criterion field (#232)', async () => {
   assert.deepEqual(rules(row('the package installs after merge', 'post-merge smoke log', 'After merge: package installs')), [], 'an After merge: row is checked after merge');
-  for (const text of ['Tests cover `ready-pr` and `review.publish`', 'a fixture run reaches no ready-pr when a follow-up is open', 'goal `ready-pr` withheld for a non-goal run', 'Tests show `merge.execute` refuses a draft', 'the `After merge:` marker row is skipped', 'or mark it `After merge:`)', 'ends with After merge:', 'tests of `authorize-merge`'])
+  for (const text of ['Tests cover `ready-pr` and `review.publish`', 'a fixture run reaches no ready-pr when a follow-up is open', 'goal `ready-pr` withheld for a non-goal run', 'Tests show `merge.execute` refuses a draft', 'the `After merge:` marker row is skipped', 'or mark it `After merge:`)', 'ends with ``After merge:``', 'tests of `authorize-merge`'])
     assert.deepEqual(rules(row(text, 'unit tests')), [], text);
   assert.deepEqual(rules(row('value is 42', 'unit test', 'AC1 goal.terminal after acceptance')), [], 'the Criterion field is not read by this rule');
   // The field-list rubric form is read the same way.
@@ -202,4 +202,17 @@ test('the planning lint CLI fails a spec with a post-acceptance rubric row (#232
   assert.equal(failed.code, 1); assert.match(failed.stderr, /FAIL: Rubric rows need evidence that exists only after acceptance, which no boundary review can see: R1 at line 7/u);
   const warned = await run(['spec', root, '--specification-rules=warn']);
   assert.equal(warned.code, 0); assert.match(warned.stdout, /Warning: Specification rule \(reported, not enforced\): Rubric rows need evidence/u);
+});
+
+test('a field-list rubric row is read with its wrapped lines (#232, feature review F2)', () => {
+  const listed = `# Requirements\n${MODEL}## Acceptance Criteria\n- **AC1.** Deliver.\n## Rubric\n### R1 — AC1 delivered\nPass: PR open\nFail: PR closed\nEvidence: Verification output and\n  the review publication readback after acceptance\n\nA note after the row.\n`;
+  const facts = planningFacts(listed);
+  assert.equal(facts.criteria[0].evidence, 'Verification output and the review publication readback after acceptance');
+  assert.match(rules(listed).join(), /R1 at line 7 \(Evidence names after acceptance; Pass or Evidence names a readback of the review publication\)/u);
+  // A blank line ends the field; the note after it is not part of the row.
+  assert.doesNotMatch(facts.criteria[0].evidence, /note/u);
+  // A wrapped "After merge:" in a field-list Evidence is prose, so it is flagged; the code-span marker is not.
+  const wrapped = listed.replace('  the review publication readback after acceptance', '  After merge: deployment log');
+  assert.match(rules(wrapped).join(), /Evidence names after merge/u);
+  assert.deepEqual(rules(listed.replace('  the review publication readback after acceptance', '  mark such rows `After merge:` instead')), []);
 });

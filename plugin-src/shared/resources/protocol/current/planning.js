@@ -25,6 +25,7 @@ const outsideFences = lines => fences(lines).prose;
 
 // Extract identities and referenced text, not semantic adequacy. The original
 // documents remain reviewer inputs. Unknown definitions are errors, never omissions.
+const CONTINUATION_END = /^(?:\|\s*)?(?:AC|R)\d+\b|^\|/u;
 export function planningFacts(body) {
   requireThat(typeof body === 'string', 'Planning document must be text');
   const lines = body.split(/\r?\n/u), criteria = [], acceptance = [], warnings = [];
@@ -47,14 +48,18 @@ export function planningFacts(body) {
     const row = text.match(/^(R\d+)(?:[.:)\s—–-]+)(.+)$/u);
     if (row) {
       const fields = {};
+      // A field's wrapped lines continue it until a blank line, another
+      // field, a heading or a requirement definition (issue #232).
+      let last = null;
       for (let j = i + 1; j < lines.length; j++) {
         const value = plain(lines[j].replace(/^\s*[-+]\s*/u, ''));
         const field = value.match(/^(pass|fail|evidence)\s*:\s*(.+)$/iu);
         if (field) {
           requireThat(!fields[field[1].toLowerCase()], `Duplicate ${field[1]} for ${row[1]}`);
-          fields[field[1].toLowerCase()] = field[2];
-        } else if (value && !/^#/u.test(value)) break;
-        else if (/^#/u.test(value)) break;
+          fields[last = field[1].toLowerCase()] = field[2];
+        } else if (!value) last = null;
+        else if (last && !/^#/u.test(value) && !CONTINUATION_END.test(value)) fields[last] += ` ${value}`;
+        else break;
       }
       requireThat(['pass', 'fail', 'evidence'].every(key => fields[key]), `Rubric ${row[1]} needs unambiguous pass, fail and evidence descriptions`);
       criteria.push({ id: row[1], criterion: row[2], ...fields, line: i + 1 }); continue;
@@ -119,7 +124,7 @@ export function specificationRules(body, facts) {
     if (words.length && !BOUND.test(text.replace(IDENTIFIER, ' '))) unbounded.push(`line ${i + 1} (${words.join(', ')})`);
   }
   if (unbounded.length) problems.push(`Unbounded wording in criteria without a bound or failure-model reference on the same line: ${unbounded.join('; ')}`);
-  const late = postAcceptanceRows(facts);
+  const late = postAcceptanceRows(facts, lines);
   if (late.length) problems.push(`Rubric rows need evidence that exists only after acceptance, which no boundary review can see: ${late.join('; ')}. Keep only pre-acceptance evidence in the row (the PR is open, ready, unmerged, on the candidate head and closes the issue) and leave publication and the goal endpoint outside the rubric, or start the criterion with "After merge:"`);
   return problems;
 }
