@@ -287,6 +287,17 @@ as-1234-customer-export-03-observability
 Each slice remains small and independently reviewable while the feature documents
 retain the reasoning and progress of the whole effort.
 
+### When a PR was merged outside GateReeve
+
+If someone merges the feature's PR on GitHub directly, the run still shows an
+unmerged PR. Record what happened with
+`gatereeve reconcile-merge --number <PR> --source-repository <alias> --reason "<why>"`.
+GateReeve checks the merge on GitHub and records it as an **outside,
+ungoverned** merge: it never counts as acceptance or merge authorization. A
+final PR into the release branch closes the run (it shows as closed by an
+outside merge, not as a governed completion); a slice PR lets the run move on
+to the next slice.
+
 ### Decide the follow-ups
 
 Reviewers report findings that do not block: low-severity ones, and medium
@@ -312,7 +323,10 @@ finalizes the delivery.
 The PR's review summary lists every follow-up with its decision and issue
 link. `follow-ups.md` in the feature folder is a generated view (never edit
 it), and `gatereeve follow-ups` lists them. A finding a later review marks
-resolved is `fixed` and needs no decision. A follow-up is not a waiver: a
+resolved is `fixed` and needs no decision. Reviewers sometimes reuse a finding
+ID for a different defect; GateReeve treats a re-raised ID as the same finding
+only when the reviewer says it is still present, so each follow-up describes
+one finding. A follow-up is not a waiver: a
 waiver accepts a gate that did not pass, while a follow-up records what to do
 about a finding that never blocked.
 
@@ -950,6 +964,15 @@ This is often a synchronization safeguard rather than a defect. Check for:
 
 Resolve the reported mismatch and rerun the boundary. Do not bypass it by
 reviewing a different diff informally.
+
+### A verification job stays pending for ever
+
+A job whose process stopped without recording an outcome keeps blocking the
+proof recorded before it. If the job records its owning process and that
+process is gone, `gatereeve abandon-job --job <id> --reason "<why>"` abandons
+it. A job started before GateReeve recorded owners cannot be checked that way:
+once it is at least 24 hours old, abandon it with your explicit confirmation by
+adding `--instruction "<your words>" --instruction-context "<what it is>"`.
 
 ### Installation or upgrade checks fail
 
