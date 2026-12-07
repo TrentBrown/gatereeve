@@ -159,6 +159,14 @@ export function currentCommands() {
   runCommand.addCommand(command('park', 'Under goal autonomy, park the run behind an open PR (draft or ready) that lists every blocker')
     .argument('<file>', 'Exact goal.park input: pr {repository, number} (omitted inside a managed Warren workload), blockers, evidence and a structured question')
     .action(async (file, options) => run(options, 'goal.park', await readJsonFile(file))));
+  // Clearing a goal park keeps the run at goal and its authorization; never
+  // change autonomy to clear one (issue #230).
+  runCommand.addCommand(command('pause', 'Pause the run on an observed human instruction')
+    .argument('<file>', 'Exact run.pause input: {authority} with the observed human instruction')
+    .action(async (file, options) => run(options, 'run.pause', await readJsonFile(file))));
+  runCommand.addCommand(command('continue', 'Continue a paused run, or clear a goal park, on an observed human instruction; autonomy and authorization stay as they are')
+    .argument('<file>', 'Exact run.continue input: {authority} with the observed human instruction')
+    .action(async (file, options) => run(options, 'run.continue', await readJsonFile(file))));
   const selectReviewers = command('select-reviewers', 'Record runtime capability observations and two cross-provider reviewer choices')
     .argument('<file>', 'Observed capabilities, selected reviewers and rationale')
     .action(async (file, options) => run(options, 'review.select', await readJsonFile(file)));

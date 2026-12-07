@@ -171,6 +171,10 @@ test('a goal run parks behind an open PR with blockers and only a human continue
   const resumed = await f.request('run.continue', { authority: { ...human, instruction: 'Use the other provider and carry on.' } }, 'continue');
   assert.equal(resumed.state.park, null);
   assert.equal(resumed.state.dials.autonomy.value, 'goal');
+  // Clearing the park keeps the implementation authorization (issue #230).
+  assert.equal(resumed.state.phase, parked.state.phase);
+  assert.equal(resumed.state.handBack, null);
+  assert.deepEqual(resumed.state.decisions.map(row => row.event), parked.state.decisions.map(row => row.event));
   status = await snapshot(f);
   assert.equal(status.goal.terminal, null);
 });
@@ -260,4 +264,32 @@ test('a recorded ready state is withdrawn by any later review, evidence, decisio
     checked += 1;
   }
   assert.ok(checked >= 3, `only ${checked} event types could be projected`);
+});
+
+test('the CLI `run continue` clears a goal park and keeps goal autonomy and the implementation authorization (issue #230)', async t => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const exec = promisify(execFile);
+  const f = await fixture(t);
+  openPr(f, 'topic', f.release, f.base, 'Blocked.\n- The second review provider is unavailable.\n');
+  await grant(f);
+  f.gh.pr.isDraft = false;
+  const parked = await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: ['The second review provider is unavailable.'], evidence: ['Provider discovery found one provider.'], question }, 'park');
+  assert.ok(parked.state.park);
+  // The workspace configuration the CLI resolves for this fixture's run.
+  const repository = f.context.repositories[0];
+  await writeFile(join(f.root, '.agentic-workflow.json'), JSON.stringify({ schemaVersion: 1, featureId: 'feature', repositories: { app: { path: 'app', remote: 'origin',
+    featureBaseSha: repository.featureBaseSha, integrationBranch: repository.integrationBranch, releaseBranch: repository.releaseBranch } } }));
+  const input = join(f.root, 'continue.json');
+  await writeFile(input, JSON.stringify({ authority: { ...human, instruction: 'Use the other provider and carry on.' } }));
+  const cli = new URL('../bin/workflow.js', import.meta.url).pathname;
+  const result = JSON.parse((await exec(process.execPath, [cli, 'run', 'continue', input, '--cwd', f.repo, '--json'])).stdout);
+  assert.equal(result.ok, true, JSON.stringify(result.error));
+  const { state } = await f.core.state();
+  assert.equal(state.park, null);
+  assert.equal(state.dials.autonomy.value, 'goal');
+  assert.equal(state.dials.autonomy.event, parked.state.dials.autonomy.event, 'no autonomy change');
+  assert.equal(state.phase, parked.state.phase);
+  assert.equal(state.handBack, null);
+  assert.deepEqual(state.decisions.map(row => row.event), parked.state.decisions.map(row => row.event), 'the implementation authorization is kept');
 });

@@ -22,6 +22,7 @@ import { incorporatedDocuments, afterMergeCriteria } from './review-packet.js';
 import { localPath } from './store.js';
 import { assertSourceIsolation, checkCandidate, checkSource, contentIdentity, git, assertClean, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
 import { ROUND_POLICY, boundaryScope, scheduledRound, assertRoundOpen, countReviewRound, scopeEpoch, band as roundBand } from './round-policy.js';
+import { evaluateContinuation } from './round-continuation.js';
 import { createCodexAgentAdapter, createClaudeCodeAgentAdapter, promptCharacters, MAX_PROMPT_CHARACTERS_LIMIT } from '../local-agent-adapters.js';
 import { fitHistory, writeHistoryIndex, HISTORY_PRIORITY } from './review-history.js';
 import { findingObligations, reviewScope } from './review-findings.js';
@@ -1074,6 +1075,13 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   // A paired round shares one prior-history snapshot. A fast peer must never
   // become input to the other initial assessment during preparation. Live
   // authority and candidate checks still run before each job is admitted.
+  // An individual selection-tagged review evaluates the goal continuation
+  // policy before round 6 or later starts (issue #230); review.execute did so
+  // before its retained baseline.
+  if (!reviewBaseline && input?.gates?.includes?.('review') && input.configuration?.reviewerSelection) {
+    const pending = (await core.state()).state.candidate;
+    if (pending) { const reviewed = await core.store.json(pending); await evaluateContinuation(core, boundaryScope(reviewed), contentIdentity(reviewed)); }
+  }
   const { state, events } = reviewBaseline ?? await core.state();
   const applicabilityMemo = new Map();
   requireThat(!state.paused && ['IMPLEMENTING', 'ACCEPTING', 'INTEGRATED'].includes(state.phase), 'Execution is outside the authorized phase');

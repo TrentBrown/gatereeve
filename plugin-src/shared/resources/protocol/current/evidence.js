@@ -20,6 +20,13 @@ const DOCUMENTS = new Set(['interview.md', 'design.md', 'spec.md', 'plan.md', 'i
   'scratchpad.md', 'decisions.md', 'completion-report.md', 'events.jsonl', 'model-lock.json', 'workflow-model.lock.json', 'feature.json']);
 const REPORTS = new Set(['code-review.md', 'spec-evaluation.md', 'judge.md', 'pattern-review.md', 'verification.md',
   'spec-validation.md', 'planning-verification.md', 'pr-explainer.html', 'explain-diff.html', 'decision-triage.md']);
+// Issue #236: in the current feature's own folder only the workflow's own
+// Markdown records are reserved. Any other Markdown file there (a report, an
+// evidence note) is a deliverable, so it is application source: reviewers see
+// it, and it enters the candidate's content identity. Markdown in other
+// features' folders stays reserved as history.
+const RECORD_MARKDOWN = new Set(['brief.md', 'follow-ups.md', 'pattern-status.md', 'learning-recommendations.md']);
+const ownRecord = (path, featureRelative) => Boolean(featureRelative) && path.startsWith(`${featureRelative}/`);
 function recordLocal(path, featureRelative) {
   if (featureRelative && path.startsWith(`${featureRelative}/`)) return path.slice(featureRelative.length + 1);
   return /^docs\/issues\/[^/]+\/(.+)$/u.exec(path)?.[1] ?? null;
@@ -35,7 +42,8 @@ export function excluded(path, featureRelative, bytes) {
   if (!local) return false;
   // Reserved records are separate from application inputs. A directory label
   // never exempts executable code or arbitrary configuration from source checks.
-  if (local.endsWith('.md') || DOCUMENTS.has(local) || REPORTS.has(local) || local.startsWith('.gatereeve-current/')) return true;
+  if (local.endsWith('.md') && !ownRecord(path, featureRelative)) return true;
+  if (DOCUMENTS.has(local) || REPORTS.has(local) || RECORD_MARKDOWN.has(local) || local.startsWith('.gatereeve-current/')) return true;
   if (!artifactArea(local)) return false;
   if (REPORTS.has(local.split('/').at(-1))) return true;
   if (/\.(?:md|txt|log|jsonl|png|jpg|jpeg|webp|svg|pdf)$/iu.test(local)) return true;
@@ -191,6 +199,11 @@ export function repositoryIdentity(repository) {
     // before then keep their identity.
     keepPullRequestsClosed: false, featureBaseSha: repository.featureBaseSha ?? null };
 }
+// The dirty-source refusal names an uncommitted feature-folder deliverable
+// and its remedy (issue #236).
+const dirtySource = (repository, home, path) => home && path.startsWith(`${home}/`) && path.endsWith('.md')
+  ? `Application source is dirty: ${repository.alias} (${path}). A Markdown file in the feature folder that is not a workflow record is a deliverable and part of the reviewed source: commit it, or move it out of the feature folder`
+  : `Application source is dirty: ${repository.alias}`;
 export async function assertClean(repository, store) {
   await assertRepositoryRoot(repository);
   const local = relative(await realpath(repository.path), store.home).split(sep).join('/');
@@ -229,8 +242,8 @@ export async function assertClean(repository, store) {
   };
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]; if (!entry) continue;
-    requireThat(await bookkeeping(entry.slice(3)), `Application source is dirty: ${repository.alias}`);
-    if (/[RC]/u.test(entry.slice(0, 2))) requireThat(await bookkeeping(entries[++i]), 'Renamed application source is dirty');
+    requireThat(await bookkeeping(entry.slice(3)), dirtySource(repository, home, entry.slice(3)));
+    if (/[RC]/u.test(entry.slice(0, 2))) { const source = entries[++i]; requireThat(await bookkeeping(source), `Renamed ${dirtySource(repository, home, source).replace(/^Application/u, 'application')}`); }
   }
 }
 // A light run has no rubric: its single criterion is the brief's goal and scope.

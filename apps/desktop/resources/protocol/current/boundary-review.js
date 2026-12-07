@@ -5,6 +5,7 @@ import { contentIdentity, checkCandidate } from './evidence.js';
 import { findingObligations, retainedReviewScope } from './review-findings.js';
 import { boundaryScope, scheduledRound, currentRevision, assertRoundOpen, scheduledBlocking, roundHandBack, roundDecision, NARROW_FROM, ROUND_POLICY } from './round-policy.js';
 import { isGoal } from './delegation.js';
+import { evaluateContinuation } from './round-continuation.js';
 import { codeHealthRequired, codeHealthWaiver, consumedCodeHealth } from './code-health.js';
 import { checkClaims, scopeSweepRecords, sweptClassRegression } from './sweep-records.js';
 
@@ -41,7 +42,7 @@ async function roundSchedule(core, state, candidate) {
   // A finding of a class a fixed claim swept is a missed site, so a
   // regression of the previous fix, new or still present (issue #144).
   const sweeps = round !== null && round >= NARROW_FROM ? await scopeSweepRecords(core, state, scope) : [];
-  return { scope, round, regressionPaths, handBack: roundHandBack(state, scope, round, isGoal(state)),
+  return { scope, round, regressionPaths, handBack: roundHandBack(state, scope, round, isGoal(state), contentIdentity(candidate)),
     // `origin` is the candidate hash of the review that raised a prior finding.
     blocks: (finding, prior, origin) => scheduledBlocking(finding, { round,
       regression: sweptClassRegression(sweeps, finding, round)
@@ -248,7 +249,7 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
     : members.every(member => effective(member) === 'PASS' && !member.qualification) ? 'PASS' : 'UNAVAILABLE';
   const severities = pairedSeverities(members);
   return { selection: selected, members, outcome, severities, initialEstablished: Boolean(initial), initialProof: initial,
-    round: { scope: schedule.scope, round: schedule.round, handBack: schedule.handBack, decision: roundDecision(state, schedule.scope) },
+    round: { scope: schedule.scope, round: schedule.round, handBack: schedule.handBack, decision: roundDecision(state, schedule.scope, schedule.round, contentIdentity(candidate)) },
     identity: identity({ selection: selected.event, results: members.map(member => member.ref?.hash ?? null) }),
     summary: members.map(member => `${member.reviewer.modelProvider}: ${member.result.outcome}${effective(member) !== member.result.outcome ? ` (${effective(member)} under the round ${schedule.round} schedule; demoted: ${member.demotedFindings.join(', ')})` : ''}: ${member.result.summary}${member.unreconciledFindings?.length ? ` Unreconciled prior findings: ${member.unreconciledFindings.join(', ')}.` : ''}${member.incompleteDelta ? ' Changed-path or interaction coverage is incomplete.' : ''}`).join('\n') };
 }
@@ -336,6 +337,9 @@ export async function outcomeRow(core, provider, tried) {
 export async function executeBoundaryReviews(core, input, operation) {
   requireThat(input && Object.keys(input).every(key => ['consumed', 'history', 'claims', 'coverageClaims', 'prior', 'configuration'].includes(key)), 'Unsupported boundary review input');
   checkClaims(input.claims ?? []); // Refused before either reviewer starts (issue #144).
+  // A goal run evaluates the continuation policy before round 6 or later starts (issue #230).
+  const pending = (await core.state()).state.candidate;
+  if (pending) { const reviewed = await core.store.json(pending); await evaluateContinuation(core, boundaryScope(reviewed), contentIdentity(reviewed)); }
   const currentView = await core.state();
   const { state } = currentView;
   const selected = state.reviewerSelection;
