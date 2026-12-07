@@ -11,6 +11,7 @@ import { CurrentStore, readSafe } from './store.js';
 import { project } from './core.js';
 import { HOST_RECEIPT_PATH,safeWarrenFileReceipt,retainedWarrenCodeHealth } from './warren-host-receipts.js';
 import { checkIdentity } from './coverage.js';
+import { hostParkContinuations, parkFollowUpAnswer } from './warren-park-ledger.js';
 import { DATABASE_NAME, database } from './workflow-database.js';
 import { digest, identity, requireThat } from './contracts.js';
 import { readOrigin, validateOrigin, objectNames } from '../../storage/run-stores.js';
@@ -316,6 +317,19 @@ export async function retainWarrenCheckpoint({ledger,root,workflowId,operationId
     :ledger.publishCheckpoint(workflowId,operationId,writer,prior,verified,await checkpointCorrelations(verified,current,writer));
 }
 
+// A park answer's deferred run.continue and its follow-up decision (#260) are
+// accepted only as the exact operation and authority the host ledger recorded.
+function hostParkResume(event,lifecycle){
+  const row=hostParkContinuations(lifecycle).find(item=>item.operationId===event.operation?.id);
+  return Boolean(row)&&equal(event.payload,{authority:row.authority});
+}
+function hostFollowUpDecision(payload,lifecycle){
+  if(payload.authority?.kind==='policy-default')return true;
+  const answered=parkFollowUpAnswer(lifecycle);
+  return Boolean(answered?.authority)&&equal(payload.authority,answered.authority)&&Array.isArray(payload.decisions)&&payload.decisions.length>0
+    &&payload.decisions.every(row=>row.decision===answered.fragment.kind&&answered.fragment.followUps?.includes(row.id));
+}
+
 // Only the host finalizer uses this path, after exact live PR/CI observation.
 // Immutable checkpoint suffixes are validated before publishing authority.
 export async function retainWarrenHostFinalCheckpoint({ledger,root,workflowId,operationId,prior,proof,checkpoint,limit=DEFAULT_LIMIT}){
@@ -347,8 +361,8 @@ export async function retainWarrenHostFinalCheckpoint({ledger,root,workflowId,op
   // No new candidate, requirements, authority, local gate decisions or
   // implementation may be fabricated by the post-delivery host.
   for(const event of suffix){
-    requireThat(['JOB_STARTED','JOB_OUTCOME_READY','JOB_FINISHED','FOLLOW_UP_DECIDED','MILESTONE','REVIEW_PUBLISHED','GOAL_READY'].includes(event.type),
-      'Unapproved host finalization event: '+event.type);
+    requireThat(['JOB_STARTED','JOB_OUTCOME_READY','JOB_FINISHED','FOLLOW_UP_DECIDED','MILESTONE','REVIEW_PUBLISHED','GOAL_READY','RESUMED'].includes(event.type)
+      &&(event.type!=='RESUMED'||hostParkResume(event,lifecycle)),'Unapproved host finalization event: '+event.type);
     if(event.type==='JOB_STARTED'){
       const input=await store.json(event.payload.input);
       requireThat(input.gates?.length===1&&input.gates[0]==='verification'&&input.configuration?.validation?.kind==='ci'
@@ -371,8 +385,8 @@ export async function retainWarrenHostFinalCheckpoint({ledger,root,workflowId,op
         }
       }
     }
-    if(event.type==='FOLLOW_UP_DECIDED')requireThat(event.payload.authority?.kind==='policy-default'
-      &&Number.isSafeInteger(event.payload.pr)&&event.payload.pr>0,'Only existing scoped follow-up defaults may be recorded during host finalization');
+    if(event.type==='FOLLOW_UP_DECIDED')requireThat(hostFollowUpDecision(event.payload,lifecycle)
+      &&Number.isSafeInteger(event.payload.pr)&&event.payload.pr>0,'Only existing scoped follow-up defaults or the answered park decision may be recorded during host finalization');
     if(event.type==='MILESTONE')requireThat(event.payload.name==='acceptance'&&equal(event.payload.candidate,proof.candidate),
       'Host finalization may not pass a different milestone or candidate');
     if(event.type==='GOAL_READY')requireThat(event.payload.candidate===proof.candidate.hash&&event.payload.head===proof.commit,

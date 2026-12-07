@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:2a346911bc0401f4194beade04e80da107e352cbea304dd73157df1c6faebd11",
+  "protocolHash": "sha256:5acc5ecba6ff959fd0596088d1ee97b2a632956ab8e2075e09d72dbaff093ddc",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -357,8 +357,8 @@
     },
     {
       "path": "current/warren-checkpoint.js",
-      "size": 25534,
-      "sha256": "316e729669f6bbc52548400972590e6453ce4513799941e45ebed1bf8b4e6b83"
+      "size": 26515,
+      "sha256": "257b6605a335afd1609fb43953b47d4745d63a4f00b4a892bbd26e168f5b6ace"
     },
     {
       "path": "current/warren-ci-host.js",
@@ -392,8 +392,8 @@
     },
     {
       "path": "current/warren-finalize.js",
-      "size": 22036,
-      "sha256": "27007375fb036b7f4b8a088688f525badfe1a16e1fafe57cd3ea1f859fd02231"
+      "size": 21912,
+      "sha256": "d0a9397c8f5c1a74af3d2dbe66ba4a5f14db4d1dcd607bcc90ce26c09cf26cb0"
     },
     {
       "path": "current/warren-host-receipts.js",
@@ -437,8 +437,8 @@
     },
     {
       "path": "current/warren-park-ledger.js",
-      "size": 10807,
-      "sha256": "6a0954acf615ecda219718b47892d588cf37fe81e490e966578242bd92e77718"
+      "size": 12337,
+      "sha256": "12900f25ab3910dceee20c68016d3c86302232885a299c373d6d071c07bc8ecf"
     },
     {
       "path": "current/warren-park.js",

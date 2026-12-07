@@ -1,0 +1,51 @@
+# Decision Scratchpad - tb-finalize-resumed-retry
+
+**Feature start:** 2026-12-07
+
+Working record of decisions made during this feature's lifetime. Append entries
+across delivery branches and sessions. Triage at each PR boundary; promoted
+entries are appended to `decisions.md`.
+
+Each entry records **Answered by:** `human | agent`. Agent entries also record
+their alternatives and **Reversibility:**; goal runs publish them on the PR.
+
+Design-phase decisions are interview entries 1-7 (`interview.md`).
+
+## 2026-12-07 — Two exported finalization steps
+
+- **Question:** Design item 2 says the park-answer steps move into "one
+  exported function", but it also places them at two points of
+  finalization (Retry continuations before verification, the follow-up
+  answer after acceptance). How is that shaped in code?
+- **Answer:** As two exported functions, one per point:
+  `recordHostRetryContinuations(core, lifecycle)` and
+  `applyHostFollowUpAnswer(core, lifecycle, {operation, followUps, pr,
+  repository})`. `finalizeWarrenHost` calls each where the inline code ran
+  before, with the same flushes. Behaviour, ordering and operation IDs are
+  as the design states.
+- **Answered by:** agent
+- **Options:** (a) two functions, one per point; (b) one function with a
+  phase argument; (c) keep the steps inline and test only the validator.
+- **Reversibility:** reversible; internal structure only.
+- **Decision:** (a). (b) hides two unrelated steps behind a flag; (c) would
+  not test the events finalization writes.
+
+## 2026-12-07 — Spec review 1 findings
+
+- **Question:** Spec review 1 (Codex) found that AC3/AC4 missed conditions
+  the design requires (F1 exact payload, F2 listed follow-ups and PR
+  number, F3 latest of several follow-up parks), that the failure model
+  could be read as changing the policy-default rule (F4), and that R3/R4
+  Fail columns were not exhaustive (F5). How are they answered?
+- **Answer:** All five are accepted as stated. AC2-AC4 and R2-R4 gain the
+  missing cases (extra `RESUMED` payload field; follow-up not listed; no PR
+  number; earlier answer superseded; latest of two answered parks applied),
+  the failure model limits the answer conditions to human-authority
+  decisions, and the Fail columns cover every non-pass outcome. The tests
+  for each new case are written and pass; the implementation already met
+  them.
+- **Answered by:** agent
+- **Options:** (a) accept and extend the spec and tests; (b) dispute F3 as
+  covered by `parkFollowUpAnswer`'s unit test.
+- **Reversibility:** reversible; additions only.
+- **Decision:** (a).
