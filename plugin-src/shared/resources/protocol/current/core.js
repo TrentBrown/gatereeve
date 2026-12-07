@@ -179,7 +179,8 @@ export function project(events) {
       case 'INTEGRATED': state.integrated = value; state.integrations[value.repository] = value; state.externalBlocker = null; state.phase = 'INTEGRATED';
         closeScope(state, 'slice', 'integrated', event.hash); closeOnOutsideMerge(state, event); break; // The next slice PR is a new review scope.
       // Issue #199: a PR merged outside GateReeve, recorded as ungoverned; it may close the run.
-      case OUTSIDE_MERGE: recordOutsideMerge(state, value, event); closeOnOutsideMerge(state, event); break;
+      // Like INTEGRATED, it ends the slice's review scope; the next slice is a new scope.
+      case OUTSIDE_MERGE: recordOutsideMerge(state, value, event); closeScope(state, 'slice', 'integrated', event.hash); closeOnOutsideMerge(state, event); break;
       case 'LOCAL_SLICE_INTEGRATED':
         state.localSlices.push({ ...value, event: event.hash, at: event.recordedAt });
         state.phase = 'INTEGRATED'; state.externalBlocker = null;

@@ -247,6 +247,31 @@ test('a failed hosted ci Verification reports ci-failed', async () => {
   assert.match(failed.next.label, /one paired delta round/);
 });
 
+// Issue #199 round 1 (F3, F4): progression and closure share one merge rule,
+// and a merged slice is past a historical CI failure.
+test('hosted: an observed-only repository next to an outside merge is reconciled, not done; a merged slice is past failed CI', async () => {
+  const outside = repository => ({ repository, number: 7, candidate: { hash: CANDIDATE }, baseBranch: 'main', governed: false });
+  const accepted = { acceptance: { allowed: true, missing: [] }, sliceDelivery: 'hosted' };
+  const integration = extra => ({ app: { candidate: { hash: CANDIDATE }, repository: 'app', branch: 'main', ...extra } });
+  const core = fakeCore({ repositories: ['app', 'lib'], tracking: { app: HEAD, lib: HEAD2 } });
+  const observed = await status(core, recorded({ ...accepted, outsideMerges: [outside('lib')], integrations: integration({}),
+    publications: [{ repository: 'app', candidate: CANDIDATE, number: 12 }] }));
+  assert.equal(observed.next.step, 'reconcile');
+  assert.deepEqual(observed.next.repositories.map(row => [row.alias, row.step]), [['app', 'reconcile'], ['lib', 'done']]);
+  assert.match(observed.next.command, /^gatereeve reconcile-merge --number 12 --source-repository app --reason /);
+  const governed = await status(core, recorded({ ...accepted, outsideMerges: [outside('lib')], integrations: integration({ hostedChecks: { checks: 'none' } }) }));
+  assert.equal(governed.next.step, 'complete', 'both repositories are merged (one outside, one by the protected merge)');
+  // Without any outside merge an observation still counts, as before.
+  const plain = await status(core, recorded({ ...accepted, integrations: { ...integration({}), lib: { candidate: { hash: CANDIDATE }, repository: 'lib', branch: 'main' } } }));
+  assert.equal(plain.next.step, 'complete');
+  // A slice merged outside after a failed ci Verification moves on (F4).
+  const report = { hash: `sha256:${'d'.repeat(64)}` }, runner = { hash: `sha256:${'e'.repeat(64)}` };
+  const failing = fakeCore({ scope: 'SLICE', tracking: { app: HEAD }, results: { [report.hash]: { outcome: 'FAIL', runner }, [runner.hash]: { validation: { kind: 'ci', runs: [{ alias: 'app' }] } } } });
+  const acceptance = { allowed: false, missing: ['verification: FAIL'], outcomes: [{ id: 'verification', result: report }] };
+  assert.equal((await status(failing, recorded({ acceptance, sliceDelivery: 'hosted' }))).next.step, 'ci-failed');
+  assert.equal((await status(failing, recorded({ acceptance, sliceDelivery: 'hosted', outsideMerges: [outside('app')] }))).next.step, 'next-slice');
+});
+
 test('Warren-managed: recorded binding selects the managed procedure; handoff, await-delivery and host', async () => {
   const warren = { admissionId: `sha256:${'1'.repeat(64)}`, workflowId: `wf-${'2'.repeat(32)}` };
   const workload = { warrenCheckpoint: {}, warrenReview: {} };

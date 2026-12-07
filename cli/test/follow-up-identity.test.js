@@ -92,3 +92,27 @@ test('R6: without supplied history, a disposition targets the most recent findin
   const fallback = derive([o, p, report('r', 3, [], { history: ['unrelated'], dispositions: [{ id: 'codex/F8', status: 'resolved', evidence: 'Fixed.' }] })]);
   assert.deepEqual(fallback.map(record => record.fixed), [false, true]);
 });
+
+test('R6: after a continuation, a disposition targets the most recently raised eligible finding, not the last created row', () => {
+  // u raises F10 (row A); v reuses F10 for another finding (row B); w continues A.
+  const u = report('u', 1, [finding('codex/F10', { failureScenario: 'A.' })]);
+  const v = report('v', 2, [finding('codex/F10', { failureScenario: 'B.' })]);
+  const w = report('w', 3, [finding('codex/F10', { failureScenario: 'A again.' })], { history: ['u'], dispositions: [present('codex/F10')] });
+  // x was shown every report: the latest raise of F10 is A's continuation in w.
+  const resolved = derive([u, v, w, report('x', 4, [], { history: ['u', 'v', 'w'], dispositions: [{ id: 'codex/F10', status: 'resolved', evidence: 'Fixed.' }] })]);
+  assert.deepEqual(resolved.map(record => [record.origin.result, record.fixed]), [['sha256:u', true], ['sha256:v', false]]);
+  // Without history the same rule applies.
+  const fallback = derive([u, v, w, report('y', 4, [], { dispositions: [{ id: 'codex/F10', status: 'resolved', evidence: 'Fixed.' }] })]);
+  assert.deepEqual(fallback.map(record => [record.origin.result, record.fixed]), [['sha256:u', true], ['sha256:v', false]]);
+});
+
+test('R6: identity gathered by a continuation binds later continuations', () => {
+  // An older report without class or path, continued by one that supplies them,
+  // then a `present` raise with another path: a separate finding.
+  const old = report('z1', 1, [finding('codex/F11', { classId: undefined, path: undefined })]);
+  const filled = report('z2', 2, [finding('codex/F11', { path: 'repository/a.js' })], { history: ['z1'], dispositions: [present('codex/F11')] });
+  const other = report('z3', 3, [finding('codex/F11', { path: 'repository/b.js' })], { history: ['z1', 'z2'], dispositions: [present('codex/F11')] });
+  assert.deepEqual(derive([old, filled, other]).map(record => record.origin.result), ['sha256:z1', 'sha256:z3']);
+  const same = report('z4', 3, [finding('codex/F11', { path: 'repository/a.js' })], { history: ['z1', 'z2'], dispositions: [present('codex/F11')] });
+  assert.deepEqual(derive([old, filled, same]).map(record => record.origin.result), ['sha256:z1']);
+});

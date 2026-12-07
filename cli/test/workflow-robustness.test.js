@@ -162,6 +162,9 @@ test('job.abandon: an ownerless job needs human authority and 24 hours; owned jo
   assert.ok(after.jobs[ownerless].abandoned);
   assert.equal(Object.values(after.jobs).some(job => !job.finished && !job.abandoned), false, 'the pending-job check of source cleanup no longer counts it');
   assert.equal((await qualify()).outcome, 'PASS');
+  // delivery.resume no longer reconnects to it (review F7).
+  const resumed = await f.request('delivery.resume', {});
+  assert.ok(!(resumed.jobs ?? []).includes(ownerless), JSON.stringify(resumed));
   // Owned, live: refused with and without authority.
   const live = '3'.repeat(64);
   await start(live, { owner: { processId: process.pid, processStartedAt: await processIdentity(process.pid) } });

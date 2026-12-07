@@ -4,7 +4,7 @@ import { deliveryBranches, configuredGit, delegationValidity } from './authoriza
 import { currentAuthorityDecisions, decisionHas } from './contracts.js';
 import { quote, render, step, humanFollowUps } from './delivery-render.js';
 import { prepareRun } from './delivery-prepare.js';
-import { outsideMerged } from './outside-merge.js';
+import { countedMerge, observedOnly } from './outside-merge.js';
 
 const GITHUB = /^(?:git@github\.com:|https:\/\/github\.com\/)([^/]+\/[^/]+?)(?:\.git)?$/u;
 
@@ -24,15 +24,16 @@ function recordsFor(ctx, alias) {
     everPublished: (state.publicationHistory ?? []).some(item => item.repository === alias && item.candidate === hash),
     // Only authority the core still qualifies (no revoked or expired grant), for the published PR.
     authorization: ctx.authorizations.findLast(item => item.action?.repository === alias && (!publication || item.action.number === publication.number)),
-    // An outside merge of this delivery (issue #199) also finishes the repository's own delivery.
-    integrated: state.integrations?.[alias]?.candidate?.hash === hash || outsideMerged(state, alias),
+    // An outside merge of this delivery (issue #199) also finishes the repository's
+    // own delivery; the rule is shared with closure (outside-merge.js countedMerge).
+    integrated: countedMerge(state, alias), observedOnly: observedOnly(state, alias),
     goalReady: state.goalReady?.candidate === hash && state.goalReady.repository === alias ? state.goalReady : undefined,
   };
 }
 function recordedProgress(ctx, alias) {
-  const { publication, everPublished, authorization, integrated, goalReady } = recordsFor(ctx, alias);
+  const { publication, everPublished, authorization, integrated, observedOnly: observed, goalReady } = recordsFor(ctx, alias);
   const authorized = Boolean(authorization) || integrated;
-  return { integrated, authorized, published: Boolean(publication || goalReady) || integrated || authorized && !everPublished,
+  return { integrated, observedOnly: observed, authorized, published: Boolean(publication || goalReady) || integrated || authorized && !everPublished,
     number: [publication?.number, authorization?.action?.number, goalReady?.number].find(Number.isSafeInteger) ?? null,
     method: authorization?.action?.method ?? 'merge' };
 }
@@ -177,10 +178,18 @@ function recordedAuthorizations(ctx) {
     && (!item.delegation || delegationValidity(state, item, candidate).allowed) && (!item.standingGrant || grantInForce(state, item)));
 }
 
+// A delivery with an outside merge whose other repository was only observed
+// (INTEGRATED without hostedChecks): record that merge as outside too (#199).
+const reconcileRow = (ctx, repo) => cliRow(ctx, repo, { name: 'reconcile', operation: 'integration.reconcile',
+  cli: `gatereeve reconcile-merge --number ${repo.number ?? '<merged PR>'} --source-repository ${repo.alias} --reason <why it was merged outside GateReeve>`,
+  input: { repository: repo.alias, ...(repo.number ? { number: repo.number } : {}) } });
 export async function hostedNext(ctx) {
   ctx.authorizations = recordedAuthorizations(ctx);
   const repos = await Promise.all(ctx.candidate.repositories.map(repo => hostedRepository(ctx, repo)));
   Object.assign(ctx, { repos, goal: ctx.state.dials.autonomy.value === 'goal' && ctx.candidate.scope === 'FEATURE' });
+  const observed = repos.filter(repo => repo.observedOnly);
+  if (observed.length) return perRepository(ctx, 'reconcile', 'This delivery has an outside merge; record each repository that was merged outside GateReeve (it was observed, not merged by the protected merge) with reconcile-merge.',
+    observed.map(repo => reconcileRow(ctx, repo)));
   const early = beforeAcceptance(ctx, repos);
   if (early) return early;
   const unpublished = repos.filter(repo => !repo.published);

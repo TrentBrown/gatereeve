@@ -9,15 +9,15 @@
 
 | # | Criterion (short) | Status | Review | Notes |
 |---|-------------------|--------|----|-------|
-| R1 | Outside merge record | NOT YET | - | Planned for P3 / I-3 |
-| R2 | Close or move on | NOT YET | - | Planned for P3, P4 / I-3 |
-| R3 | Reporting | NOT YET | - | Planned for P4 / I-3 |
-| R4 | Ownerless abandonment | NOT YET | - | Planned for P2 / I-2 |
-| R5 | Owned jobs unchanged | NOT YET | - | Planned for P2 / I-2 |
-| R6 | Follow-up identity | NOT YET | - | Planned for P1 / I-1 |
-| R7 | #243/#244 | NOT YET | - | Issues closed with evidence 2026-12-07; receipt in P6 |
-| R8 | Documents and generated files | NOT YET | - | Planned for P5 / I-4 |
-| R9 | Delivered endpoint (boundary part) | NOT YET | - | Planned for P7 / I-4 |
+| R1 | Outside merge record | IN REVIEW | - | outside-merge-record.test.js; lifecycle-gaps-cli.test.js (reconcile-merge) |
+| R2 | Close or move on | IN REVIEW | - | outside-merge-close.test.js; current-delivery-guidance.test.js (per-repository done, next-slice) |
+| R3 | Reporting | IN REVIEW | - | outside-merge-close.test.js (status, closed, completion check); apps/desktop notification-observer.test.js |
+| R4 | Ownerless abandonment | IN REVIEW | - | workflow-robustness.test.js (ownerless job); lifecycle-gaps-cli.test.js (abandon-job) |
+| R5 | Owned jobs unchanged | IN REVIEW | - | workflow-robustness.test.js (owned, live, gone; every refusal with and without authority) |
+| R6 | Follow-up identity | IN REVIEW | - | follow-up-identity.test.js; red-before-fix.sh receipt |
+| R7 | #243/#244 | IN REVIEW | - | Issues closed 2026-12-07 with evidence; issue-state.sh and red-before-fix.sh (title-concern test on main and HEAD) |
+| R8 | Documents and generated files | IN REVIEW | - | PROTOCOL.md, USER-GUIDE.md; plugin lint; staging-check.sh |
+| R9 | Delivered endpoint (boundary part) | NOT YET | - | Staged: PR-state receipt after the PR opens (plan P7) |
 
 ## Review Log
 

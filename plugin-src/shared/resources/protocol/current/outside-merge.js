@@ -17,6 +17,18 @@ const PR_FIELDS = 'number,state,mergedAt,mergeCommit,headRefName,headRefOid,head
 const candidateHash = state => state.candidate?.hash ?? null;
 export const outsideMerges = state => (state.outsideMerges ?? []).filter(item => (item.candidate?.hash ?? null) === candidateHash(state));
 export const outsideMerged = (state, alias) => outsideMerges(state).some(item => item.repository === alias);
+// Hosted progression and closure share one rule (review F3): a repository's
+// delivery is done when it was merged outside, or GateReeve's protected merge
+// integrated it (hostedChecks). Once a delivery has an outside merge, another
+// INTEGRATED without hostedChecks is an observation to reconcile, not a merge
+// GateReeve governed; without one, any INTEGRATED of the candidate counts as before.
+const currentIntegration = (state, alias) => state.candidate && state.integrations?.[alias]?.candidate?.hash === state.candidate.hash ? state.integrations[alias] : null;
+export function countedMerge(state, alias) {
+  if (outsideMerged(state, alias)) return true;
+  const integration = currentIntegration(state, alias);
+  return Boolean(integration) && (Boolean(integration.hostedChecks) || !outsideMerges(state).length);
+}
+export const observedOnly = (state, alias) => !countedMerge(state, alias) && Boolean(currentIntegration(state, alias));
 
 // Reducer side (called by core.js for OUTSIDE_MERGE_RECORDED and after each
 // INTEGRATED). The run closes when the delivery is final (no candidate, or a
@@ -31,6 +43,9 @@ export function recordOutsideMerge(state, value, event) {
   if (value.supersedes && integration) state.integrations[value.repository] = { ...integration, governed: false, supersededBy: event.hash };
 }
 export function closeOnOutsideMerge(state, event) {
+  // The latest merge commit of each repository, governed or outside: the next slice's base (review F1).
+  const merged = event.payload ?? {};
+  if (merged.repository) state.lastMerges = { ...(state.lastMerges ?? {}), [merged.repository]: merged.integrationSha ?? merged.mergeCommit };
   if (state.closure || state.phase === 'COMPLETE') return;
   const merges = outsideMerges(state);
   const delivery = merges.at(-1)?.delivery;

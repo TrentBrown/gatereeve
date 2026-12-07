@@ -40,7 +40,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `slice.tag` | `checkpoint`, `repository`: annotate the exact accepted commit with a stable local tag; verify an existing tag on retry; never overwrite a conflicting tag. |
 | `slice.backup` | `checkpoint`, `repository`, `authority`: explicit human authorization to push the exact accepted commit to its own existing, observably unprotected GitHub feature branch. No branch creation, force push, tag push, release or development destination. Remote identity must match the checkpoint; a retry observes the exact commit. |
 | `gate.execute` | `gates: [id]` or `["code","spec"]`, explicit `configuration`, typed `consumed`, bounded `history`, labeled `claims`, optional `prior` for a delta. `["dependency-scan"]` takes no configuration (send none or `{}`) and an optional top-level `forceRescan: true` (CLI `gatereeve evaluate dependency-scan --force-rescan`); see Dependency scan |
-| `job.abandon` | `jobId`, `reason`, optional `authority`: records `JOB_ABANDONED` for a pending verification or acceptance-assessment job that will never finish. An abandoned job no longer invalidates proof recorded before it, and source cleanup no longer waits for it. A job with an owner record is abandoned only when its owning process is verifiably gone (its recorded process identity no longer matches), and `authority` is refused for it. A job without an owner record (started before owner records existed; issue #198) needs human-confirmed `authority` and a `JOB_STARTED` at least 24 hours old; its record adds `owner: null`, the authority, `startedAt` and `basis: "ownerless-age"`. Refused for a live process, a job with a retained outcome (reconcile it), and delivery (completion) jobs |
+| `job.abandon` | `jobId`, `reason`, optional `authority`: records `JOB_ABANDONED` for a pending verification or acceptance-assessment job that will never finish. An abandoned job no longer invalidates proof recorded before it, and neither source cleanup nor `delivery.resume` waits for it. A job with an owner record is abandoned only when its owning process is verifiably gone (its recorded process identity no longer matches), and `authority` is refused for it. A job without an owner record (started before owner records existed; issue #198) needs human-confirmed `authority` and a `JOB_STARTED` at least 24 hours old; its record adds `owner: null`, the authority, `startedAt` and `basis: "ownerless-age"`. Refused for a live process, a job with a retained outcome (reconcile it), and delivery (completion) jobs |
 | `milestone.check` | `name: implementation|acceptance|merge|completion`; reports missing proof/authority without writing |
 | `milestone.pass` | Record an allowed milestone; merge must use its protected action |
 | `merge.prepare` | `repository`, optional PR `number`, `method`; derive the exact source/target action, including `deliveryTarget: integration|release`, to present for authorization. Without `number` it selects the single open same-repository PR whose head is the checked-out delivery branch, and refuses none or several. The PR must be open; a draft and a PR ready for review are both accepted, and draft status is not part of the action (closed-PR delivery is retired; actions keep `keepClosed: false`). Rejects a PR whose candidate scope does not match its target (see Delivery targets). Without a workspace configuration it fails naming `workspace.configure` |
@@ -1640,7 +1640,13 @@ authorization or integration proof.
   the Desktop notification say the run closed through an outside, ungoverned
   merge. Otherwise the run stays open: in hosted delivery a merged repository
   is `done` and the others keep their own steps, and a SLICE whose
-  repositories are all merged moves on to the next slice.
+  repositories are all merged moves on to the next slice, past any earlier
+  CI failure. Hosted progression uses the closure's rule: once the delivery
+  has an outside merge, an `INTEGRATED` without `hostedChecks` is not a merge
+  GateReeve governed, and `next` reports step `reconcile` (the
+  `reconcile-merge` command) for that repository. An outside merge closes
+  the slice review scope as a governed integration does, and the next slice
+  starts from the repository's latest merge commit (governed or outside).
 
 ### Local slice checkpoints
 

@@ -9,7 +9,7 @@ Operational task breakdown derived from the plan.
 
 ## I-1 - Follow-up identity across reused finding IDs
 
-- **Status:** open
+- **Status:** in-review
 - **Estimate:** 2h
 - **Plan steps:** P1
 - **Rubric criteria:** R6, R7
@@ -21,7 +21,7 @@ Remaining: fix the follow-up derivation that filed them; red-before-fix test.
 
 ## I-2 - Abandon ownerless pending jobs (#198)
 
-- **Status:** open
+- **Status:** in-review
 - **Estimate:** 2h
 - **Plan steps:** P2
 - **Rubric criteria:** R4, R5
@@ -32,7 +32,7 @@ Remaining: fix the follow-up derivation that filed them; red-before-fix test.
 
 ## I-3 - Record outside merges (#199)
 
-- **Status:** open
+- **Status:** in-review
 - **Estimate:** 4h
 - **Plan steps:** P3, P4
 - **Rubric criteria:** R1, R2, R3
@@ -44,7 +44,7 @@ completion check and Desktop notification.
 
 ## I-4 - Documents, generated files and delivery
 
-- **Status:** open
+- **Status:** in-progress
 - **Estimate:** 3h
 - **Plan steps:** P5, P6, P7
 - **Rubric criteria:** R8, R9

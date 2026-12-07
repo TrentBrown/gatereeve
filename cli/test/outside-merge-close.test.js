@@ -53,12 +53,23 @@ test('R2: with no candidate, a release merge closes the run and an integration m
 test('R2: a SLICE outside merge moves on to the next slice, with distinct branches and with integration equal to release', async t => {
   for (const branches of [{}, { integration: 'main', release: 'main' }]) {
     const f = await outsideRun(t, { scope: 'SLICE', sliceDelivery: 'hosted', ...branches });
+    // An open slice review scope (one counted round), as a reviewed slice has.
+    const { state } = await f.core.state();
+    await f.core.append(state, 'ROUND_COUNTED', { roundPolicy: { scope: 'slice', revision: state.candidate.hash, round: 1 }, candidate: state.candidate },
+      { id: 'round-one', hash: `sha256:${'9'.repeat(64)}` });
+    assert.ok((await f.request('status')).reviewScopes.slice);
     await mergeAndReconcile(f, { base: f.integration }, 'slice');
     const status = await f.request('status');
     assert.equal(status.closure ?? null, null, JSON.stringify(branches));
     assert.notEqual(status.phase, 'COMPLETE');
+    // The slice's review scope is closed, as after a governed merge (review F2).
+    assert.equal(status.reviewScopes.slice, undefined);
+    assert.equal(status.reviewScopeHistory.at(-1)?.closed?.reason, 'integrated');
     const step = await next(f);
     assert.equal(step.step, 'next-slice', JSON.stringify(branches));
+    // The next slice starts from the outside merge commit (review F1).
+    const merge = status.outsideMerges.at(-1).mergeCommit;
+    assert.ok(JSON.stringify(step.input ?? step.request ?? step.command).includes(merge), 'the next slice base is the outside merge commit');
     assert.equal(step.operation ?? step.request?.operation ?? 'candidate.prepare', 'candidate.prepare');
     assert.match(JSON.stringify(step.commands ?? step.command), /candidate|prepare/u);
   }

@@ -11,7 +11,7 @@ import { identity } from './contracts.js';
 import { step, prepareRun, requirementStep, localSliceNext, managedNext, ciVerification } from './delivery-steps.js';
 import { repairRun } from './delivery-prepare.js';
 import { hostedNext } from './delivery-hosted.js';
-import { outsideMerged, closureText } from './outside-merge.js';
+import { countedMerge, closureText } from './outside-merge.js';
 
 export const DELIVERY_MODES = Object.freeze(['local-slice', 'hosted', 'warren-managed', 'unsupported']);
 export const PROCEDURES = Object.freeze({
@@ -90,12 +90,14 @@ function pastRequirements(mode, data, candidate) {
   const hash = data.candidate.hash;
   if (mode === 'local-slice') return (data.localSlices ?? []).some(item => item.candidate?.hash === hash);
   if (mode === 'warren-managed') return data.warrenHandoff?.candidate?.hash === hash;
-  return candidate.repositories.every(repo => data.integrations?.[repo.alias]?.candidate?.hash === hash || outsideMerged(data, repo.alias));
+  return candidate.repositories.every(repo => countedMerge(data, repo.alias));
 }
 async function nextStep(ctx, mode) {
   if (mode === 'unsupported') return step('unsupported', ctx.reason);
   const missing = (ctx.acceptance.missing ?? []).filter(item => !HOSTED_CI.some(pattern => pattern.test(item)));
-  if (mode === 'hosted') {
+  // A delivery whose repositories are all merged is past CI: a historical
+  // failure no longer applies (review F4).
+  if (mode === 'hosted' && !pastRequirements(mode, ctx.state, ctx.candidate)) {
     ctx.ci = await ciVerification(ctx.core, ctx.acceptance, ctx.candidate);
     if (ctx.ci.failed) return step('ci-failed', 'Hosted CI failed on this candidate: fix locally as a new candidate, run one paired delta round on the fix, then push and rerun CI. For a failure attributed to a flaky job, record a rerun of hosted CI as a new ci Verification on the same head.',
       await repairRun(ctx));

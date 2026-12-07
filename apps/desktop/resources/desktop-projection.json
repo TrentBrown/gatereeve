@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:d5516b71509edda58020449e812b0b40175407bbdbec069b7294cf4d22c9de2b",
+  "protocolHash": "sha256:e6b7a7b9e223f93beae4590ef5cce1ace7cc0083e62cfc41d3b2ba83a36f0ec2",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -27,8 +27,8 @@
     },
     {
       "path": "current/adapter.js",
-      "size": 21324,
-      "sha256": "eb0201c55d0053a8af30c808cd377c59b8b9d8ac91bc13633ff2314d567de4ee"
+      "size": 21534,
+      "sha256": "59fc6756008ab18e41b970056fac36562639c303fe17035e31b532c82a3c9631"
     },
     {
       "path": "current/authorization.js",
@@ -67,8 +67,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 141017,
-      "sha256": "754de799f0f3475fc0757df438fb3751a6bbc27d46520a4525043a3a133e744c"
+      "size": 141162,
+      "sha256": "f55e9abd6e69a7f6bba946447b788ad1f626e2c851a1904114d32e1857a70294"
     },
     {
       "path": "current/coverage.js",
@@ -82,18 +82,18 @@
     },
     {
       "path": "current/delivery-guidance.js",
-      "size": 9525,
-      "sha256": "02c6b8718962626d2922d8228a97883446c359cd0ad9e48435ac42c1e5f74bb7"
+      "size": 9634,
+      "sha256": "ce7a48e1bd47feb93f758b081d510fc587123d431183874642238f44401ffa76"
     },
     {
       "path": "current/delivery-hosted.js",
-      "size": 13891,
-      "sha256": "82f2866e55f75d1371e06bd9f53f46ea23fe0743e4ec026c5083596ecabb6582"
+      "size": 14867,
+      "sha256": "3d183b80dc39ec58f60b147f8c95dffcc3670adad43b08e133123429cb43d76f"
     },
     {
       "path": "current/delivery-prepare.js",
-      "size": 5388,
-      "sha256": "683dd65aaf8f196f7383eee91ec6e5bf2a45354677f6a9afe1c28797f6a39dd0"
+      "size": 5508,
+      "sha256": "ad235df43f096b5f55820764503f366eed8095be40ca497eafebc361c8bc7ea6"
     },
     {
       "path": "current/delivery-render.js",
@@ -107,8 +107,8 @@
     },
     {
       "path": "current/delivery.js",
-      "size": 8918,
-      "sha256": "9401fb5781e304786380d86bf6870898d2c7c038dcb07d06ea83d788cc37e389"
+      "size": 8936,
+      "sha256": "a602ed15509d66500bbe9a147a19c02b1f2b801ce44f366df3f2b13921a0b597"
     },
     {
       "path": "current/dependency-scan.js",
@@ -122,8 +122,8 @@
     },
     {
       "path": "current/entry-point.js",
-      "size": 5250,
-      "sha256": "d53025a183ec0af79a3ecba8ff69cabcc7f85924531b77ebc25a573aa7c90f6b"
+      "size": 5364,
+      "sha256": "978de727d9506a30b8a734f916c1de5a9f7ba85d478d061ca80bf0928314eac8"
     },
     {
       "path": "current/environment.js",
@@ -147,8 +147,8 @@
     },
     {
       "path": "current/follow-ups.js",
-      "size": 36307,
-      "sha256": "1bc422c3b5ce1446e986befd650437ed70a98ff4bfdca234b394d00b07079b1d"
+      "size": 36986,
+      "sha256": "6c15a148a487ece9f6e0bda9a2d5f55a6867b4dd8c796301ef5b5eb95dd486b2"
     },
     {
       "path": "current/generated-inputs.js",
@@ -202,8 +202,8 @@
     },
     {
       "path": "current/outside-merge.js",
-      "size": 11627,
-      "sha256": "278513bb78c50d40f31a1b1465cc9e9d0d358c1de644ae24bbe2030360ddb72b"
+      "size": 12856,
+      "sha256": "f3317c0d9638ef697c4a629c6b5c8de9e29e20d3875c1aee274eb71c6863bddd"
     },
     {
       "path": "current/pattern-inputs.js",

@@ -101,10 +101,13 @@ async function reviewRecords(core, events) {
 // for different defects across rounds, so an ID alone is not a finding. A
 // raise continues an earlier finding only when the same report says it is
 // still `present` (or `present-low`) and its class and path match (each
-// compared when both carry it); every other raise starts its own row. A
-// disposition targets the latest row with that ID raised by a report in the
-// disposing report's supplied history, or else the latest raised before it.
-const continues = (earlier, later) => ['classId', 'path'].every(key => typeof earlier[key] !== 'string' || typeof later[key] !== 'string' || earlier[key] === later[key]);
+// compared when both carry it, against the identity the row has gathered
+// from every raise); every other raise starts its own row. A disposition
+// targets the row with that ID most recently raised by a report in the
+// disposing report's supplied history, or else the one most recently raised.
+const IDENTITY = ['classId', 'path'];
+const continues = (identity, later) => IDENTITY.every(key => typeof identity[key] !== 'string' || typeof later[key] !== 'string' || identity[key] === later[key]);
+const gather = (identity, finding) => Object.fromEntries(IDENTITY.map(key => [key, typeof identity[key] === 'string' ? identity[key] : finding[key]]));
 export function deriveReviewRecords(repositories, reports) {
   reports = reports.map(item => ({ ...item, key: roundKey(item.input, item.ref.hash), provider: item.input?.configuration?.provider ?? item.ref.hash,
     history: new Set((Array.isArray(item.input?.history) ? item.input.history : []).map(ref => ref?.hash).filter(hash => typeof hash === 'string')) }));
@@ -112,10 +115,12 @@ export function deriveReviewRecords(repositories, reports) {
   // report, and each round's perspectives (a provider's latest report), keyed
   // by row. A report's own first raise of an ID is not a re-report.
   const rows = new Map(), rounds = new Map(), byId = new Map();
+  // Each row's raises in journal order: the latest eligible raise wins.
+  const latestRaise = (key, eligible) => Math.max(-1, ...[...rows.get(key).raises].filter(([hash]) => eligible(hash)).map(([, sequence]) => sequence));
   const target = (item, id) => {
     const keys = byId.get(id) ?? [];
-    const shown = keys.filter(key => [...rows.get(key).raisedBy].some(hash => item.history.has(hash)));
-    return (shown.length ? shown : keys).at(-1) ?? null;
+    const pick = eligible => keys.map(key => [key, latestRaise(key, eligible)]).filter(([, at]) => at >= 0).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    return pick(hash => item.history.has(hash)) ?? pick(() => true);
   };
   for (const item of reports) {
     const round = rounds.get(item.key) ?? { sequence: item.sequence, perspectives: new Map() };
@@ -126,11 +131,15 @@ export function deriveReviewRecords(repositories, reports) {
     for (const finding of item.report.findings ?? []) {
       if (!['high', 'medium', 'low'].includes(finding?.severity)) continue;
       const blocked = raisedBlocking(finding, item.input.roundPolicy, item.input.sweepRecords);
-      const earlier = targets.get(finding.id), carried = earlier && ['present', 'present-low'].includes(stated.get(finding.id)) && continues(rows.get(earlier).first, finding);
+      const earlier = targets.get(finding.id), carried = earlier && ['present', 'present-low'].includes(stated.get(finding.id)) && continues(rows.get(earlier).identity, finding);
       const key = carried ? earlier : own.get(finding.id) ?? `${item.ref.hash}\u0000${finding.id}`;
       const known = rows.get(key);
-      if (known) { if (carried) { present.add(key); known.raisedBy.add(item.ref.hash); } Object.assign(known, { latest: finding, blocked }); continue; }
-      rows.set(key, { id: finding.id, origin: item, first: finding, latest: finding, blocked, fixed: false, reopenedAt: -1, raisedBy: new Set([item.ref.hash]) });
+      if (known) {
+        if (carried) { present.add(key); known.raises.set(item.ref.hash, item.sequence); }
+        Object.assign(known, { latest: finding, blocked, identity: gather(known.identity, finding) }); continue;
+      }
+      rows.set(key, { id: finding.id, origin: item, first: finding, latest: finding, blocked, fixed: false, reopenedAt: -1,
+        raises: new Map([[item.ref.hash, item.sequence]]), identity: gather({}, finding) });
       byId.set(finding.id, [...(byId.get(finding.id) ?? []), key]);
       own.set(finding.id, key);
     }
@@ -163,7 +172,7 @@ export function deriveReviewRecords(repositories, reports) {
       finding: { findingId: id, classId: first.classId ?? null, class: first.classStatement ?? null, criterion: first.criterion ?? null, path: first.path ?? null,
         severity: severityOf(latest), failureScenario: latest.failureScenario ?? first.failureScenario ?? null },
       // The retained reports that raised this finding (its origin first).
-      reports: [...row.raisedBy], reason: followUpReason(latest), fixed: row.fixed, reopenedAt: row.reopenedAt, recordedAt: origin.sequence });
+      reports: [...row.raises.keys()], reason: followUpReason(latest), fixed: row.fixed, reopenedAt: row.reopenedAt, recordedAt: origin.sequence });
   }
   return records;
 }

@@ -25,6 +25,7 @@ const CLI_FORMS = Object.freeze({
   'review.execute': 'gatereeve review-boundary --help',
   'review.adjudicate': 'gatereeve adjudicate-review --help',
   'job.abandon': 'gatereeve abandon-job --help',
+  'integration.reconcile': 'gatereeve reconcile-merge --number <PR> --source-repository <alias> --reason <text>',
   'run.set-dial': 'gatereeve run set-dial --help',
   'merge.prepare': 'gatereeve merge prepare --number <PR> --source-repository <alias>',
   'slice.integrate': 'gatereeve slice integrate --candidate <hash>',

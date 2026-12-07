@@ -65,7 +65,7 @@ export async function resumeDelivery(core, input, operation) {
   if (state.paused) return status('needs-attention', 'Feature is explicitly paused.', 'run.continue');
   if (state.closure) return status('complete', closureText(state.closure));
   if (state.phase === 'COMPLETE') return status('complete', 'Feature completion is recorded.');
-  const pending = Object.values(state.jobs).filter(job => !job.finished);
+  const pending = Object.values(state.jobs).filter(job => !job.finished && !job.abandoned);
   if (pending.length) return status('running', 'Reconnect to existing work; no replacement launched.', 'observe', { jobs: pending.map(job => job.jobId) });
   if (!state.candidate) return status('needs-attention', 'Prepare a candidate and choose its validation.', 'candidate.prepare');
   const pinned = await core.store.json(state.candidate);
