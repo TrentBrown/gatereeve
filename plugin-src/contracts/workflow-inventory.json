@@ -292,6 +292,7 @@
       "current/follow-ups.js",
       "current/git-source.js",
       "current/github-issues.js",
+      "current/github-read.js",
       "current/goal-continuation-rule.js",
       "current/goal.js",
       "current/issue-preparation.js",
