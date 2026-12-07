@@ -227,3 +227,22 @@ test('a phrase wrapped across lines or split by emphasis is still read; a number
   const facts = planningFacts(numbered);
   assert.deepEqual(facts.criteria.map(row => [row.id, row.evidence]), [['R1', 'unit test'], ['R2', 'unit test']]);
 });
+
+test('every list form, spacing and code delimiter is read the same way (#232, feature review round 3)', () => {
+  const base = body => `# Requirements\n${MODEL}## Acceptance Criteria\n- **AC1.** Deliver.\n- **AC2.** More.\n## Rubric\n${body}`;
+  const second = 'R2 — AC2 more\n   - Pass: x\n   - Fail: y\n   - Evidence: unit test\n';
+  // Numbered fields (codex F1) and a tight '*' bullet list (claude N4).
+  assert.match(rules(base(`### R1 — AC1 delivered\n1. Pass: PR open\n2. Fail: PR closed\n3. Evidence: deployment smoke log after merge\n### ${second}`)).join(), /R1 at line 8 \(Evidence names after merge\)/u);
+  const starred = base(`* R1 — AC1 delivered\n  * Pass: PR open\n  * Fail: PR closed\n  * Evidence: deployment smoke log after merge\n* ${second}`);
+  assert.deepEqual(planningFacts(starred).criteria.map(row => row.id), ['R1', 'R2']);
+  assert.match(rules(starred).join(), /R1 at line 8 \(Evidence names after merge\)/u);
+  // Double spaces, a tab and inline code inside a phrase (codex F2).
+  const cell = evidence => base(`| R1 | AC1 | PR open | closed | ${evidence} |\n| R2 | AC2 | x | y | unit test |\n`);
+  for (const [evidence, label] of [['deployment receipt after  acceptance', 'after acceptance'], ['smoke log after the PR  merges', 'after the PR merges'],
+    ['smoke log after `merge`', 'after merge'], ['the review publication read\tback', 'readback']])
+    assert.match(rules(cell(evidence)).join(), new RegExp(label === 'readback' ? 'names a readback of the review publication' : `Evidence names ${label}`, 'u'), evidence);
+  // The code-span marker wrapped across a line is still the marker (claude N5).
+  assert.deepEqual(rules(base(`### R1 — AC1 delivered\nPass: PR open\nFail: PR closed\nEvidence: unit test; mark such rows \`After\n  merge:\` instead\n### ${second}`)), []);
+  // The source text never enters serialized facts.
+  assert.equal(JSON.stringify(planningFacts(starred).criteria[0]).includes('source'), false);
+});

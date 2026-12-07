@@ -4,6 +4,11 @@ import { postAcceptanceRows } from './rubric-lifecycle.js';
 
 export const PLANNING_POLICY = 'planning-facts/3';
 const plain = text => text.replace(/[*_`]/gu, '').trim();
+// A rubric row keeps its Pass and Evidence source text (code spans intact),
+// read by the same extraction, as a non-enumerable property: it never enters
+// serialized facts (issue #232).
+const withSource = (row, source) => Object.defineProperty(row, 'source', { value: source, enumerable: false });
+const LIST_PREFIX = /^\s*(?:[-+*]\s+|\d+[.)]\s+)/u;
 
 // Fenced code (CommonMark): a fence opens on a run of three or more backticks
 // or tildes, and closes only on a line holding a run of the same character at
@@ -43,26 +48,29 @@ export function planningFacts(body) {
     }
     if (table && /^R\d+$/u.test(table[0])) {
       requireThat(table.length >= 5 && table.slice(1, 5).every(Boolean), `Ambiguous rubric row ${table[0]} at line ${i + 1}`);
-      criteria.push({ id: table[0], criterion: table[1], pass: table[2], fail: table[3], evidence: table[4], line: i + 1 }); continue;
+      const raw = line.trim().replace(/^\||\|$/gu, '').split(/(?<!\\)\|/u);
+      criteria.push(withSource({ id: table[0], criterion: table[1], pass: table[2], fail: table[3], evidence: table[4], line: i + 1 }, { pass: raw[2], evidence: raw[4] })); continue;
     }
     const row = text.match(/^(R\d+)(?:[.:)\s—–-]+)(.+)$/u);
     if (row) {
-      const fields = {};
+      const fields = {}, source = {};
       // A field's wrapped lines continue it until a blank line, another
       // field, a heading or a requirement definition (issue #232).
       let last = null;
       for (let j = i + 1; j < lines.length; j++) {
-        const value = plain(lines[j].replace(/^\s*(?:[-+]\s*|\d+[.)]\s+)/u, ''));
+        const rawValue = lines[j].replace(LIST_PREFIX, '');
+        const value = plain(rawValue);
         const field = value.match(/^(pass|fail|evidence)\s*:\s*(.+)$/iu);
         if (field) {
           requireThat(!fields[field[1].toLowerCase()], `Duplicate ${field[1]} for ${row[1]}`);
           fields[last = field[1].toLowerCase()] = field[2];
+          source[last] = rawValue.replace(/^[\s*_`]*(?:pass|fail|evidence)[\s*_`]*:\s*/iu, '');
         } else if (!value) last = null;
-        else if (last && !/^#/u.test(value) && !CONTINUATION_END.test(value)) fields[last] += ` ${value}`;
+        else if (last && !/^#/u.test(value) && !CONTINUATION_END.test(value)) { fields[last] += ` ${value}`; source[last] += ` ${rawValue.trim()}`; }
         else break;
       }
       requireThat(['pass', 'fail', 'evidence'].every(key => fields[key]), `Rubric ${row[1]} needs unambiguous pass, fail and evidence descriptions`);
-      criteria.push({ id: row[1], criterion: row[2], ...fields, line: i + 1 }); continue;
+      criteria.push(withSource({ id: row[1], criterion: row[2], ...fields, line: i + 1 }, { pass: source.pass, evidence: source.evidence })); continue;
     }
     requireThat(!/^(?:\|\s*)?(?:AC|R)\d+(?:\b|$)/u.test(text), `Unrecognized requirement definition at line ${i + 1}`);
   }
@@ -124,7 +132,7 @@ export function specificationRules(body, facts) {
     if (words.length && !BOUND.test(text.replace(IDENTIFIER, ' '))) unbounded.push(`line ${i + 1} (${words.join(', ')})`);
   }
   if (unbounded.length) problems.push(`Unbounded wording in criteria without a bound or failure-model reference on the same line: ${unbounded.join('; ')}`);
-  const late = postAcceptanceRows(facts, lines);
+  const late = postAcceptanceRows(facts);
   if (late.length) problems.push(`Rubric rows need evidence that exists only after acceptance, which no boundary review can see: ${late.join('; ')}. Keep only pre-acceptance evidence in the row (the PR is open, ready, unmerged, on the candidate head and closes the issue) and leave publication and the goal endpoint outside the rubric, or start the criterion with "After merge:"`);
   return problems;
 }

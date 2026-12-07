@@ -113,3 +113,9 @@
   one gap: "after merge" wrapped across lines or split by emphasis was not
   read (codex F4, claude N1); the field text is now normalized. Numbered
   rubric lists end a field at the next row (claude N3). N2 low.
+- 2026-12-07: Feature-final round 3 (ci Verification of run 47726249190).
+  Codex FAIL F1/F2 and Claude FAIL N4: numbered and '*' field lists, double
+  spaces, tabs and inline code split the #232 rule's second reader from the
+  parser. Fixed at the source: planningFacts keeps each field's source text
+  (non-enumerable), and every check runs on one normalized form. N5 (wrapped
+  code-span marker) fixed with it.

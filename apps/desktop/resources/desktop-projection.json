@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:a7afc6e6c40b681982808b5c2464de9c7e501ad6793ddafa6fcd59a252fba677",
+  "protocolHash": "sha256:08a9300ff18ad25acfad43013e79b993d9b5264b4fd8ffa38bcf960732f3514c",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -212,8 +212,8 @@
     },
     {
       "path": "current/planning.js",
-      "size": 11682,
-      "sha256": "4b3f19338eef4afcdbfc4ac81919d1c3cba6a460eb869d8d6ffdd00b0b88ea01"
+      "size": 12383,
+      "sha256": "fb077f51d3c1f772cded4e464cf17f533f2174739c5cb21a2211fd4d1404f75d"
     },
     {
       "path": "current/pre-tool-use.js",
@@ -262,8 +262,8 @@
     },
     {
       "path": "current/rubric-lifecycle.js",
-      "size": 4275,
-      "sha256": "412ce4888dc6cb1b5fe0a18b795283214a5a259945a4d825dd25f8d0ce090bd4"
+      "size": 3395,
+      "sha256": "f276267d98eb9052a2a4aeedb0afb21a95e04321a2ae39cdc8988a8d4dab860a"
     },
     {
       "path": "current/run-store.js",

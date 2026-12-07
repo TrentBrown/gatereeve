@@ -3,14 +3,15 @@
 // names on their own (review.publish, ready-pr, merge.execute) are not
 // flagged, because features test them as behaviour; no field is exempt, so a
 // row that also names tests is still flagged. The `After merge:` marker
-// exempts a row only in its Criterion field. In Pass or Evidence, "after
-// merge" is read in the field's source text, where only the marker written as
-// a code span (`After merge:`) names the marker; every prose use is flagged.
+// exempts a row only in its Criterion field. In Pass or Evidence only the
+// marker written as a code span (`After merge:`) names the marker; every prose
+// use of the phrase is flagged.
 const AFTER_MERGE_ROW = /^after merge:/iu;
+// Matched against normalized field text: single spaces, no emphasis, no code.
 const POST_ACCEPTANCE = Object.freeze([
   ['goal.terminal', /\bgoal\.terminal\b/iu], ['GOAL_READY', /\bGOAL_?READY\b/u], ['REVIEW_PUBLISHED', /\bREVIEW_?PUBLISHED\b/u],
   ['after acceptance', /\bafter acceptance\b/iu], ['post-acceptance', /\bpost-acceptance\b/iu], ['once acceptance', /\bonce acceptance\b/iu],
-  ['post-merge', /\bpost-merge\b/iu], ['after the PR merges', /\bafter the (?:PR|pull request) (?:merges|is merged|has merged)\b/iu]]);
+  ['after merge', /\bafter merge\b/iu], ['post-merge', /\bpost-merge\b/iu], ['after the PR merges', /\bafter the (?:PR|pull request) (?:merges|is merged|has merged)\b/iu]]);
 // A readback of the review publication, or the ready-pr state of this run,
 // may be stated across both fields, so they are read together. ready-pr on
 // its own is a state features test as behaviour; with a reference to this
@@ -18,49 +19,31 @@ const POST_ACCEPTANCE = Object.freeze([
 const PUBLICATION = /\breview\.publish\b|\bpublish-review\b|\bpublication\b/iu;
 const READBACK = /\bread ?-?back\b/iu;
 const READY_PR = /\bready-pr\b/iu;
-const AFTER_MERGE = /\bafter merge\b/iu;
-const MARKER_SPAN = /(`+)\s*after merge:\s*\1/giu;
-const CONTINUATION_END = /^\s*(?:[-+]\s*|\d+[.)]\s+)?(?:\*\*)?(?:\|\s*)?(?:AC|R)\d+\b|^\s*\|/u;
-// The source text of a row's Pass and Evidence fields: a table row's columns,
-// or a field list's fields with their wrapped lines (as planningFacts reads
-// them), so a code-span marker can be told from prose.
-function sourceFields(lines, row) {
-  const line = lines[row.line - 1] ?? '';
-  if (line.trim().startsWith('|')) {
-    const columns = line.trim().replace(/^\||\|$/gu, '').split(/(?<!\\)\|/u);
-    return { pass: columns[2] ?? '', evidence: columns[4] ?? '' };
-  }
-  const fields = { pass: '', fail: '', evidence: '' };
-  let last = null;
-  for (let j = row.line; j < lines.length; j++) {
-    const value = lines[j].replace(/^\s*[-+]\s*/u, '');
-    const field = value.replace(/[*_`]/gu, '').match(/^\s*(pass|fail|evidence)\s*:/iu);
-    if (field) { fields[last = field[1].toLowerCase()] = value; continue; }
-    if (!value.trim()) { last = null; continue; }
-    if (!last || /^\s*#/u.test(value) || CONTINUATION_END.test(value)) break;
-    fields[last] += `\n${value}`;
-  }
-  return fields;
-}
 const SELF = /\bthis run\b|\bthe run(?:'s)? (?:reaches|reports|ends|shows|status)\b|\brun status\b|\bstatus (?:reports|shows)\b|\bthis (?:PR|pull request)\b/iu;
+// The marker named as a code span, in any spacing.
+const MARKER_SPAN = /(`+)\s*after\s+merge:\s*\1/giu;
+// A field's source text (planningFacts keeps it, code spans intact) with the
+// code-span marker removed, then emphasis and code delimiters dropped and
+// whitespace collapsed, so wraps, tabs, double spaces and inline code never
+// split a phrase.
+const normalized = text => String(text ?? '').replace(MARKER_SPAN, ' ').replace(/[*_`]/gu, '').replace(/\s+/gu, ' ').trim();
 // What one row's Pass and Evidence name that exists only after acceptance.
-function rowProblems(row, source) {
+function rowProblems(row) {
+  const fields = { pass: normalized(row.source?.pass ?? row.pass), evidence: normalized(row.source?.evidence ?? row.evidence) };
   const named = [];
   for (const field of ['pass', 'evidence']) {
-    const found = POST_ACCEPTANCE.filter(([, pattern]) => pattern.test(String(row[field] ?? ''))).map(([label]) => label);
-    // Emphasis and line wraps never split the phrase; only the code-span marker is removed.
-    if (AFTER_MERGE.test(String(source[field] ?? '').replace(MARKER_SPAN, ' ').replace(/[*_]/gu, '').replace(/\s+/gu, ' '))) found.push('after merge');
+    const found = POST_ACCEPTANCE.filter(([, pattern]) => pattern.test(fields[field])).map(([label]) => label);
     if (found.length) named.push(`${field === 'pass' ? 'Pass' : 'Evidence'} names ${found.join(', ')}`);
   }
-  const both = `${row.pass ?? ''}\n${row.evidence ?? ''}`;
+  const both = `${fields.pass} ${fields.evidence}`;
   if (PUBLICATION.test(both) && READBACK.test(both)) named.push('Pass or Evidence names a readback of the review publication');
   if (READY_PR.test(both) && SELF.test(both)) named.push('Pass or Evidence names this run\'s ready-pr state');
   return named;
 }
-export function postAcceptanceRows(facts, lines = []) {
+export function postAcceptanceRows(facts) {
   const rows = [];
   for (const row of facts.criteria.filter(item => !AFTER_MERGE_ROW.test(String(item.criterion ?? '').trim()))) {
-    const named = rowProblems(row, lines.length ? sourceFields(lines, row) : { pass: row.pass, evidence: row.evidence });
+    const named = rowProblems(row);
     if (named.length) rows.push(`${row.id} at line ${row.line} (${named.join('; ')})`);
   }
   return rows;
