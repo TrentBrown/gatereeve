@@ -291,7 +291,8 @@ test('verified whole-workflow dispatch uses fixed bootstrap and reconciles a dro
         branch:request.targetBranch,deliveryMode:'governed',state:'running'};
       throw Error('Fixture lost response');
     }};
-  const options={ledger,workflowId,requestId:'dispatch',client,tracker,bootstrapConfig};
+  // The sandbox mount preflight (#249) has its own tests; these fixtures have no host clone.
+  const options={ledger,workflowId,requestId:'dispatch',client,tracker,bootstrapConfig,mounts:async()=>{}};
   await assert.rejects(dispatchWarrenWorkflow(options),/lost response/);
   assert.equal(ledger.status(workflowId).lifecycle.pending.requestId,'dispatch');
   const result=await dispatchWarrenWorkflow(options);
@@ -353,7 +354,8 @@ async function deliveredOperatorFixture(t, scenario){
   const client={instance:async()=>({capabilities:{governedDelivery:true}}),project:async()=>({project:{id:a.warren.projectId,gitUrl:'https://github.com/example/project.git',defaultBranch:'main'}}),
     runs:async()=>rows,run:async runId=>({run:rows.find(row=>row.id===runId)}),
     dispatch:async (request,_key,beforePost)=>{beforePost();calls.push(request);const row={id:'run_continued',projectId:request.project,branch:proof.branch,ref:request.ref,baseCommit:request.baseCommit,prompt:request.prompt,state:'running',deliveryMode:'governed'};rows.push(row);return {run:row}}};
-  const host={ledger,config:{...a.warren,package:a.package},client,tracker,bootstrapConfig:{nodePath:'/opt/node/bin/node',packageRoot:'/opt/gatereeve/package',leaseDirectory:'/opt/gatereeve/lease'}};
+  const host={ledger,config:{...a.warren,package:a.package},client,tracker,mounts:async()=>{},
+    bootstrapConfig:{nodePath:'/opt/node/bin/node',packageRoot:'/opt/gatereeve/package',leaseDirectory:'/opt/gatereeve/lease'}};
   const observeBlocked=async()=>({admission:ledger.status(id).admission,lifecycle:ledger.status(id).lifecycle,proof,pr,currentTarget:target});
   const observeSet=async()=>set,observeAttempt=async()=>individual,progress=async()=>hash('retained-source-progress');
   const {coordinateWarrenOperator,continueWarrenAfterTargetDrift,continueWarrenAfterCi,discoverWarrenHostedCi}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');

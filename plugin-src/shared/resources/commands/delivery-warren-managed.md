@@ -6,7 +6,10 @@ Use this procedure only when `next` (or `status`) names it in
 requirements in `pr-boundary.md` apply first.
 
 Run every GateReeve command with the command prefix the workload bootstrap
-gave you; it carries the lease environment the managed operations need.
+gave you; it carries the lease environment the managed operations need. If the
+host's coordinator is being replaced, a command can wait up to 15 minutes for
+the new one before it returns; let it finish rather than retrying it in
+parallel.
 
 1. **Slices.** A `SLICE` under local slice delivery follows
    `delivery-local-slice.md` (`slice.integrate`; no push and no backup). A

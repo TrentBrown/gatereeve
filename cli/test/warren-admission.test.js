@@ -165,9 +165,13 @@ for(const preGoal of [false,true])test('host qualifies approved preparation and 
   ledger.observeDelivery(workflowId,'terminal-delivery',writer.runId,ended);ledger.ended(workflowId,'terminal-run',writer.runId,'failed');
   const {continueWarrenAfterEnd,coordinateWarrenOperator,warrenRecordedStatus}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
   let posted=0,observedRecovery=null;
+  // The continuation passes the real sandbox mount preflight (#249).
+  const clone=join(root,'project-clone');await mkdir(clone);
+  await writeFile(join(clone,'burrow.toml'),'[sandbox]\nread_only_paths = '+JSON.stringify([packageRoot,process.execPath,await realpath(process.execPath),root])+'\n');
   const recoveryHost={...host,config:{instanceId:input.warren.instanceId,projectId,package:input.package},bootstrapConfig:{packageRoot,nodePath:process.execPath,leaseDirectory:root},
     tracker:{...tracker,observeProtection:async()=>({name:'main',protected:true,sha:base})},
-    client:{...client,run:async id=>({run:id==='run_recovered'?observedRecovery:ended}),runs:async()=>observedRecovery?[ended,observedRecovery]:[ended],dispatch:async (request,_key,beforePost)=>{beforePost();
+    client:{...client,instance:async()=>({...await client.instance(),runtime:'local'}),
+      project:async id=>{const response=await client.project(id);return {project:{...(response.project??response),localPath:clone}}},run:async id=>({run:id==='run_recovered'?observedRecovery:ended}),runs:async()=>observedRecovery?[ended,observedRecovery]:[ended],dispatch:async (request,_key,beforePost)=>{beforePost();
       posted++;observedRecovery={id:'run_recovered',projectId:request.project,prompt:request.prompt,ref:request.ref,baseCommit:request.baseCommit,branch:request.targetBranch,deliveryMode:'governed',state:'running'};
       throw new Error('ambiguous fixture response');
     }}};

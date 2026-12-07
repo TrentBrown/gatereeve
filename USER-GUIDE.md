@@ -478,12 +478,33 @@ projectId, baseUrl, tokenFile, dataRoot, ledgerRoot, checkpointRoot,
 sourceRoot, reviewRoot, leaseDirectory, scratchRoot, installation
 (archive, packageRoot, nodePath), package (version, digest), and reviewers
 (claude-code executable/model, codex executable/model/home), and optionally
-policyFile (see Parks, the questions inbox and the sweep). Retained
+policyFile (see Parks, the questions inbox and the sweep) and consoleUrl
+(see Park links below). Retained
 directories and configuration must be private and canonical; leave a new scratchRoot absent so its managed ownership record can be initialized. The package
 archive and installed bytes are checked, not just the version. Bootstrap rechecks
 the actual mounted package file inventory and toolchain path against the host
 observation; a new workload cannot deliver without its retained exact runtime pin. The token
 file is the private Warren operator-client JSON, never an argument or prompt.
+
+**Sandbox mounts.** Warren's local runtime mounts into the workload only the
+paths listed under `[sandbox] read_only_paths` in the Warren project's
+host-clone `burrow.toml` (for example
+`~/.warren/data/projects/<owner>/<repo>/burrow.toml`). List the installed
+package root, the Node executable (and its real path, when it is a symlink)
+and the lease directory there, or a directory that contains each of them, for
+example:
+
+    [sandbox]
+    read_only_paths = ["/home/me/.local/share/gatereeve-warren-pilot/<release>/package", "/home/me/.nvm/versions/node/v24.19.0", "/home/me/.local/share/gatereeve-warren-pilot/<release>/state/lease"]
+
+Warren reads this file line by line: keep the array on one line, and note that
+`#` starts a comment anywhere on the line and that paths that do not exist
+are skipped. Update it for every new release directory. Every dispatch,
+including a continuation, checks these mounts before it reserves or sends
+anything. When one is missing it fails with `Warren sandbox cannot see the
+<role> <path>`, naming the `burrow.toml` to edit; nothing is reserved or
+spent. Only Warren's local runtime is supported, and dispatch needs the
+project's `localPath` from Warren's operator API.
 
 Before admitting a new workflow, dispatch runs the same repository setup
 check as a goal grant against the prepared commit (a replay of an admitted
@@ -531,7 +552,29 @@ reconciled, never reposted or submitted under a fresh identity. Cancellation
 discards only a known-unsent reservation; an explicit resume starts a new
 automatic request epoch. Otherwise only a definitive validation rejection
 confirmed absent from exact observed Warren requests can clear an ambiguous
-reservation; a later dispatch uses a separately explicit request. The optional controller recovery
+reservation; a later dispatch uses a separately explicit request.
+
+**Coordinator bound and handoff.** `--timeout-seconds` (default 1800) bounds
+the coordinator's own waits: for the workload's workspace to start, and for
+delivery, hosted CI and finalization after the workload ends (each gets a
+full window). It does not bound a live workload. Once connected, the
+coordinator serves the workload's leases until the run ends or the workflow
+is cancelled. The leases belong to the live workload: no coordinator removes
+them while the ledger records their writer as active. If a coordinator stops
+while its workload is live, it hands off. On an error it releases its lock,
+keeps the lease files and reports `phase: controller-handoff` without a
+handback. A crash, signal or host restart leaves the same lease files and a
+lock naming a dead process. The sweep restarts a controller whose lock is
+missing or dead (`coordinate --recover-controller`), and the successor adopts
+the leases by replacing each file atomically. Meanwhile the workload's
+GateReeve calls wait and retry for up to 15 minutes, re-reading the lease
+file each time, and only when the request could not have reached a host: a
+missing lease file, a refused connection, or a 401 under a token the lease
+file has since replaced. A successor removes the leases of writers that have
+ended and its own interrupted temporary lease files; any other entry in the
+lease directory stops it.
+
+The optional controller recovery
 flag checks that the prior PID is dead and that the only stale lease files
 belong to the exact active writer; it never kills a process or removes any
 checkpoint/native review. A live/reused/unverifiable owner or foreign lease
@@ -587,6 +630,12 @@ non-terminal workflow in the ledger, it:
     `SLACK_TARGET_USER_ID` from Dagu's private environment).
 - **Retries only a failed channel:** a Slack DM at most 3 times, never one
   whose delivery is uncertain. A channel failure never changes workflow state.
+  A Slack DM is recorded `pending`, then `sending` just before the request. A
+  sweep killed before the request leaves `pending`, and the next sweep sends
+  it. A sweep killed after the request started leaves `sending`, and the next
+  sweep records it `uncertain` without sending it again. So does a `pending`
+  written by an earlier GateReeve version, which recorded it before the
+  request.
 - **Turns an answer into recorded human authority** and resumes from the
   checkpoint: an allowance extension, a continuation remedy, a follow-up
   decision, cancellation, or "handle in T3", which closes the question and
@@ -607,6 +656,16 @@ non-terminal workflow in the ledger, it:
     gatereeve warren answer wf-... --host-config host.json --option extend-2
     gatereeve warren answer wf-... --host-config host.json --option direction --note "Use the v2 API"
     gatereeve warren answer wf-... --host-config host.json --option retry --label false-block
+
+**Park links.** The GitHub comment, the Slack DM and the digest link the
+question's inbox page, `<consoleUrl>/questions/<id>`. `consoleUrl` is an
+optional host-configuration key: the Warren console's `https:` origin as the
+human's devices reach it, such as the tailnet HTTPS address on Playpen. It
+must not be loopback and has no path. `baseUrl` stays the operator API
+address. Without `consoleUrl`, a non-loopback `baseUrl` is used. With a
+loopback `baseUrl` there is no link: the comment names the question ID, says
+the host has no external console address, and lists the on-host answer
+commands. Slack and the digest then link the GitHub comment.
 
 **Fallback answers.** `warren answer` gives the same answer when the inbox
 can't be used.
