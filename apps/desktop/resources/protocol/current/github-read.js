@@ -72,6 +72,11 @@ function bounded(promise, deadline) {
   return Promise.race([promise, expiry]).finally(() => clearTimeout(timer));
 }
 
+// Whether a read that takes up to `timeoutMs`, started after `pauseMs`, can
+// still finish before the open window's deadline.
+const fits = (window, pauseMs, timeoutMs) => !window.closed && Date.now() + pauseMs + timeoutMs < window.deadline;
+const reissuable = (window, error) => Boolean(window) && !window.closed && error?.transient === true;
+
 // Issue one read; inside a window, reissue it after a marked failure while
 // retries remain and the pause plus the read's own timeout ends before the
 // deadline. Each reissue emits one `transient-retry` event.
@@ -81,13 +86,12 @@ export async function retriedRead(read, label, { limit = 5, firstDelayMs = 5000,
     try {
       return await (retries ? bounded(read(), window.deadline) : read());
     } catch (error) {
-      if (!window || window.closed || error?.transient !== true) throw persisted(error, retries);
       const delayMs = Math.min(maxDelayMs, firstDelayMs * 2 ** retries);
-      if (retries >= limit || Date.now() + delayMs + timeoutMs >= window.deadline) throw persisted(error, retries);
+      if (!reissuable(window, error) || retries >= limit || !fits(window, delayMs, timeoutMs)) throw persisted(error, retries);
       window.onObserved({ phase: 'transient-retry', read: label, attempt: retries + 1, limit, delayMs, error: String(error.message).slice(0, 300) });
       await window.wait(delayMs);
       // Re-admit on the clock after the pause: the read must still fit.
-      if (window.closed || Date.now() + timeoutMs >= window.deadline) throw persisted(error, retries);
+      if (!fits(window, 0, timeoutMs)) throw persisted(error, retries);
     }
   }
 }
