@@ -2004,3 +2004,32 @@ explicit `model`: the operator grant's `model`, else the host policy file's
 `model`, else `claude-opus-5-5`. Each workload request sends it as Warren's
 `modelOverride`. A replay keeps its admitted model; an admission recorded
 before the pin carries none and sends none.
+
+**Warren coordinator bound and lease handoff (#247).** The host coordinator's
+`--timeout-seconds` bounds only its own waits: for the workload's workspace,
+and, after the workload ends, a fresh window for delivery, hosted CI and
+finalization. It never bounds a live workload. The workload's two lease files
+(`checkpoint.json`, `review.json`) belong to the writer the host ledger
+records as active. No coordinator removes them while that writer is active,
+and the coordinator that observes the writer has ended removes them. A
+coordinator that stops while its writer is live hands off: on a handled error
+it stops serving, releases its lock, keeps the lease files and reports
+`controller-handoff` without a handback; a crash or signal leaves the files
+and a dead-PID lock. The sweep restarts a controller whose lock is missing or
+dead. The successor settles the lease directory: it adopts the active
+writer's leases and replaces each file atomically, removes the leases of
+ended writers and its own interrupted temporary files, and refuses any other
+entry. Inside the workload, checkpoint and native-review transport calls retry
+for up to 15 minutes, re-reading the lease file, only when the request cannot
+have reached a host (a missing lease file, a refused connection, or a 401
+under a token the lease file has since replaced). The new lease must name the
+same workflow and writer.
+
+**Warren sandbox mount preflight (#249).** Before every dispatch reserves or
+sends a workload, initial or continuation, the host reads the Warren
+project's `localPath` and its `burrow.toml` `[sandbox] read_only_paths` with
+Warren's local-runtime rules. The package root, the Node executable and its
+real path, and the lease directory must each equal or lie inside a listed
+path that exists. Otherwise dispatch fails with `Warren sandbox cannot see`,
+naming each missing path and the file to edit; nothing is reserved or spent.
+Only Warren's local runtime is supported.

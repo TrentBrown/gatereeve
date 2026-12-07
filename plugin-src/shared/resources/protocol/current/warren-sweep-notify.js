@@ -71,25 +71,43 @@ async function notifyWarren(ctx, n) {
 async function notifyGithub(ctx, n) {
   if (!channelDue(n.park, n.key, 'github') || !ctx.canCall(31000)) return;
   const warren = parkOf(ctx.ledger, n.workflowId, n.park.parkId).posts[n.key]?.warren;
-  const questionUrl = warren?.status === 'sent' ? warren.url : null;
+  const questionId = warren?.status === 'sent' ? warren.questionId : null;
+  // Derived, never the stored url: one recorded before #248 may be loopback.
+  const questionUrl = questionId ? ctx.deps.questions.pageUrl(questionId) : null;
   const owner = n.admission.preparation.repository.split('/')[0];
   try {
     let url = await ctx.deps.github.find(n.target.repository, n.target.number, parkMarker(n.key));
     if (!url) {
       post(ctx, n, 'github', 'pending');
       url = await ctx.deps.github.post(n.target.repository, n.target.number,
-        ctx.redact(parkComment(n.record, { key: n.key, workflowId: n.workflowId, owner, questionUrl, replaces: n.replaces })));
+        ctx.redact(parkComment(n.record, { key: n.key, workflowId: n.workflowId, owner, questionUrl, questionId, replaces: n.replaces })));
     }
     post(ctx, n, 'github', 'sent', { url });
   } catch (error) { post(ctx, n, 'github', 'failed', failure(ctx, error)); }
 }
+// The human-facing link for a question: the inbox page when it has an
+// external address (derived now, so a loopback link recorded before #248 is
+// not reused), else the GitHub comment, else the issue or PR.
+export function questionLink(ctx, posts, target) {
+  const page = posts?.warren?.status === 'sent' && posts.warren.questionId ? ctx.deps.questions.pageUrl(posts.warren.questionId) : null;
+  return page ?? posts?.github?.url ?? `https://github.com/${target.repository}/issues/${target.number}`;
+}
 async function notifySlack(ctx, n) {
   const fresh = parkOf(ctx.ledger, n.workflowId, n.park.parkId);
+  // A send a killed sweep had started may have been delivered (#241). An
+  // unmarked `pending` comes from an earlier version that recorded it before
+  // the request, so it may have been delivered too.
+  const left = fresh.posts[n.key]?.slack;
+  if (left?.status === 'sending' || left?.status === 'pending' && left.twoStep !== true) {
+    post(ctx, n, 'slack', 'uncertain', { reason: 'interrupted' }); return;
+  }
+  // A two-step pending with no attempts left was never sent: it failed.
+  if (left?.status === 'pending' && !channelDue(fresh, n.key, 'slack')) { post(ctx, n, 'slack', 'failed', { reason: 'interrupted' }); return; }
   if (!channelDue(fresh, n.key, 'slack') || !ctx.canCall()) return;
-  const posts = fresh.posts[n.key];
-  const link = posts.warren?.status === 'sent' ? posts.warren.url : posts.github?.url ?? `https://github.com/${n.target.repository}/issues/${n.target.number}`;
-  post(ctx, n, 'slack', 'pending');
-  const receipt = await ctx.deps.slack(ctx.redact(slackLine(n.record, { workflowId: n.workflowId, link, replaces: n.replaces })));
+  const link = questionLink(ctx, fresh.posts[n.key], n.target);
+  post(ctx, n, 'slack', 'pending', { twoStep: true });
+  const receipt = await ctx.deps.slack(ctx.redact(slackLine(n.record, { workflowId: n.workflowId, link, replaces: n.replaces })),
+    { beforeSend: () => post(ctx, n, 'slack', 'sending') });
   post(ctx, n, 'slack', receipt.status, receipt.reason ? { reason: receipt.reason } : {});
 }
 // Post the current question once per channel: inbox first, so the comment can link it.
@@ -154,7 +172,8 @@ function digestRows(ctx, now) {
     if (!park || park.closed || park.answer || terminalWorkflow(lifecycle)) continue;
     if (!park.needsT3 && now - Date.parse(park.at) <= DAY) continue;
     const posts = park.posts[questionKey(park)] ?? {};
-    rows.push({ workflowId, at: park.at, needsT3: park.needsT3, question: ctx.redact(park.record.question), link: posts.warren?.url ?? posts.github?.url });
+    rows.push({ workflowId, at: park.at, needsT3: park.needsT3, question: ctx.redact(park.record.question),
+      link: questionLink(ctx, posts, park.record.context.pr ?? park.record.context.issue) });
   }
   return rows.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }

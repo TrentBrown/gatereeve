@@ -69,7 +69,8 @@ export function recordPark(ledger, workflowId, record, at) {
 }
 
 // One channel's result for one posted question (spec AC2, S9). `status` is
-// pending, sent, failed, uncertain, not-configured or unavailable.
+// pending, sending (Slack only: recorded just before the request, #241), sent,
+// failed, uncertain, not-configured or unavailable.
 export function recordPost(ledger, workflowId, { parkId, key, channel, status, detail = {}, at }) {
   requireThat(CHANNELS.includes(channel), `Unknown channel ${channel}`);
   return mutatePark(ledger, workflowId, 'notify', { parkId, key, channel, status, detail, at }, park => {
@@ -85,7 +86,11 @@ export function channelDue(park, key, channel) {
   const post = park.posts[key]?.[channel];
   if (!post) return true;
   if (['sent', 'uncertain', 'not-configured'].includes(post.status)) return false;
-  if (channel === 'slack') return post.status === 'failed' && post.attempts < SLACK_MAX_ATTEMPTS;
+  // Sweeps never overlap, so a two-step Slack `pending` seen here was left by
+  // a killed sweep before it sent anything: retry it. `sending`, and an
+  // unmarked `pending` from an earlier version, may have been delivered and
+  // are never retried (#241).
+  if (channel === 'slack') return (post.status === 'failed' || post.status === 'pending' && post.twoStep === true) && post.attempts < SLACK_MAX_ATTEMPTS;
   // A pending Warren post retries under the same idempotency key; a pending
   // GitHub comment is retried only after its marker search finds nothing.
   return ['failed', 'unavailable', 'pending'].includes(post.status);

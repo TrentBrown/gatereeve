@@ -15,7 +15,8 @@ export async function coordinatorRedactor(hostConfig, env = process.env) {
   let token = null;
   try { token = JSON.parse(await readFile(config.tokenFile, 'utf8')).token ?? null; } catch { token = null; }
   return hostRedactor({ values: [token, ...environmentSecrets(env)].filter(Boolean),
-    paths: [hostConfig, config.tokenFile, config.policyFile, config.ledgerRoot, config.checkpointRoot, config.dataRoot].filter(Boolean) });
+    paths: [hostConfig, config.tokenFile, config.policyFile, config.ledgerRoot, config.checkpointRoot, config.dataRoot,
+      config.leaseDirectory, config.installation?.packageRoot].filter(Boolean) });
 }
 
 // Copy a child stream to the log line by line through the redactor.

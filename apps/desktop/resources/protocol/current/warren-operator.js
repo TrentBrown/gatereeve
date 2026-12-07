@@ -15,12 +15,14 @@ import { observeWarrenHostedCi,observeWarrenHostedSet,observeWarrenFinalDelivery
 import { githubIssueTracker } from './github-issues.js';
 import { finalizeWarrenHost } from './warren-finalize.js';
 import { reconcileWarrenDelivery } from './warren-delivery-host.js';
+import { settleLeaseDirectory,removeLeaseFiles } from './warren-lease-files.js';
 import { CurrentStore } from './store.js';
 import { project,CurrentCore } from './core.js';
 import { contentIdentity } from './evidence.js';
 import { loadPolicyFile,policyOptsOutCodeHealth,policyAuthority,policyCiRemedy,resolveDispatchModel,validModel } from './warren-policy.js';
 import { inspectGrantSetup,describeGrantSetup,githubApi } from './grant-setup.js';
 import { recordPolicySnapshot,policySnapshot } from './warren-park-ledger.js';
+import { consoleOrigin } from './warren-console.js';
 import { codeHealthRequired,optOutSubject } from './code-health.js';
 
 // Pre-dispatch policy (#216 option B): a code-health opt-out the policy names
@@ -96,9 +98,11 @@ export async function openWarrenOperator(configPath,{cancellationOnly=false}={})
   const c=await privateFile(configPath);
   const hostKeys=['schemaVersion','instanceId','projectId','baseUrl','tokenFile','dataRoot','ledgerRoot',
     'checkpointRoot','sourceRoot','reviewRoot','leaseDirectory','scratchRoot','installation','reviewers','package'];
-  // Optional host policy file (#224 AC6): validated by dispatch, never by the sweep.
-  requireThat((exact(c,hostKeys)||exact(c,[...hostKeys,'policyFile'])&&absolute(c.policyFile))
-    &&c.schemaVersion===1&&typeof c.instanceId==='string'&&typeof c.projectId==='string'
+  // Optional host policy file (#224 AC6): validated by dispatch, never by the
+  // sweep. Optional consoleUrl (#248): the external origin for park links.
+  const optional=['policyFile','consoleUrl'].filter(key=>Object.hasOwn(c,key));
+  requireThat(exact(c,[...hostKeys,...optional])&&(c.policyFile===undefined||absolute(c.policyFile))
+    &&(consoleOrigin(c.consoleUrl),true)&&c.schemaVersion===1&&typeof c.instanceId==='string'&&typeof c.projectId==='string'
     &&exact(c.installation,['archive','packageRoot','nodePath'])
     &&Object.values(c.installation).every(absolute)&&exact(c.package,['version','digest']),
     'Invalid dedicated Warren operator configuration');
@@ -158,7 +162,9 @@ export async function admitAndDispatchWarren({host,preparation,grant,cwd,request
 // Explicit recovery never kills a PID or discards a review/checkpoint.
  // Recover only a dead lock owner and exact stale writer leases. A live or
  // reused PID, foreign file, malformed lease, or uncertain owner fails closed.
-export async function acquireWarrenControllerLock({leaseDirectory,workflowId,writer,recover=false}){
+// `keepLeases` (#247): leave lease handling to the caller, which settles the
+// mount against the ledger and never removes an active writer's leases.
+export async function acquireWarrenControllerLock({leaseDirectory,workflowId,writer,recover=false,keepLeases=false}){
   const lockPath=join(dirname(leaseDirectory),'controller.lock');
   try{return {lockPath,lock:await open(lockPath,'wx',0o600)}}
   catch(error){if(error.code!=='EEXIST'||!recover)throw error}
@@ -172,7 +178,7 @@ export async function acquireWarrenControllerLock({leaseDirectory,workflowId,wri
     let dead=false;
     try{process.kill(Number(owner),0)}catch(error){if(error.code==='ESRCH')dead=true;else throw error}
     requireThat(dead,'Existing controller owner may still be alive; recovery refused');
-    const names=await readdir(leaseDirectory);
+    const names=keepLeases?[]:await readdir(leaseDirectory);
     requireThat(names.every(name=>['checkpoint.json','review.json'].includes(name)),'Foreign scoped lease entry; recovery refused');
     for(const name of names){
       const value=await privateFile(join(leaseDirectory,name)),lease=name==='checkpoint.json'?value.lease:value;
@@ -190,48 +196,62 @@ export async function acquireWarrenControllerLock({leaseDirectory,workflowId,wri
 
 // One controller per dedicated lease mount, with no automatic stale-lock
 // clearing or duplicate workload request after an interrupted process.
-export async function serveWarrenOperator({host,workflowId,timeoutSeconds=1800,onObserved=()=>{},recoverController=false}){
+// The timeout bounds only the wait for the workspace (#247): once connected,
+// the controller serves the live workload until it ends or is cancelled. If
+// it stops serving while the writer is still active, it hands off: the
+// servers stop, the lock is released and the leases stay for a successor,
+// which adopts them. The sweep restarts a controller whose lock is missing
+// or names a dead process.
+export async function serveWarrenOperator({host,workflowId,timeoutSeconds=1800,onObserved=()=>{},recoverController=false},
+  {connect=connectWarrenWorkflow,advance=advanceWarrenWorkflow,reconcile=reconcileWarrenDelivery,wait=delay}={}){
   requireThat(Number.isSafeInteger(timeoutSeconds)&&timeoutSeconds>0&&timeoutSeconds<=3600,'Host service wait must be bounded');
   const {lifecycle}=bindOperator(host,workflowId);
   if(!lifecycle.active){
     if(recoverController&&lifecycle.workloads.length){
       const previous=lifecycle.workloads.at(-1),writer={runId:previous.runId,requestId:previous.requestId};
-      const {lockPath,lock}=await acquireWarrenControllerLock({leaseDirectory:host.leaseDirectory,workflowId,writer,recover:true});
+      const {lockPath,lock}=await acquireWarrenControllerLock({leaseDirectory:host.leaseDirectory,workflowId,writer,recover:true,keepLeases:true});
       try{await lock.writeFile(String(process.pid));await lock.sync();
-        requireThat((await readdir(host.leaseDirectory)).length===0,'Unowned stale leases require operator reconciliation');
+        await settleLeaseDirectory({leaseDirectory:host.leaseDirectory,ledger:host.ledger,workflowId});
       }finally{await lock.close();await unlink(lockPath)}
     }
     return lifecycle;
   }
   const writer={runId:lifecycle.active,requestId:lifecycle.workloads.at(-1).requestId};
-  const {lockPath,lock}=await acquireWarrenControllerLock({leaseDirectory:host.leaseDirectory,workflowId,writer,recover:recoverController});
-  let connected=null;
+  const {lockPath,lock}=await acquireWarrenControllerLock({leaseDirectory:host.leaseDirectory,workflowId,writer,recover:recoverController,keepLeases:true});
+  let connected=null,settled=false;
+  const stillActive=()=>host.ledger.status(workflowId).lifecycle.active===writer.runId;
   try{
     await lock.writeFile(String(process.pid));await lock.sync();
-    requireThat((await readdir(host.leaseDirectory)).length===0,'Existing scoped leases require explicit controller recovery');
-    requireThat(bindOperator(host,workflowId).lifecycle.active===writer.runId,'Active writer changed during controller recovery');
+    requireThat(stillActive(),'Active writer changed during controller recovery');
+    await settleLeaseDirectory({leaseDirectory:host.leaseDirectory,ledger:host.ledger,workflowId,writer});settled=true;
     const args={...host,workflowId,writer},deadline=Date.now()+timeoutSeconds*1000;
     while(Date.now()<deadline){
       const {run}=await host.client.run(writer.runId);
-      if(terminal.has(run.state)&&run.reapedAt)return reconcileWarrenDelivery(args);
-      if(host.ledger.status(workflowId).lifecycle.cancelled){await reconcileWarrenDelivery(args);await delay(500);continue}
-      if(run.state==='running'&&run.workspaceReadyAt&&run.sandboxId){connected=await connectWarrenWorkflow(args);break}
-      await delay(500);
+      if(terminal.has(run.state)&&run.reapedAt)return reconcile(args);
+      if(host.ledger.status(workflowId).lifecycle.cancelled){await reconcile(args);await wait(500);continue}
+      if(run.state==='running'&&run.workspaceReadyAt&&run.sandboxId){connected=await connect(args);break}
+      await wait(500);
     }
     requireThat(connected,'Warren workspace did not become available in the bounded observation window');
     let last=null;
-    while(Date.now()<deadline){
-      let result,blocker=null;
-      try{result=await advanceWarrenWorkflow(args)}catch(error){blocker=String(error.message).slice(0,500)}
-      const now=host.ledger.status(workflowId).lifecycle;
-      const status={phase:now.phase,active:now.active,checkpoint:now.checkpoint?.checkpointId,delivery:now.workloads.at(-1)?.delivery?.state??null,blocker};
-      const key=identity(status);if(key!==last){onObserved(status);last=key}
-      if(!now.active)return result;
-      await delay(1500);
+    try{
+      for(;;){
+        let result,blocker=null;
+        try{result=await advance(args)}catch(error){blocker=String(error.message).slice(0,500)}
+        const now=host.ledger.status(workflowId).lifecycle;
+        const status={phase:now.phase,active:now.active,checkpoint:now.checkpoint?.checkpointId,delivery:now.workloads.at(-1)?.delivery?.state??null,blocker};
+        const key=identity(status);if(key!==last){onObserved(status);last=key}
+        if(!now.active)return result;
+        await wait(1500);
+      }
+    }catch(error){
+      if(!stillActive())throw error;
+      return {state:'controller-handoff',active:writer.runId,blocker:String(error.message).slice(0,500)};
     }
-    throw Error('Bounded host observation expired; reconcile the existing workload before any further dispatch');
   }finally{
-    try{if(connected)await connected.close()}finally{await lock.close();await unlink(lockPath)}
+    // Only this writer's leases remain once settled; remove them when it has ended.
+    try{if(connected)await(stillActive()?connected.release():connected.close());else if(settled&&!stillActive())await removeLeaseFiles(host.leaseDirectory)}
+    finally{await lock.close();await unlink(lockPath)}
   }
 }
 
@@ -499,7 +519,7 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
   const handback=(result,blockers)=>blockedHandback(host,workflowId,result,blockers,publishBlocked);
   const unresolved=pending=>({ready:false,phase:'dispatch-pending',pendingRequestId:pending.requestId,
     blocker:pending.submission==='reserved'?'Exact intent remains unsent; retry the same request after capability/source recovery':'Exact dispatch response remains unresolved; reconcile the original request before any further dispatch'});
-  const deadline=Date.now()+timeoutSeconds*1000;
+  let deadline=Date.now()+timeoutSeconds*1000;
   requireThat(Number.isSafeInteger(timeoutSeconds)&&timeoutSeconds>0&&timeoutSeconds<=3600,'Coordinator wait must be bounded');
   if(policy)requireThat(policy.workflowId===workflowId,'CI remedy policy belongs to another workflow');
   if(recoverController&&!bindOperator(host,workflowId).lifecycle.active)await serve({host,workflowId,recoverController:true,timeoutSeconds});
@@ -526,7 +546,12 @@ export async function coordinateWarrenOperator({host,workflowId,policy=null,time
     const parked=()=>handback({ready:false,phase:lifecycle.phase,blocker:lifecycle.blocker},[lifecycle.blocker]);
     if(lifecycle.blocker&&lifecycle.workloads.at(-1)?.delivery?.result?.outcome!=='delivered')return parked();
     if(lifecycle.active){
-      await serve({host,workflowId,recoverController,timeoutSeconds:Math.max(1,Math.ceil((deadline-Date.now())/1000)),onObserved});
+      const served=await serve({host,workflowId,recoverController,timeoutSeconds:Math.max(1,Math.ceil((deadline-Date.now())/1000)),onObserved});
+      // A handoff leaves the live workload to a successor controller (#247).
+      if(served?.state==='controller-handoff')return {ready:false,phase:'controller-handoff',active:served.active,blocker:served.blocker};
+      // The workload's lifetime is not the coordinator's wait: what follows
+      // (delivery, hosted CI, finalization) gets its own bounded window.
+      deadline=Math.max(deadline,Date.now()+timeoutSeconds*1000);
       continue;
     }
     if(lifecycle.workloads.at(-1)?.delivery?.result?.outcome!=='delivered')
