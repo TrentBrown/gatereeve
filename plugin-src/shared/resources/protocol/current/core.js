@@ -25,7 +25,7 @@ import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } fr
 import { publishReview, requirePublishedReview } from './publication.js';
 import { selectReviewers, executeBoundaryReviews, boundaryReviews, pairWaiverReport } from './boundary-review.js';
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
-import { countRound, resetRounds, closeScope, recordRoundDecision, planningScope, roundStatus, HANDBACK_AT, ROUND_CHOICES } from './round-policy.js';
+import { countRound, resetRounds, closeScope, recordRoundDecision, recordContinuation, latestContinuation, planningScope, roundStatus, HANDBACK_AT, ROUND_CHOICES } from './round-policy.js';
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
 import { parkGoal, readyRecord, everyRepositoryPublished, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { evaluateTripwires, describeHits, hitKey } from './tripwires.js';
@@ -163,6 +163,8 @@ export function project(events) {
         }
         break;
       // The round of a review counted when it started (spec AC6).
+      // A goal continuation evaluation of one round (issue #230).
+      case 'ROUND_CONTINUATION': recordContinuation(state, value, event.hash); break;
       case 'ROUND_COUNTED': countRound(state, value.roundPolicy.scope, value.roundPolicy.revision, { ...(value.candidate ? { candidate: value.candidate } : {}), ...(value.documents ? { documents: value.documents } : {}), event: event.hash, at: event.recordedAt }); break;
       case 'READY': state.ready = true; break;
       case 'TRANSITION_RECORDED': state.transition = value; break;
@@ -593,7 +595,13 @@ export class CurrentCore {
       requireThat(value.authority.kind === 'human-confirmed', 'A review-rounds decision needs an observed human instruction');
       requireThat(ROUND_CHOICES.includes(value.choice), `Choose ${ROUND_CHOICES.join(' or ')} (amend and waive are separate decisions)`);
       const scope = state.reviewScopes[value.reviewScope];
-      requireThat(scope && scope.round >= HANDBACK_AT, `Review scope ${value.reviewScope} has not reached round ${HANDBACK_AT}`);
+      // In a goal run the continuation policy refuses to start a handed-back
+      // round, so the human may answer before it starts (issue #230); the
+      // decision then names that round.
+      const handedBack = scope && state.dials.autonomy.value === 'goal' && scope.round < HANDBACK_AT
+        ? latestContinuation(state, value.reviewScope, scope.round + 1) : null;
+      requireThat(scope && (scope.round >= HANDBACK_AT || handedBack?.outcome === 'hand-back'), `Review scope ${value.reviewScope} has not reached round ${HANDBACK_AT}`);
+      value.round = scope.round >= HANDBACK_AT ? scope.round : handedBack.round;
       const subject = value.reviewScope.startsWith('planning:') ? scope.revisions.at(-1).revision : state.candidate?.hash;
       requireThat(value.subject === subject, `A review-rounds decision binds the scope's current revision (subject ${subject})`);
     } else if (value.kind === 'authorize-standing') {

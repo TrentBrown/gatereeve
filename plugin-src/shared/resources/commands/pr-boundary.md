@@ -38,8 +38,12 @@ Verification with receipts on the candidate tree for the focused tests of
 every changed area and every affected suite. Follow the round policy
 (PROTOCOL.md): from round 4 only high findings and medium regressions of the
 previous fix block, and at round 6 stop for the human (continue, amend, waive
-or split; a goal run records `goal.park`, without `pr` in a Warren-managed
-workload).
+or split). A goal run continues through rounds 6 to 10 while its open
+blocking findings go down (goal round continuation, recorded as
+`ROUND_CONTINUATION`); when the policy hands back it records `goal.park`,
+without `pr` in a Warren-managed workload. From round 5 in a goal run, if a
+reviewer is UNAVAILABLE, re-review the same candidate before changing the
+source, so the round is complete when the next round is evaluated.
 
 Include a `purpose: "code-health"` check in each round's Verification when the
 recorded run requires it; the core runs the wrapper (PROTOCOL.md, Code

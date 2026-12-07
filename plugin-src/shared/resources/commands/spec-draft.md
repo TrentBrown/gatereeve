@@ -24,6 +24,14 @@ Use when a feature or task lacks acceptance criteria and rubric.
      deployment state, or other evidence intentionally available only after
      merge; preserve that obligation as an explicit post-merge release or
      deployment acceptance gate.
+   - Keeps post-acceptance steps out of boundary-reviewed rows. A boundary
+     reviewer cannot see evidence that exists only after acceptance, such as
+     the `review.publish` readback, `goal.terminal` `ready-pr` or a step after
+     merge, and rates it UNAVAILABLE every round. A delivery row may require
+     only that the PR is open, ready, unmerged, on the candidate head and
+     closes the issue; leave publication and the goal endpoint outside the
+     rubric, or start the criterion with `After merge:`. `spec.validate`
+     refuses such a row (issue #232).
 6. Draft the `## Failure model` section (required; `spec.validate` refuses a
    spec without it):
    - The handled conditions: the inputs, states and environments the feature

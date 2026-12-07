@@ -12,6 +12,7 @@ import { ReviewCapture, PLANNING_ATTEMPT_KIND } from './review-activity.js';
 import { HIGH_CAPABILITY_PROFILE, AGENT_WORKFLOW_PROTOCOL_VERSION, sha256Digest, validateAgentWorkflowStageResult, validateEvaluatorCapability } from '../agent-workflow.js';
 import { createCodexAgentAdapter, createClaudeCodeAgentAdapter } from '../local-agent-adapters.js';
 import { allowedRunOutcome } from './autonomous.js';
+import { evaluateContinuation } from './round-continuation.js';
 import { ROUND_POLICY, planningScope, roundOf, scheduledRound, currentRevision, scheduledBlocking, roundHandBack, refuseLateAdjudication, countReviewRound, assertRoundOpen, NARROW_FROM } from './round-policy.js';
 
 // Planning reviews follow the round schedule (spec AC6): from round 4 only
@@ -56,7 +57,7 @@ export async function planningSchedule(core, state, artifact, cited, result) {
   const blockers = result.findings.filter(finding => scheduledBlocking(finding, { round, regression: regression(finding) }));
   const outcome = result.outcome === 'FAIL' && round !== null && round >= NARROW_FROM && !blockers.length
     && result.findings.some(finding => finding.blocking) ? 'PASS' : result.outcome;
-  return { round, blockers, outcome, handBack: roundHandBack(state, scope, round, isGoal(state)) };
+  return { round, blockers, outcome, handBack: roundHandBack(state, scope, round, isGoal(state), cited.subject) };
 }
 
 // Delegated autonomy (spec AC5, design §4). A human delegates one named run
@@ -279,6 +280,7 @@ export async function reviewPlanning(core, input, operation) {
     // A new revision past round 6 is not reviewed until the human decides; then
     // count the round before the provider runs, so an error, timeout or
     // malformed output still uses it (spec AC6, failure model).
+    await evaluateContinuation(core, planningScope(input.artifact), subject); // Goal round continuation (issue #230).
     assertRoundOpen((await core.state()).state, planningScope(input.artifact), subject, isGoal(state));
     await countReviewRound(core, planningScope(input.artifact), subject, null, documents);
     // Progress and activity capture (issue #147); the job is this operation.
