@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:5acc5ecba6ff959fd0596088d1ee97b2a632956ab8e2075e09d72dbaff093ddc",
+  "protocolHash": "sha256:0cc9ff1e12473ce6ae5b28b1f662c3d0be24f0ca7076bbddf17d4ecd992167bc",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -357,8 +357,8 @@
     },
     {
       "path": "current/warren-checkpoint.js",
-      "size": 26515,
-      "sha256": "257b6605a335afd1609fb43953b47d4745d63a4f00b4a892bbd26e168f5b6ace"
+      "size": 26516,
+      "sha256": "9ad13cbce8a6e9c3a29e7d71522e0b4038ac14aa38499fb2ccc7e297dde172ba"
     },
     {
       "path": "current/warren-ci-host.js",
@@ -392,8 +392,8 @@
     },
     {
       "path": "current/warren-finalize.js",
-      "size": 21912,
-      "sha256": "d0a9397c8f5c1a74af3d2dbe66ba4a5f14db4d1dcd607bcc90ce26c09cf26cb0"
+      "size": 21914,
+      "sha256": "111f4cf58db7d641768fe1b1de5c69a620d90a9edc55fdf2c7fdbbfad700fde1"
     },
     {
       "path": "current/warren-host-receipts.js",
@@ -436,9 +436,14 @@
       "sha256": "0834f39ea6fbd819f0898c881f8f94492ee76c9b6511f0aadcaa0bca86020b2b"
     },
     {
+      "path": "current/warren-park-answers.js",
+      "size": 1595,
+      "sha256": "7d2dd64c3a9fc7ca816c03f8d3c3bc91eed43938efddd6daec75f5a01c033252"
+    },
+    {
       "path": "current/warren-park-ledger.js",
-      "size": 12337,
-      "sha256": "12900f25ab3910dceee20c68016d3c86302232885a299c373d6d071c07bc8ecf"
+      "size": 10807,
+      "sha256": "6a0954acf615ecda219718b47892d588cf37fe81e490e966578242bd92e77718"
     },
     {
       "path": "current/warren-park.js",

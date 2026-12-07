@@ -24,10 +24,12 @@ joins it, and the final `ci` Verification adds exact-head hosted CI.
 
 ## Steps
 
-- **P1. Ledger-derived continuations.** `warren-park-ledger.js` gains
-  `parkFollowUpAnswer`, `parkRetryContinuations` (moved from
-  `warren-finalize.js`, which re-exports them), `parkFollowUpContinuation`
-  and `hostParkContinuations`. **Advances:** R1, R2.
+- **P1. Ledger-derived continuations.** New module `warren-park-answers.js`
+  (listed in `workflow-inventory.json`) holds `parkFollowUpAnswer`,
+  `parkRetryContinuations` (moved from `warren-finalize.js`, which
+  re-exports them), `parkFollowUpContinuation` and `hostParkContinuations`.
+  A new module keeps `warren-park-ledger.js` under the 200-line code-health
+  file limit. **Advances:** R1, R2.
 - **P2. Finalization steps.** `warren-finalize.js` exports
   `recordHostRetryContinuations` (before verification) and
   `applyHostFollowUpAnswer` (after acceptance, stable follow-up continuation

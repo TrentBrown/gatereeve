@@ -18,7 +18,7 @@ import { HOST_RECEIPT_PATH } from './warren-host-receipts.js';
 import { qualifyHistoricalWarrenReview } from './warren-review-host.js';
 import { executionEnvironment,environmentChanges } from './environment.js';
 import { recordLatestHostedSet } from './warren-hosted-sets.js';
-import { parkFollowUpAnswer,parkFollowUpContinuation,parkRetryContinuations } from './warren-park-ledger.js';
+import { parkFollowUpAnswer,parkFollowUpContinuation,parkRetryContinuations } from './warren-park-answers.js';
 
 // The scoped marker may predate the current ledger handback (e.g. a
 // partial body patch before a continuation). Inspect the exact current PR
@@ -188,7 +188,7 @@ export function warrenPublicationGithub(repository,number,run=gh){
   };
 }
 
-// Kept importable here; they derive from the host ledger (warren-park-ledger.js).
+// Kept importable here; they derive from the host ledger (warren-park-answers.js).
 export { parkFollowUpAnswer,parkRetryContinuations };
 // Park answers host finalization records in the run (#224 R5, #260), under
 // the exact operations the host checkpoint accepts. Delivered-PR Retry
