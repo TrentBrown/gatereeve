@@ -79,7 +79,7 @@ const reissuable = (window, error) => Boolean(window) && !window.closed && error
 
 // Issue one read; inside a window, reissue it after a marked failure while
 // retries remain and the pause plus the read's own timeout ends before the
-// deadline. Each reissue emits one `transient-retry` event.
+// deadline. Each reissue made emits one `transient-retry` event.
 export async function retriedRead(read, label, { limit = 5, firstDelayMs = 5000, maxDelayMs = 60000, timeoutMs = READ.timeout } = {}) {
   const window = windows.getStore();
   for (let retries = 0; ; retries++) {
@@ -88,10 +88,11 @@ export async function retriedRead(read, label, { limit = 5, firstDelayMs = 5000,
     } catch (error) {
       const delayMs = Math.min(maxDelayMs, firstDelayMs * 2 ** retries);
       if (!reissuable(window, error) || retries >= limit || !fits(window, delayMs, timeoutMs)) throw persisted(error, retries);
-      window.onObserved({ phase: 'transient-retry', read: label, attempt: retries + 1, limit, delayMs, error: String(error.message).slice(0, 300) });
       await window.wait(delayMs);
       // Re-admit on the clock after the pause: the read must still fit.
       if (!fits(window, 0, timeoutMs)) throw persisted(error, retries);
+      // One event per reissue actually made, emitted as it is made.
+      window.onObserved({ phase: 'transient-retry', read: label, attempt: retries + 1, limit, delayMs, error: String(error.message).slice(0, 300) });
     }
   }
 }

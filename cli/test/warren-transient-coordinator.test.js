@@ -115,5 +115,5 @@ test('when the coordinator returns, a sibling read still pausing is not reissued
   assert.equal(result.phase, 'blocked-ci-unavailable'); assert.match(result.blocker, /HTTP 404/u);
   release(); await new Promise(resolve => setImmediate(resolve));
   assert.equal(gh.calls.filter(call => call.includes('check-runs')).length, 1);
-  assert.equal(retries(events).length, 1);
+  assert.deepEqual(retries(events), []);
 });

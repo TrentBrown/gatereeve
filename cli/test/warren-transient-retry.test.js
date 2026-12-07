@@ -15,7 +15,8 @@ test('the classifier marks 5xx, network, timeout and truncated-JSON failures and
   for (const error of [ghError(BAD_GATEWAY), ghError('gh: Service Unavailable (HTTP 503)'), ghError('unexpected end of JSON input'),
     ghError('error connecting to api.github.com'), ghError('read tcp: connection reset by peer'), ghError('dial tcp: lookup api.github.com: no such host'),
     ghError('net/http: TLS handshake timeout'), ghError('Post "https://api.github.com/graphql": unexpected EOF'), ghError('read: ETIMEDOUT'),
-    ghError('dial tcp 140.82.112.6:443: connect: connection timed out'), ghError('write: connection aborted'), ghError('connect: network is unreachable'),
+    ghError('dial tcp 140.82.112.6:443: connect: connection timed out'), ghError('dial tcp 140.82.112.6:443: connect: connection refused'),
+    ghError('connect ECONNREFUSED 140.82.112.6:443'), ghError('read tcp: connection reset by peer (ECONNRESET)'), ghError('write: connection aborted'), ghError('connect: network is unreachable'),
     ghError('net/http: request canceled (Client.Timeout exceeded while awaiting headers)'), ghError('context deadline exceeded'), ghError('write: broken pipe'),
     Object.assign(new Error('Command failed'), { killed: true, signal: 'SIGTERM' })])
     assert.equal(transientGitHubFailure(error), true, error.message);
@@ -142,7 +143,8 @@ test('after the pause the reissue is re-admitted on the clock, and a closed wind
   // Admitted at +0 (5 s + 30 s < 40 s), but the pause overran by 10 s.
   const window = { ...openWindow(late, Date.now() + 40000), wait: async () => { t.mock.timers.tick(15000); } };
   await withTransientReadRetry(window, () => assert.rejects(readGitHubJson(PULLS, { exec: slow.exec }), { transient: true }));
-  assert.equal(slow.calls.length, 1); assert.equal(late.length, 1);
+  // The refused reissue is not reported as a retry, and the error is unprefixed.
+  assert.equal(slow.calls.length, 1); assert.deepEqual(late, []);
   const closing = [], sibling = fakeGh({ pulls: [ghError(BAD_GATEWAY), '[]'] });
   const owner = { ...openWindow(closing), closed: false };
   owner.wait = async () => { owner.closed = true; };

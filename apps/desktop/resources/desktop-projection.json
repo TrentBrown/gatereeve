@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:38ac596341b45356bf750c38dfc6ac9755781230d57b03b0c5263a2e8fbda88e",
+  "protocolHash": "sha256:10b74d6917ef658354d497f74acdc8b4134a6818a52f8f9fb0fbe09e665aa872",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -167,8 +167,8 @@
     },
     {
       "path": "current/github-read.js",
-      "size": 7415,
-      "sha256": "07911ce2b01bcfbcbb602c56f2acbbc1565bac24b5ef88eb44d12f41037789f6"
+      "size": 7489,
+      "sha256": "3555c8fa288e65bbb5de368d451b5f26ad5b5cb5bbc3f66d0165915022b89d07"
     },
     {
       "path": "current/goal-continuation-rule.js",
