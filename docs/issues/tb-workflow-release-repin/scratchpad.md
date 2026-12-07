@@ -85,3 +85,20 @@ The fourth spec review passed the mandate assessment and failed with one
 medium finding, S-01: the rubric's Fail columns listed examples rather than
 every unmet Pass condition. Each Fail column now starts "One or more Pass
 conditions are unmet", followed by the examples. No decision was needed.
+
+## 2026-12-07 — Refresh only within the same planning policy
+
+- **Question:** The first local Verification failed the existing core test
+  "current planning proof rejects changed parser bindings": a proof whose
+  binding names another policy was refreshed because its recorded facts
+  still named the current policy. Should the refresh accept such a proof?
+- **Answer:** No. The refresh now also requires the proof's
+  `binding.policy` to equal the current policy, so only the validator
+  build's file digests (`planning.js`, `contracts.js`,
+  `rubric-lifecycle.js`) may differ. A policy change keeps needing
+  `validate-spec`, which applies the grandfathering rules.
+- **Answered by:** agent
+- **Options:** (a) require the same binding policy; (b) compare only the
+  facts.
+- **Reversibility:** reversible.
+- **Decision:** (a); a unit test covers a stale proof of another policy.

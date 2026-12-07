@@ -49,6 +49,7 @@ test('a stale planning-proof binding refreshes in memory only for the same bytes
   await assert.rejects(assertPlanningProof({ ...stale, passed: false }, body), /stale/);
   await assert.rejects(assertPlanningProof({ ...proof, passed: false }, body), /stale/, 'a failed proof refuses with a current binding too');
   await assert.rejects(assertPlanningProof({ ...stale, facts: undefined }, body), /stale/);
+  await assert.rejects(assertPlanningProof({ ...stale, binding: { ...stale.binding, policy: 'planning-facts/2' } }, body), /stale/, 'another policy: refuse');
   for (const facts of [{ policy: 'planning-facts/2' }, { acceptance: [] }, { criteria: [{ ...stale.facts.criteria[0], pass: 'value is 43' }] }])
     await assert.rejects(assertPlanningProof({ ...stale, facts: { ...stale.facts, ...facts } }, body), /stale/, Object.keys(facts)[0]);
   // A spec that the current rules fail does not refresh, grandfathered or not as recorded.

@@ -156,15 +156,15 @@ export async function validatePlanning(body, { grandfathered = false } = {}) {
     return { guardId: 'spec.validation.current', binding, ...flag, passed: true, exitCode: 0, facts };
   } catch (error) { return { guardId: 'spec.validation.current', binding, ...flag, passed: false, exitCode: 1, diagnostic: error.message }; }
 }
-// A proof of an earlier validator build (#254) stays current only when the
-// current validator, run in memory on the exact validated bytes, passes with
-// the same policy, source, acceptance and criteria (warnings may differ).
+// A proof of an earlier validator build of the same policy (#254) stays
+// current only when the current validator, run in memory on the exact
+// validated bytes, passes with the same facts (warnings may differ).
 const substantive = facts => identity({ policy: facts?.policy, source: facts?.source, acceptance: facts?.acceptance, criteria: facts?.criteria });
 export async function assertPlanningProof(proof, spec) {
   if (proof?.passed && identity(proof.binding) === identity(await planningBinding())) return;
   const body = Buffer.isBuffer(spec) ? spec.toString('utf8') : spec;
   let fresh = null;
-  if (proof?.passed === true && proof.facts && typeof body === 'string' && proof.facts.source === digest(body))
+  if (proof?.passed === true && proof.binding?.policy === PLANNING_POLICY && proof.facts && typeof body === 'string' && proof.facts.source === digest(body))
     fresh = await validatePlanning(body, { grandfathered: proof.grandfathered === true });
   requireThat(fresh?.passed && substantive(fresh.facts) === substantive(proof.facts), 'Planning validation is stale or unavailable');
 }
