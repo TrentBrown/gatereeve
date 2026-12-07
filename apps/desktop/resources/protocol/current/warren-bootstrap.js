@@ -74,7 +74,8 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
     && identity(p.authority.store)===identity({storeId:options.storeId,storeKey:options.storeKey})
     && p.authority.runId===options.runId,'Verified host admission differs from the exact checkpoint lease');
   const scope=response.scope;
-  if(scope.runtime){
+  // A re-pinned scope always carries the runtime to verify (#254).
+  if(scope.runtime||scope.packagePin!==undefined){
     requireRuntimePin(admission,scope);
     await client.runtimePin(await observeMountedWarrenRuntime(scope.runtime,runtimeRoot?{packageRoot:runtimeRoot}:{}));
   }

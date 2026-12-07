@@ -194,8 +194,12 @@ test('prepared handoff pins approved regular Git blobs and the exact published b
   await assert.rejects(inspectIssuePreparation(context, '41', options), /Issue changed since preparation began/);
   live = issue;
   // A malformed record never matches, even against itself.
-  for (const recorded of [{ ...issue, extra: true }, { ...issue, snapshotId: identity('forged') }, { ...issue, stable: { ...stable, number: 42 } }])
-    assert.equal(sameIssueContent(recorded, recorded), false);
+  const reshaped = change => { const next = { ...snapshot, ...change }; for (const key of Object.keys(change)) if (change[key] === undefined) delete next[key];
+    return { ...issue, snapshot: next, snapshotId: identity(next) }; };
+  for (const recorded of [{ ...issue, extra: true }, { ...issue, snapshotId: identity('forged') }, { ...issue, stable: { ...stable, number: 42 } },
+    { ...issue, schemaVersion: 2 }, reshaped({ title: undefined }), reshaped({ state: 'reopened' }), reshaped({ body: 7 }), reshaped({ extra: 'x' }),
+    reshaped({ updatedAt: undefined }), reshaped({ stable: { ...stable, extra: 1 } }), null, 'text'])
+    assert.equal(sameIssueContent(recorded, recorded), false, JSON.stringify(recorded));
   assert.equal(sameIssueContent(issue, observed({ updatedAt: '2026-12-08T00:00:00Z' })), true);
   // The recorded snapshot itself stays exact: a rewritten record, even one
   // that differs only in updatedAt, is not the approval-bound record.

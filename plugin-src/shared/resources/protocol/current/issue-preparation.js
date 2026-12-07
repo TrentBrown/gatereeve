@@ -12,13 +12,20 @@ const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 // #254: a recorded issue snapshot stays current while what it records of the
 // issue (identity, repository, title, body and state) is unchanged. Only
 // updatedAt may differ: comments, including GateReeve's own park comments,
-// move it without changing the approved requirements.
-const CONTENT = ['stable', 'repository', 'title', 'body', 'state'];
+// move it without changing the approved requirements. Both records must have
+// the exact shape the GitHub tracker writes, or they never match.
+const keys = (value, expected) => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+  && Object.keys(value).sort().join() === [...expected].sort().join();
+const STABLE = ['tracker', 'host', 'repositoryId', 'issueId', 'number'];
+const SNAPSHOT = ['stable', 'repository', 'title', 'body', 'state', 'updatedAt'];
+const wellFormedIssue = issue => keys(issue, ['schemaVersion', 'stable', 'snapshot', 'snapshotId']) && issue.schemaVersion === 1
+  && keys(issue.stable, STABLE) && keys(issue.snapshot, SNAPSHOT) && issue.snapshotId === identity(issue.snapshot)
+  && identity(issue.stable) === identity(issue.snapshot.stable) && typeof issue.snapshot.repository === 'string'
+  && typeof issue.snapshot.title === 'string' && (issue.snapshot.body === null || typeof issue.snapshot.body === 'string')
+  && ['open', 'closed'].includes(issue.snapshot.state) && typeof issue.snapshot.updatedAt === 'string';
+const issueContent = issue => identity(Object.fromEntries(SNAPSHOT.filter(key => key !== 'updatedAt').map(key => [key, issue.snapshot[key]])));
 export function sameIssueContent(recorded, live) {
-  const content = issue => issue?.snapshot && identity({ stable: issue.stable, ...Object.fromEntries(CONTENT.map(key => [key, issue.snapshot[key] ?? null])) });
-  const wellFormed = issue => Object.keys(issue ?? {}).sort().join() === 'schemaVersion,snapshot,snapshotId,stable'
-    && issue.snapshotId === identity(issue.snapshot) && identity(issue.stable) === identity(issue.snapshot.stable);
-  return wellFormed(recorded) && wellFormed(live) && recorded.schemaVersion === live.schemaVersion && content(recorded) === content(live);
+  return wellFormedIssue(recorded) && wellFormedIssue(live) && issueContent(recorded) === issueContent(live);
 }
 
 // Reuse actual retained approval events. A prepared manifest is only a

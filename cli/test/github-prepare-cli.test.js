@@ -29,9 +29,11 @@ test('github prepare creates and resumes supervised issue planning without any W
   const host = { full_name: 'example/project', default_branch: 'main', node_id: 'repo-node' };
   const issue = { number: 41, node_id: 'issue-node', title: 'Fixture', body: 'Requirement', state: 'open',
     updated_at: '2026-12-01T00:00:00Z', repository_url: 'https://api.github.com/repos/example/project' };
+  const issueFile = join(root, 'issue.json');
+  await writeFile(issueFile, JSON.stringify(issue));
   await writeFile(join(bin, 'gh'), `#!/bin/sh
 case "$*" in
-  *repos/example/project/issues/41) printf '%s\\n' '${JSON.stringify(issue)}';;
+  *repos/example/project/issues/41) cat '${issueFile}';;
   *repos/example/project) printf '%s\\n' '${JSON.stringify(host)}';;
   *) echo 'unexpected GitHub operation' >&2; exit 1;;
 esac
@@ -45,6 +47,15 @@ esac
   const second = JSON.parse((await invoke('41')).stdout);
   assert.equal(second.runId, first.runId);
   assert.deepEqual(second.issue, first.issue);
+  // #254: a moved updated_at alone (for example from comments) resumes with
+  // the recorded snapshot; a changed title is another snapshot.
+  await writeFile(issueFile, JSON.stringify({ ...issue, updated_at: '2026-12-07T09:00:00Z' }));
+  const moved = JSON.parse((await invoke('41')).stdout);
+  assert.deepEqual(moved.issue, first.issue);
+  assert.deepEqual(JSON.parse(await readFile(first.path, 'utf8')), first.issue);
+  await writeFile(issueFile, JSON.stringify({ ...issue, title: 'Retitled' }));
+  await assert.rejects(invoke('41'), /Existing preparation links another issue snapshot/);
+  await writeFile(issueFile, JSON.stringify(issue));
   await assert.rejects(invoke('41', '--finalize'), /Preparation must precede candidate implementation|Current human design approval|required|ENOENT/);
   const bare=join(root,'remote.git');
   await exec('git',['init','--bare',bare]);

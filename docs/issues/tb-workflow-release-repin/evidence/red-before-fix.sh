@@ -15,8 +15,10 @@ cp "$root/cli/test/helpers/repin-fixture.js" "$tmp/base/cli/test/helpers/"
 echo "base $base  head $head"
 status=0
 run() { (cd "$1" && node --test ${3:+--test-name-pattern="$3"} "cli/test/$2" 2>&1); }
-for spec in "warren-repin.test.js|R3 re-pin (effective package)|runtime pin, bootstrap scope" \
+for spec in "warren-repin-effective.test.js|R3 effective package after a recorded re-pin|" \
+  "warren-repin.test.js|R3 re-pin (effective package)|runtime pin, bootstrap scope" \
   "warren-admission.test.js|R4 issue snapshot updatedAt|host qualifies approved preparation" \
+  "github-prepare-cli.test.js|R4 github prepare resume after updatedAt moved|github prepare creates" \
   "current-planning.test.js|R5 stale planning-proof binding|stale planning-proof binding refreshes"; do
   IFS='|' read -r file label pattern <<<"$spec"
   cp "$root/cli/test/$file" "$tmp/base/cli/test/$file"

@@ -115,6 +115,7 @@ test('the runtime pin, bootstrap scope and bootstrap check follow the effective 
   assert.deepEqual(scope.packagePin, NEW); assert.equal(scope.runtime.inventoryDigest, packageObservation(NEW).inventoryDigest);
   assert.deepEqual(requireRuntimePin(admission, scope), NEW);
   assert.throws(() => requireRuntimePin(admission, { runtime: scope.runtime }), /differs from admission pin/);
+  assert.throws(() => requireRuntimePin(admission, { packagePin: NEW }), /differs from admission pin/, 'a re-pin without a runtime record refuses');
   assert.throws(() => requireRuntimePin(admission, { ...scope, runtime: { ...scope.runtime, ...OLD } }), /differs from admission pin/);
   for (const bad of [{ version: NEW.version }, { ...NEW, extra: 1 }, { ...NEW, digest: 'sha256:short' }, { ...NEW, version: '' }])
     assert.throws(() => requireRuntimePin(admission, { ...scope, packagePin: bad }), /Invalid host package re-pin/);

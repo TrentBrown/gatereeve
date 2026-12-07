@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:c641f600b2c0ac61cb2854edd364bff4a57737cf11957b9c81381b882b0edc0b",
+  "protocolHash": "sha256:49d1c06a91334079e9639b5200cc4b3f8436f524f2d2de69534ce4f0fc83c744",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -187,8 +187,8 @@
     },
     {
       "path": "current/issue-preparation.js",
-      "size": 8549,
-      "sha256": "2d5f7721555151fda5122992fc7ae62d361663792eb9cfea40db9091885d8dd9"
+      "size": 9206,
+      "sha256": "281bbb44591a3e5ec219705989f134a58a619d790b94c97b59aaeb0b1f553714"
     },
     {
       "path": "current/job-abandon.js",
@@ -342,8 +342,8 @@
     },
     {
       "path": "current/warren-bootstrap.js",
-      "size": 11584,
-      "sha256": "e0bd7a13ee8327aec3cc9090c2fc4d251ce27bf00e1d427691eed7584bae5ba1"
+      "size": 11682,
+      "sha256": "f968aa97c736747aa7131322136ecdf38d825486dd714f45d7571d426f9dab58"
     },
     {
       "path": "current/warren-checkpoint-runtime.js",
