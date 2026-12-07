@@ -93,3 +93,19 @@ test('R2: two repositories: one outside stays open with it done; an ungoverned I
   assert.deepEqual([status.phase, status.closure.event, status.closure.governed], ['COMPLETE', governed.event.hash, false]);
   assert.ok(after(await f.events(), 'SOURCE_CLEANUP', governed.event.hash), 'cleanup runs after the governed closing merge');
 });
+
+test('R3: in an open two-repository run, status reports a superseded ungoverned integration as merged outside', async t => {
+  const f = await outsideRun(t, { pinned: false });
+  const lib = await addRepository(f);
+  await prepare(f, 'FEATURE', [{ alias: 'app', repo: f.repo, head: f.head, base: f.base }, { alias: 'lib', repo: lib.repo, head: lib.head, base: lib.base }], 'candidate-two');
+  const merge = await mergeOnHost(f.repo, { base: f.release, head: f.head });
+  const { state } = await f.core.state();
+  const observed = await f.core.append(state, 'INTEGRATED', { candidate: state.candidate, repository: 'app', branch: f.release, integrationSha: merge, receipt: state.candidate },
+    { id: 'manual-observe', hash: `sha256:${'e'.repeat(64)}` });
+  publish(f.host, mergedPr({ repo: f.repo, head: f.head, merge, base: f.release }));
+  const recorded = await f.reconcile({}, 'supersede');
+  const status = await f.request('status');
+  assert.equal(status.closure ?? null, null, 'lib is not merged yet');
+  assert.deepEqual([status.integrations.app.governed, status.integrations.app.supersededBy], [false, recorded.event.hash]);
+  assert.deepEqual(status.outsideMerges.map(item => [item.repository, item.governed, item.supersedes]), [['app', false, observed.event.hash]]);
+});

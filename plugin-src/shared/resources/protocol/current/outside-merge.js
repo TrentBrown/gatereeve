@@ -26,6 +26,9 @@ export const outsideMerged = (state, alias) => outsideMerges(state).some(item =>
 export function recordOutsideMerge(state, value, event) {
   state.outsideMerges = [...(state.outsideMerges ?? []), { ...value, event: event.hash, at: event.recordedAt }];
   state.externalBlocker = null;
+  // The superseded observation stays in the journal; status shows it ungoverned.
+  const integration = state.integrations?.[value.repository];
+  if (value.supersedes && integration) state.integrations[value.repository] = { ...integration, governed: false, supersededBy: event.hash };
 }
 export function closeOnOutsideMerge(state, event) {
   if (state.closure || state.phase === 'COMPLETE') return;
