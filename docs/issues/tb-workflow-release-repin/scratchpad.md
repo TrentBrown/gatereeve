@@ -78,3 +78,10 @@ blocking findings and one low, answered in the spec without a new decision:
   approvals bind the record's fingerprint, and the committed blob must equal
   the captured bytes, so the comparison relaxation applies only to the live
   retrieval.
+
+## 2026-12-07 — Spec review 4 (Codex gpt-6.2-sol, FAIL)
+
+The fourth spec review passed the mandate assessment and failed with one
+medium finding, S-01: the rubric's Fail columns listed examples rather than
+every unmet Pass condition. Each Fail column now starts "One or more Pass
+conditions are unmet", followed by the examples. No decision was needed.

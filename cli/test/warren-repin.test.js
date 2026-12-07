@@ -89,11 +89,14 @@ test('every refusal condition leaves the ledger unchanged', async t => {
   refuse(grant, verificationFor(NEW, 'another-model'), /different reviewer pair/, 'models');
 });
 
-for (const stage of ['admitted', 'active', 'cancelled']) test(`an ${stage} workflow is not re-pinned`.replace('an cancelled', 'a cancelled'), async t => {
-  const f = await workflow(t, { stage: stage === 'cancelled' ? 'workload-ended' : stage, issueId: 'issue-' + stage });
+for (const stage of ['admitted', 'active', 'pending', 'cancelled']) test(`a workflow that is ${stage} is not re-pinned`, async t => {
+  const f = await workflow(t, { stage: ['cancelled', 'pending'].includes(stage) ? 'workload-ended' : stage, issueId: 'issue-' + stage });
   if (stage === 'cancelled') f.ledger.cancel(f.id, 'cancel', human);
+  if (stage === 'pending') f.ledger.reserve(f.id, 'continue', { failure: hash('failure'), progress: hash('progress'), remedy: 'Retry', remediable: true });
   const before = f.ledger.status(f.id);
-  assert.equal(stage === 'cancelled' ? before.lifecycle.cancelled : before.lifecycle.phase, stage === 'cancelled' ? true : stage === 'active' ? 'running' : 'admitted');
+  const expected = { admitted: ['phase', 'admitted'], active: ['phase', 'running'], pending: ['phase', 'dispatch-pending'], cancelled: ['cancelled', true] }[stage];
+  assert.equal(before.lifecycle[expected[0]], expected[1]);
+  if (stage === 'pending') assert.ok(before.lifecycle.pending);
   assert.throws(() => repinWarrenPackage(f.ledger, f.id, 'repin', grantFor(f), verificationFor()), /reconciled ended or parked workflow/);
   unchanged(f, before);
 });

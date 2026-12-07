@@ -156,12 +156,9 @@ export async function validatePlanning(body, { grandfathered = false } = {}) {
     return { guardId: 'spec.validation.current', binding, ...flag, passed: true, exitCode: 0, facts };
   } catch (error) { return { guardId: 'spec.validation.current', binding, ...flag, passed: false, exitCode: 1, diagnostic: error.message }; }
 }
-// A proof bound to an earlier validator build (#254) stays current only when
-// the current validator, run in memory on the exact bytes the proof
-// validated, passes with the same substantive facts (policy, source,
-// acceptance criteria and rubric rows); warnings are diagnostics and may
-// differ. Nothing is written; a changed spec, a changed result or missing
-// bytes still refuse.
+// A proof of an earlier validator build (#254) stays current only when the
+// current validator, run in memory on the exact validated bytes, passes with
+// the same policy, source, acceptance and criteria (warnings may differ).
 const substantive = facts => identity({ policy: facts?.policy, source: facts?.source, acceptance: facts?.acceptance, criteria: facts?.criteria });
 export async function assertPlanningProof(proof, spec) {
   if (proof?.passed && identity(proof.binding) === identity(await planningBinding())) return;

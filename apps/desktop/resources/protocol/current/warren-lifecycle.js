@@ -8,7 +8,6 @@ import { identity, canonical, requireThat, authority, identifier, validModel } f
 import { storeKeyFor } from '../../storage/run-stores.js';
 import { governedAuthorization, observeGovernedDelivery } from './warren-api.js';
 import { parkAnswer } from './warren-park.js';
-import { effectivePackage } from './warren-repin.js';
 
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 const HASH = /^sha256:[0-9a-f]{64}$/u;
@@ -432,7 +431,7 @@ export class WarrenLifecycle {
   // acceptance. It cannot be used as a delivery or readiness authorization.
   recordRuntimePin(workflowId,operationId,writer,pin){
     return this.change(workflowId,operationId,{kind:'record-runtime-pin',writer,pin},(state,admission)=>{
-      const work=state.workloads.at(-1),expected=state.verification?.package,pinned=effectivePackage(admission,state);
+      const work=state.workloads.at(-1),expected=state.verification?.package,pinned=state.packagePin??admission.package; // #254 re-pin
       requireThat(!state.cancelled&&state.active===writer.runId&&work?.requestId===writer.requestId
         &&expected?.inventoryDigest&&pin.version===pinned.version&&pin.digest===pinned.digest
         &&pin.inventoryDigest===expected.inventoryDigest&&pin.files===expected.files

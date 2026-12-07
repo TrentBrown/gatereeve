@@ -120,6 +120,7 @@ test('a stale planning-proof binding refreshes in memory at every caller for unc
   assert.equal(staleMissing((await f.check()).missing).length, 2);
   await assert.rejects(f.approveSpec('refused-spec'), /Planning validation is stale/);
   await assert.rejects(f.authorizeNow('refused-implementation'), /Planning validation is stale/);
+  await assert.rejects(approvedPreparation(f.core), /Planning validation is stale/);
   // The same bytes and facts under a stale binding: current everywhere, nothing written.
   await f.recordStale(() => ({}), 'stale-same', 'd');
   const before = (await f.core.state()).state.eventCount;

@@ -18,20 +18,27 @@ const models = native => (native?.receipts ?? []).map(row => ({ provider: row.pr
 // Build metadata parses and is ignored, as SemVer precedence ignores it;
 // an unparseable version refuses.
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
+const numeric = part => /^\d+$/u.test(part);
+const compareNumbers = (a, b) => Math.sign(Number(a) - Number(b));
+// A numeric identifier ranks below an alphanumeric one; same kinds compare
+// numerically or in ASCII order.
+function compareIdentifier(a, b) {
+  if (numeric(a) !== numeric(b)) return numeric(a) ? -1 : 1;
+  return numeric(a) ? compareNumbers(a, b) : a < b ? -1 : a > b ? 1 : 0;
+}
+// A release ranks above its pre-releases; otherwise the first differing
+// identifier decides, and a longer list ranks above its prefix.
+function comparePrerelease(a, b) {
+  if (a === undefined || b === undefined) return a === b ? 0 : a === undefined ? 1 : -1;
+  const [p, q] = [a.split('.'), b.split('.')];
+  const differing = p.findIndex((part, i) => i < q.length && part !== q[i]);
+  return differing >= 0 ? compareIdentifier(p[differing], q[differing]) : Math.sign(p.length - q.length);
+}
 function precedence(a, b) {
   const [x, y] = [SEMVER.exec(a), SEMVER.exec(b)];
   requireThat(x && y, 'Re-pin package versions must be Semantic Versioning 2.0.0 versions');
-  for (let i = 1; i <= 3; i++) if (x[i] !== y[i]) return Number(x[i]) < Number(y[i]) ? -1 : 1;
-  if (x[4] === undefined || y[4] === undefined) return x[4] === y[4] ? 0 : x[4] === undefined ? 1 : -1;
-  const [p, q] = [x[4].split('.'), y[4].split('.')];
-  for (let i = 0; i < Math.min(p.length, q.length); i++) {
-    if (p[i] === q[i]) continue;
-    const [m, n] = [/^\d+$/u.test(p[i]), /^\d+$/u.test(q[i])];
-    if (m && n) return Number(p[i]) < Number(q[i]) ? -1 : 1;
-    if (m !== n) return m ? -1 : 1;
-    return p[i] < q[i] ? -1 : 1;
-  }
-  return p.length === q.length ? 0 : p.length < q.length ? -1 : 1;
+  const core = [1, 2, 3].map(i => compareNumbers(x[i], y[i])).find(order => order !== 0);
+  return core ?? comparePrerelease(x[4], y[4]);
 }
 export const newerVersion = (candidate, current) => precedence(candidate, current) > 0;
 
