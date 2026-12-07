@@ -19,6 +19,7 @@ import { HOST_RECEIPT_PATH } from './warren-host-receipts.js';
 import { qualifyHistoricalWarrenReview } from './warren-review-host.js';
 import { executionEnvironment,environmentChanges } from './environment.js';
 import { recordLatestHostedSet } from './warren-hosted-sets.js';
+import { parkFollowUpAnswer,parkFollowUpContinuation,parkRetryContinuations } from './warren-park-answers.js';
 
 // The scoped marker may predate the current ledger handback (e.g. a
 // partial body patch before a continuation). Inspect the exact current PR
@@ -190,18 +191,32 @@ export function warrenPublicationGithub(repository,number,run=gh,readRun=run===g
   };
 }
 
-// The latest answered park whose option decides follow-ups, with authority.
-export function parkFollowUpAnswer(lifecycle){
-  const park=(lifecycle.parks??[]).findLast(item=>item.answer&&['accept-risk','new-work'].includes(item.effect?.kind));
-  if(!park)return null;
-  const option=park.record.options.find(item=>item.id===park.answer.optionId);
-  return {parkId:park.parkId,questionId:park.answer.questionId??null,fragment:option.authorizes,authority:park.effect.authority};
+// Kept importable here; they derive from the host ledger (warren-park-answers.js).
+export { parkFollowUpAnswer,parkRetryContinuations };
+// Park answers host finalization records in the run (#224 R5, #260), under
+// the exact operations the host checkpoint accepts. Delivered-PR Retry
+// continuations come before verification.
+export async function recordHostRetryContinuations(core,lifecycle){
+  for(const retry of parkRetryContinuations(lifecycle))
+    await core.execute({operation:'run.continue',operationId:retry.operationId,input:{authority:retry.authority}});
 }
-// Delivered-PR Retry answers whose run.continue the checkpoint still needs
-// (#224 R5, review codex/F2): no workload starts, so finalization records it.
-export function parkRetryContinuations(lifecycle){
-  return (lifecycle.parks??[]).filter(item=>item.answer&&item.effect?.deliveredRetry&&item.effect.authority)
-    .map(item=>({operationId:'park-retry-continue-'+item.parkId.slice(7,23),authority:item.effect.authority}));
+// One host final checkpoint publication per prior generation (#260 review
+// codex/F1): a later park-answer batch under the same applicable hosted
+// Verification operation publishes from a new generation, so it needs its
+// own lifecycle operation; a retry from the same generation replays.
+export const hostPublicationOperation=(step,prior)=>step+'-'+prior.slice(7,19);
+// After acceptance: the answered follow-up decision (#224 AC3), applied with
+// its recorded human authority before any default. True when it decided.
+export async function applyHostFollowUpAnswer(core,lifecycle,{operation,followUps,pr,repository}){
+  const answered=parkFollowUpAnswer(lifecycle);
+  if(!answered||followUps.unavailable.length)return false;
+  const ids=answered.fragment.followUps.filter(id=>followUps.records.some(record=>record.id===id&&record.status==='undecided'));
+  if(!ids.length)return false;
+  const resume=parkFollowUpContinuation(answered);
+  await core.execute({operation:'run.continue',operationId:resume.operationId,input:{authority:resume.authority}});
+  await core.execute({operation:'followup.decide',operationId:operation+'-park-'+answered.parkId.slice(7,23),input:{followUps:ids,decision:answered.fragment.kind,
+    reason:'Human answer to park question '+(answered.questionId??answered.parkId),authority:answered.authority,pr,prRepository:repository}});
+  return true;
 }
 export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourceRoot,checkpointRoot,reviewRoot,run,attempt,fetchRun},{observeSet=observeWarrenHostedSet}={}){
   const options={ledger,workflowId,client,...(tracker?{tracker}:{}),run,attempt,...(fetchRun?{fetchRun}:{})};
@@ -260,11 +275,10 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
       requireThat(live.lifecycle.checkpoint.checkpointId===prior&&live.pr.head===proof.commit&&live.pr.number===pr.number,
         'Host finalization source or generation changed');
       const checkpoint=await exportWorkflowCheckpoint(restored.directory,{runId:p.authority.runId});
-      const saved=await retainWarrenHostFinalCheckpoint({ledger,root:checkpointRoot,workflowId,operationId:id,prior,proof,checkpoint});
+      const saved=await retainWarrenHostFinalCheckpoint({ledger,root:checkpointRoot,workflowId,operationId:hostPublicationOperation(id,prior),prior,proof,checkpoint});
       prior=saved.state.checkpoint.checkpointId;retainedCount=current.eventCount;
     };
-    for(const retry of parkRetryContinuations(lifecycle))
-      await core.execute({operation:'run.continue',operationId:retry.operationId,input:{authority:retry.authority}});
+    await recordHostRetryContinuations(core,lifecycle);
     await flush(op+'-park-retry');
     const verification=await core.execute({operation:'gate.execute',operationId:op,input:{gates:['verification'],
       configuration:{checks,...(checks.length?{environment:{publicValues:{PATH:HOST_RECEIPT_PATH}}}:{}),validation:{kind:'ci',runs:observation.requests}}}});
@@ -272,18 +286,9 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
     const check=await core.check('acceptance');
     if(!check.allowed)return {ready:false,observation,missing:check.missing};
     let followUps=followUpSummary(await followUpRecords(core));
-    // A human park answer deciding high follow-ups (#224 AC3) is applied here,
-    // after delivery, with its recorded human authority, before any default.
-    const answered=parkFollowUpAnswer(lifecycle);
-    if(answered&&!followUps.unavailable.length){
-      const ids=answered.fragment.followUps.filter(id=>followUps.records.some(record=>record.id===id&&record.status==='undecided'));
-      if(ids.length){
-        await core.execute({operation:'run.continue',operationId:op+'-park-continue-'+answered.parkId.slice(7,23),input:{authority:answered.authority}});
-        await core.execute({operation:'followup.decide',operationId:op+'-park-'+answered.parkId.slice(7,23),input:{followUps:ids,decision:answered.fragment.kind,
-          reason:'Human answer to park question '+(answered.questionId??answered.parkId),authority:answered.authority,pr:pr.number,prRepository:configured.alias}});
-        await flush(op+'-park-decided');
-        followUps=followUpSummary(await followUpRecords(core));
-      }
+    if(await applyHostFollowUpAnswer(core,lifecycle,{operation:op,followUps,pr:pr.number,repository:configured.alias})){
+      await flush(op+'-park-decided');
+      followUps=followUpSummary(await followUpRecords(core));
     }
     const defaults=followUps.records.filter(record=>record.status==='undecided'&&defaultDecision(record));
     if(!followUps.unavailable.length&&defaults.length){
