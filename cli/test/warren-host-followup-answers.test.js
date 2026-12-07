@@ -28,7 +28,10 @@ for (const kind of ['accept-risk', 'new-work']) test(`a ${kind} answer on a deli
   const published = await publish(fx, 'host-ci-park-decided');
   assert.equal(published.state.hostFinalization.commit, fx.head);
   assert.deepEqual((await summary(fx)).undecided, [ids[1]], 'Only the answered follow-up is decided');
+  const count = (await fx.f.core.state()).state.eventCount, issues = filed.length;
   assert.equal(await apply(fx), false, 'A decided answer is not applied again');
+  assert.equal((await fx.f.core.state()).state.eventCount, count, 'A repeat records no event');
+  assert.equal(filed.length, issues, 'A repeat files no issue');
 });
 
 test('with several answered follow-up parks, finalization applies and accepts only the latest (#260)', async t => {

@@ -95,3 +95,18 @@ Design-phase decisions are interview entries 1-7 (`interview.md`).
 - **Options:** (a) accept; (b) dispute F1 as already met by the test.
 - **Reversibility:** reversible.
 - **Decision:** (a).
+
+## 2026-12-07 — Spec review 5 settled by the autonomous authorization
+
+- **Question:** Spec review 5 (Codex) failed on one non-regression medium:
+  R2 accepted a repeat returning `false` without showing no duplicate side
+  effect. A sixth spec round hands back to the human. How is it settled?
+- **Answer:** `authorize-implementation` under autonomous-evaluator
+  authority citing review 5 (mandate PASS), with the commitment met in the
+  candidate: the R2 tests assert that a repeated application records no
+  event and files no issue, for both Accept risk and New work.
+- **Answered by:** agent
+- **Options:** (a) authorize with the commitment; (b) a sixth spec round
+  (hands back and parks the goal run).
+- **Reversibility:** reversible; the commitment only adds assertions.
+- **Decision:** (a).

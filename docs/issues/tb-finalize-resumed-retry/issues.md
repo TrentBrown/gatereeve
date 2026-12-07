@@ -9,7 +9,7 @@ Operational task breakdown derived from the plan.
 
 ## I-1 - Finalize delivered-PR park answers (#260)
 
-- **Status:** in-progress
+- **Status:** in-review
 - **Estimate:** 3h
 - **Plan steps:** P1, P2, P3, P4, P5
 - **Rubric criteria:** R1, R2, R3, R4, R5
