@@ -78,16 +78,16 @@ function perRepository(ctx, name, label, rows, extra = {}) {
   const repositories = ctx.repos.map(repo => {
     const row = rows.find(item => item.alias === repo.alias) ?? ownRow(ctx, repo);
     if (!row) return { alias: repo.alias, step: ownStep(ctx, repo), commands: [] };
-    return { alias: row.alias, step: row.step, commands: row.commands, ...(row.input ? { input: row.input } : {}), ...(row.request ? { request: row.request } : {}) };
+    return { alias: row.alias, step: row.step, commands: row.commands, ...(row.input ? { input: row.input } : {}), ...(row.request ? { request: row.request } : {}), ...(row.humanInput ? { humanInput: row.humanInput } : {}) };
   });
   return step(name, label, { operation: rows[0].operation, entryPoint: rows[0].entryPoint, command: commands[0] ?? null,
-    ...(rows.length === 1 && rows[0].input ? { input: rows[0].input } : {}), ...(rows.length === 1 && rows[0].request ? { request: rows[0].request } : {}) },
+    ...(rows.length === 1 && rows[0].input ? { input: rows[0].input } : {}), ...(rows.length === 1 && rows[0].request ? { request: rows[0].request } : {}), ...(rows.length === 1 && rows[0].humanInput ? { humanInput: rows[0].humanInput } : {}) },
   { commands, repositories, ...extra });
 }
 const shellRow = (repo, name, command) => ({ alias: repo.alias, step: name, entryPoint: 'shell', operation: null, commands: [command] });
-function cliRow(ctx, repo, { name, operation, cli, input, prefix = [] }) {
-  const run = render(ctx.entry, { operation, cli, input, cwd: ctx.cwd });
-  return { alias: repo.alias, step: name, entryPoint: run.entryPoint, operation, commands: [...prefix, run.command], input, ...(run.request ? { request: run.request } : {}) };
+function cliRow(ctx, repo, { name, operation, cli, input, human, prefix = [] }) {
+  const run = render(ctx.entry, { operation, cli, input, cwd: ctx.cwd, human });
+  return { alias: repo.alias, step: name, entryPoint: run.entryPoint, operation, commands: [...prefix, run.command], input, ...(run.request ? { request: run.request } : {}), ...(human ? { humanInput: human } : {}) };
 }
 
 // The commands a repository not acting at the overall step needs for its own step.
@@ -145,7 +145,7 @@ function beforeAcceptance(ctx, repos) {
 function goalSteps(ctx, repos) {
   if (ctx.state.goal?.terminal === 'ready-pr')
     return step('ready', 'Goal endpoint: a ready, unmerged final PR carries the published summary. Stop; the release merge needs the human\'s per-PR instruction.');
-  return perRepository(ctx, 'publish', `Republish on the open PR (marked ready): ${ctx.state.goal?.reason ?? 'the goal-ready record does not cover the current state'}.`, [publishRow(ctx, repos[0], [])]);
+  return perRepository(ctx, 'publish', `Republish on the open PR (marked ready): ${ctx.state.goal?.reason ?? 'the goal-ready record does not cover the current state'}.`, [publishRow(ctx, repos.find(repo => !repo.integrated) ?? repos[0], [])]);
 }
 function mergeSteps(ctx, repos) {
   const unauthorized = repos.filter(repo => !repo.authorized);
@@ -180,7 +180,8 @@ function recordedAuthorizations(ctx) {
 
 // Next to an outside merge, an observed-only repository is reconciled too (#199).
 function reconcileStep(ctx, repos) {
-  const rows = repos.filter(repo => repo.observedOnly).map(repo => cliRow(ctx, repo, { name: 'reconcile', operation: 'integration.reconcile', input: { repository: repo.alias, ...(repo.number ? { number: repo.number } : {}) }, cli: `gatereeve reconcile-merge --number ${repo.number ?? '<merged PR>'} --source-repository ${repo.alias} --reason <why it was merged outside GateReeve>` }));
+  const rows = repos.filter(repo => repo.observedOnly).map(repo => cliRow(ctx, repo, { name: 'reconcile', operation: 'integration.reconcile', human: [...(repo.number ? [] : ['number']), 'reason'],
+    input: { repository: repo.alias, number: repo.number ?? '<merged PR number>', reason: '<why it was merged outside GateReeve>' }, cli: `gatereeve reconcile-merge --number ${repo.number ?? "'<merged PR number>'"} --source-repository ${repo.alias} --reason '<why it was merged outside GateReeve>'` }));
   return rows.length ? perRepository(ctx, 'reconcile', 'This delivery has an outside merge; record each repository that was merged outside GateReeve (it was observed, not merged by the protected merge) with reconcile-merge.', rows) : null;
 }
 export async function hostedNext(ctx) {

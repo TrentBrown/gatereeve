@@ -224,6 +224,7 @@ export async function observeIntegration(core, input, operation, expectedState =
   if (expectedState) await requireCurrentState(core, expectedState);
   const runGit = configuredGit(core);
   requireThat(state.candidate, 'Integration observation requires a pinned candidate');
+  requireThat(!state.closure, 'The run closed through an outside, ungoverned merge; nothing more is integrated in it');
   const candidate = await checkCandidate(core.store, core.context, state.candidate, { live: false });
   requireThat(state.sliceDelivery !== 'local' || candidate.scope !== 'SLICE', 'Local SLICE delivery uses slice.integrate, not hosted integration observation');
   const repository = core.context.repositories.find(item => item.alias === input.repository);

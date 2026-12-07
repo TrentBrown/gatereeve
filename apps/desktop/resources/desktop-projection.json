@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:a79deb16466a9d4eda3a1bca4c2f10beb4d0bb38eea96a21efc21746c1075aae",
+  "protocolHash": "sha256:6c24286dce75fd5855553624a3e956507b484713d0f78f5b70e02a55b1f35704",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -22,8 +22,8 @@
     },
     {
       "path": "current/actions.js",
-      "size": 20065,
-      "sha256": "53ef1276eb27da1ed0609ab17c787bd616d031420e7285310a9ce57dea3803c2"
+      "size": 20185,
+      "sha256": "6f305bb14b15675cabf4443e2665c906ae46af329e9b39f7ddf125f118de972a"
     },
     {
       "path": "current/adapter.js",
@@ -82,13 +82,13 @@
     },
     {
       "path": "current/delivery-guidance.js",
-      "size": 9634,
-      "sha256": "ce7a48e1bd47feb93f758b081d510fc587123d431183874642238f44401ffa76"
+      "size": 10516,
+      "sha256": "7ea5bff8f77fecb7591e61f12778c67568a620922bcfd3aae53a2b7f7d610006"
     },
     {
       "path": "current/delivery-hosted.js",
-      "size": 14748,
-      "sha256": "00202df5ed583b186d50ceb34af71c6458cf5d4fdc8c40ba2c80c7868edbfa94"
+      "size": 15105,
+      "sha256": "5e642cc79d20d6921cfdea46b256b2f009079ec7b4f82942c9e0919b511261d1"
     },
     {
       "path": "current/delivery-prepare.js",
@@ -147,8 +147,8 @@
     },
     {
       "path": "current/follow-ups.js",
-      "size": 36986,
-      "sha256": "6c15a148a487ece9f6e0bda9a2d5f55a6867b4dd8c796301ef5b5eb95dd486b2"
+      "size": 37294,
+      "sha256": "56e97ac820daca06996a1333ba6c0be5b51f16d27a64239beab37b645bff38cf"
     },
     {
       "path": "current/generated-inputs.js",
@@ -167,8 +167,8 @@
     },
     {
       "path": "current/goal.js",
-      "size": 12411,
-      "sha256": "96a42a156d5605b0402f531023532bea02483a1d066933fcc9725c975187f756"
+      "size": 12580,
+      "sha256": "13c9f21899ed9570567127422cc80129863066ef71a5a714a36fadbf17585981"
     },
     {
       "path": "current/grant-setup-ci.js",
@@ -202,8 +202,8 @@
     },
     {
       "path": "current/outside-merge.js",
-      "size": 12856,
-      "sha256": "f3317c0d9638ef697c4a629c6b5c8de9e29e20d3875c1aee274eb71c6863bddd"
+      "size": 12978,
+      "sha256": "f227544b36d50f83832f0d3c1326cfefa29da1e498706c00d206b397a90aa631"
     },
     {
       "path": "current/pattern-inputs.js",

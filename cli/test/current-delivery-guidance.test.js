@@ -258,7 +258,20 @@ test('hosted: an observed-only repository next to an outside merge is reconciled
     publications: [{ repository: 'app', candidate: CANDIDATE, number: 12 }] }));
   assert.equal(observed.next.step, 'reconcile');
   assert.deepEqual(observed.next.repositories.map(row => [row.alias, row.step]), [['app', 'reconcile'], ['lib', 'done']]);
-  assert.match(observed.next.command, /^gatereeve reconcile-merge --number 12 --source-repository app --reason /);
+  assert.equal(observed.next.command, "gatereeve reconcile-merge --number 12 --source-repository app --reason '<why it was merged outside GateReeve>'");
+  // Every required input is present; the ones only a person supplies are named (review round 2).
+  assert.deepEqual([observed.next.input, observed.next.humanInput], [{ repository: 'app', number: 12, reason: '<why it was merged outside GateReeve>' }, ['reason']]);
+  const unknownPr = await status(core, recorded({ ...accepted, outsideMerges: [outside('lib')], integrations: integration({}) }));
+  assert.deepEqual(unknownPr.next.humanInput, ['number', 'reason']);
+  assert.match(unknownPr.next.command, /--number '<merged PR number>'/);
+  const adapterOnly = await deliveryStatus(core, recorded({ ...accepted, outsideMerges: [outside('lib')], integrations: integration({}) }), { entry: { cli: null, adapter: ENTRY.adapter }, cwd: '/work/app' });
+  assert.deepEqual(adapterOnly.next.request.input, { repository: 'app', number: '<merged PR number>', reason: '<why it was merged outside GateReeve>' });
+  assert.deepEqual(adapterOnly.next.repositories[0].humanInput, ['number', 'reason']);
+  // A goal FEATURE publishes on the repository still open, not the one merged outside.
+  const goal = await status(core, recorded({ ...accepted, autonomy: 'goal', outsideMerges: [outside('app')], goal: { terminal: null, reason: 'Not yet ready' },
+    publications: [{ repository: 'lib', candidate: CANDIDATE, number: 13 }] }));
+  assert.equal(goal.next.step, 'publish');
+  assert.match(goal.next.command, /--source-repository lib/);
   const governed = await status(core, recorded({ ...accepted, outsideMerges: [outside('lib')], integrations: integration({ hostedChecks: { checks: 'none' } }) }));
   assert.equal(governed.next.step, 'complete', 'both repositories are merged (one outside, one by the protected merge)');
   // Without any outside merge an observation still counts, as before.

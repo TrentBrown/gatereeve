@@ -9,6 +9,7 @@ import { access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { identity } from './contracts.js';
 import { step, prepareRun, requirementStep, localSliceNext, managedNext, ciVerification } from './delivery-steps.js';
+import { quote } from './delivery-render.js';
 import { repairRun } from './delivery-prepare.js';
 import { hostedNext } from './delivery-hosted.js';
 import { countedMerge, closureText } from './outside-merge.js';
@@ -103,6 +104,11 @@ async function nextStep(ctx, mode) {
       await repairRun(ctx));
   }
   const outsideWorkload = mode === 'warren-managed' && !ctx.executable;
+  // A repository merged outside (#199) is done, but the live candidate check
+  // still reads its checkout: keep it at the pinned head while the others deliver.
+  const moved = ctx.candidate.repositories.filter(repo => countedMerge(ctx.state, repo.alias) && missing.some(item => item.includes(`Source changed: ${repo.alias}`)));
+  if (moved.length && !pastRequirements(mode, ctx.state, ctx.candidate)) return step('restore', `Repository ${moved.map(repo => repo.alias).join(', ')} was merged outside GateReeve and its checkout moved; check out the candidate head there so the remaining repositories can continue (or record their merges with reconcile-merge too).`,
+    null, { commands: moved.map(repo => `git -C ${quote(ctx.core.context.repositories.find(item => item.alias === repo.alias).path)} checkout --detach ${repo.head}`) });
   if (missing.length && !pastRequirements(mode, ctx.state, ctx.candidate) && !outsideWorkload) return requirementStep(ctx, missing);
   if (mode === 'local-slice') return localSliceNext(ctx);
   return mode === 'warren-managed' ? managedNext(ctx) : hostedNext(ctx);

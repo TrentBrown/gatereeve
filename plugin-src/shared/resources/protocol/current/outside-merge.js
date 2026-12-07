@@ -46,7 +46,9 @@ export function closeOnOutsideMerge(state, event) {
   // The latest merge commit of each repository, governed or outside: the next slice's base (review F1).
   const merged = event.payload ?? {};
   if (merged.repository) state.lastMerges = { ...(state.lastMerges ?? {}), [merged.repository]: merged.integrationSha ?? merged.mergeCommit };
-  if (state.closure || state.phase === 'COMPLETE') return;
+  // A closed run stays closed (review round 2 F1), whatever is observed later.
+  if (state.closure) { state.phase = 'COMPLETE'; return; }
+  if (state.phase === 'COMPLETE') return;
   const merges = outsideMerges(state);
   const delivery = merges.at(-1)?.delivery;
   if (!delivery || delivery.scope === 'SLICE') return;

@@ -146,8 +146,10 @@ export function deriveReviewRecords(repositories, reports) {
     for (const [id, status] of stated) {
       const key = targets.get(id);
       if (!key) continue;
-      if (status === 'present') present.add(key);
       if (status === 'resolved') resolved.add(key);
+      // Still present but now rated low, with no re-raise of its own: no longer blocking, so a follow-up.
+      if (status === 'present-low' && !present.has(key)) Object.assign(rows.get(key), { latest: { ...rows.get(key).latest, severity: 'low', blocking: false }, blocked: false });
+      if (['present', 'present-low'].includes(status)) present.add(key);
     }
     round.perspectives.set(item.provider, { present, resolved });
     rounds.set(item.key, round);

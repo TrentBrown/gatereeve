@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { requireThat, text, identity } from './contracts.js';
 import { isGoal } from './delegation.js';
 import { validateAgentQuestion, agentParkRecord } from './warren-park.js';
+import { outsideMerged } from './outside-merge.js';
 
 // The one provenance-tagged decision record (spec AC6): entries marked
 // "Answered by: agent" in these feature documents, identified by file+heading.
@@ -139,8 +140,9 @@ export async function parkGoal(core, input, operation, readPullRequest) {
 // is published on an open, unmerged PR (draft or ready for review) whose head
 // is the candidate head.
 // A goal FEATURE is ready only when every candidate repository's PR carries
-// the current candidate's published summary (issue #220).
-export const everyRepositoryPublished = (state, candidate) => candidate.repositories.every(repo =>
+// the current candidate's published summary (issue #220); a repository merged
+// outside GateReeve (#199) has no open PR left to carry it.
+export const everyRepositoryPublished = (state, candidate) => candidate.repositories.every(repo => outsideMerged(state, repo.alias) ||
   (state.publications ?? []).some(item => item.candidate === state.candidate?.hash && item.repository === repo.alias));
 export const decisionsIdentity = decisions => identity(decisions.map(({ file, heading, body }) => ({ file, heading, body })));
 export function readyRecord(state, candidate, publication, pr, decisions = []) {

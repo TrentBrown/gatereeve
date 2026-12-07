@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { outsideRun, mergeOnHost, mergedPr, publish, prepare, addRepository, NUMBER } from './helpers/outside-merge-fixture.js';
 import { deliveryStatus } from '../../plugin-src/shared/resources/protocol/current/delivery-guidance.js';
 import { observeIntegration } from '../../plugin-src/shared/resources/protocol/current/actions.js';
+import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 
 const ENTRY = { cli: '/usr/local/bin/gatereeve', adapter: '/plugin/resources/protocol/plugin-adapter.js' };
 const next = async f => (await deliveryStatus(f.core, await f.request('status'), { events: await f.events(), entry: ENTRY, cwd: f.repo })).next;
@@ -37,6 +38,12 @@ test('R2, R3: a FEATURE outside merge closes the run: COMPLETE, ungoverned closu
   // A closed run refuses later state changes as a complete run does.
   await assert.rejects(f.request('run.set-dial', { dial: 'rigor', value: 'full', actor: 'agent', reason: 'Later change' }, 'dial'), /after completion/u);
   assert.match((await f.request('milestone.check', { name: 'acceptance' })).missing.join('; '), /feature is complete/u);
+  // The closure stays terminal: a later observation is refused, and a recorded one cannot reopen the run (review round 2).
+  await assert.rejects(observeIntegration(f.core, { repository: 'app', branch: f.release }, { id: 'late-observe', hash: `sha256:${'a'.repeat(64)}` }), /closed through an outside, ungoverned merge/u);
+  const { state } = await f.core.state();
+  await f.core.append(state, 'INTEGRATED', { candidate: state.candidate, repository: 'app', branch: f.release, integrationSha: f.head, receipt: state.candidate }, { id: 'late-record', hash: `sha256:${'b'.repeat(64)}` });
+  const later = await f.request('status');
+  assert.deepEqual([later.phase, later.closure.event], ['COMPLETE', recorded.event.hash]);
 });
 
 test('R2: with no candidate, a release merge closes the run and an integration merge leaves next unchanged', async t => {
@@ -92,6 +99,12 @@ test('R2: two repositories: one outside stays open with it done; an ungoverned I
   // One repository merged outside: the run stays open (per-repository steps:
   // current-delivery-guidance.test.js).
   assert.equal((await f.request('status')).closure ?? null, null);
+  // Its checkout moves after the merge: next says to restore it, with the exact command (review round 2).
+  await git(lib.repo, ['checkout', '-q', '--detach', lib.base]);
+  const restore = await next(f);
+  assert.deepEqual([restore.step, restore.commands], ['restore', [`git -C '${lib.repo}' checkout --detach ${lib.head}`]]);
+  await git(lib.repo, ['checkout', '-q', '--detach', lib.head]);
+  assert.notEqual((await next(f)).step, 'restore');
   // app merges on the host; an observation without hostedChecks is not governed and does not close.
   await mergeOnHost(f.repo, { base: f.release, head: f.head });
   const { state } = await f.core.state();

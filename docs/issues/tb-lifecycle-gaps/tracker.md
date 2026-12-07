@@ -33,3 +33,9 @@ Append pull-request review boundary entries here.
   delivery.resume and abandoned jobs, adapter discovery); Claude UNAVAILABLE
   only on R9 (PR not yet open), three lows. All eight fixed with tests; the
   three lows' suites added to the Verification. PR opened to evidence R9.
+- 2026-12-07: boundary round 2 (PR #256 open). Codex FAIL F1-F5 (closure not
+  terminal after a later observation, a moved checkout of a merged repository,
+  goal publication on a merged repository, reconcile request missing operator
+  inputs, present-low without a re-raise); Claude FAIL on the reconcile
+  request (same class as Codex F4) and one low (current-cli suite). All fixed
+  with tests; current-cli and current-goal suites added to the Verification.

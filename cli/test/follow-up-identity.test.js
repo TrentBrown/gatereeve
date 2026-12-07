@@ -116,3 +116,15 @@ test('R6: identity gathered by a continuation binds later continuations', () => 
   const same = report('z4', 3, [finding('codex/F11', { path: 'repository/a.js' })], { history: ['z1', 'z2'], dispositions: [present('codex/F11')] });
   assert.deepEqual(derive([old, filled, same]).map(record => record.origin.result), ['sha256:z1']);
 });
+
+test('R6: a present-low disposition without a re-raise keeps its target as a low follow-up, and reopens a fixed one', () => {
+  const blocking = report('pl1', 1, [finding('codex/F12', { severity: 'high', blocking: true })]);
+  const lowered = derive([blocking, report('pl2', 2, [finding('codex/F12', { classId: 'another-class' })], { history: ['pl1'], dispositions: [{ id: 'codex/F12', status: 'present-low', evidence: 'Still there, now low.' }] })]);
+  const kept = lowered.find(record => record.origin.result === 'sha256:pl1');
+  assert.deepEqual([kept?.finding.severity, kept?.reason, kept?.fixed], ['low', 'low', false], 'the earlier finding is a low follow-up');
+  assert.equal(lowered.length, 2, 'the different-class raise is its own finding');
+  const fixed = [report('pl3', 1, [finding('codex/F13', { severity: 'low' })]), report('pl4', 2, [], { history: ['pl3'], dispositions: [{ id: 'codex/F13', status: 'resolved', evidence: 'Fixed.' }] })];
+  assert.equal(derive(fixed)[0].fixed, true);
+  const reopened = derive([...fixed, report('pl5', 3, [], { history: ['pl3', 'pl4'], dispositions: [{ id: 'codex/F13', status: 'present-low', evidence: 'Back.' }] })]);
+  assert.equal(reopened[0].fixed, false);
+});

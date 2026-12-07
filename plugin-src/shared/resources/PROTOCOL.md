@@ -1284,8 +1284,9 @@ gate reported, to a recorded decision before Completion (issue #148). Format
   it no disposition, is its own finding with that report as origin. A
   disposition targets the latest finding with that ID raised by a report in
   the disposing report's supplied `history`, or, when none of them raised it,
-  the latest raised before it. Each derived record lists the `reports` that
-  raised it. A finding with a
+  the latest raised before it. A `present-low` disposition with no re-raise
+  of its own keeps its target open as a low, non-blocking follow-up. Each
+  derived record lists the `reports` that raised it. A finding with a
   severity is a follow-up when its latest report did not block under the
   raise-time rule (the round schedule with that report's round, regression
   paths and sweep records; the metrics projection uses the same rule). The
@@ -1644,7 +1645,13 @@ authorization or integration proof.
   CI failure. Hosted progression uses the closure's rule: once the delivery
   has an outside merge, an `INTEGRATED` without `hostedChecks` is not a merge
   GateReeve governed, and `next` reports step `reconcile` (the
-  `reconcile-merge` command) for that repository. An outside merge closes
+  `reconcile-merge` command, its reason and any unknown PR number named in
+  `humanInput`) for that repository. While other repositories still deliver,
+  a merged repository's checkout must stay at its candidate head (the live
+  candidate check reads it): `next` reports step `restore` with the checkout
+  command if it moved. A goal FEATURE's ready state needs the published
+  summary only on repositories not merged outside. A closed run stays closed:
+  `integration.observe` refuses it. An outside merge closes
   the slice review scope as a governed integration does, and the next slice
   starts from the repository's latest merge commit (governed or outside).
 
