@@ -17,6 +17,9 @@ test('SemVer precedence decides newer; build metadata is ignored and nonsense re
     assert.equal(newerVersion(a, b), true, `${a} > ${b}`); assert.equal(newerVersion(b, a), false, `${b} < ${a}`);
   }
   assert.equal(newerVersion('0.1.0-rc.9', '0.1.0-rc.10'), false);
+  // Beyond Number.MAX_SAFE_INTEGER the comparison stays exact.
+  assert.equal(newerVersion('9007199254740993.0.0', '9007199254740992.0.0'), true);
+  assert.equal(newerVersion('1.0.0-rc.9007199254740993', '1.0.0-rc.9007199254740992'), true);
   for (const [a, b] of [['0.1.0', '0.1.0'], ['0.1.0+b2', '0.1.0+b1']]) assert.equal(newerVersion(a, b), false);
   for (const bad of ['v1.0.0', '1.0', '01.0.0', '1.0.0-', '1.0.0-01', '']) assert.throws(() => newerVersion(bad, '0.1.0'), /Semantic Versioning/);
 });

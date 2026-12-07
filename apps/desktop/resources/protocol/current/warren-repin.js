@@ -19,7 +19,9 @@ const models = native => (native?.receipts ?? []).map(row => ({ provider: row.pr
 // an unparseable version refuses.
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
 const numeric = part => /^\d+$/u.test(part);
-const compareNumbers = (a, b) => Math.sign(Number(a) - Number(b));
+// Exact for any length: SemVer numerals have no leading zeros, so a longer
+// numeral is larger and equal lengths compare as strings.
+const compareNumbers = (a, b) => a.length !== b.length ? Math.sign(a.length - b.length) : a < b ? -1 : a > b ? 1 : 0;
 // A numeric identifier ranks below an alphanumeric one; same kinds compare
 // numerically or in ASCII order.
 function compareIdentifier(a, b) {

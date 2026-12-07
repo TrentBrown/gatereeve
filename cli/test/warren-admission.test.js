@@ -15,6 +15,7 @@ import { admitPreparedWarrenWorkflow,qualifyWarrenNativePair } from '../../plugi
 import { bootstrapWarrenWorkload } from '../../plugin-src/shared/resources/protocol/current/warren-bootstrap.js';
 import { openCheckpointTransport } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-transport.js';
 import { openWarrenReviewTransport } from '../../plugin-src/shared/resources/protocol/current/warren-review-transport.js';
+import { bootstrapRuntimeScope } from '../../plugin-src/shared/resources/protocol/current/warren-controller.js';
 import { CurrentStore } from '../../plugin-src/shared/resources/protocol/current/store.js';
 import { project } from '../../plugin-src/shared/resources/protocol/current/core.js';
 import { WarrenLifecycle, workflowAdmission } from '../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
@@ -168,12 +169,29 @@ for(const preGoal of [false,true])test('host qualifies approved preparation and 
   const ended={id:writer.runId,projectId,deliveryMode:'governed',branch:featureId,state:'failed',reapedAt:'2026-12-03T00:00:00Z',
     failureReason:'fixture interrupted',deliveryAuthorization:null,deliveryResult:{outcome:'withheld',reason:'run_failed',commit:null,branch:featureId,at:'2026-12-03T00:00:00Z'}};
   ledger.observeDelivery(workflowId,'terminal-delivery',writer.runId,ended);ledger.ended(workflowId,'terminal-run',writer.runId,'failed');
-  const {continueWarrenAfterEnd,coordinateWarrenOperator,warrenRecordedStatus}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
+  const {continueWarrenAfterEnd,coordinateWarrenOperator,warrenRecordedStatus,repinWarrenOperator,admitAndDispatchWarren}=await import('../../plugin-src/shared/resources/protocol/current/warren-operator.js');
+  // #254: the ended workflow moves to a newer installed package through the
+  // real operator re-pin; the continuation below dispatches and bootstraps on it.
+  const newer=join(root,'newer'),newerRoot=join(newer,'package'),newerArchive=join(root,'package-newer.tgz');
+  await mkdir(newerRoot,{recursive:true});await writeFile(join(newerRoot,'package.json'),JSON.stringify({name:'@quality-code/gatereeve',version:'0.1.1'}));
+  execFileSync('tar',['-czf',newerArchive,'-C',newer,'package']);
+  const newerPin={version:'0.1.1',digest:digest(await readFile(newerArchive))};
+  const repinGrant=join(root,'repin-grant.json');
+  await writeFile(repinGrant,JSON.stringify({authority:human,checkpointId:ledger.status(workflowId).lifecycle.checkpoint.checkpointId,previous:input.package,package:newerPin}),{mode:0o600});
+  const newerHost={...host,config:{instanceId:input.warren.instanceId,projectId,package:newerPin,installation:{archive:newerArchive,packageRoot:newerRoot}}};
+  const repinned=await repinWarrenOperator({host:newerHost,workflowId,operationId:'repin-newer',grantPath:repinGrant});
+  assert.deepEqual(repinned.state.packagePin,newerPin);
+  assert.equal(ledger.status(workflowId).admission.admissionId,workflowAdmission(input).admissionId);
+  // Dispatch still admits only the admission's package: another one is refused.
+  await assert.rejects(admitAndDispatchWarren({host:{...newerHost,context},preparation,grant:{authority:input.authority,mandate:input.mandate,
+    continuationAllowance:input.continuationAllowance,...(input.model?{model:input.model}:{})},cwd:repo,requestId:'redispatch'}),/different logical workflow/);
   let posted=0,observedRecovery=null;
   // The continuation passes the real sandbox mount preflight (#249).
   const clone=join(root,'project-clone');await mkdir(clone);
-  await writeFile(join(clone,'burrow.toml'),'[sandbox]\nread_only_paths = '+JSON.stringify([packageRoot,process.execPath,await realpath(process.execPath),root])+'\n');
-  const recoveryHost={...host,config:{instanceId:input.warren.instanceId,projectId,package:input.package},bootstrapConfig:{packageRoot,nodePath:process.execPath,leaseDirectory:root},
+  await writeFile(join(clone,'burrow.toml'),'[sandbox]\nread_only_paths = '+JSON.stringify([newerRoot,process.execPath,await realpath(process.execPath),root])+'\n');
+  // The old package can no longer operate the re-pinned workflow.
+  await assert.rejects(coordinateWarrenOperator({host:{...host,config:{instanceId:input.warren.instanceId,projectId,package:input.package}},workflowId,timeoutSeconds:1}),/pinned package differs/);
+  const recoveryHost={...host,config:{instanceId:input.warren.instanceId,projectId,package:newerPin},bootstrapConfig:{packageRoot:newerRoot,nodePath:process.execPath,leaseDirectory:root},
     tracker:{...tracker,observeProtection:async()=>({name:'main',protected:true,sha:base})},
     client:{...client,instance:async()=>({...await client.instance(),runtime:'local'}),
       project:async id=>{const response=await client.project(id);return {project:{...(response.project??response),localPath:clone}}},run:async id=>({run:id==='run_recovered'?observedRecovery:ended}),runs:async()=>observedRecovery?[ended,observedRecovery]:[ended],dispatch:async (request,_key,beforePost)=>{beforePost();
@@ -198,14 +216,18 @@ for(const preGoal of [false,true])test('host qualifies approved preparation and 
   const nextWriter={runId:'run_recovered',requestId:'recover'};
   const cp2=await openCheckpointTransport({ledger,root:checkpointRoot,workflowId,writer:nextWriter,
     bootstrapScope:{kind:'continuation',baseCommit:head,branch:featureId,configuration:accepted.state.verification.workspace,
-      runtime:{...accepted.state.verification.package,packageRoot,nodePath:process.execPath}},observeProtection:async()=>({name:'main',protected:true})});
+      ...await bootstrapRuntimeScope(ledger.status(workflowId).lifecycle,{packageRoot:newerRoot,nodePath:process.execPath})},observeProtection:async()=>({name:'main',protected:true})});
   const review2=await openWarrenReviewTransport({ledger,root:reviewRoot,workflowId,writer:nextWriter,
     repository:{alias:'app',path:repo,remote:'origin'},adapters:adapters(),workloadRoot:repo});
   t.after(async()=>{await review2.close();await cp2.close()});
   await writeFile(leasePath,JSON.stringify({lease:cp2.lease,options:{runId:preparation.authority.runId,...preparation.authority.store}}));
   await writeFile(reviewLeasePath,JSON.stringify(review2.lease));
-  const restored=await bootstrapWarrenWorkload({...bootstrap,root:join(root,'recovered-store')});
+  // The admitted package's bytes are no longer the runtime this workflow accepts.
+  await assert.rejects(bootstrapWarrenWorkload({...bootstrap,root:join(root,'old-runtime-store')}),/admitted mount|admission pin|differ/);
+  const restored=await bootstrapWarrenWorkload({...bootstrap,root:join(root,'recovered-store'),runtimeRoot:newerRoot});
   assert.equal(restored.autonomy,'goal');assert.equal(restored.replayed,!preGoal);
+  assert.equal(ledger.status(workflowId).lifecycle.workloads.at(-1).runtimePin.digest,newerPin.digest);
+  assert.equal(ledger.status(workflowId).lifecycle.workloads.at(-1).runtimePin.version,'0.1.1');
   const finalStore=new CurrentStore(ledger.status(workflowId).lifecycle.checkpoint.directory,ledger.status(workflowId).lifecycle.checkpoint.directory);
   const finalEvents=await finalStore.events(preparation.authority.runId);
   const finalState=project(finalEvents);

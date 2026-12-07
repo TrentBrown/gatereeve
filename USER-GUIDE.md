@@ -639,8 +639,10 @@ another one. To move a parked or ended workflow to a release that fixes what
 stopped it, install the newer package, point the host configuration's
 `package` and `installation` at it, and run `gatereeve warren repin` with a
 private grant file holding exactly `authority` (your recorded instruction),
-`checkpointId` (the retained checkpoint from `warren status`), `previous` (the
-workflow's current `{version, digest}`) and `package` (the host's new
+`checkpointId` (`lifecycle.checkpoint.checkpointId` from `gatereeve warren
+status <workflow> --json`), `previous` (the workflow's current `{version,
+digest}`: `lifecycle.packagePin` in the same output, or the admission's
+`package` before any re-pin) and `package` (the host's new
 `{version, digest}`). The version must be strictly newer by Semantic
 Versioning; a rollback is a cancellation and a new dispatch. The operator
 checks the installed files against the package archive and re-qualifies both

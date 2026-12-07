@@ -150,6 +150,29 @@ for (const changed of ['design.md', 'spec.md']) test(`a stale planning-proof bin
   assert.equal((await f.core.state()).state.eventCount, before);
 });
 
+// #254 round 2: a record that was already unreadable when the approvals
+// bound it refuses with the changed-issue diagnostic, not a JSON parse error.
+test('an approval-bound unreadable issue record refuses as a changed issue', async t => {
+  const f = await fixture(t, { nested: false });
+  await writeFile(join(f.home, 'issue-preparation.json'), '{"schemaVersion":1,');
+  const design = await f.core.store.capture('design.md');
+  await f.request('human.decide', { kind: 'approve-design', subject: design.hash, authority: human,
+    reason: 'Approved design', consequences: 'Proceed to specification' }, 'unreadable-design');
+  await f.request('spec.validate', {}, 'unreadable-validate');
+  const spec = await f.core.store.capture('spec.md');
+  await f.request('human.decide', { kind: 'approve-spec', subject: spec.hash, authority: human,
+    reason: 'Approved specification', consequences: 'Prepare for later dispatch only' }, 'unreadable-spec');
+  await git(f.repo, ['branch', '-m', 'feature']);
+  await git(f.repo, ['add', 'docs/issues/feature']); await git(f.repo, ['commit', '-m', 'approved preparation']);
+  const head = (await git(f.repo, ['rev-parse', 'HEAD'])).trim();
+  const context = { ...f.context, mode: 'configured', repositories: [{ ...f.context.repositories[0], releaseBranch: 'main', remote: 'origin' }] };
+  const stable = { tracker: 'github', host: 'github.com', repositoryId: 'repo-node', issueId: 'issue-node', number: 41 };
+  const snapshot = { stable, repository: 'example/project', title: 'Fixture', body: null, state: 'open', updatedAt: '2026-12-02T00:00:00Z' };
+  const options = { tracker: { retrieve: async () => ({ schemaVersion: 1, stable, snapshot, snapshotId: identity(snapshot) }), observeBranch: async () => head },
+    runGit: async (root, args) => args[0] === 'config' ? 'https://github.com/example/project' : git(root, args) };
+  await assert.rejects(inspectIssuePreparation(context, '41', options), /Issue changed since preparation began/);
+});
+
 test('prepared handoff pins approved regular Git blobs and the exact published branch', async t => {
   const f = await fixture(t, { nested: false });
   const stable = { tracker: 'github', host: 'github.com', repositoryId: 'repo-node', issueId: 'issue-node', number: 41 };

@@ -24,6 +24,10 @@ const wellFormedIssue = issue => keys(issue, ['schemaVersion', 'stable', 'snapsh
   && typeof issue.snapshot.title === 'string' && (issue.snapshot.body === null || typeof issue.snapshot.body === 'string')
   && ['open', 'closed'].includes(issue.snapshot.state) && typeof issue.snapshot.updatedAt === 'string';
 const issueContent = issue => identity(Object.fromEntries(SNAPSHOT.filter(key => key !== 'updatedAt').map(key => [key, issue.snapshot[key]])));
+// An unreadable record is a malformed record: it matches nothing.
+function parseRecord(bytes) {
+  try { return JSON.parse(bytes.toString('utf8')); } catch { return null; }
+}
 export function sameIssueContent(recorded, live) {
   return wellFormedIssue(recorded) && wellFormedIssue(live) && issueContent(recorded) === issueContent(live);
 }
@@ -83,7 +87,7 @@ export async function inspectIssuePreparation(context, reference, { tracker = gi
   requireThat(featurePath && featurePath.split('/')[0] !== '..' && !isAbsolute(featurePath), 'Preparation artifacts must be inside the repository');
   const core = await CurrentCore.at(context, runtime, { mode: 'read' });
   const approval = await approvedPreparation(core);
-  const issue = JSON.parse((await core.store.localBytes('issue-preparation.json')).toString('utf8'));
+  const issue = parseRecord(await core.store.localBytes('issue-preparation.json'));
   requireThat(sameIssueContent(issue, live), 'Issue changed since preparation began; reprepare the approved requirements for the new snapshot');
   const artifacts = {};
   for (const name of ['issue-preparation.json', 'design.md', 'spec.md', 'interview.md', 'plan.md', 'issues.md', 'tracker.md', 'scratchpad.md', 'decisions.md']) {
@@ -102,7 +106,7 @@ export async function inspectIssuePreparation(context, reference, { tracker = gi
     const captured = createHash(object.length === 64 ? 'sha256' : 'sha1')
       .update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
     requireThat(captured === object, `Uncommitted or mismatched preparation artifact: ${path}`);
-    if (name === 'issue-preparation.json') requireThat(identity(JSON.parse(bytes.toString('utf8'))) === identity(issue), 'Committed issue snapshot differs from selected issue');
+    if (name === 'issue-preparation.json') requireThat(identity(parseRecord(bytes)) === identity(issue), 'Committed issue snapshot differs from selected issue');
     else if (required) requireThat(same(approval.commitments[name], ref), `Committed ${name} differs from approved bytes`);
     artifacts[name] = { path, ...ref };
   }

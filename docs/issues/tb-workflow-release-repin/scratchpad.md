@@ -102,3 +102,22 @@ conditions are unmet", followed by the examples. No decision was needed.
   facts.
 - **Reversibility:** reversible.
 - **Decision:** (a); a unit test covers a stale proof of another policy.
+
+## 2026-12-07 — Boundary rounds 1 and 2
+
+Round 1 (FAIL/FAIL) findings fixed in `71697a5f`: the `github prepare`
+resume path (codex F-01), the exact snapshot shape (F-02), a re-pinned scope
+without a runtime record (F-03), the CLI suite added to Verification (F-04),
+and a behavioral red-before-fix for R3. R7 (F-05, claude RV-1) was met by
+waiting for #261 and #262, then merging `main` (featureBaseSha `e804393a`)
+and adding the merge-order receipt as a new check. Claude's low RV-2
+(`issues.md` statuses) is left as is: `issues.md` is an approved planning
+commitment, and changing it would need an amendment for a status-only edit.
+
+Round 2 (codex FAIL, claude PASS) findings fixed: the end-to-end admission
+test now re-pins through the real operator, refuses a real dispatch with
+another package, and bootstraps the continuation on the newer package
+(GR-01); an unreadable recorded snapshot refuses as a changed issue (GR-02);
+exact SemVer numeral comparison beyond the safe-integer range (GR-03, low);
+the guide names `warren status --json` fields for the grant (claude RV-01,
+low). No new decision was needed.
