@@ -19,7 +19,7 @@ import { validatePlanning, assertPlanningProof, planningBinding, grandfatheredSp
 import { executeGates, reviewContract, coreEvidence, retainedContractQualifies } from './execution.js';
 import { prepareMerge, merge, observeIntegration } from './actions.js';
 import { abandonJob as abandonPendingJob } from './job-abandon.js';
-import { OUTSIDE_MERGE, reconcileOutsideMerge, recordOutsideMerge, closeOnOutsideMerge, closureText } from './outside-merge.js';
+import { OUTSIDE_MERGE, reconcileOutsideMerge, recordOutsideMerge, closeOnOutsideMerge, closureText, deliveryMerged } from './outside-merge.js';
 import { captureStanding, applyStanding, standingValidity, standingReleaseRefusal, qualifyingDecisions, requireUnexpired, deliveryBranches } from './authorization.js';
 import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } from './follow-ups.js';
 import { publishReview, requirePublishedReview } from './publication.js';
@@ -179,8 +179,8 @@ export function project(events) {
       case 'INTEGRATED': state.integrated = value; state.integrations[value.repository] = value; state.externalBlocker = null; state.phase = 'INTEGRATED';
         closeScope(state, 'slice', 'integrated', event.hash); closeOnOutsideMerge(state, event); break; // The next slice PR is a new review scope.
       // Issue #199: a PR merged outside GateReeve, recorded as ungoverned; it may close the run.
-      // Like INTEGRATED, it ends the slice's review scope; the next slice is a new scope.
-      case OUTSIDE_MERGE: recordOutsideMerge(state, value, event); closeScope(state, 'slice', 'integrated', event.hash); closeOnOutsideMerge(state, event); break;
+      // Once the whole slice is merged its review scope ends; the next slice is a new scope.
+      case OUTSIDE_MERGE: recordOutsideMerge(state, value, event); if (deliveryMerged(state)) closeScope(state, 'slice', 'integrated', event.hash); closeOnOutsideMerge(state, event); break;
       case 'LOCAL_SLICE_INTEGRATED':
         state.localSlices.push({ ...value, event: event.hash, at: event.recordedAt });
         state.phase = 'INTEGRATED'; state.externalBlocker = null;

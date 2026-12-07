@@ -1656,8 +1656,9 @@ authorization or integration proof.
   rebased before its exact-head CI), the remaining repositories cannot
   qualify that candidate either: record their merges with `reconcile-merge`
   too, or prepare a candidate of the remaining repositories. A closed run stays closed:
-  `integration.observe` refuses it. An outside merge closes
-  the slice review scope as a governed integration does, and the next slice
+  `integration.observe` refuses it. Once every repository of the slice is
+  merged, an outside merge closes the slice review scope as a governed
+  integration does, and the next slice
   starts from the repository's latest merge commit (governed or outside).
 
 ### Local slice checkpoints

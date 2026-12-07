@@ -28,6 +28,8 @@ export function countedMerge(state, alias) {
   const integration = currentIntegration(state, alias);
   return Boolean(integration) && (Boolean(integration.hostedChecks) || !outsideMerges(state).length);
 }
+// Every repository of the delivery is merged (the slice's review scope may close).
+export const deliveryMerged = state => { const delivery = outsideMerges(state).at(-1)?.delivery; return Boolean(delivery) && delivery.repositories.every(repo => countedMerge(state, repo.alias)); };
 export const observedOnly = (state, alias) => !countedMerge(state, alias) && Boolean(currentIntegration(state, alias));
 
 // Reducer side (called by core.js for OUTSIDE_MERGE_RECORDED and after each

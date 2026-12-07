@@ -44,3 +44,7 @@ Append pull-request review boundary entries here.
   goal-ready and publications) fixed with a test; F1 (partial outside merge
   of a rebased head before CI strands the remaining repositories) answered
   with explicit recovery guidance and documentation (scratchpad decision).
+- 2026-12-07: boundary round 4. Claude PASS (rates the partial-delivery
+  limitation present-low). Codex FAIL: F2 (a partial outside merge closed a
+  multi-repository slice's review scope early) fixed with a test; F1
+  (partial-delivery limitation) carried, recorded as a decision.

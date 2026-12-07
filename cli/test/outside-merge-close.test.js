@@ -95,6 +95,9 @@ test('R2: two repositories: one outside stays open with it done; an ungoverned I
   const f = await outsideRun(t, { pinned: false });
   const lib = await addRepository(f);
   await prepare(f, 'FEATURE', [{ alias: 'app', repo: f.repo, head: f.head, base: f.base }, { alias: 'lib', repo: lib.repo, head: lib.head, base: lib.base }], 'candidate-two');
+  // An open review scope stays open while one of the two repositories is still pending (review round 4).
+  const counted = (await f.core.state()).state;
+  await f.core.append(counted, 'ROUND_COUNTED', { roundPolicy: { scope: 'slice', revision: counted.candidate.hash, round: 1 }, candidate: counted.candidate }, { id: 'round-two-repos', hash: `sha256:${'8'.repeat(64)}` });
   // A published summary and a goal-ready record no longer describe the delivery once a PR merges outside (review round 3).
   const before = (await f.core.state()).state;
   const published = await f.core.append(before, 'REVIEW_PUBLISHED', { repository: 'lib', candidate: before.candidate.hash, number: NUMBER }, { id: 'published', hash: `sha256:${'c'.repeat(64)}` });
@@ -103,6 +106,7 @@ test('R2: two repositories: one outside stays open with it done; an ungoverned I
   await mergeAndReconcile(f, { repo: lib.repo, head: lib.head, base: f.release, alias: 'lib', name: 'lib' }, 'lib');
   const invalidated = await f.request('status');
   assert.deepEqual([invalidated.goalReady, invalidated.publications], [null, []]);
+  assert.ok(invalidated.reviewScopes.slice, 'the review scope stays open until every repository is merged');
   // One repository merged outside: the run stays open (per-repository steps:
   // current-delivery-guidance.test.js).
   assert.equal((await f.request('status')).closure ?? null, null);

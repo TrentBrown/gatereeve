@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:3a128c8e91e332e7a66a1e0aea2e1f6e52508a4a6b2f1a937d3a511447b1de24",
+  "protocolHash": "sha256:c03b4d97d510b59e077ae74a2c7983e4eb73b2f519a08929f6f4a471352ebf38",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -67,8 +67,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 141177,
-      "sha256": "f81bd70f717d29e66e110b25364d226aff97664b91e97a3cf4d633e4ddc74838"
+      "size": 141223,
+      "sha256": "26eb6653def37deb1d36db75187994b33a66a1c119d03247601571d19a41a456"
     },
     {
       "path": "current/coverage.js",
@@ -202,8 +202,8 @@
     },
     {
       "path": "current/outside-merge.js",
-      "size": 12978,
-      "sha256": "f227544b36d50f83832f0d3c1326cfefa29da1e498706c00d206b397a90aa631"
+      "size": 13260,
+      "sha256": "2adb62a313014d25e6c668ed24c5e9c69c70b2349190fea05d2a08e363d2829d"
     },
     {
       "path": "current/pattern-inputs.js",
