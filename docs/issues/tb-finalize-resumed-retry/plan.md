@@ -37,7 +37,9 @@ joins it, and the final `ci` Verification adds exact-head hosted CI.
 - **P3. Host suffix validator.** `retainWarrenHostFinalCheckpoint` accepts a
   bound `RESUMED` and a bound human `FOLLOW_UP_DECIDED`; everything else is
   unchanged. **Advances:** R1-R4.
-- **P4. Tests.** New `cli/test/warren-host-park-answers.test.js` and shared
+- **P4. Tests.** New `cli/test/warren-host-park-answers.test.js` (Retry),
+  `cli/test/warren-host-followup-answers.test.js` (follow-up answers), helper
+  `cli/test/helpers/warren-host-park-fixture.js` and shared
   helper `cli/test/helpers/warren-host-final-fixture.js`, which the
   code-health host test also uses. **Advances:** R1-R5.
 - **P5. Generated copy and verification.** Stage the Desktop protocol copy;

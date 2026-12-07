@@ -64,3 +64,20 @@ Design-phase decisions are interview entries 1-7 (`interview.md`).
 - **Options:** (a) accept and extend; (b) dispute F2 as editorial.
 - **Reversibility:** reversible; additions only.
 - **Decision:** (a).
+
+## 2026-12-07 — Spec review 3 findings
+
+- **Question:** Spec review 3 (Codex) asked for coverage of several answered
+  Retry parks (F1), positive coverage of both follow-up answer kinds (F2),
+  and Fail columns covering missing receipts in R4-R6 (F3). How are they
+  answered?
+- **Answer:** All three accepted. AC1/R1 add two answered Retry parks, both
+  recorded and published; AC2/R2 run the follow-up path for Accept risk and
+  New work, asserting the decision kind and the filed issue (New work uses an
+  in-memory GitHub issues double); R4-R6 Fail columns name missing receipts.
+  To keep each new file under 200 lines, the tests split into a Retry file
+  and a follow-up file with a shared helper.
+- **Answered by:** agent
+- **Options:** (a) accept and extend; (b) dispute F1 as implied by the loop.
+- **Reversibility:** reversible; additions only.
+- **Decision:** (a).
