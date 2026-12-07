@@ -52,7 +52,7 @@ export function planningFacts(body) {
       // field, a heading or a requirement definition (issue #232).
       let last = null;
       for (let j = i + 1; j < lines.length; j++) {
-        const value = plain(lines[j].replace(/^\s*[-+]\s*/u, ''));
+        const value = plain(lines[j].replace(/^\s*(?:[-+]\s*|\d+[.)]\s+)/u, ''));
         const field = value.match(/^(pass|fail|evidence)\s*:\s*(.+)$/iu);
         if (field) {
           requireThat(!fields[field[1].toLowerCase()], `Duplicate ${field[1]} for ${row[1]}`);

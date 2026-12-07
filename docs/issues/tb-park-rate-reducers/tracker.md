@@ -108,3 +108,8 @@
   "After merge: marker ..." was exempt; now only the code-span marker is) and
   F2 (field-list rows dropped wrapped lines; the parser now keeps them), F3
   low.
+- 2026-12-07: Feature-final round 2 (ci Verification of run 47719580637
+  attempt 2; the Desktop runtime smoke flake passed on re-run). Both FAIL on
+  one gap: "after merge" wrapped across lines or split by emphasis was not
+  read (codex F4, claude N1); the field text is now normalized. Numbered
+  rubric lists end a field at the next row (claude N3). N2 low.

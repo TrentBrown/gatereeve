@@ -20,7 +20,7 @@ const READBACK = /\bread ?-?back\b/iu;
 const READY_PR = /\bready-pr\b/iu;
 const AFTER_MERGE = /\bafter merge\b/iu;
 const MARKER_SPAN = /(`+)\s*after merge:\s*\1/giu;
-const CONTINUATION_END = /^\s*(?:[-+]\s*)?(?:\*\*)?(?:\|\s*)?(?:AC|R)\d+\b|^\s*\|/u;
+const CONTINUATION_END = /^\s*(?:[-+]\s*|\d+[.)]\s+)?(?:\*\*)?(?:\|\s*)?(?:AC|R)\d+\b|^\s*\|/u;
 // The source text of a row's Pass and Evidence fields: a table row's columns,
 // or a field list's fields with their wrapped lines (as planningFacts reads
 // them), so a code-span marker can be told from prose.
@@ -48,7 +48,8 @@ function rowProblems(row, source) {
   const named = [];
   for (const field of ['pass', 'evidence']) {
     const found = POST_ACCEPTANCE.filter(([, pattern]) => pattern.test(String(row[field] ?? ''))).map(([label]) => label);
-    if (AFTER_MERGE.test(String(source[field] ?? '').replace(MARKER_SPAN, ' '))) found.push('after merge');
+    // Emphasis and line wraps never split the phrase; only the code-span marker is removed.
+    if (AFTER_MERGE.test(String(source[field] ?? '').replace(MARKER_SPAN, ' ').replace(/[*_]/gu, '').replace(/\s+/gu, ' '))) found.push('after merge');
     if (found.length) named.push(`${field === 'pass' ? 'Pass' : 'Evidence'} names ${found.join(', ')}`);
   }
   const both = `${row.pass ?? ''}\n${row.evidence ?? ''}`;

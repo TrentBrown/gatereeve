@@ -216,3 +216,14 @@ test('a field-list rubric row is read with its wrapped lines (#232, feature revi
   assert.match(rules(wrapped).join(), /Evidence names after merge/u);
   assert.deepEqual(rules(listed.replace('  the review publication readback after acceptance', '  mark such rows `After merge:` instead')), []);
 });
+
+test('a phrase wrapped across lines or split by emphasis is still read; a numbered next row ends the field (#232, feature review round 2)', () => {
+  const base = body => `# Requirements\n${MODEL}## Acceptance Criteria\n- **AC1.** Deliver.\n- **AC2.** More.\n## Rubric\n${body}`;
+  const wrapped = base('### R1 — AC1 delivered\nPass: PR open\nFail: PR closed\nEvidence: deployment smoke log recorded after\n  merge of the PR\n### R2 — AC2 more\nPass: x\nFail: y\nEvidence: unit test\n');
+  assert.match(rules(wrapped).join(), /R1 at line 8 \(Evidence names after merge\)/u);
+  assert.match(rules(base('### R1 — AC1 delivered\nPass: PR open\nFail: PR closed\nEvidence: smoke log *after* **merge**\n### R2 — AC2 more\nPass: x\nFail: y\nEvidence: unit test\n')).join(), /Evidence names after merge/u);
+  // A numbered list: "2. R2" right after R1's fields starts the next row.
+  const numbered = base('1. R1 — AC1 delivered\n   - Pass: PR open\n   - Fail: PR closed\n   - Evidence: unit test\n2. R2 — AC2 more\n   - Pass: x\n   - Fail: y\n   - Evidence: unit test\n');
+  const facts = planningFacts(numbered);
+  assert.deepEqual(facts.criteria.map(row => [row.id, row.evidence]), [['R1', 'unit test'], ['R2', 'unit test']]);
+});
