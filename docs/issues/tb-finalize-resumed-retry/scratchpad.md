@@ -49,3 +49,18 @@ Design-phase decisions are interview entries 1-7 (`interview.md`).
   covered by `parkFollowUpAnswer`'s unit test.
 - **Reversibility:** reversible; additions only.
 - **Decision:** (a).
+
+## 2026-12-07 — Spec review 2 findings
+
+- **Question:** Spec review 2 (Codex) found R4's checkpoint condition
+  limited to five of six cases (F1), Fail columns that did not cover
+  missing or wrong evidence (F2), and no refusal case for the follow-up
+  continuation of a superseded answer (F3). How are they answered?
+- **Answer:** All three accepted. R4 requires the unchanged checkpoint for
+  all six cases (the no-park test now asserts it); R1-R4 Fail columns cover
+  untested cases and wrong values; AC3/R3 gain the superseded follow-up
+  continuation case, which is tested and refused.
+- **Answered by:** agent
+- **Options:** (a) accept and extend; (b) dispute F2 as editorial.
+- **Reversibility:** reversible; additions only.
+- **Decision:** (a).

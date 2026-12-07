@@ -99,6 +99,11 @@ test('host finalization still refuses a RESUMED that no answered park in the hos
     ['an answer whose effect started a workload', fx => answer(fx, RETRY, { effect: { kind: 'retry', summary: 'Continuation dispatched', coordinate: true } }),
       fx => resume(fx, `park-retry-continue-${tag}`)],
     ['no park at all', async () => {}, fx => resume(fx, `park-retry-continue-${tag}`)],
+    ['a follow-up continuation of an answer superseded by a later one', async fx => {
+      const option = { id: 'accept-risk', label: 'Accept the risk', authorizes: { kind: 'accept-risk', followUps: ['fixture-follow-up'] } };
+      await answer(fx, option);
+      await answer(fx, option, { parkId: LATER, authority: laterAuthority });
+    }, fx => resume(fx, `park-followup-continue-${tag}`)],
     ['the answer authority and operation with another payload field', fx => answer(fx, RETRY), async fx => {
       const { state } = await fx.f.core.state(), payload = { authority: answerAuthority, note: 'Also skip verification' };
       await fx.f.core.append(state, 'RESUMED', payload, { id: `park-retry-continue-${tag}`, hash: identity(payload) });
@@ -185,6 +190,8 @@ test('host finalization refuses a human follow-up decision the answer does not a
   await t.test('a decision without an answered follow-up park', async st => {
     const { fx, ids } = await followUpDelivered(st);
     await decide(fx, [ids[0]], 'accept-risk', answerAuthority);
+    const before = lifecycleOf(fx).checkpoint.checkpointId;
     await assert.rejects(publish(fx, 'host-ci-unapproved'), /Only existing scoped follow-up defaults or the answered park decision/u);
+    assert.equal(lifecycleOf(fx).checkpoint.checkpointId, before, 'Nothing is published');
   });
 });
