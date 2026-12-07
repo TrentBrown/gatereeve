@@ -27,3 +27,9 @@ Append pull-request review boundary entries here.
   in interview entries 12-27; round 5 FAIL on one non-regression medium
   (scheduled PASS under the round policy), mandate PASS; design approved by
   the autonomous evaluator. The medium (per-repository hosted `next`) is AC2.
+- 2026-12-07: boundary round 1 (FEATURE, local Verification). Codex FAIL with
+  F1-F8 (next-slice base, slice scope closure, shared merge rule, failed CI
+  after a merged slice, disposition targeting, gathered identity,
+  delivery.resume and abandoned jobs, adapter discovery); Claude UNAVAILABLE
+  only on R9 (PR not yet open), three lows. All eight fixed with tests; the
+  three lows' suites added to the Verification. PR opened to evidence R9.
