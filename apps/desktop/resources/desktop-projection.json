@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:2a346911bc0401f4194beade04e80da107e352cbea304dd73157df1c6faebd11",
+  "protocolHash": "sha256:93057d69eff9c061bfb4eefee510566c2eda5ce8c8449e96ffa9063ff044d0a9",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -162,8 +162,13 @@
     },
     {
       "path": "current/github-issues.js",
-      "size": 9590,
-      "sha256": "deb8f0b2753a15fd3a36112566e666abafc289aaf33043f36f7dd409d616a831"
+      "size": 9523,
+      "sha256": "4f0f9809ce4dd3518c088243b57b695e6a2ffbf6110a736b3606dca26d414a1f"
+    },
+    {
+      "path": "current/github-read.js",
+      "size": 5006,
+      "sha256": "ac02f0e820cee36d2149422999c1a39c376437ce1eb33e60712227ea1eb7b934"
     },
     {
       "path": "current/goal-continuation-rule.js",
@@ -317,8 +322,8 @@
     },
     {
       "path": "current/validation-scope.js",
-      "size": 6366,
-      "sha256": "e03a2a970ec7671e9dace8ea3c994bffd50ae56785864360cd25fbcd758ab2d7"
+      "size": 6296,
+      "sha256": "ab04e7dbee921cd8044d7e102184497ca9ea90abdc3f982974ffe37aa3a94ffd"
     },
     {
       "path": "current/verdict-check-server.js",
@@ -392,8 +397,8 @@
     },
     {
       "path": "current/warren-finalize.js",
-      "size": 22036,
-      "sha256": "27007375fb036b7f4b8a088688f525badfe1a16e1fafe57cd3ea1f859fd02231"
+      "size": 22309,
+      "sha256": "7009bfbb37cdf6278aa6751e963c62097bb17b5731bac275dc933b11880c9809"
     },
     {
       "path": "current/warren-host-receipts.js",
@@ -432,8 +437,8 @@
     },
     {
       "path": "current/warren-operator.js",
-      "size": 49068,
-      "sha256": "0834f39ea6fbd819f0898c881f8f94492ee76c9b6511f0aadcaa0bca86020b2b"
+      "size": 49528,
+      "sha256": "ca5a78175c5d1ff275b391cfe9fbfd8e8f13fc2c92a5f2c70510496754ac85ce"
     },
     {
       "path": "current/warren-park-ledger.js",

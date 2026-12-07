@@ -1,22 +1,21 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { requireThat, text } from './contracts.js';
+import { readGitHubJson, readGitHubLines } from './github-read.js';
 const exec = promisify(execFile);
 
 // Fetch observations ourselves. Caller-provided assertions are never CI receipts.
-export async function fetchValidationRun(repository, run, attempt) {
+export async function fetchValidationRun(repository, run, attempt, transport = exec) {
   requireThat(/^[\w.-]+\/[\w.-]+$/.test(repository) && /^\d+$/.test(String(run)) && /^\d+$/.test(String(attempt)), 'CI scope needs repository, run and attempt');
   const base = `repos/${repository}/actions/runs/${run}/attempts/${attempt}`;
-  const get = async path => JSON.parse((await exec('gh', ['api', path], { timeout: 30000, maxBuffer: 4 * 1024 * 1024 })).stdout);
-  const [details, jobs] = await Promise.all([get(base), paginatedItems(exec, `${base}/jobs?per_page=100`, 'jobs')]);
+  const [details, jobs] = await Promise.all([readGitHubJson(['api', base], { exec: transport }), paginatedItems(transport, `${base}/jobs?per_page=100`, 'jobs')]);
   return { ...details, jobs };
 }
 // Every item under `key` across all pages. `--paginate --jq` prints one JSON
 // value per line and works on older gh releases (Ubuntu's 2.46) that lack
-// `--slurp`.
+// `--slurp`. A transient failure of this read-only GET is marked (#255).
 export async function paginatedItems(run, path, key) {
-  const { stdout } = await run('gh', ['api', path, '--paginate', '--jq', `.${key}[]`], { timeout: 30000, maxBuffer: 4 * 1024 * 1024 });
-  return stdout.split('\n').filter(line => line.trim()).map(line => JSON.parse(line));
+  return readGitHubLines(['api', path, '--paginate', '--jq', `.${key}[]`], { exec: run });
 }
 // `treeOf(alias, sha)` resolves a commit's tree locally (null when unknown).
 export async function validationScope(configuration, candidate, fetchRun = fetchValidationRun, treeOf = async () => null) {
