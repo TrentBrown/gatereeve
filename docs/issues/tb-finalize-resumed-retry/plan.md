@@ -17,7 +17,11 @@
 One FEATURE candidate. The host-ledger derivations move next to the park
 ledger, finalization uses them, and the host checkpoint validator binds the
 two new event kinds to them. Tests are written first and run on the merge
-base to show the live failure. One local Verification covers the focused and
+base to show the live failure. The AC1 reproduction test uses only APIs that
+exist on the merge base (`parkRetryContinuations` and `run.continue`, exactly
+as `finalizeWarrenHost` ran them there), so on the base it fails with the
+live refusal, not a missing export; tests of the new exported steps are
+separate and expected to fail to load on the base. One local Verification covers the focused and
 affected suites, plugin lint and build, staging and code health, plus the
 red-before-fix and scope receipts; after the PR opens, the PR-state receipt
 joins it, and the final `ci` Verification adds exact-head hosted CI.

@@ -81,3 +81,17 @@ Design-phase decisions are interview entries 1-7 (`interview.md`).
 - **Options:** (a) accept and extend; (b) dispute F1 as implied by the loop.
 - **Reversibility:** reversible; additions only.
 - **Decision:** (a).
+
+## 2026-12-07 — Spec review 4 findings
+
+- **Question:** Spec review 4 (Codex) asked that the red-before-fix baseline
+  not depend on the new exported steps (F1), and that the staging check
+  catch a missing or untracked generated file (F2). How are they answered?
+- **Answer:** Both accepted. The plan states that the AC1 reproduction test
+  uses only merge-base APIs (it already did; its base receipt shows the live
+  refusal); the staging check also requires an empty untracked-file status
+  and that every changed or new module is committed in the Desktop copy.
+- **Answered by:** agent
+- **Options:** (a) accept; (b) dispute F1 as already met by the test.
+- **Reversibility:** reversible.
+- **Decision:** (a).
