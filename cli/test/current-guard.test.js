@@ -451,7 +451,7 @@ test('status recovery actions and messages name only installed entry points', as
 
   await f.request('run.start', { implementers: ['implementer'] }, 'start');
   const governed = await currentSnapshot(context, {}, { environment: NO_CLI });
-  assert.deepEqual(governed.actions.map(item => item.operation), ['status', 'next', 'gate.execute', 'review.select', 'review.execute', 'review.adjudicate', 'job.abandon', 'human.decide', 'authorization.apply', 'planning.review', 'delegation.apply', 'slice.integrate']);
+  assert.deepEqual(governed.actions.map(item => item.operation), ['status', 'next', 'gate.execute', 'review.select', 'review.execute', 'review.adjudicate', 'job.abandon', 'integration.reconcile', 'human.decide', 'authorization.apply', 'planning.review', 'delegation.apply', 'slice.integrate']);
   assert.equal(governed.actions[0].command, `node '${ADAPTER}' status --cwd '${f.repo}'`);
   assert.ok(governed.actions.every(item => item.entryPoint === 'adapter' && item.command.includes(ADAPTER)));
   const governedCli = await currentSnapshot(context, {}, { environment: { PATH } });
