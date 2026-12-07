@@ -1650,7 +1650,12 @@ authorization or integration proof.
   a merged repository's checkout must stay at its candidate head (the live
   candidate check reads it): `next` reports step `restore` with the checkout
   command if it moved. A goal FEATURE's ready state needs the published
-  summary only on repositories not merged outside. A closed run stays closed:
+  summary only on repositories not merged outside, and an outside record, like
+  `INTEGRATED`, voids the goal-ready record and current publications. If a
+  merged repository's pinned head can no longer qualify (for example it was
+  rebased before its exact-head CI), the remaining repositories cannot
+  qualify that candidate either: record their merges with `reconcile-merge`
+  too, or prepare a candidate of the remaining repositories. A closed run stays closed:
   `integration.observe` refuses it. An outside merge closes
   the slice review scope as a governed integration does, and the next slice
   starts from the repository's latest merge commit (governed or outside).

@@ -132,3 +132,27 @@ Design-phase decisions are interview entries 1-27 (`interview.md`).
   (b) add `closed` as a goal terminal (scope change).
 - **Reversibility:** reversible; a later feature can add the terminal.
 - **Decision:** (a). Listed as a follow-up in the PR.
+
+### A partially merged multi-repository candidate whose merged head moved
+
+- **Question:** Review round 3 (Codex F1): after one repository of a
+  multi-repository candidate is merged outside from a rebased head, before
+  its exact-head CI, the remaining repositories cannot qualify that candidate
+  (live head and exact-head CI checks cover every pinned repository). Should
+  those checks exempt repositories merged outside?
+- **Answer:** The exemption would change the live candidate check
+  (`evidence.js`), acceptance (`core.js`) and CI qualification
+  (`validation-scope.js`) for every caller. Two of those files are in open PR
+  #252, and the change weakens a protection the approved design did not ask
+  to change. The supported paths are explicit instead: `next` reports
+  `restore` with the checkout command when the pinned head still exists, and
+  PROTOCOL.md names the alternatives when it cannot qualify (reconcile the
+  remaining merges too, or prepare a candidate of the remaining
+  repositories). The condition needs a multi-repository candidate, a partial
+  outside merge and a moved head before CI at once.
+- **Answered by:** agent
+- **Options:** (a) explicit recovery guidance and documentation; residual risk
+  recorded; (b) exempt outside-merged repositories from the live and CI
+  checks (wider protocol change, conflicts with #252).
+- **Reversibility:** reversible; a later feature can add the exemption.
+- **Decision:** (a). Filed as a follow-up in the PR.

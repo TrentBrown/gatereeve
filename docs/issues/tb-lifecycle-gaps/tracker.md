@@ -39,3 +39,8 @@ Append pull-request review boundary entries here.
   inputs, present-low without a re-raise); Claude FAIL on the reconcile
   request (same class as Codex F4) and one low (current-cli suite). All fixed
   with tests; current-cli and current-goal suites added to the Verification.
+- 2026-12-07: boundary round 3 (history and claims). Claude PASS (two lows:
+  exact alias match, more suites). Codex FAIL: F2 (an outside merge must void
+  goal-ready and publications) fixed with a test; F1 (partial outside merge
+  of a rebased head before CI strands the remaining repositories) answered
+  with explicit recovery guidance and documentation (scratchpad decision).
