@@ -214,6 +214,18 @@ for(const preGoal of [false,true])test('host qualifies approved preparation and 
   // agent died before the Goal dial was ever established.
   await review.close();await cp.close();initialClosed=true;
   const nextWriter={runId:'run_recovered',requestId:'recover'};
+  // #254: the real bootstrap refuses a malformed re-pin and a re-pin without
+  // its runtime record, before restoring or activating anything.
+  const repinnedScope=await bootstrapRuntimeScope(ledger.status(workflowId).lifecycle,{packageRoot:newerRoot,nodePath:process.execPath});
+  for(const [scope,pattern] of [[{...repinnedScope,packagePin:{version:'0.1.1'}},/Invalid host package re-pin/],[{packagePin:repinnedScope.packagePin},/differs from admission pin/]]){
+    const bad=await openCheckpointTransport({ledger,root:checkpointRoot,workflowId,writer:nextWriter,
+      bootstrapScope:{kind:'continuation',baseCommit:head,branch:featureId,configuration:accepted.state.verification.workspace,...scope},observeProtection:async()=>({name:'main',protected:true})});
+    try{
+      await writeFile(leasePath,JSON.stringify({lease:bad.lease,options:{runId:preparation.authority.runId,...preparation.authority.store}}));
+      await assert.rejects(bootstrapWarrenWorkload({...bootstrap,root:join(root,'refused-store'),runtimeRoot:newerRoot}),pattern);
+      assert.equal(ledger.status(workflowId).lifecycle.workloads.at(-1).runtimePin,undefined);
+    }finally{await bad.close()}
+  }
   const cp2=await openCheckpointTransport({ledger,root:checkpointRoot,workflowId,writer:nextWriter,
     bootstrapScope:{kind:'continuation',baseCommit:head,branch:featureId,configuration:accepted.state.verification.workspace,
       ...await bootstrapRuntimeScope(ledger.status(workflowId).lifecycle,{packageRoot:newerRoot,nodePath:process.execPath})},observeProtection:async()=>({name:'main',protected:true})});
