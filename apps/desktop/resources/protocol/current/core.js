@@ -11,7 +11,6 @@ import { HIGH_CAPABILITY_PROFILE, validateEvaluatorCapability } from '../agent-w
 import { executionEnvironment, assertEnvironmentCurrent } from './environment.js';
 import { patternInputs } from './pattern-inputs.js';
 import { randomUUID } from 'node:crypto';
-import { processIdentity } from '../../storage/scratch.js';
 import { ID, CONTRACT, PHASES, GATES, MILESTONES, ENFORCEMENT, DIALS, LOWERING_REFUSED, DELEGATED_AUTHORITY, AUTONOMOUS_AUTHORITY, startDial, dialChange, automaticDial, requireThat, identity, digest,
   identifier, text, decision, gate, authority, decisionHas, waiverFor, waiverPolicyAllows, latestImplementation, currentAuthorityDecisions, currentDesignApproval, unattendedValue, normalizedDial, autonomyAlias, decisionQuestion } from './contracts.js';
 import { CurrentStore } from './store.js';
@@ -19,6 +18,8 @@ import { requirements, sourceCandidate, assertSourceIsolation, checkCandidate, c
 import { validatePlanning, assertPlanningProof, planningBinding, grandfatheredSpecification } from './planning.js';
 import { executeGates, reviewContract, coreEvidence, retainedContractQualifies } from './execution.js';
 import { prepareMerge, merge, observeIntegration } from './actions.js';
+import { abandonJob as abandonPendingJob } from './job-abandon.js';
+import { OUTSIDE_MERGE, reconcileOutsideMerge, recordOutsideMerge, closeOnOutsideMerge, closureText, deliveryMerged } from './outside-merge.js';
 import { captureStanding, applyStanding, standingValidity, standingReleaseRefusal, qualifyingDecisions, requireUnexpired, deliveryBranches } from './authorization.js';
 import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } from './follow-ups.js';
 import { publishReview, requirePublishedReview } from './publication.js';
@@ -43,7 +44,7 @@ const admissions = new WeakMap();
 const lightRun = state => state.dials.rigor.value === 'light';
 // The decisions log a full-rigor paired review reads as supporting input (execution.js).
 const REVIEW_SUPPORT_DOCUMENTS = ['decisions.md'];
-const GOAL_READY_STALE = new Set(['DECIDED', 'FOLLOW_UP_RECORDED', 'FOLLOW_UP_DECIDED', 'SPEC_VALIDATED', 'REVIEWERS_SELECTED', 'REVIEW_ROUND_STARTED', 'BOUNDARY_REVIEWED', 'REVIEW_ADJUDICATED', 'CANDIDATE', 'JOB_FINISHED', 'INTEGRATED', 'DIAL_SET']);
+const GOAL_READY_STALE = new Set(['DECIDED', 'FOLLOW_UP_RECORDED', 'FOLLOW_UP_DECIDED', 'SPEC_VALIDATED', 'REVIEWERS_SELECTED', 'REVIEW_ROUND_STARTED', 'BOUNDARY_REVIEWED', 'REVIEW_ADJUDICATED', 'CANDIDATE', 'JOB_FINISHED', 'INTEGRATED', OUTSIDE_MERGE, 'DIAL_SET']);
 // A human stay-light decision covers the current tripwire hits only when every
 // current hit was named in it; a new hit needs a new decision (spec AC4).
 function stayLightCovers(state, hits) {
@@ -178,7 +179,10 @@ export function project(events) {
         if (value.name === 'completion') { state.phase = 'COMPLETE'; state.sourceCleanup = { status: 'pending', errors: [{ reason: 'Completion recorded; owned source reference release has not been reconciled.' }] }; }
         break;
       case 'INTEGRATED': state.integrated = value; state.integrations[value.repository] = value; state.externalBlocker = null; state.phase = 'INTEGRATED';
-        closeScope(state, 'slice', 'integrated', event.hash); break; // The next slice PR is a new review scope.
+        closeScope(state, 'slice', 'integrated', event.hash); closeOnOutsideMerge(state, event); break; // The next slice PR is a new review scope.
+      // Issue #199: a PR merged outside GateReeve, recorded as ungoverned; it may close the run.
+      // Once the whole slice is merged its review scope ends; the next slice is a new scope.
+      case OUTSIDE_MERGE: recordOutsideMerge(state, value, event); if (deliveryMerged(state)) closeScope(state, 'slice', 'integrated', event.hash); closeOnOutsideMerge(state, event); break;
       case 'LOCAL_SLICE_INTEGRATED':
         state.localSlices.push({ ...value, event: event.hash, at: event.recordedAt });
         state.phase = 'INTEGRATED'; state.externalBlocker = null;
@@ -1168,6 +1172,8 @@ export class CurrentCore {
     requireThat(!warrenDelivery||name==='acceptance'&&this.runtime.warrenCheckpoint&&this.runtime.warrenReview,'Local delivery handoff is available only inside the scoped managed workflow');
     requireThat(MILESTONES.includes(name), 'Unknown milestone');
     const state = proposedState ?? (await this.state()).state;
+    if (state.closure && name === 'completion') return { name, runId: state.runId, eventCount: state.eventCount, allowed: false, historical: true,
+      missing: [closureText(state.closure)], closure: state.closure, sourceCleanup: state.sourceCleanup };
     if (state.phase === 'COMPLETE' && name === 'completion') {
       const missing = [];
       try { await this.store.closure([state.candidate, state.decisions, state.results, state.integrations, state.localSlices, state.validationFailures]); }
@@ -1485,6 +1491,7 @@ export class CurrentCore {
   }
   async pass(name, operation) {
     const prior = (await this.state()).state;
+    if (name === 'completion' && prior.closure) requireThat(false, closureText(prior.closure));
     if (name === 'completion' && prior.phase === 'COMPLETE') { requireThat((await this.check(name)).allowed, 'Recorded completion evidence is unavailable'); await this.cleanupSource(); return { state: (await this.state()).state, historical: true }; }
     requireThat(name !== 'merge', 'Merge must execute through a protected action adapter');
     // Delegated light: a hit found at acceptance escalates before the check.
@@ -1618,26 +1625,9 @@ export class CurrentCore {
       state = recorded.state;
     }
   }
-  // Spec AC13 (D33): a runner or independent-assessment job whose owning
-  // process is verifiably gone will never finish; abandoning it stops it from
-  // invalidating proof recorded before it. Delivery jobs still need reconciliation.
-  async abandonJob(input, operation) {
-    requireThat(input && Object.keys(input).every(key => ['jobId', 'reason'].includes(key)), 'job.abandon accepts only jobId and reason');
-    requireThat(typeof input.reason === 'string' && input.reason.trim().length > 0 && input.reason.length <= 4096, 'job.abandon needs a reason');
-    await this.reconcileCompletedJobs();
-    const { state } = await this.state();
-    const job = state.jobs[input.jobId];
-    requireThat(job, 'Unknown job');
-    requireThat(!job.finished, 'The job already finished; its outcome is recorded');
-    requireThat(!job.abandoned, 'The job is already abandoned');
-    requireThat(job.gates.every(id => { const definition = gate(id); return definition.at === 'acceptance' && ['runner', 'independent', 'assessment'].includes(definition.role); }),
-      'Delivery jobs cannot be abandoned; reconcile their retained outcome');
-    requireThat(!job.ready && !await this.store.job(input.jobId), 'The job has a retained outcome; reconcile it instead');
-    requireThat(job.owner, 'The job predates owner records; its process cannot be verified gone');
-    const observed = await processIdentity(job.owner.processId);
-    requireThat(observed !== job.owner.processStartedAt, 'The job\'s process is still running');
-    return this.append(state, 'JOB_ABANDONED', { jobId: input.jobId, reason: input.reason, owner: job.owner, observedAt: new Date().toISOString() }, operation);
-  }
+  // Spec AC13 (D33) and issue #198: abandoning a job that will never finish
+  // (owned: process verified gone; ownerless: human authority after 24 hours).
+  async abandonJob(input, operation) { return abandonPendingJob(this, input, operation); }
   async setDial(input, operation) {
     const { state } = await this.state();
     requireThat(state.phase !== 'COMPLETE', 'Run dials cannot change after completion');
@@ -1811,6 +1801,7 @@ export class CurrentCore {
       case 'integration.observe':
         requireThat(input.hostedChecks === undefined, 'Hosted check observations come only from the protected merge');
         return observeIntegration(this, input, operation);
+      case 'integration.reconcile': return reconcileOutsideMerge(this, input, operation);
       case 'run.pause': case 'run.continue': {
         authority(input.authority);
         const { state } = await this.state();

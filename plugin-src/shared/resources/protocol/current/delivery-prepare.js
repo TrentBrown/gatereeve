@@ -14,7 +14,8 @@ async function headOf(core, repository) {
 // FEATURE always reviews from the configured feature base.
 function baseOf(state, repository, scope) {
   if (scope === 'FEATURE') return repository.featureBaseSha ?? null;
-  const integrated = state.integrations?.[repository.alias]?.integrationSha;
+  // The latest merge (governed or outside, #199), else the hosted integration.
+  const integrated = state.lastMerges?.[repository.alias] ?? state.integrations?.[repository.alias]?.integrationSha;
   if (integrated) return integrated;
   const checkpoint = (state.localSlices ?? []).findLast(item => item.repositories?.some(row => row.alias === repository.alias));
   return checkpoint?.repositories.find(row => row.alias === repository.alias).head ?? repository.featureBaseSha ?? null;

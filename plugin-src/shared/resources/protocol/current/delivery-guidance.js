@@ -9,8 +9,10 @@ import { access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { identity } from './contracts.js';
 import { step, prepareRun, requirementStep, localSliceNext, managedNext, ciVerification } from './delivery-steps.js';
+import { quote } from './delivery-render.js';
 import { repairRun } from './delivery-prepare.js';
 import { hostedNext } from './delivery-hosted.js';
+import { countedMerge, closureText } from './outside-merge.js';
 
 export const DELIVERY_MODES = Object.freeze(['local-slice', 'hosted', 'warren-managed', 'unsupported']);
 export const PROCEDURES = Object.freeze({
@@ -89,17 +91,24 @@ function pastRequirements(mode, data, candidate) {
   const hash = data.candidate.hash;
   if (mode === 'local-slice') return (data.localSlices ?? []).some(item => item.candidate?.hash === hash);
   if (mode === 'warren-managed') return data.warrenHandoff?.candidate?.hash === hash;
-  return candidate.repositories.every(repo => data.integrations?.[repo.alias]?.candidate?.hash === hash);
+  return candidate.repositories.every(repo => countedMerge(data, repo.alias));
 }
 async function nextStep(ctx, mode) {
   if (mode === 'unsupported') return step('unsupported', ctx.reason);
   const missing = (ctx.acceptance.missing ?? []).filter(item => !HOSTED_CI.some(pattern => pattern.test(item)));
-  if (mode === 'hosted') {
+  // A delivery whose repositories are all merged is past CI: a historical
+  // failure no longer applies (review F4).
+  if (mode === 'hosted' && !pastRequirements(mode, ctx.state, ctx.candidate)) {
     ctx.ci = await ciVerification(ctx.core, ctx.acceptance, ctx.candidate);
     if (ctx.ci.failed) return step('ci-failed', 'Hosted CI failed on this candidate: fix locally as a new candidate, run one paired delta round on the fix, then push and rerun CI. For a failure attributed to a flaky job, record a rerun of hosted CI as a new ci Verification on the same head.',
       await repairRun(ctx));
   }
   const outsideWorkload = mode === 'warren-managed' && !ctx.executable;
+  // A repository merged outside (#199) is done, but the live candidate check
+  // still reads its checkout: keep it at the pinned head while the others deliver.
+  const moved = ctx.candidate.repositories.filter(repo => countedMerge(ctx.state, repo.alias) && missing.some(item => item.endsWith(`Source changed: ${repo.alias}`)));
+  if (moved.length && !pastRequirements(mode, ctx.state, ctx.candidate)) return step('restore', `Repository ${moved.map(repo => repo.alias).join(', ')} was merged outside GateReeve and its checkout moved; check out the candidate head there so the remaining repositories can continue. If that head can no longer qualify (for example it was rebased before its exact-head CI), record the remaining merges with reconcile-merge too, or prepare a candidate of the remaining repositories.`,
+    null, { commands: moved.map(repo => `git -C ${quote(ctx.core.context.repositories.find(item => item.alias === repo.alias).path)} checkout --detach ${repo.head}`) });
   if (missing.length && !pastRequirements(mode, ctx.state, ctx.candidate) && !outsideWorkload) return requirementStep(ctx, missing);
   if (mode === 'local-slice') return localSliceNext(ctx);
   return mode === 'warren-managed' ? managedNext(ctx) : hostedNext(ctx);
@@ -127,6 +136,8 @@ export async function deliveryStatus(core, data, { events = [], entry, cwd, issu
   const scopes = ['SLICE', 'FEATURE'].filter(scope => selectMode({ scope, sliceDelivery: basis.sliceDelivery, managed: basis.managed,
     repositories: core.context.repositories.length }).mode !== 'unsupported');
   // A recorded park, with or without a candidate, waits for the human's run.continue.
+  // A run closed by an outside merge (issue #199) has nothing left to deliver.
+  if (data.closure) return { ...result, next: step('closed', closureText(data.closure)) };
   if (data.park) return { ...result, next: step('parked', 'The run is parked: wait for the human\'s answer and run.continue (in a Warren-managed workload the host asks it); do not record another park.') };
   if (!data.candidate) return { ...result, next: step('prepare', 'Prepare a pinned candidate from clean source: choose an offered variant (a SLICE may narrow the criteria to the rows it covers).', await prepareRun(ctx, scopes)) };
   if (!candidate) return { ...result, next: step('requirements', 'The pinned candidate record is unavailable; inspect status.') };

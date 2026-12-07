@@ -40,7 +40,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `slice.tag` | `checkpoint`, `repository`: annotate the exact accepted commit with a stable local tag; verify an existing tag on retry; never overwrite a conflicting tag. |
 | `slice.backup` | `checkpoint`, `repository`, `authority`: explicit human authorization to push the exact accepted commit to its own existing, observably unprotected GitHub feature branch. No branch creation, force push, tag push, release or development destination. Remote identity must match the checkpoint; a retry observes the exact commit. |
 | `gate.execute` | `gates: [id]` or `["code","spec"]`, explicit `configuration`, typed `consumed`, bounded `history`, labeled `claims`, optional `prior` for a delta. `["dependency-scan"]` takes no configuration (send none or `{}`) and an optional top-level `forceRescan: true` (CLI `gatereeve evaluate dependency-scan --force-rescan`); see Dependency scan |
-| `job.abandon` | `jobId`, `reason`: records `JOB_ABANDONED` for a pending verification or acceptance-assessment job whose owning process is verifiably gone (its recorded process identity no longer matches). An abandoned job no longer invalidates proof recorded before it. Refused for a live process, a job with a retained outcome (reconcile it), a job without an owner record, and delivery (completion) jobs |
+| `job.abandon` | `jobId`, `reason`, optional `authority`: records `JOB_ABANDONED` for a pending verification or acceptance-assessment job that will never finish. An abandoned job no longer invalidates proof recorded before it, and neither source cleanup nor `delivery.resume` waits for it. A job with an owner record is abandoned only when its owning process is verifiably gone (its recorded process identity no longer matches), and `authority` is refused for it. A job without an owner record (started before owner records existed; issue #198) needs human-confirmed `authority` and a `JOB_STARTED` at least 24 hours old; its record adds `owner: null`, the authority, `startedAt` and `basis: "ownerless-age"`. Refused for a live process, a job with a retained outcome (reconcile it), and delivery (completion) jobs |
 | `milestone.check` | `name: implementation|acceptance|merge|completion`; reports missing proof/authority without writing |
 | `milestone.pass` | Record an allowed milestone; merge must use its protected action |
 | `merge.prepare` | `repository`, optional PR `number`, `method`; derive the exact source/target action, including `deliveryTarget: integration|release`, to present for authorization. Without `number` it selects the single open same-repository PR whose head is the checked-out delivery branch, and refuses none or several. The PR must be open; a draft and a PR ready for review are both accepted, and draft status is not part of the action (closed-PR delivery is retired; actions keep `keepClosed: false`). Rejects a PR whose candidate scope does not match its target (see Delivery targets). Without a workspace configuration it fails naming `workspace.configure` |
@@ -51,6 +51,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `warren.handoff`, `warren.bind` | Warren-managed workload only (the scoped admitted runtime). `warren.handoff` takes no input and records the qualified local FEATURE handoff (`WARREN_DELIVERY_READY`); `warren.bind` takes exactly `admissionId`, `workflowId` and `preparationId` and records `WARREN_ADMITTED`. Only `warren bootstrap` calls `warren.bind`, after verifying the host admission; it is idempotent per admission |
 | `merge.execute` | Same action selector; requires current proof, human acceptance, authorization bound to the prepared action and the current review summary on the PR. A hosting-rule refusal fails with `EXTERNAL_BLOCKER`, not a gate failure |
 | `integration.observe` | `repository`, optional configured `branch`; fetch and verify actual reviewed-content integration, independent of acceptance |
+| `integration.reconcile` | `repository`, `number`, `reason`: record a PR merged outside GateReeve as `OUTSIDE_MERGE_RECORDED`, an observed, ungoverned merge (issue #199; see Outside merges). The run then moves on or closes |
 | `run.pause`, `run.continue` | Actual `authority` instruction; continuation never follows merely from elapsed time. A human `run.continue` also clears a goal park |
 | `followup.decide` | Exactly `followUps` (1 to 512 IDs) or `select` (`{status?, severity?, origin?}`, at least one key), exactly one of `decision` (`accept-risk`, `new-work`, `reject`) or `defaults: true`, `reason`, `authority` (`human-confirmed`, or `policy-default` with `defaults: true`), optional `pr` (issue backlink) and `prRepository` (the PR's repository alias; required with `pr` when the workspace has more than one repository). An issue filed in the PR's repository links `#N`; one filed in another repository links the PR URL, or `PR N (repository name withheld)` when the URL contains a `followUpRedactions` name. Records one `FOLLOW_UP_DECIDED` event and regenerates `follow-ups.md`; `new-work` files a GitHub issue first (see Follow-up records) |
 | `followup.list`, `followup.render` | Read the run's follow-up records (counts, undecided IDs, open highs, policy defaults and the next step), or regenerate `follow-ups.md` in the feature folder |
@@ -1324,7 +1325,18 @@ gate reported, to a recorded decision before Completion (issue #148). Format
 ```
 
 - **Review follow-ups** are derived on read from the run's retained `review`
-  results; nothing is written on the reviewer path. A finding ID with a
+  results; nothing is written on the reviewer path. Reviewers reuse local
+  finding IDs for different defects across rounds, so an ID alone is not a
+  finding (issues #243, #244): a raise continues an earlier finding only when
+  the same report gives that ID a `present` or `present-low` disposition and
+  the `classId` and `path` match (each compared when both findings carry it).
+  Every other raise, including one in a report that resolves the ID or gives
+  it no disposition, is its own finding with that report as origin. A
+  disposition targets the latest finding with that ID raised by a report in
+  the disposing report's supplied `history`, or, when none of them raised it,
+  the latest raised before it. A `present-low` disposition with no re-raise
+  of its own keeps its target open as a low, non-blocking follow-up. Each
+  derived record lists the `reports` that raised it. A finding with a
   severity is a follow-up when its latest report did not block under the
   raise-time rule (the round schedule with that report's round, regression
   paths and sweep records; the metrics projection uses the same rule). The
@@ -1333,10 +1345,10 @@ gate reported, to a recorded decision before Completion (issue #148). Format
   `demoted`. Its repository is the configured alias its path starts with,
   else the raising candidate's first repository. Rounds are judged as in
   qualification: a `resolved` disposition with no perspective of that round
-  still marking it present or re-reporting it makes the follow-up `fixed`;
-  `unsupported` changes nothing; a later `present` or re-report reopens it
-  as `undecided`, and decisions recorded before the reopening no longer
-  count. Findings without a severity (earlier contracts) are never
+  still marking it present (or continuing it as above) makes the follow-up
+  `fixed`; `unsupported` changes nothing; a later `present` or continuation
+  reopens it as `undecided`, and decisions recorded before the reopening no
+  longer count. Findings without a severity (earlier contracts) are never
   follow-ups.
 - **Not waivers.** A finding whose latest report blocked is never a
   follow-up, whatever closed it: a waiver records how a gate was closed, an
@@ -1648,6 +1660,69 @@ says the core does not report the procedure and to update GateReeve before
 delivery.
 
 ## Delivery targets and release merges
+
+### Outside merges
+
+A PR merged on GitHub directly, not through `merge.prepare`/`merge.execute`,
+is recorded with `integration.reconcile {repository, number, reason}` (CLI
+`gatereeve reconcile-merge --number N --source-repository <alias> --reason
+<text>`; issue #199). It reads the PR with `gh pr view`, fetches the base
+branch and `refs/pull/<n>/head`, and records `OUTSIDE_MERGE_RECORDED` with the
+PR number and URL, head branch and SHA, base branch, merge commit and time, the
+candidate (or `null`), `candidateHead` (`equal`, `contains`, `unrelated` or
+`null`), `supersedes`, the delivery (`scope` and each repository's release
+branch), `governed: false`, the reason and the observation time. No authority
+is needed: the record claims no quality and never counts as acceptance, merge
+authorization or integration proof.
+
+- **Refusals.** The PR must be merged with a merge commit, from the
+  repository's current branch in the same GitHub repository (not a fork),
+  into a configured integration or release branch, and, with a candidate,
+  into its delivery target (SLICE: integration; FEATURE: release). The merge
+  commit must be on the fetched base. It must have merged after the run
+  started and after that repository's last delivery record (`INTEGRATED`,
+  `LOCAL_SLICE_INTEGRATED` or an earlier outside record), and the repository
+  and number must not be reconciled already. The repository must be
+  configured and, with a candidate, one of its repositories. A local-delivery
+  SLICE (use `slice.integrate`), a paused or complete run, and a `gh` or Git
+  failure refuse.
+- **Governed integrations.** Only the protected merge writes `hostedChecks`
+  into `INTEGRATED`. A current candidate with such a record is refused. Any
+  other `INTEGRATED` record of the current candidate (a manual
+  `integration.observe` after a merge on GitHub, or the protected merge's
+  recovery path, which cannot tell who merged) is named in `supersedes`;
+  status then reports that repository as merged outside.
+- **Close or move on.** Only merges of the current delivery count: outside
+  records of the current candidate (or, with none pinned, those made with
+  none) and governed `INTEGRATED` records of the current candidate. After
+  each `INTEGRATED` and `OUTSIDE_MERGE_RECORDED`, a delivery with no candidate
+  or a FEATURE candidate whose every repository has a counted merge into its
+  own release branch, at least one of them outside, closes the run: phase
+  `COMPLETE` and `closure {kind: "outside-merge", governed: false, event,
+  merges}`, owned source cleanup as after completion, and no completion
+  milestone. Status, hosted `next` (step `closed`), the completion check and
+  the Desktop notification say the run closed through an outside, ungoverned
+  merge. Otherwise the run stays open: in hosted delivery a merged repository
+  is `done` and the others keep their own steps, and a SLICE whose
+  repositories are all merged moves on to the next slice, past any earlier
+  CI failure. Hosted progression uses the closure's rule: once the delivery
+  has an outside merge, an `INTEGRATED` without `hostedChecks` is not a merge
+  GateReeve governed, and `next` reports step `reconcile` (the
+  `reconcile-merge` command, its reason and any unknown PR number named in
+  `humanInput`) for that repository. While other repositories still deliver,
+  a merged repository's checkout must stay at its candidate head (the live
+  candidate check reads it): `next` reports step `restore` with the checkout
+  command if it moved. A goal FEATURE's ready state needs the published
+  summary only on repositories not merged outside, and an outside record, like
+  `INTEGRATED`, voids the goal-ready record and current publications. If a
+  merged repository's pinned head can no longer qualify (for example it was
+  rebased before its exact-head CI), the remaining repositories cannot
+  qualify that candidate either: record their merges with `reconcile-merge`
+  too, or prepare a candidate of the remaining repositories. A closed run stays closed:
+  `integration.observe` refuses it. Once every repository of the slice is
+  merged, an outside merge closes the slice review scope as a governed
+  integration does, and the next slice
+  starts from the repository's latest merge commit (governed or outside).
 
 ### Local slice checkpoints
 
