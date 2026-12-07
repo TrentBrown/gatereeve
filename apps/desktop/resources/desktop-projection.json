@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:66cdbba75595847ae3a03f731533e51b30998ca322f770b96aa30a49c4a7f036",
+  "protocolHash": "sha256:05ae273b84f991ec5500c800115a4c33b30546240bae6b9692ee5d288a48c065",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -262,8 +262,8 @@
     },
     {
       "path": "current/rubric-lifecycle.js",
-      "size": 3395,
-      "sha256": "f276267d98eb9052a2a4aeedb0afb21a95e04321a2ae39cdc8988a8d4dab860a"
+      "size": 4240,
+      "sha256": "a82e34f38fb7f12d4329128262ec86a2efb160f8081430ca59bbd57d8ea7dd11"
     },
     {
       "path": "current/run-store.js",

@@ -119,3 +119,18 @@
   parser. Fixed at the source: planningFacts keeps each field's source text
   (non-enumerable), and every check runs on one normalized form. N5 (wrapped
   code-span marker) fixed with it.
+- 2026-12-07: Merged main (#250); featureBaseSha 1335597b. The first ci
+  Verification of run 47734085985 failed one local receipt: the current-cli
+  "evaluate --force-rescan" test lost its fixture's git directory under
+  load (git rev-parse --git-common-dir). It passed 3 of 3 in isolation and
+  in hosted CI on the same head; the Verification was re-run unchanged.
+- 2026-12-07: Feature review round 4. The first attempt failed at both
+  providers while the host slept (Codex unsupported-model, Claude timeout);
+  the Verification was re-run for the woken environment and the round
+  retried. Claude Opus 5.5 PASS. Codex gpt-6.2-sol FAIL: F1 (high) prose
+  between two separate code spans (`a` after merge: `b`) was removed as if
+  it were the `After merge:` marker span. Fixed: code spans are now read as
+  CommonMark reads them (a backtick run closes only at the next run of the
+  same length), and only a span holding the marker is removed. F2 (low) an
+  unreadable linked failed planning attempt is not counted; accepted as a
+  follow-up.

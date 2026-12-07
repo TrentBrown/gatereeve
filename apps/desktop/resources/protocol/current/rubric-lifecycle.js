@@ -21,12 +21,30 @@ const READBACK = /\bread ?-?back\b/iu;
 const READY_PR = /\bready-pr\b/iu;
 const SELF = /\bthis run\b|\bthe run(?:'s)? (?:reaches|reports|ends|shows|status)\b|\brun status\b|\bstatus (?:reports|shows)\b|\bthis (?:PR|pull request)\b/iu;
 // The marker named as a code span, in any spacing.
-const MARKER_SPAN = /(`+)\s*after\s+merge:\s*\1/giu;
+const MARKER = /^\s*after\s+merge:\s*$/iu;
+// Code spans as CommonMark reads them: a backtick run opens a span that the
+// next run of the same length closes; a run with no closer is literal text.
+// A span holding only the marker is removed, and every other span keeps its
+// content, so prose between two separate spans is never mistaken for the
+// marker.
+function withoutMarkerSpans(text) {
+  const runs = /`+/gu;
+  let out = '', at = 0;
+  for (let open = runs.exec(text); open; open = runs.exec(text)) {
+    const from = open.index + open[0].length;
+    const close = new RegExp(`(?<!\`)${open[0]}(?!\`)`, 'u').exec(text.slice(from));
+    if (!close) continue;
+    const content = text.slice(from, from + close.index);
+    out += text.slice(at, open.index) + (MARKER.test(content) ? ' ' : content);
+    at = runs.lastIndex = from + close.index + open[0].length;
+  }
+  return out + text.slice(at);
+}
 // A field's source text (planningFacts keeps it, code spans intact) with the
 // code-span marker removed, then emphasis and code delimiters dropped and
 // whitespace collapsed, so wraps, tabs, double spaces and inline code never
 // split a phrase.
-const normalized = text => String(text ?? '').replace(MARKER_SPAN, ' ').replace(/[*_`]/gu, '').replace(/\s+/gu, ' ').trim();
+const normalized = text => withoutMarkerSpans(String(text ?? '')).replace(/[*_`]/gu, '').replace(/\s+/gu, ' ').trim();
 // What one row's Pass and Evidence name that exists only after acceptance.
 function rowProblems(row) {
   const fields = { pass: normalized(row.source?.pass ?? row.pass), evidence: normalized(row.source?.evidence ?? row.evidence) };

@@ -246,3 +246,14 @@ test('every list form, spacing and code delimiter is read the same way (#232, fe
   // The source text never enters serialized facts.
   assert.equal(JSON.stringify(planningFacts(starred).criteria[0]).includes('source'), false);
 });
+
+test('prose between two separate code spans is read, only a code span holding the marker is removed (#232, feature review round 4)', () => {
+  const base = body => `# Requirements\n${MODEL}## Acceptance Criteria\n- **AC1.** Deliver.\n- **AC2.** More.\n## Rubric\n${body}`;
+  const cell = evidence => base(`| R1 | AC1 | PR open | closed | ${evidence} |\n| R2 | AC2 | x | y | unit test |\n`);
+  // Codex F1: the closing delimiter of one span and the opening of the next are not a marker span.
+  for (const evidence of ['Compare `build.log` after merge: `deploy.log`', 'lone ` backtick after merge', '``a` after merge: `b``'])
+    assert.match(rules(cell(evidence)).join(), /R1 at line 8 \(Evidence names after merge\)/u, evidence);
+  // A real marker span, of any delimiter length and after an unclosed backtick, still names the marker.
+  for (const evidence of ['`a` `After merge:` `b`', 'see ``After merge:`` rows', 'lone `` then `After merge:` rows'])
+    assert.deepEqual(rules(cell(evidence)), [], evidence);
+});
