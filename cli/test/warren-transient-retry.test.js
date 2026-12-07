@@ -16,7 +16,12 @@ test('the classifier marks 5xx, network, timeout and truncated-JSON failures and
     ghError('error connecting to api.github.com'), ghError('read tcp: connection reset by peer'), ghError('dial tcp: lookup api.github.com: no such host'),
     ghError('net/http: TLS handshake timeout'), ghError('Post "https://api.github.com/graphql": unexpected EOF'), ghError('read: ETIMEDOUT'),
     ghError('dial tcp 140.82.112.6:443: connect: connection timed out'), ghError('dial tcp 140.82.112.6:443: connect: connection refused'),
-    ghError('connect ECONNREFUSED 140.82.112.6:443'), ghError('read tcp: connection reset by peer (ECONNRESET)'), ghError('write: connection aborted'), ghError('connect: network is unreachable'),
+    ghError('connect ECONNREFUSED 140.82.112.6:443'), ghError('read tcp: connection reset by peer (ECONNRESET)'),
+    // One case per remaining alternative of the network pattern.
+    ghError('read tcp 10.0.0.2:51234->140.82.112.6:443: i/o timeout'), ghError('dial tcp: lookup api.github.com: EAI_AGAIN'),
+    ghError('write ECONNABORTED'), ghError('connect EHOSTUNREACH 140.82.112.6:443'), ghError('connect ENETUNREACH 140.82.112.6:443'),
+    ghError('write EPIPE'), ghError('read: connection closed by remote host'), ghError('http: server closed idle connection'),
+    ghError('net/http: timeout awaiting response headers'), ghError('write: connection aborted'), ghError('connect: network is unreachable'),
     ghError('net/http: request canceled (Client.Timeout exceeded while awaiting headers)'), ghError('context deadline exceeded'), ghError('write: broken pipe'),
     Object.assign(new Error('Command failed'), { killed: true, signal: 'SIGTERM' })])
     assert.equal(transientGitHubFailure(error), true, error.message);
