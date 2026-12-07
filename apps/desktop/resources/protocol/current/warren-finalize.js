@@ -197,6 +197,11 @@ export async function recordHostRetryContinuations(core,lifecycle){
   for(const retry of parkRetryContinuations(lifecycle))
     await core.execute({operation:'run.continue',operationId:retry.operationId,input:{authority:retry.authority}});
 }
+// One host final checkpoint publication per prior generation (#260 review
+// codex/F1): a later park-answer batch under the same applicable hosted
+// Verification operation publishes from a new generation, so it needs its
+// own lifecycle operation; a retry from the same generation replays.
+export const hostPublicationOperation=(step,prior)=>step+'-'+prior.slice(7,19);
 // After acceptance: the answered follow-up decision (#224 AC3), applied with
 // its recorded human authority before any default. True when it decided.
 export async function applyHostFollowUpAnswer(core,lifecycle,{operation,followUps,pr,repository}){
@@ -267,7 +272,7 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
       requireThat(live.lifecycle.checkpoint.checkpointId===prior&&live.pr.head===proof.commit&&live.pr.number===pr.number,
         'Host finalization source or generation changed');
       const checkpoint=await exportWorkflowCheckpoint(restored.directory,{runId:p.authority.runId});
-      const saved=await retainWarrenHostFinalCheckpoint({ledger,root:checkpointRoot,workflowId,operationId:id,prior,proof,checkpoint});
+      const saved=await retainWarrenHostFinalCheckpoint({ledger,root:checkpointRoot,workflowId,operationId:hostPublicationOperation(id,prior),prior,proof,checkpoint});
       prior=saved.state.checkpoint.checkpointId;retainedCount=current.eventCount;
     };
     await recordHostRetryContinuations(core,lifecycle);

@@ -45,6 +45,20 @@ test('the finalization step records every answered Retry once and replays on a r
   assert.equal((await fx.f.core.state()).state.eventCount, count, 'A repeated finalization replays the same operations');
 });
 
+test('a later Retry answer publishes after an earlier one under the same Verification operation (#260 review codex/F1)', async t => {
+  const { recordHostRetryContinuations, hostPublicationOperation } = await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  const fx = await delivered(t), step = 'host-ci-fixture-park-retry';
+  await answer(fx, RETRY);
+  await recordHostRetryContinuations(fx.f.core, lifecycleOf(fx));
+  await publish(fx, hostPublicationOperation(step, lifecycleOf(fx).checkpoint.checkpointId));
+  await answer(fx, RETRY, { parkId: LATER, authority: laterAuthority });
+  await recordHostRetryContinuations(fx.f.core, lifecycleOf(fx));
+  const before = lifecycleOf(fx).checkpoint.checkpointId;
+  const published = await publish(fx, hostPublicationOperation(step, before));
+  assert.notEqual(published.state.checkpoint.checkpointId, before);
+  assert.equal((await fx.f.core.state()).events.at(-1).operation.id, `park-retry-continue-${tagOf(LATER)}`);
+});
+
 test('host finalization still refuses a RESUMED that no answered park in the host ledger authorizes (#260)', async t => {
   const other = { ...answerAuthority, instruction: 'Retry everything' };
   const cases = [

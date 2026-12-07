@@ -443,3 +443,24 @@ test('Warren final CI retains the exact independently reviewed code-health recei
   assert.equal(ledger.status(workflowId).lifecycle.checkpoint.checkpointId,recorded.state.checkpoint.checkpointId);
 
 });
+
+// R4 of #260: the host final checkpoint keeps its policy-default follow-up
+// rule. A scoped default with a PR number publishes; one without is refused.
+test('host finalization publishes a scoped policy-default follow-up decision and refuses one without a PR', async t => {
+  const { followUpDelivered, lifecycleOf, publish, summary } = await import('./helpers/warren-host-park-fixture.js');
+  const defaults = (fx, pr) => fx.f.core.execute({ operation: 'followup.decide', operationId: 'host-defaults', input: { select: { status: 'undecided' }, defaults: true,
+    authority: { kind: 'policy-default', instruction: 'Apply the defaults', context: 'host finalization fixture' }, reason: 'Default follow-up policy', ...pr } });
+  for (const [pr, published] of [[{ pr: 12, prRepository: 'app' }, true], [{}, false]]) {
+    const { fx, filed } = await followUpDelivered(t);
+    await defaults(fx, pr);
+    assert.equal(filed.length, 2, 'Each pre-existing follow-up defaults to new work');
+    const before = lifecycleOf(fx).checkpoint.checkpointId;
+    if (published) {
+      assert.notEqual((await publish(fx, 'host-ci-followup-decided')).state.checkpoint.checkpointId, before);
+      assert.deepEqual((await summary(fx)).undecided, []);
+    } else {
+      await assert.rejects(publish(fx, 'host-ci-followup-decided'), /Only existing scoped follow-up defaults or the answered park decision/u);
+      assert.equal(lifecycleOf(fx).checkpoint.checkpointId, before);
+    }
+  }
+});

@@ -5,7 +5,7 @@ import './helpers/private-scratch.js';
 // human follow-up decision the answer does not authorize is still refused.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyHostFollowUpAnswer } from '../../plugin-src/shared/resources/protocol/current/warren-finalize.js';
+import { applyHostFollowUpAnswer, hostPublicationOperation } from '../../plugin-src/shared/resources/protocol/current/warren-finalize.js';
 import { PARK, LATER, tagOf, answerAuthority, laterAuthority, followUpDelivered, answer, lifecycleOf, publish, summary } from './helpers/warren-host-park-fixture.js';
 
 const tag = tagOf(PARK);
@@ -43,6 +43,23 @@ test('with several answered follow-up parks, finalization applies and accepts on
   assert.equal(events.at(-2).operation.id, `park-followup-continue-${tagOf(LATER)}`);
   assert.deepEqual(events.at(-1).payload.authority, laterAuthority);
   await publish(fx, 'host-ci-park-decided');
+});
+
+test('a later follow-up answer publishes after an earlier one under the same Verification operation (#260 review codex/F1)', async t => {
+  const { fx, ids, option } = await followUpDelivered(t);
+  const step = 'host-ci-fixture-park-decided';
+  await answer(fx, option);
+  assert.equal(await apply(fx), true);
+  // A step-only identity, as the flush used before, publishes the first batch...
+  await publish(fx, step);
+  await answer(fx, { ...option, authorizes: { ...option.authorizes, followUps: [ids[1]] } }, { parkId: LATER, authority: laterAuthority });
+  assert.equal(await apply(fx), true);
+  // ...but is refused for the next one; the generation-bound identity publishes it.
+  const before = lifecycleOf(fx).checkpoint.checkpointId;
+  await assert.rejects(publish(fx, step), /Lifecycle operation identity reused for different input/u);
+  const published = await publish(fx, hostPublicationOperation(step, before));
+  assert.notEqual(published.state.checkpoint.checkpointId, before);
+  assert.deepEqual((await summary(fx)).undecided, [], 'Both answers are decided');
 });
 
 test('host finalization refuses a human follow-up decision the answer does not authorize (#260)', async t => {

@@ -57,9 +57,9 @@ export async function publish(fx, operationId) {
     prior: lifecycleOf(fx).checkpoint.checkpointId, proof: fx.proofPin, checkpoint: await fx.exportNow() });
 }
 
-// Two high pre-existing follow-ups have no policy default: only a human answer
-// decides them. The answer (of `kind`) lists the first. New-work issues go to
-// an in-memory GitHub issues double.
+// Two pre-existing (dependency-scan) follow-ups. The answer (of `kind`) lists
+// the first; finalization applies it before any policy default. New-work
+// issues go to an in-memory GitHub issues double.
 export async function followUpDelivered(t, kind = 'accept-risk') {
   let ids;
   const fx = await delivered(t, async f => {
