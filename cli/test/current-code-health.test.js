@@ -358,40 +358,10 @@ test('Warren final CI retains the exact independently reviewed code-health recei
   assert.equal(observed.blocker,null);assert.deepEqual(observed.uncovered,[]);assert.deepEqual(observed.retainedCodeHealth,retained);
   // Exercise the real immutable host checkpoint publication seam using a
   // controlled governed-delivery ledger, not a fake runner result.
-  const {join}=await import('node:path');
-  const {mkdir}=await import('node:fs/promises');
-  const {WarrenLifecycle}=await import('../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js');
-  const {exportWorkflowCheckpoint,retainWarrenCheckpoint,retainWarrenHostFinalCheckpoint}=await import('../../plugin-src/shared/resources/protocol/current/warren-checkpoint.js');
+  const {exportWorkflowCheckpoint,retainWarrenHostFinalCheckpoint}=await import('../../plugin-src/shared/resources/protocol/current/warren-checkpoint.js');
   const {CurrentStore}=await import('../../plugin-src/shared/resources/protocol/current/store.js');
-  const root=join(f.root,'warren-host-checkpoint');await mkdir(root,{mode:0o700});
-  const ledger=new WarrenLifecycle(join(root,'ledger'));t.after(()=>ledger.close());
-  const opts={runId:state.runId,storeId:f.core.store.resolved.origin.storeId,storeKey:f.core.store.resolved.storeKey};
-  const stable={tracker:'github',host:'github.com',repositoryId:'repo-id',issueId:'issue-id',number:1};
-  const snapshot={stable,repository:'fixture/project',title:'Fixture',body:null,state:'open',updatedAt:'2026-12-03T00:00:00Z'};
-  const prepared={schemaVersion:1,kind:'gatereeve-issue-preparation',featureId:'feature',repository:'fixture/project',
-    issue:{schemaVersion:1,stable,snapshot,snapshotId:identity(snapshot)},source:{branch:'feature',target:'main',head:f.base,base:f.base},
-    artifacts:Object.fromEntries(['design.md','spec.md','issue-preparation.json'].map(name=>[name,{hash:identity(name),bytes:1,path:name}])),
-    authority:{runId:opts.runId,store:{storeId:opts.storeId,storeKey:opts.storeKey},approvals:{design:identity('design'),spec:identity('spec'),validation:{hash:identity('validation')}}}};
-  const admission={preparation:{...prepared,preparationId:identity(prepared)},warren:{instanceId:'fixture',projectId:'prj_fixture'},
-    package:{version:'0.1.0',digest:identity('package')},mandate:{goal:'Controlled fixture',constraints:[]},authority:human('Fixture only'),continuationAllowance:1};
-  const {workflowId}=ledger.registerVerified(admission);
-  const seed=await retainWarrenCheckpoint({ledger,root,workflowId,operationId:'seed',checkpoint:await exportWorkflowCheckpoint(f.core.store.area,opts)});
-  const writer={runId:'run_fixture',requestId:'dispatch'};
-  ledger.reserve(workflowId,'dispatch');ledger.beginDispatch(workflowId,'submit','dispatch');
-  ledger.observe(workflowId,'observe','dispatch',{...admission.warren,runId:writer.runId});
-  const payload={...handoff,candidate:state.candidate,commit:head};
-  const event=(await f.core.append(state,'WARREN_DELIVERY_READY',payload,{id:'fixture-handoff',hash:identity(payload)})).event;
-  const locked=await retainWarrenCheckpoint({ledger,root,workflowId,writer,operationId:'handoff',prior:seed.state.checkpoint.checkpointId,
-    checkpoint:await exportWorkflowCheckpoint(f.core.store.area,opts)});
-  const proofPin={kind:'warren-qualified-local-handoff',schemaVersion:1,workflowId,runId:writer.runId,checkpointId:locked.state.checkpoint.checkpointId,
-    eventId:event.hash,candidate:state.candidate,commit:head,branch:'feature',target:f.base,targetBranch:'main'};
-  const authorization={commit:head,branch:'feature',openPr:true,expectedRemoteSha:f.base};
-  ledger.reserveDelivery(workflowId,'reserve-delivery',writer,proofPin,authorization);
-  const now='2026-12-03T00:00:00Z',run={id:writer.runId,projectId:admission.warren.projectId,branch:'feature',deliveryMode:'governed',state:'running',agentEndedAt:null,
-    deliveryAuthorization:{...authorization,authorizedAt:now}};
-  ledger.acknowledgeDelivery(workflowId,'ack',writer,run);
-  ledger.observeDelivery(workflowId,'terminal-delivery',writer.runId,{...run,state:'succeeded',deliveryResult:{outcome:'delivered',branch:'feature',commit:head,tree:'c'.repeat(40),headAtFinalize:head,headMatchesCommit:true,expectedRemoteSha:f.base,at:now}});
-  ledger.ended(workflowId,'terminal-execution',writer.runId,'succeeded');
+  const {deliveredHostLedger}=await import('./helpers/warren-host-final-fixture.js');
+  const {ledger,root,workflowId,opts,proofPin,locked}=await deliveredHostLedger(t,f,{head,handoff});
   const cap={repositoryPath:f.repo,originalPath:f.repo,repositoryKey:'github.com/fixture/project',sourceBindings:[],
     candidates:new Set([identity(candidate)]),runnerProofs:await frozenWarrenRunnerProofs(f.core.store,handoff),retainedCodeHealth:retained};
   f.core.runtime[WARREN_FINAL_SOURCE]=cap;
@@ -472,4 +442,25 @@ test('Warren final CI retains the exact independently reviewed code-health recei
     prior:recorded.state.checkpoint.checkpointId,proof:proofPin,checkpoint:await exportWorkflowCheckpoint(f.core.store.area,opts)}),/exactly the qualified original code-health reference/);
   assert.equal(ledger.status(workflowId).lifecycle.checkpoint.checkpointId,recorded.state.checkpoint.checkpointId);
 
+});
+
+// R4 of #260: the host final checkpoint keeps its policy-default follow-up
+// rule. A scoped default with a PR number publishes; one without is refused.
+test('host finalization publishes a scoped policy-default follow-up decision and refuses one without a PR', async t => {
+  const { followUpDelivered, lifecycleOf, publish, summary } = await import('./helpers/warren-host-park-fixture.js');
+  const defaults = (fx, pr) => fx.f.core.execute({ operation: 'followup.decide', operationId: 'host-defaults', input: { select: { status: 'undecided' }, defaults: true,
+    authority: { kind: 'policy-default', instruction: 'Apply the defaults', context: 'host finalization fixture' }, reason: 'Default follow-up policy', ...pr } });
+  for (const [pr, published] of [[{ pr: 12, prRepository: 'app' }, true], [{}, false]]) {
+    const { fx, filed } = await followUpDelivered(t);
+    await defaults(fx, pr);
+    assert.equal(filed.length, 2, 'Each pre-existing follow-up defaults to new work');
+    const before = lifecycleOf(fx).checkpoint.checkpointId;
+    if (published) {
+      assert.notEqual((await publish(fx, 'host-ci-followup-decided')).state.checkpoint.checkpointId, before);
+      assert.deepEqual((await summary(fx)).undecided, []);
+    } else {
+      await assert.rejects(publish(fx, 'host-ci-followup-decided'), /Only existing scoped follow-up defaults or the answered park decision/u);
+      assert.equal(lifecycleOf(fx).checkpoint.checkpointId, before);
+    }
+  }
 });
