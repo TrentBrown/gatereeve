@@ -2,7 +2,7 @@ import './helpers/private-scratch.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BAD_GATEWAY, ghError, fakeGh, openWindow } from './helpers/fake-gh.js';
-import { transientGitHubFailure, readGitHubJson, readGitHubLines, retriedRead, withTransientReadRetry, TransientGitHubReadError }
+import { transientGitHubFailure, readGitHubJson, readGitHubPages, retriedRead, withTransientReadRetry, TransientGitHubReadError }
   from '../../plugin-src/shared/resources/protocol/current/github-read.js';
 import { fetchValidationRun } from '../../plugin-src/shared/resources/protocol/current/validation-scope.js';
 import { warrenPublicationGithub } from '../../plugin-src/shared/resources/protocol/current/warren-finalize.js';
@@ -15,6 +15,8 @@ test('the classifier marks 5xx, network, timeout and truncated-JSON failures and
   for (const error of [ghError(BAD_GATEWAY), ghError('gh: Service Unavailable (HTTP 503)'), ghError('unexpected end of JSON input'),
     ghError('error connecting to api.github.com'), ghError('read tcp: connection reset by peer'), ghError('dial tcp: lookup api.github.com: no such host'),
     ghError('net/http: TLS handshake timeout'), ghError('Post "https://api.github.com/graphql": unexpected EOF'), ghError('read: ETIMEDOUT'),
+    ghError('dial tcp 140.82.112.6:443: connect: connection timed out'), ghError('write: connection aborted'), ghError('connect: network is unreachable'),
+    ghError('net/http: request canceled (Client.Timeout exceeded while awaiting headers)'), ghError('context deadline exceeded'), ghError('write: broken pipe'),
     Object.assign(new Error('Command failed'), { killed: true, signal: 'SIGTERM' })])
     assert.equal(transientGitHubFailure(error), true, error.message);
   for (const error of [ghError('gh: Bad credentials (HTTP 401)'), ghError('gh: Not Found (HTTP 404)'), ghError('gh: API rate limit exceeded (HTTP 403)'),
@@ -32,9 +34,14 @@ test('outside a retry window a transient read is marked, keeps its message and i
     await assert.rejects(readGitHubJson(['api', 'repos/example/project/commits/e/check-runs'], { exec: empty.exec }), { transient: true, name: 'TransientGitHubReadError' });
     assert.equal(empty.calls.length, 1);
   }
-  const lines = fakeGh({ jobs: ['{"id":1}\n{"id":'] });
-  await assert.rejects(readGitHubLines(['api', 'repos/example/project/actions/runs/1/attempts/1/jobs'], { exec: lines.exec }), { transient: true });
-  assert.equal(gh.calls.length, 1); assert.equal(lines.calls.length, 1);
+  // Paginated reads: an empty body, a truncated page, a page without its list
+  // and pages short of total_count are all marked.
+  for (const body of ['', '{"total_count":1,"items":[{"id":1}', '{"total_count":1}', '{"total_count":2,"items":[{"id":1}]}']) {
+    const pages = fakeGh({ jobs: [body] });
+    await assert.rejects(readGitHubPages('repos/example/project/actions/runs/1/attempts/1/jobs', 'jobs', { exec: pages.exec }), { transient: true }, body);
+    assert.equal(pages.calls.length, 1);
+  }
+  assert.equal(gh.calls.length, 1);
 });
 
 test('inside a window a 502 and an empty or truncated body are reissued in place and recorded', async () => {
@@ -99,13 +106,13 @@ test('each read call has its own budget: a later independent read starts again a
     [1, 5000], [2, 10000], [3, 20000], [4, 40000], [5, 60000]]);
 });
 
-test('the finalization adapter reissues each read branch and never a write', async () => {
+test('the finalization adapter reissues each read branch, including a truncated JSON body, and never a write', async () => {
   const events = [], reads = [], writes = [];
   const run = async (_root, args) => {
     if (args.includes('PATCH')) { writes.push(args); throw new TransientGitHubReadError(ghError(BAD_GATEWAY)); }
     reads.push(args[0] + ' ' + args[1]);
     if (reads.filter(read => read === args[0] + ' ' + args[1]).length === 1) throw ghError(BAD_GATEWAY);
-    return '[]';
+    return reads.filter(read => read === args[0] + ' ' + args[1]).length === 2 && args.includes('--json') ? '[{"number":' : '[]';
   };
   const github = warrenPublicationGithub('example/project', 2, run);
   await withTransientReadRetry(openWindow(events), async () => {
@@ -115,14 +122,30 @@ test('the finalization adapter reissues each read branch and never a write', asy
       assert.equal(await github('/tmp', args), '[]');
     await assert.rejects(github('/tmp', ['pr', 'edit', '2', '--repo', 'example/project', '--body', 'summary']), /GitHub refused the scoped PR-body publication/u);
   });
-  assert.equal(reads.length, 8); assert.equal(writes.length, 1);
-  assert.deepEqual(events.map(event => [event.read, event.attempt]), [['gh pr view', 1], ['repos/example/project/pulls/2', 1],
-    ['repos/example/project/pulls/2/files', 1], ['gh issue list', 1]]);
+  // A `--json` read that returns a truncated body is reissued too.
+  assert.equal(reads.length, 10); assert.equal(writes.length, 1);
+  assert.deepEqual(events.map(event => [event.read, event.attempt]), [['gh pr view', 1], ['gh pr view', 2], ['repos/example/project/pulls/2', 1],
+    ['repos/example/project/pulls/2/files', 1], ['gh issue list', 1], ['gh issue list', 2]]);
 });
 
 test('core Verification run reads recover inside a window before any result is recorded', async () => {
-  const events = [], gh = fakeGh({ '/jobs': ['{"id":11,"na', '{"id":11,"name":"Pilot tests"}\n'], 'attempts/1': [ghError(BAD_GATEWAY), '{"id":1,"status":"completed"}'] });
+  const events = [], gh = fakeGh({ '/jobs': ['{"total_count":1,"items":[{"id":11,"na', '{"total_count":1,"items":[{"id":11,"name":"Pilot tests"}]}\n'],
+    'attempts/1': [ghError(BAD_GATEWAY), '{"id":1,"status":"completed"}'] });
   const observed = await withTransientReadRetry(openWindow(events), () => fetchValidationRun('example/project', '1', '1', gh.exec));
   assert.deepEqual(observed, { id: 1, status: 'completed', jobs: [{ id: 11, name: 'Pilot tests' }] });
   assert.deepEqual(events.map(event => event.read).sort(), ['repos/example/project/actions/runs/1/attempts/1', 'repos/example/project/actions/runs/1/attempts/1/jobs']);
+});
+
+test('after the pause the reissue is re-admitted on the clock, and a closed window stops reissuing', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-07T12:00:00Z') });
+  const late = [], slow = fakeGh({ pulls: [ghError(BAD_GATEWAY), '[]'] });
+  // Admitted at +0 (5 s + 30 s < 40 s), but the pause overran by 10 s.
+  const window = { ...openWindow(late, Date.now() + 40000), wait: async () => { t.mock.timers.tick(15000); } };
+  await withTransientReadRetry(window, () => assert.rejects(readGitHubJson(PULLS, { exec: slow.exec }), { transient: true }));
+  assert.equal(slow.calls.length, 1); assert.equal(late.length, 1);
+  const closing = [], sibling = fakeGh({ pulls: [ghError(BAD_GATEWAY), '[]'] });
+  const owner = { ...openWindow(closing), closed: false };
+  owner.wait = async () => { owner.closed = true; };
+  await withTransientReadRetry(owner, () => assert.rejects(readGitHubJson(PULLS, { exec: sibling.exec }), { transient: true }));
+  assert.equal(sibling.calls.length, 1);
 });

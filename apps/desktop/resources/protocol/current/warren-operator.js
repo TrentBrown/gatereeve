@@ -513,9 +513,12 @@ async function blockedHandback(host,workflowId,result,blockers,publish=publishWa
 // policy may trigger a bounded continuation; unknown failures park.
 // A transient GitHub read failure is reissued in place, only the read,
 // inside the coordinator's current deadline (#255; see github-read.js).
-export function coordinateWarrenOperator(options,io={}){
-  const reads={deadline:0,wait:io.wait??delay,onObserved:options.onObserved??(()=>{})};
-  return withTransientReadRetry(reads,()=>coordinateWithinWindow(options,io,reads));
+// Returning closes the window: a sibling read still pausing stops at once.
+export async function coordinateWarrenOperator(options,io={}){
+  const stop=new AbortController();
+  const reads={deadline:0,closed:false,wait:io.wait??(ms=>delay(ms,undefined,{signal:stop.signal})),onObserved:options.onObserved??(()=>{})};
+  try{return await withTransientReadRetry(reads,()=>coordinateWithinWindow(options,io,reads))}
+  finally{reads.closed=true;stop.abort()}
 }
 async function coordinateWithinWindow({host,workflowId,policy=null,timeoutSeconds=1800,onObserved=()=>{},recoverController=false},
   {serve=serveWarrenOperator,observeBlocked=observeWarrenBlockedDelivery,discover=discoverWarrenHostedCi,

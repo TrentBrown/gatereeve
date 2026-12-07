@@ -66,3 +66,68 @@ Design-phase decisions are interview entries Q1-Q9 (`interview.md`).
 - **Options:** (a) shared helpers; (b) one large test file.
 - **Reversibility:** reversible.
 - **Decision:** (a).
+
+## 2026-12-07 — Boundary round 1 fixes
+
+### Paginated reads are checked against `total_count`
+
+- **Question:** An empty body from `gh api --paginate --jq '.jobs[]'` reads
+  as "no jobs" (codex/F1). How does a paginated read recognize an empty or
+  truncated response?
+- **Answer:** `paginatedItems` now asks `gh` for one
+  `{total_count, items}` object per page and requires at least one page,
+  every page to carry its list, and the items to add up to `total_count`.
+  Anything else is marked transient. It still avoids `--slurp`, so Ubuntu's
+  `gh` 2.46 keeps working; `small-fixes.test.js` (#146) is updated to the new
+  output shape.
+- **Answered by:** agent
+- **Options:** (a) check against `total_count`; (b) treat an empty list as
+  transient (a run with no jobs would then never qualify).
+- **Reversibility:** reversible.
+- **Decision:** (a).
+
+### Runner-adapter reads validate JSON and carry a timeout
+
+- **Question:** The finalization adapter and the blocked-draft editor read
+  through `(root, args) => stdout` runners that return raw text and, by
+  default, have no process timeout (codex/F2, codex/F4, codex/F5,
+  claude-code/RV1-F1). How are their reads made retryable and bounded?
+- **Answer:** `retriedRunnerRead` issues those reads: output requested as
+  JSON (every `gh api` and `--json` read without `--jq`/`--template`) must
+  parse, or the read is marked transient. Their default runner is
+  `boundedGh` with a 30-second process timeout, so a reissued read is killed
+  before it can outlive the deadline. A reissue is also re-admitted on the
+  clock after its pause. The blocked-draft editor's PR read now goes through
+  the same path; its edits do not.
+- **Answered by:** agent
+- **Options:** (a) one runner-read helper used by both adapters; (b) parse in
+  each caller.
+- **Reversibility:** reversible.
+- **Decision:** (a).
+
+### The window closes when the coordinator returns
+
+- **Question:** A read whose `Promise.all` sibling already failed could keep
+  pausing and reissuing after the coordinator returned (claude-code/RV1-F3).
+- **Answer:** `coordinateWarrenOperator` closes its window on return (a
+  `closed` flag and an aborted pause). A read checks it before every reissue.
+- **Answered by:** agent
+- **Options:** (a) close the window; (b) leave the stray retries.
+- **Reversibility:** reversible.
+- **Decision:** (a).
+
+### Wider local receipts
+
+- **Question:** Which suites cover the changed modules locally
+  (codex/F6, claude-code/RV1-F2)?
+- **Answer:** The Verification adds the Desktop protocol suites
+  (`protocol-adapter`, `renderer-protocol`, `stage-protocol`, run with a
+  real-path `TMPDIR`) and the remaining suites that import the changed
+  modules (`small-fixes`, `fleet-report`, `grant-setup`,
+  `current-code-health`, `current-light`). Earlier checks keep their
+  arguments.
+- **Answered by:** agent
+- **Options:** (a) add them as new checks; (b) widen the existing checks,
+  which would change their identities.
+- **Reversibility:** reversible.
+- **Decision:** (a).

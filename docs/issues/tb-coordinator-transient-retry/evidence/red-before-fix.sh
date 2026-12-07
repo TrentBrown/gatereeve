@@ -6,7 +6,8 @@
 #  2. main plus the new github-read.js module as well (transports, finalization
 #     adapter and coordinator still as on main): each test of changed
 #     behaviour (both live failures, the persistent-502 park, the extended
-#     deadline, the finalization adapter's read retries) still fails for its
+#     deadline, the finalization adapter's and blocked-draft editor's read
+#     retries, the window closing on return) still fails for its
 #     behavioural reason, so the wiring, not only the new module, is what makes
 #     them pass; each test of preserved behaviour (a 404 and an identity
 #     change park at once; no write is reissued) passes on main as on HEAD.
@@ -36,7 +37,8 @@ done
 cp "$root/plugin-src/shared/resources/protocol/current/github-read.js" "$tmp/base/plugin-src/shared/resources/protocol/current/"
 out=$(cd "$tmp/base" && node --test --test-skip-pattern="finalization reads inside the coordinator|core Verification run reads" $files 2>&1)
 for name in "live failure 1: a 502 on the topic-PR read" "live failure 2: an empty check-runs body" "a persistent 502 parks after five retries" \
-  "after a served workload extends the deadline" "the finalization adapter reissues each read branch"; do
+  "after a served workload extends the deadline" "the finalization adapter reissues each read branch" \
+  "when the coordinator returns, a sibling read still pausing" "the blocked-draft PR read is reissued"; do
   if printf '%s\n' "$out" | grep -qF "✖ $name"; then echo "mode 2 (main + github-read.js): changed behaviour \"$name…\" fails on main: PASS"
   else echo "mode 2: changed behaviour \"$name…\" does not fail on main: FAIL"; status=1; fi
 done

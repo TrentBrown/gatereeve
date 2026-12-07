@@ -10,9 +10,16 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const READ = { timeout: 30000, maxBuffer: 4 * 1024 * 1024 };
+// Every read this module issues is killed by `gh`'s process timeout, so a
+// reissued read cannot outlive the deadline it was admitted against.
+const RUNNER_READ = { encoding: 'utf8', timeout: 30000, maxBuffer: 8 * 1024 * 1024 };
 const CLIENT_ERROR = /\bHTTP 4\d\d\b/u;
 const SERVER_ERROR = /\bHTTP 5\d\d\b/u;
-const NETWORK = /\b(?:ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|EPIPE)\b|i\/o timeout|connection reset|connection refused|no such host|TLS handshake timeout|unexpected EOF|error connecting to|timeout awaiting response headers/iu;
+const NETWORK = new RegExp([
+  '\\b(?:ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|EPIPE)\\b',
+  'i/o timeout', 'connection (?:reset|refused|timed out|aborted|closed)', 'no such host', 'network is unreachable', 'broken pipe',
+  'TLS handshake timeout', 'unexpected EOF', 'error connecting to', 'timeout awaiting response headers',
+  'Client\\.Timeout exceeded', 'context deadline exceeded', 'server closed (?:idle )?connection'].join('|'), 'iu');
 const TRUNCATED = /unexpected end of JSON input/iu;
 const windows = new AsyncLocalStorage();
 
@@ -41,7 +48,8 @@ function parsed(text) {
 }
 
 // Run `work` with a retry window. `window.deadline` may move later while the
-// window is open (the coordinator extends it after a served workload).
+// window is open (the coordinator extends it after a served workload);
+// `window.closed` set when the window's owner returns stops further reissues.
 export function withTransientReadRetry(window, work) {
   return windows.run(window, work);
 }
@@ -73,11 +81,13 @@ export async function retriedRead(read, label, { limit = 5, firstDelayMs = 5000,
     try {
       return await (retries ? bounded(read(), window.deadline) : read());
     } catch (error) {
-      if (!window || error?.transient !== true) throw persisted(error, retries);
+      if (!window || window.closed || error?.transient !== true) throw persisted(error, retries);
       const delayMs = Math.min(maxDelayMs, firstDelayMs * 2 ** retries);
       if (retries >= limit || Date.now() + delayMs + timeoutMs >= window.deadline) throw persisted(error, retries);
       window.onObserved({ phase: 'transient-retry', read: label, attempt: retries + 1, limit, delayMs, error: String(error.message).slice(0, 300) });
       await window.wait(delayMs);
+      // Re-admit on the clock after the pause: the read must still fit.
+      if (window.closed || Date.now() + timeoutMs >= window.deadline) throw persisted(error, retries);
     }
   }
 }
@@ -94,8 +104,32 @@ export function readGitHubJson(args, { exec = run, options = READ } = {}) {
   return retriedRead(async () => parsed(await execute(exec, args, options)), readLabel(args), { timeoutMs: options.timeout });
 }
 
-// `--paginate --jq` prints one JSON value per line.
-export function readGitHubLines(args, { exec = run, options = READ } = {}) {
-  return retriedRead(async () => String(await execute(exec, args, options)).split('\n').filter(line => line.trim()).map(parsed),
-    readLabel(args), { timeoutMs: options.timeout });
+// Every `key` item across all pages of a list endpoint. `--paginate --jq`
+// prints one `{total_count, items}` object per page (older gh lacks
+// `--slurp`). No page, a page without its list, or a total that the pages do
+// not add up to is an empty, truncated or shifting response: marked.
+export function readGitHubPages(path, key, { exec = run, options = READ } = {}) {
+  const args = ['api', path, '--paginate', '--jq', `{total_count: .total_count, items: .${key}}`];
+  return retriedRead(async () => {
+    const pages = String(await execute(exec, args, options)).split('\n').filter(line => line.trim()).map(parsed);
+    const items = pages.flatMap(page => Array.isArray(page?.items) ? page.items : [null]);
+    if (!pages.length || items.includes(null) || !Number.isSafeInteger(pages[0].total_count) || items.length !== pages[0].total_count)
+      throw new TransientGitHubReadError(new Error('Incomplete paginated ' + key + ' inventory: ' + items.length + ' of ' + (pages[0]?.total_count ?? 'unknown')));
+    return items;
+  }, readLabel(args), { timeoutMs: options.timeout });
 }
+
+// A read issued through a `(root, args) => stdout` runner (the finalization
+// and blocked-draft adapters). Output requested as JSON must parse.
+export function retriedRunnerRead(runner, root, args) {
+  const json = !args.some(arg => ['--jq', '-q', '--template', '-t'].includes(arg));
+  return retriedRead(async () => {
+    let stdout;
+    try { stdout = await runner(root, args); } catch (error) { throw markTransient(error); }
+    if (json) parsed(stdout);
+    return stdout;
+  }, readLabel(args));
+}
+
+// The default runner for those adapters' reads, with the process timeout.
+export const boundedGh = async (root, args) => (await run('gh', args, { cwd: root, ...RUNNER_READ })).stdout;

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { requireThat, text } from './contracts.js';
-import { readGitHubJson, readGitHubLines } from './github-read.js';
+import { readGitHubJson, readGitHubPages } from './github-read.js';
 const exec = promisify(execFile);
 
 // Fetch observations ourselves. Caller-provided assertions are never CI receipts.
@@ -11,11 +11,10 @@ export async function fetchValidationRun(repository, run, attempt, transport = e
   const [details, jobs] = await Promise.all([readGitHubJson(['api', base], { exec: transport }), paginatedItems(transport, `${base}/jobs?per_page=100`, 'jobs')]);
   return { ...details, jobs };
 }
-// Every item under `key` across all pages. `--paginate --jq` prints one JSON
-// value per line and works on older gh releases (Ubuntu's 2.46) that lack
-// `--slurp`. A transient failure of this read-only GET is marked (#255).
+// Every item under `key` across all pages, checked against `total_count`
+// (works on Ubuntu's gh 2.46). A transient failure is marked (#255).
 export async function paginatedItems(run, path, key) {
-  return readGitHubLines(['api', path, '--paginate', '--jq', `.${key}[]`], { exec: run });
+  return readGitHubPages(path, key, { exec: run });
 }
 // `treeOf(alias, sha)` resolves a commit's tree locally (null when unknown).
 export async function validationScope(configuration, candidate, fetchRun = fetchValidationRun, treeOf = async () => null) {

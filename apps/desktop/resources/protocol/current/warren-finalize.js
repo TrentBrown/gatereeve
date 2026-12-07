@@ -14,7 +14,7 @@ import { observeWarrenFinalDelivery,observeWarrenHostedSet,clearWarrenBlockedDra
 import { agentDecisions,goalStatus } from './goal.js';
 import { defaultDecision,followUpRecords,followUpSummary } from './follow-ups.js';
 import { gh } from './actions.js';
-import { retriedRead,markTransient,readLabel } from './github-read.js';
+import { retriedRunnerRead,boundedGh } from './github-read.js';
 import { HOST_RECEIPT_PATH } from './warren-host-receipts.js';
 import { qualifyHistoricalWarrenReview } from './warren-review-host.js';
 import { executionEnvironment,environmentChanges } from './environment.js';
@@ -154,9 +154,9 @@ export async function restoreFrozenWarrenSupport(store,handoff,featureHome){
 // project-card query (older installed gh fails on retired Projects classic).
 // Every non-body command stays on the existing read/observation adapter;
 // this host surface has no merge, branch or unrelated PR mutation authority.
-export function warrenPublicationGithub(repository,number,run=gh){
+export function warrenPublicationGithub(repository,number,run=gh,readRun=run===gh?boundedGh:run){
   // Only a read is reissued after a transient failure (#255); writes never are.
-  const read=(root,args)=>retriedRead(()=>run(root,args).catch(error=>{throw markTransient(error)}),readLabel(args));
+  const read=(root,args)=>retriedRunnerRead(readRun,root,args);
   return async(root,args)=>{
     if(args[0]==='pr'&&args[1]==='edit'){
       requireThat(args.length===7&&args[2]===String(number)&&args[3]==='--repo'

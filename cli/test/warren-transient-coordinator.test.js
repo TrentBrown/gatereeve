@@ -75,7 +75,7 @@ test('finalization reads inside the coordinator recover after an earlier write, 
     if (count === 1) throw ghError(key === 'issue list' ? 'read tcp: connection reset by peer' : BAD_GATEWAY);
     return '[]';
   };
-  const gh = fakeGh({ '/jobs': ['', '{"id":11,"name":"Pilot tests"}\n'], 'attempts/2': [ghError('gh: Gateway Timeout (HTTP 504)'), '{"id":1,"status":"completed"}'] });
+  const gh = fakeGh({ '/jobs': ['', '{"total_count":1,"items":[{"id":11,"name":"Pilot tests"}]}\n'], 'attempts/2': [ghError('gh: Gateway Timeout (HTTP 504)'), '{"id":1,"status":"completed"}'] });
   const finalize = async () => {
     const github = warrenPublicationGithub('example/project', 2, run);
     await github('/tmp', ['pr', 'edit', '2', '--repo', 'example/project', '--body', 'summary']);
@@ -89,7 +89,7 @@ test('finalization reads inside the coordinator recover after an earlier write, 
   assert.deepEqual(result, { ready: true, head: f.proof.commit });
   assert.equal(writes.length, 1); assert.equal(f.calls.length, 0);
   assert.deepEqual(retries(events).map(event => event.read).sort(), ['gh issue list', 'gh pr view',
-    'repos/example/project/actions/runs/1/attempts/2', 'repos/example/project/pulls/2']);
+    'repos/example/project/actions/runs/1/attempts/2', 'repos/example/project/actions/runs/1/attempts/2/jobs', 'repos/example/project/pulls/2']);
 });
 
 test('after a served workload extends the deadline, a later read retries against the extended deadline', async t => {
@@ -104,4 +104,16 @@ test('after a served workload extends the deadline, a later read retries against
   // At +50 s: 5 s pause + 30 s read ends at +85 s, after the first deadline
   // (+60 s) but before the extended one (+110 s).
   assert.deepEqual(retries(events).map(event => [event.read, event.attempt]), [['repos/example/project/pulls', 1]]);
+});
+
+test('when the coordinator returns, a sibling read still pausing is not reissued', async t => {
+  const f = await deliveredOperatorFixture(t, 'ci'), events = [];
+  let release;
+  const paused = new Promise(resolve => { release = resolve; });
+  const gh = fakeGh({ 'check-runs': [ghError(BAD_GATEWAY), '{}'], 'status?': [ghError('gh: Not Found (HTTP 404)')] }), tracker = trackerOn(gh.exec);
+  const result = await coordinate(f, { wait: () => paused, discover: async () => tracker.observeCommitChecks('example/project', f.proof.commit) }, events);
+  assert.equal(result.phase, 'blocked-ci-unavailable'); assert.match(result.blocker, /HTTP 404/u);
+  release(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(gh.calls.filter(call => call.includes('check-runs')).length, 1);
+  assert.equal(retries(events).length, 1);
 });

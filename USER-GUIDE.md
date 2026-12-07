@@ -590,7 +590,8 @@ lease directory stops it.
 
 **Transient GitHub reads.** While the coordinator runs, a read-only GitHub
 request that fails transiently is retried in place: an HTTP 5xx, a network
-failure, a `gh` timeout, or an empty or truncated JSON body. Only that read is
+failure, a `gh` timeout, or an empty or truncated JSON body (including a
+paginated list whose pages do not add up to its total). Only that read is
 reissued, at most 5 times, after pauses of 5, 10, 20, 40 and 60 seconds, and
 only while the pause plus the read's own 30-second timeout ends before the
 coordinator's deadline. Each retry prints a `transient-retry` event with the
@@ -598,7 +599,8 @@ API path, attempt, pause and error. An HTTP 4xx, a changed delivery identity,
 a failed write (a PR-body edit, an issue, a Warren dispatch) and an
 unrecognized error are never retried and park as before. A read that still
 fails after its retries parks in the same phase, and its blocker starts
-`After N transient retries:`. Reads outside the coordinator (preparation,
+`After N transient retries:`. When the coordinator returns, no read it started
+is reissued. Reads outside the coordinator (preparation,
 admission, other commands) are not retried.
 
 The optional controller recovery
