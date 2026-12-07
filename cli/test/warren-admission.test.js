@@ -107,6 +107,11 @@ for(const preGoal of [false,true])test('host qualifies approved preparation and 
   assert.equal(ledger.db.prepare('SELECT COUNT(*) AS count FROM workflows').get().count,0);
   await core.execute({operation:'human.decide',operationId:'code-health-opt-out',input:{kind:'opt-out-code-health',
     subject:optOutSubject((await core.state()).state),authority:human,reason:'Fixture has no code-health config',consequences:'Retain the other required gates'}});
+  // #254: a content change still refuses; a moved updatedAt alone (for
+  // example from GateReeve's own park comments) admits the same preparation.
+  const moved=(change)=>{const next={...snapshot,...change};return {...issue,snapshot:next,snapshotId:identity(next)}};
+  observedIssue=moved({title:'Retitled'});await assert.rejects(admitPreparedWarrenWorkflow(input,host),/Issue changed/);
+  observedIssue=moved({updatedAt:'2026-12-07T09:00:00Z'});
   const accepted=await admitPreparedWarrenWorkflow(input,host);
   assert.equal(accepted.state.phase,'admitted');
   assert.equal(accepted.state.verification.preparationId,preparation.preparationId);

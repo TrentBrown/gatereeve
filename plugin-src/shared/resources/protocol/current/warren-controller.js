@@ -150,6 +150,14 @@ async function privateDir(path){
     'Private host lease directory required');
   return path;
 }
+// The runtime part of the workload's bootstrap scope: the verified package
+// inventory to mount and, after an explicit host re-pin (#254), the pin
+// that replaced the admitted one, so the workload accepts that runtime.
+export async function bootstrapRuntimeScope(lifecycle,bootstrapConfig){
+  return {...(lifecycle.packagePin?{packagePin:structuredClone(lifecycle.packagePin)}:{}),
+    ...(lifecycle.verification?.package?.inventoryDigest?{runtime:{...lifecycle.verification.package,packageRoot:bootstrapConfig?.packageRoot,
+      nodePath:bootstrapConfig?.nodePath?await realpath(bootstrapConfig.nodePath):undefined}}:{})};
+}
 // Create only the two scoped mounted leases after actual run identity is
 // observed. The caller has already provisioned the dedicated private mount
 // and settled it (#247): an adopted lease of the same active writer is
@@ -174,7 +182,7 @@ export async function connectWarrenWorkflow({ledger,workflowId,writer,client,dat
   const cp=await openCheckpointTransport({ledger,root:checkpointRoot,workflowId,writer,sourceBindings,
     bootstrapScope:{kind:isContinuation?'continuation':'initial',baseCommit,branch:p.source.branch,configuration,
       ...(lifecycle.workloads.at(-1).continuation?.answer?{answer:lifecycle.workloads.at(-1).continuation.answer}:{}),
-      ...(lifecycle.verification.package?.inventoryDigest?{runtime:{...lifecycle.verification.package,packageRoot:bootstrapConfig?.packageRoot,nodePath:bootstrapConfig?.nodePath?await realpath(bootstrapConfig.nodePath):undefined}}:{})},
+      ...await bootstrapRuntimeScope(lifecycle,bootstrapConfig)},
     observeProtection:async()=>tracker.observeProtection(p.repository,p.source.target),
     retainSource:({candidateRef,candidate})=>retainWarrenSourceBundle({root:sourceRoot,workflowId,candidateRef,candidate,
       repository,repositoryKey:'github.com/'+p.repository,featureId:p.featureId})});

@@ -469,6 +469,21 @@ issue snapshot, retained approval and validation references. A changed issue,
 unapproved or uncommitted requirements, or missing exact remote commit refuses
 preparation. A handoff is not an implementation grant or execution admission.
 
+Two things do not count as a change, so a redispatch after an upgrade needs no
+new approval when nothing you approved changed:
+
+- **The issue's update time.** The issue counts as changed when its title,
+  body or state changed (or it is another issue). A moved `updatedAt` alone,
+  for example from comments including GateReeve's own park comments, does not
+  count; the handoff keeps the snapshot recorded at preparation.
+- **A newer validator build.** The spec-validation proof names the validator
+  build that made it. When a GateReeve release changes that build, the proof
+  stays current if the current validator, run on the same validated spec bytes,
+  passes with the same policy, acceptance criteria and rubric rows (warnings may
+  differ). Otherwise run `gatereeve validate-spec` again. A changed spec or
+  design always needs a new validation. The same applies to an in-flight run's
+  milestones after an upgrade.
+
 ### Run a prepared feature in Warren
 
 Run the Warren operator on the same trusted host as the dedicated Warren local
@@ -548,6 +563,7 @@ failures stop. No automatic extra allowance or merge.
       --request-id issue-123-recover --remedy "Recover the observed interrupted workload"
     gatereeve warren continue-target wf-... --host-config host.json --request-id issue-123-target
     gatereeve warren extend wf-... --host-config host.json --operation-id grant-123 --grant extension.json
+    gatereeve warren repin wf-... --host-config host.json --operation-id repin-123 --grant repin.json
     gatereeve warren continue-ci wf-... --host-config host.json \
       --request-id issue-123-repair --ci-run 123 --ci-attempt 1 --remedy "Concrete approved remedy"
     gatereeve warren finalize wf-... --host-config host.json --ci-run 123 --ci-attempt 1
@@ -601,6 +617,25 @@ error, because the code-health opt-out is decided before dispatch (see
 [Opt a run out](#opt-a-run-out)). A new
 allowance grant permits a fresh automatic reservation for the same genuine
 failure without replaying an earlier exhausted reservation.
+
+**Moving a workflow to a newer package.** A workflow is admitted at one
+GateReeve package, and every operator action refuses a host configured with
+another one. To move a parked or ended workflow to a release that fixes what
+stopped it, install the newer package, point the host configuration's
+`package` and `installation` at it, and run `gatereeve warren repin` with a
+private grant file holding exactly `authority` (your recorded instruction),
+`checkpointId` (the retained checkpoint from `warren status`), `previous` (the
+workflow's current `{version, digest}`) and `package` (the host's new
+`{version, digest}`). The version must be strictly newer by Semantic
+Versioning; a rollback is a cancellation and a new dispatch. The operator
+checks the installed files against the package archive and re-qualifies both
+native reviewers (the same models as before) under the new package, then
+records the re-pin in the ledger. The admission, mandate, checkpoint, allowance
+and park history stay the same; the ledger keeps every earlier package in
+`packagePins`, and the next workload bootstrap accepts only the new package.
+It never dispatches: continue or answer the park as usual afterwards. A
+cancelled workflow is resumed first; an active one is not re-pinned. Nothing
+re-pins a workflow implicitly.
 Ordinary verified protected target drift is incorporated in a bounded
 continuation, never a development sink. All current exact-head Actions runs,
 check runs and commit statuses must qualify; the reviewed required job names

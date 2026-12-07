@@ -9,6 +9,17 @@ import { githubIssueTracker, githubRepository } from './github-issues.js';
 const human = decision => decision?.authority?.kind === 'human-confirmed';
 const same = (left, right) => left?.hash && left.hash === right?.hash;
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
+// #254: a recorded issue snapshot stays current while what it records of the
+// issue (identity, repository, title, body and state) is unchanged. Only
+// updatedAt may differ: comments, including GateReeve's own park comments,
+// move it without changing the approved requirements.
+const CONTENT = ['stable', 'repository', 'title', 'body', 'state'];
+export function sameIssueContent(recorded, live) {
+  const content = issue => issue?.snapshot && identity({ stable: issue.stable, ...Object.fromEntries(CONTENT.map(key => [key, issue.snapshot[key] ?? null])) });
+  const wellFormed = issue => Object.keys(issue ?? {}).sort().join() === 'schemaVersion,snapshot,snapshotId,stable'
+    && issue.snapshotId === identity(issue.snapshot) && identity(issue.stable) === identity(issue.snapshot.stable);
+  return wellFormed(recorded) && wellFormed(live) && recorded.schemaVersion === live.schemaVersion && content(recorded) === content(live);
+}
 
 // Reuse actual retained approval events. A prepared manifest is only a
 // reference to that authority; a later admission must reopen the same store
@@ -24,7 +35,7 @@ export async function approvedPreparation(core) {
   requireThat(human(design), 'Current human design approval is required');
   requireThat(same(state.specValidation?.design, docs['design.md']) && same(state.specValidation?.spec, docs['spec.md']),
     'Current specification validation is required');
-  await assertPlanningProof(await core.store.json(state.specValidation.proof));
+  await assertPlanningProof(await core.store.json(state.specValidation.proof), await core.store.get(state.specValidation.spec));
   // Existing full human-authorized plans already bind both design and spec.
   // The separate approval permits preparation without optional plan/issues.
   const spec = state.decisions.findLast(item => item.kind === 'approve-spec' || item.kind === 'amend' || item.kind === 'authorize-implementation');
@@ -49,7 +60,7 @@ export async function inspectIssuePreparation(context, reference, { tracker = gi
   const repo = context.repositories[0];
   const call = async args => (await runGit(repo.path, args, { gitExecutable: runtime.gitExecutable ?? 'git' })).trim();
   const slug = githubRepository(await call(['config', '--get', `remote.${repo.remote ?? 'origin'}.url`]), repo.path);
-  const issue = await tracker.retrieve(reference, slug);
+  const live = await tracker.retrieve(reference, slug);
   const branch = await call(['symbolic-ref', '--short', 'HEAD']);
   requireThat(branch === context.featureId, 'Prepare on the named feature branch, not another delivery branch');
   const target = repo.releaseBranch ?? repo.integrationBranch;
@@ -65,8 +76,8 @@ export async function inspectIssuePreparation(context, reference, { tracker = gi
   requireThat(featurePath && featurePath.split('/')[0] !== '..' && !isAbsolute(featurePath), 'Preparation artifacts must be inside the repository');
   const core = await CurrentCore.at(context, runtime, { mode: 'read' });
   const approval = await approvedPreparation(core);
-  const linkedIssue = JSON.parse((await core.store.localBytes('issue-preparation.json')).toString('utf8'));
-  requireThat(identity(linkedIssue) === identity(issue), 'Issue changed since preparation began; reprepare the approved requirements for the new snapshot');
+  const issue = JSON.parse((await core.store.localBytes('issue-preparation.json')).toString('utf8'));
+  requireThat(sameIssueContent(issue, live), 'Issue changed since preparation began; reprepare the approved requirements for the new snapshot');
   const artifacts = {};
   for (const name of ['issue-preparation.json', 'design.md', 'spec.md', 'interview.md', 'plan.md', 'issues.md', 'tracker.md', 'scratchpad.md', 'decisions.md']) {
     const path = `${featurePath}/${name}`;

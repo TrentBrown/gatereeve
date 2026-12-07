@@ -53,6 +53,15 @@ export async function observeMountedWarrenRuntime(runtime,{packageRoot,nodePath=
   requireThat(manifest.name==='@quality-code/gatereeve'&&manifest.version===runtime.version,'Mounted runtime version differs from admission');
   return {version:manifest.version,digest:runtime.digest,files:observed.length,inventoryDigest:identity(observed),packageRoot:actualRoot,nodePath:actualNode};
 }
+// The runtime the host serves must be the effective package: the host's
+// explicit re-pin (#254, `scope.packagePin`) when present, else the admitted pin.
+export function requireRuntimePin(admission,scope){
+  const pinned=scope.packagePin??admission.package;
+  requireThat(scope.packagePin===undefined||Object.keys(scope.packagePin??{}).sort().join()==='digest,version'
+    &&typeof scope.packagePin.version==='string'&&scope.packagePin.version.length>0&&/^sha256:[0-9a-f]{64}$/u.test(scope.packagePin.digest),'Invalid host package re-pin');
+  requireThat(scope.runtime?.version===pinned.version&&scope.runtime.digest===pinned.digest,'Host runtime record differs from admission pin');
+  return pinned;
+}
 export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePath,runtimeRoot}){
 
   requireThat(root&&leasePath&&reviewLeasePath,'Explicit isolated root and both qualified workload leases are required');
@@ -66,7 +75,7 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
     && p.authority.runId===options.runId,'Verified host admission differs from the exact checkpoint lease');
   const scope=response.scope;
   if(scope.runtime){
-    requireThat(scope.runtime.version===admission.package.version&&scope.runtime.digest===admission.package.digest,'Host runtime record differs from admission pin');
+    requireRuntimePin(admission,scope);
     await client.runtimePin(await observeMountedWarrenRuntime(scope.runtime,runtimeRoot?{packageRoot:runtimeRoot}:{}));
   }
   requireThat(scope.kind==='initial'||scope.kind==='continuation','Unknown admitted workload source kind');
