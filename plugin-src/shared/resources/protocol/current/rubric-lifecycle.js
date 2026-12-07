@@ -43,19 +43,23 @@ function sourceFields(lines, row) {
   return fields;
 }
 const SELF = /\bthis run\b|\bthe run(?:'s)? (?:reaches|reports|ends|shows|status)\b|\brun status\b|\bstatus (?:reports|shows)\b|\bthis (?:PR|pull request)\b/iu;
+// What one row's Pass and Evidence name that exists only after acceptance.
+function rowProblems(row, source) {
+  const named = [];
+  for (const field of ['pass', 'evidence']) {
+    const found = POST_ACCEPTANCE.filter(([, pattern]) => pattern.test(String(row[field] ?? ''))).map(([label]) => label);
+    if (AFTER_MERGE.test(String(source[field] ?? '').replace(MARKER_SPAN, ' '))) found.push('after merge');
+    if (found.length) named.push(`${field === 'pass' ? 'Pass' : 'Evidence'} names ${found.join(', ')}`);
+  }
+  const both = `${row.pass ?? ''}\n${row.evidence ?? ''}`;
+  if (PUBLICATION.test(both) && READBACK.test(both)) named.push('Pass or Evidence names a readback of the review publication');
+  if (READY_PR.test(both) && SELF.test(both)) named.push('Pass or Evidence names this run\'s ready-pr state');
+  return named;
+}
 export function postAcceptanceRows(facts, lines = []) {
   const rows = [];
-  for (const row of facts.criteria) {
-    if (AFTER_MERGE_ROW.test(String(row.criterion ?? '').trim())) continue;
-    const named = [], source = lines.length ? sourceFields(lines, row) : { pass: row.pass, evidence: row.evidence };
-    for (const field of ['pass', 'evidence']) {
-      const found = POST_ACCEPTANCE.filter(([, pattern]) => pattern.test(String(row[field] ?? ''))).map(([label]) => label);
-      if (AFTER_MERGE.test(String(source[field] ?? '').replace(MARKER_SPAN, ' '))) found.push('after merge');
-      if (found.length) named.push(`${field === 'pass' ? 'Pass' : 'Evidence'} names ${found.join(', ')}`);
-    }
-    const both = `${row.pass ?? ''}\n${row.evidence ?? ''}`;
-    if (PUBLICATION.test(both) && READBACK.test(both)) named.push('Pass or Evidence names a readback of the review publication');
-    if (READY_PR.test(both) && SELF.test(both)) named.push('Pass or Evidence names this run\'s ready-pr state');
+  for (const row of facts.criteria.filter(item => !AFTER_MERGE_ROW.test(String(item.criterion ?? '').trim()))) {
+    const named = rowProblems(row, lines.length ? sourceFields(lines, row) : { pass: row.pass, evidence: row.evidence });
     if (named.length) rows.push(`${row.id} at line ${row.line} (${named.join('; ')})`);
   }
   return rows;
