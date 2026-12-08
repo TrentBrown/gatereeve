@@ -33,6 +33,11 @@ async function operatorFixture(t) {
   const f = await workflow(t, { issueId: 'issue-operator' });
   const packageRoot = join(f.root, 'package'), archive = join(f.root, 'package.tgz');
   await mkdir(packageRoot); await writeFile(join(packageRoot, 'package.json'), JSON.stringify({ name: '@quality-code/gatereeve', version: '0.1.0-rc.42' }));
+  // A stamped package (#269): pack:release's record and the stamping source.
+  await mkdir(join(packageRoot, 'resources')); await mkdir(join(packageRoot, 'scripts'));
+  await writeFile(join(packageRoot, 'resources', 'package-release.json'),
+    JSON.stringify({ schemaVersion: 1, tag: 'v0.1.0-rc.42', version: '0.1.0-rc.42', sourceCommit: 'c'.repeat(40) }));
+  await writeFile(join(packageRoot, 'scripts', 'pack-release.js'), '// stamping\n');
   execFileSync('tar', ['-czf', archive, '-C', f.root, 'package']);
   const NEW = { version: '0.1.0-rc.42', digest: digest(await readFile(archive)) };
   const calls = [];
@@ -55,7 +60,7 @@ test('the operator observes the newer package, re-qualifies the pair and records
   assert.deepEqual(result.state.packagePin, f.NEW);
   const verification = f.ledger.status(f.id).lifecycle.verification;
   assert.equal(verification.package.digest, f.NEW.digest); assert.equal(verification.package.version, '0.1.0-rc.42');
-  assert.equal(verification.package.files, 1);
+  assert.equal(verification.package.files, 3);
   assert.equal(verification.native.packageDigest, f.NEW.digest);
   assert.deepEqual(verification.native.receipts.map(row => row.provider), ['claude-code', 'codex']);
   assert.deepEqual(f.calls, []);

@@ -153,6 +153,42 @@ four required checks:
 Approve Cask publication only after reviewing its separate plan and rehearsal.
 `COMPLETE` is emitted only after all four smoke artifacts exist.
 
+## Release versions and the CLI pack
+
+Source carries one base version, and the release tag adds the RC. Every
+source manifest listed in [step 1](#1-prepare-reviewed-source) keeps the base
+version (for example `0.1.0`); the conductor's preflight checks that against
+the tag's base version.
+
+Every artifact built for a release carries the tag's full version (for
+example `0.1.0-rc.46`):
+
+- the plugin packages, whose manifests the plugin build stamps from the tag;
+- the Desktop DMG and its update metadata; and
+- the CLI npm package that Warren hosts install.
+
+The conductor does not build or publish the CLI npm package. A Warren host
+packs it from a checkout of the release tag with `pack:release`, never with a
+plain `npm pack`:
+
+```bash
+git checkout --detach v0.1.0-rc.46
+npm run pack:release --prefix cli -- v0.1.0-rc.46 /path/to/operator-directory
+```
+
+`pack:release` refuses unless the tag is canonical (`vX.Y.Z` or
+`vX.Y.Z-rc.N`), its base version equals `cli/package.json`'s version, it
+points at `HEAD`, and `cli/` and `plugin-src/` have no uncommitted or
+untracked changes. It packs normally, repacks with only the `package.json`
+version changed and the release record `resources/package-release.json`
+added (tag, version and source commit), and refuses unless the two packages
+otherwise match byte for byte. It prints the version, the archive path and
+the `sha256:` digest, which together are the host's `package` pin.
+
+`warren repin` orders packages by the release record and by the presence of
+`cli/scripts/pack-release.js` in the package. Do not remove or rename
+`cli/scripts/pack-release.js` or `resources/package-release.json`.
+
 ## Status and evidence
 
 Every checkpoint uploads a 30-day retained artifact named for the tag, sequence,

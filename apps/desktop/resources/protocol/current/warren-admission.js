@@ -17,6 +17,7 @@ import { CODE_HEALTH_SETUP_PATHS } from './grant-setup.js';
 import { requireProtection } from './delegation.js';
 import { githubIssueTracker, githubRepository } from './github-issues.js';
 import { workflowAdmission } from './warren-lifecycle.js';
+import { RELEASE_RECORD, readReleaseRecord } from './warren-repin.js';
 import { requireGovernedDeliveryCapability } from './warren-api.js';
 import { exportWorkflowCheckpoint, retainWarrenCheckpoint } from './warren-checkpoint.js';
 import { AGENT_WORKFLOW_PROTOCOL_VERSION, sha256Digest, validateAgentWorkflowStageResult } from '../agent-workflow.js';
@@ -93,6 +94,8 @@ export async function observeWarrenPackage({archive,packageRoot,pin}){
     const packed=(await exec('tar',['-xOf',path,member],{encoding:'buffer',maxBuffer:64*1024*1024,timeout:30000})).stdout;
     const installed=await readSafe(root,member.slice(8));
     requireThat(packed.equals(installed),'Installed GateReeve package file differs from the pinned archive');
+    // A stamped package's release record must name its own version (#269).
+    if(member===`package/${RELEASE_RECORD}`)readReleaseRecord(packed.toString('utf8'),manifest.version);
     fileDigests.push({path:member.slice(8),hash:digest(packed)});
   }
   fileDigests.sort((a,b)=>a.path.localeCompare(b.path));
