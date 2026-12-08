@@ -174,6 +174,10 @@ for(const preGoal of [false,true])test('host qualifies approved preparation and 
   // real operator re-pin; the continuation below dispatches and bootstraps on it.
   const newer=join(root,'newer'),newerRoot=join(newer,'package'),newerArchive=join(root,'package-newer.tgz');
   await mkdir(newerRoot,{recursive:true});await writeFile(join(newerRoot,'package.json'),JSON.stringify({name:'@quality-code/gatereeve',version:'0.1.1'}));
+  // Stamped by pack:release (#269): the release record and the stamping source.
+  await mkdir(join(newerRoot,'resources'));await mkdir(join(newerRoot,'scripts'));
+  await writeFile(join(newerRoot,'resources','package-release.json'),JSON.stringify({schemaVersion:1,tag:'v0.1.1',version:'0.1.1',sourceCommit:'d'.repeat(40)}));
+  await writeFile(join(newerRoot,'scripts','pack-release.js'),'// stamping\n');
   execFileSync('tar',['-czf',newerArchive,'-C',newer,'package']);
   const newerPin={version:'0.1.1',digest:digest(await readFile(newerArchive))};
   const repinGrant=join(root,'repin-grant.json');
