@@ -25,6 +25,7 @@ async function repo(t, { prepack = null, tag = null } = {}) {
   await writeFile(join(cli, 'resources', 'data.txt'), 'packaged resource\n');
   await writeFile(join(cli, 'scripts', 'pack-release.js'), '// marker\n');
   await writeFile(join(root, 'plugin-src', 'protocol.txt'), 'protocol source\n');
+  await writeFile(join(root, '.gitignore'), 'node_modules/\n__pycache__/\n*.pyc\n');
   git(root, 'init', '-q', '-b', 'work');
   git(root, 'add', '.');
   git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-q', '-m', 'fixture');
@@ -97,6 +98,20 @@ test('a changed or untracked file under cli/ or plugin-src/ refuses', async t =>
     await writeFile(join(f.root, path), 'changed\n');
     await refuses(t, f, 'v0.1.0-rc.46', new RegExp(`uncommitted changes:\n[ ?M]+ ${path.replaceAll('.', '\\.')}`));
   }
+});
+
+test('an ignored file under cli/ or plugin-src/ refuses; cli/node_modules/ is never packed and passes', async t => {
+  // cli/resources/ is exempt: the real prepack removes and restages it.
+  for (const path of ['plugin-src/__pycache__/cache.pyc', 'plugin-src/nested/stale.pyc', 'cli/stale.pyc', 'cli/scripts/__pycache__/x.pyc']) {
+    const f = await repo(t, { tag: 'v0.1.0-rc.46' });
+    await mkdir(join(f.root, path, '..'), { recursive: true });
+    await writeFile(join(f.root, path), 'cached\n');
+    await refuses(t, f, 'v0.1.0-rc.46', /uncommitted changes:\n!! /);
+  }
+  const f = await repo(t, { tag: 'v0.1.0-rc.46' });
+  await mkdir(join(f.cli, 'node_modules', 'dep'), { recursive: true });
+  await writeFile(join(f.cli, 'node_modules', 'dep', 'index.js'), 'dependency\n');
+  assert.equal((await packRelease({ cliRoot: f.cli, tag: 'v0.1.0-rc.46', destination: f.destination })).version, '0.1.0-rc.46');
 });
 
 test('a failing npm pack refuses', async t => {

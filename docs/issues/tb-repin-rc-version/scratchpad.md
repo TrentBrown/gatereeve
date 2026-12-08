@@ -47,3 +47,25 @@ code-health base in the receipt.
 **Reversibility:** reversible.
 **Decision:** (a). Review 2 found (b) an unauthorized exception to the
 mandate's constraint.
+
+## 2026-12-08 — Boundary review round 1
+
+Claude passed; Codex failed with codex/review-1 to review-4. All four are
+fixed in the next candidate. One fix needed a decision.
+
+### 13 — Which ignored files may the pack's source hold?
+
+**Question:** `pack:release` must refuse ignored files (for example Python
+caches under `plugin-src/`), because staging copies them into the package.
+Which ignored paths are allowed?
+**Answer:** Only `cli/node_modules/`, which `npm pack` never includes, and
+`cli/resources/`, which the CLI's `prepack` removes and restages from
+`plugin-src/` before packing. Every other ignored, untracked or changed file
+under `cli/` or `plugin-src/` refuses.
+**Answered by:** agent
+**Options:** (a) refuse all ignored files except those two directories;
+(b) refuse every ignored file, so hosts must delete `cli/node_modules/` and
+`cli/resources/` first; (c) ignore ignored files (round 1's state).
+**Reversibility:** reversible; one filter in `pack-release.js`.
+**Decision:** (a). (b) adds a manual step without protecting anything that
+ends up in the package; (c) is the defect Codex found.

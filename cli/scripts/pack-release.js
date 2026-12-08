@@ -89,7 +89,9 @@ export async function compareArchives(plainRoot, stampedRoot, { version, record 
 }
 
 // Refuse unless the tag names this checkout's HEAD and the packed sources
-// (cli/ and plugin-src/, which prepack stages) are unchanged.
+// (cli/ and plugin-src/, which prepack stages) are unchanged, including
+// ignored files such as caches. Only cli/node_modules/ (never packed) and
+// cli/resources/ (removed and restaged by prepack) may hold ignored files.
 async function checkSource(cliRoot, tag) {
   const manifest = JSON.parse(await readFile(join(cliRoot, 'package.json'), 'utf8'));
   if (manifest.version !== tag.baseVersion) {
@@ -101,7 +103,9 @@ async function checkSource(cliRoot, tag) {
   try { tagged = await git(cliRoot, 'rev-parse', '--verify', '--quiet', `refs/tags/${tag.tag}^{commit}`); } catch { tagged = ''; }
   if (tagged !== head) refuse(`${tag.tag} does not point at HEAD ${head}`);
   const cli = relative(await realpath(top), await realpath(cliRoot)) || '.';
-  const changed = await git(top, 'status', '--porcelain', '--untracked-files=all', '--', cli, join(dirname(cli), 'plugin-src'));
+  const regenerated = ['node_modules/', 'resources/'].map(dir => `!! ${cli === '.' ? '' : `${cli}/`}${dir}`);
+  const changed = (await git(top, 'status', '--porcelain', '--untracked-files=all', '--ignored=matching', '--', cli, join(dirname(cli), 'plugin-src')))
+    .split('\n').filter(line => line && !regenerated.some(prefix => line.startsWith(prefix))).join('\n');
   if (changed) refuse(`the source has uncommitted changes:\n${changed}`);
   return head;
 }

@@ -178,8 +178,10 @@ npm run pack:release --prefix cli -- v0.1.0-rc.46 /path/to/operator-directory
 
 `pack:release` refuses unless the tag is canonical (`vX.Y.Z` or
 `vX.Y.Z-rc.N`), its base version equals `cli/package.json`'s version, it
-points at `HEAD`, and `cli/` and `plugin-src/` have no uncommitted or
-untracked changes. It packs normally, repacks with only the `package.json`
+points at `HEAD`, and `cli/` and `plugin-src/` have no uncommitted, untracked
+or ignored files (such as Python caches). The only exceptions are
+`cli/node_modules/`, which is never packed, and `cli/resources/`, which the
+pack removes and restages from `plugin-src/`. It packs normally, repacks with only the `package.json`
 version changed and the release record `resources/package-release.json`
 added (tag, version and source commit), and refuses unless the two packages
 otherwise match byte for byte. It prints the version, the archive path and

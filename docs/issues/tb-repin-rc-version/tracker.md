@@ -9,14 +9,22 @@
 
 | # | Criterion (short) | Status | Review | Notes |
 |---|-------------------|--------|----|-------|
-| R1 | Stamped pack | NOT STARTED | - | |
-| R2 | Release record check | NOT STARTED | - | |
-| R3 | Repin ordering | NOT STARTED | - | |
-| R4 | Documents and copies | NOT STARTED | - | |
-| R5 | Delivery (boundary part) | NOT STARTED | - | |
+| R1 | Stamped pack | IN REVIEW | round 1 | pack-release.test.js, pack-release-compare.test.js; pack-receipt.sh |
+| R2 | Release record check | IN REVIEW | round 1 | warren-release-record.test.js |
+| R3 | Repin ordering | IN REVIEW | round 1 | warren-repin-ordering.test.js, warren-repin*.test.js, warren-admission.test.js; release-tags.sh, red-before-fix.sh |
+| R4 | Documents and copies | IN REVIEW | round 1 | documents.sh, staging-check.sh, pack-release-compare.test.js (marker paths) |
+| R5 | Delivery (boundary part) | IN REVIEW | round 1 | pr-state.sh, process.sh; PR #270 |
 
 ## Log
 
 - 2026-12-08: run started (full, goal). Design review 1 FAIL (unverifiable
   `previousRelease`), design review 2 PASS (Codex gpt-6.2-sol); design
   approved by the autonomous evaluator.
+- 2026-12-08: spec reviews 1-5 (Codex gpt-6.2-sol); review 5 PASS;
+  implementation authorized by the autonomous evaluator. Implementation,
+  tests and evidence committed; PR #270 opened before round 1.
+- 2026-12-08: Verification 1 FAIL (the admission re-pin test used an
+  unstamped fixture package); fixed; Verification 2 PASS (18 checks).
+- 2026-12-08: boundary round 1: Claude PASS; Codex FAIL (ignored files in
+  the pack cleanliness check, the process receipt not comparing the running
+  Verification, stale tracker, tag-listing failure handling). All four fixed.

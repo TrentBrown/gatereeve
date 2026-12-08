@@ -14,19 +14,28 @@ const rounds=events.filter(e=>e.type==='BOUNDARY_REVIEWED'||e.type==='REVIEW_ROU
 console.log(`PR #${pr} created ${created}; boundary review events at ${rounds.map(e=>e.recordedAt).join(', ')||'none yet'}`);
 say('PR opened before boundary review round 1',rounds.length===0||Date.parse(created)<Date.parse(rounds[0].recordedAt));
 // Constraint 2b: exact check identities are stable across Verifications.
-const runs=[];
-for(const e of events.filter(e=>e.type==='JOB_FINISHED')){
-  const ref=e.payload?.results?.[0];if(!ref)continue;
-  let r;try{r=JSON.parse(execFileSync('gatereeve',['read','result',ref.hash,'--json'],{encoding:'utf8',stdio:['ignore','pipe','ignore'],maxBuffer:64*1024*1024}).replace(/^[^{]*/,'')).data?.data?.result}catch{continue}
-  if(r?.gate!=='verification')continue;
-  const ids=(r.provenance?.agentRun??[]).map(c=>JSON.stringify([c.repository,c.command,c.args]));
-  runs.push({seq:e.sequence,at:e.recordedAt,outcome:r.outcome,ids:new Set(ids)});
-}
-let stable=true;
+// Each Verification's declared checks come from its retained input in the
+// run store, including the Verification running this receipt (its
+// JOB_STARTED is already recorded). Any read failure fails the receipt.
+const status=JSON.parse(execFileSync('gatereeve',['status','--json'],{encoding:'utf8',stdio:['ignore','pipe','ignore'],maxBuffer:64*1024*1024}).replace(/^[^{]*/,'')).data;
+const store=status.runStore.directory;
+const runs=events.filter(e=>e.type==='JOB_STARTED'&&JSON.stringify(e.payload.gates)==='["verification"]').map(e=>{
+  const input=JSON.parse(fs.readFileSync(`${store}/objects/${e.payload.input.hash.replace('sha256:','')}`,'utf8'));
+  const checks=input.configuration?.checks;
+  if(!Array.isArray(checks)||!checks.length)throw new Error(`Verification job ${e.payload.jobId} has no declared checks`);
+  const finished=events.some(x=>x.type==='JOB_FINISHED'&&x.payload.jobId===e.payload.jobId);
+  return {seq:e.sequence,at:e.recordedAt,finished,ids:checks.map(c=>JSON.stringify([c.repository,c.command,c.args]))};
+});
+let stable=runs.length>0;
 runs.forEach((run,i)=>{
-  const missing=new Set(runs.slice(0,i).flatMap(prev=>[...prev.ids].filter(id=>!run.ids.has(id))));
-  console.log(`Verification #${i+1} (event ${run.seq}, ${run.at}, ${run.outcome}): ${run.ids.size} check identities, ${missing.size} earlier identities missing`);
+  const ids=new Set(run.ids);
+  const missing=new Set(runs.slice(0,i).flatMap(prev=>prev.ids.filter(id=>!ids.has(id))));
+  const added=i?run.ids.filter(id=>!runs[i-1].ids.includes(id)).length:run.ids.length;
+  console.log(`Verification #${i+1} (event ${run.seq}, ${run.at}, ${run.finished?'finished':'running: this receipt'}): ${ids.size} check identities, ${added} new, ${missing.size} earlier identities missing`);
   for(const id of missing){stable=false;console.log('  missing:',id)}
 });
-say('check identities (repository, command, complete arguments) stable across Verifications',stable);
+const latest=runs.at(-1);
+console.log(`Identities of the latest Verification (event ${latest?.seq}):`);
+for(const id of latest?.ids??[])console.log('  ',id);
+say('check identities (repository, command, complete arguments) of every earlier Verification appear unchanged in every later one, including the running one',stable);
 process.exit(ok?0:1);
