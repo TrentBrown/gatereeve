@@ -6,7 +6,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { requireThat,identity,authority,identifier } from './contracts.js';
 import { warrenHostClient,buildWorkloadRequest,matchingWarrenRuns } from './warren-api.js';
 import { WarrenLifecycle,workflowAdmission,latestHostedSet,recordLatestHostedSet } from './warren-lifecycle.js';
-import { admitPreparedWarrenWorkflow,observeWarrenPackage } from './warren-admission.js';
+import { admitPreparedWarrenWorkflow,observeWarrenPackage,qualifyWarrenNativePair } from './warren-admission.js';
+import { effectivePackage,readRepinGrant,repinWarrenPackage } from './warren-repin.js';
 import { resolveWorkflowContext } from '../context.js';
 import { createClaudeCodeAgentAdapter,createCodexAgentAdapter } from '../local-agent-adapters.js';
 import { registerScratchRoot } from '../../storage/scratch.js';
@@ -132,9 +133,11 @@ export async function openWarrenOperator(configPath,{cancellationOnly=false}={})
     leaseDirectory:c.leaseDirectory,dataRoot:c.dataRoot,bootstrapConfig:{packageRoot:c.installation.packageRoot,nodePath:c.installation.nodePath,leaseDirectory:c.leaseDirectory},
     close:()=>ledger.close()};
 }
+// The package is the effective one: the admitted pin, or the latest explicit
+// human re-pin (#254). A different host package needs `warren repin` first.
 function bindOperator(host,workflowId){
   const {admission,lifecycle}=host.ledger.status(workflowId),c=host.config;
-  requireThat(admission.warren.instanceId===c.instanceId&&admission.warren.projectId===c.projectId&&same(admission.package,c.package),
+  requireThat(admission.warren.instanceId===c.instanceId&&admission.warren.projectId===c.projectId&&same(effectivePackage(admission,lifecycle),c.package),
     'Host project or pinned package differs from the admitted workflow');
   return {admission,lifecycle};
 }
@@ -331,6 +334,19 @@ export async function continueWarrenAfterEnd({host,workflowId,requestId,remedy,a
 export async function extendWarrenOperator({host,workflowId,operationId,grantPath}){
   bindOperator(host,workflowId);const grant=await privateFile(grantPath);
   return host.ledger.extendContinuationAllowance(workflowId,operationId,grant);
+}
+// Explicit human re-pin to the host's newer package (#254). Same instance and
+// project; the grant names the current and the host's package. The installed
+// package and the native reviewer pair are observed again under the new
+// package before the ledger records it. Never dispatches.
+export async function repinWarrenOperator({host,workflowId,operationId,grantPath}){
+  const {admission}=host.ledger.status(workflowId),c=host.config;
+  requireThat(admission.warren.instanceId===c.instanceId&&admission.warren.projectId===c.projectId,'Host project differs from the admitted workflow');
+  const grant=readRepinGrant(await privateFile(grantPath));
+  requireThat(same(grant.package,c.package),'Re-pin grant does not name the host configuration package');
+  const pkg=await observeWarrenPackage({...c.installation,pin:c.package});
+  const native=await qualifyWarrenNativePair(host.adapters,{packageDigest:pkg.digest,instanceId:c.instanceId,projectId:c.projectId});
+  return repinWarrenPackage(host.ledger,workflowId,operationId,grant,{package:pkg,native});
 }
 // Recovery of a known-unsent reservation has no external effect until the
 // original trigger still qualifies on a fresh exact observation. A stale

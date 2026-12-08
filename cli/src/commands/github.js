@@ -23,7 +23,7 @@ async function modules() {
 }
 
 async function prepare(reference, options) {
-  const { githubIssueTracker, githubRepository, inspectIssuePreparation } = await modules();
+  const { githubIssueTracker, githubRepository, inspectIssuePreparation, sameIssueContent } = await modules();
   let cwd = await realpath(resolve(options.cwd));
   let context = await resolveWorkflowContext({ cwd });
   ensure(context.repositories.length === 1, 'Preparation supports exactly one repository');
@@ -31,7 +31,7 @@ async function prepare(reference, options) {
   const remote = repository.remote ?? 'origin';
   const slug = githubRepository(await git(repository.path, ['config', '--get', `remote.${remote}.url`]), repository.path);
   const tracker = githubIssueTracker();
-  const issue = await tracker.retrieve(reference, slug);
+  let issue = await tracker.retrieve(reference, slug);
   if (options.finalize) {
     ensure(!options.worktree && !options.feature, 'Finalize in the existing prepared feature worktree');
     const manifest = await inspectIssuePreparation(context, reference, { tracker });
@@ -76,9 +76,15 @@ async function prepare(reference, options) {
     try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
+    // #254: resuming keeps the recorded snapshot while the issue's content is
+    // unchanged; a moved updatedAt alone (for example from comments) is not
+    // another snapshot. The record is never rewritten.
     const info = await lstat(path);
-    ensure(info.isFile() && !info.isSymbolicLink() && (await readFile(path)).equals(bytes),
-      'Existing preparation links another issue snapshot; do not overwrite approved requirements');
+    ensure(info.isFile() && !info.isSymbolicLink(), 'Existing preparation links another issue snapshot; do not overwrite approved requirements');
+    let recorded = null;
+    try { recorded = JSON.parse(await readFile(path, 'utf8')); } catch { recorded = null; }
+    ensure(sameIssueContent(recorded, issue), 'Existing preparation links another issue snapshot; do not overwrite approved requirements');
+    issue = recorded;
   }
   return { status: 'planning', cwd, featureId: context.featureId, issue, runId: state.data.current.runId,
     phase: state.data.current.phase, path,

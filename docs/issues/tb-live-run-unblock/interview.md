@@ -281,6 +281,14 @@ sends. The workload-side retry comes from the mounted rc.41 package.
 **Decision:** No migration. This PR does not touch Playpen or the parked
 workflow.
 
+**Correction (2026-12-07, #254):** This answer was wrong. Every operator
+action calls `bindOperator`, which requires the host's package to equal the
+admitted one, and the workload bootstrap and runtime pin refuse any other
+package, so a workflow admitted at rc.40 could not be operated by rc.41 or
+later. The parked #233 workflow could not pick up the fix without a
+migration. #254 adds the explicit, human-authorized move:
+`gatereeve warren repin` (see `docs/issues/tb-workflow-release-repin/`).
+
 ## Amendment after spec review round 2 (2026-12-06)
 
 ### D14 — Temporary files from an interrupted lease replacement

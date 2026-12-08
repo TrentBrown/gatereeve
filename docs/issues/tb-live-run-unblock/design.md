@@ -129,6 +129,10 @@ The Desktop resource projection is regenerated.
   (`tb-park-rate-reducers`).
 - No change to the ledger, lease or park record formats; the parked #233
   workflow must resume on rc.41 without a migration (D13).
+  **Correction (2026-12-07, #254):** D13 was wrong: `bindOperator` and the
+  workload bootstrap refuse a package other than the admitted one, so the
+  parked workflow could not resume on a newer package. #254 adds the
+  explicit, human-authorized `gatereeve warren repin`.
 - New `protocol/current/*.js` modules are listed in
   `plugin-src/contracts/workflow-inventory.json`; new files stay under 200
   lines and changed files under the code-health limits.

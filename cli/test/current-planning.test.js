@@ -34,6 +34,32 @@ test('planning proof binds parser policy and failed extraction remains a failure
   assert.equal(failed.passed, false); await assert.rejects(assertPlanningProof(failed));
 });
 
+// #254: a release that changes the validator's bytes leaves a proof of
+// unchanged spec bytes current when the result is substantively the same.
+test('a stale planning-proof binding refreshes in memory only for the same bytes and substantive facts', async () => {
+  const body = prose;
+  const proof = await validatePlanning(body); assert.equal(proof.passed, true);
+  const stale = { ...proof, binding: { ...proof.binding, contracts: 'sha256:' + '0'.repeat(64) } };
+  await assert.rejects(assertPlanningProof(stale), /stale/, 'no spec bytes: refuse');
+  await assertPlanningProof(stale, body);
+  await assertPlanningProof(stale, Buffer.from(body));
+  await assertPlanningProof(proof, 'unrelated bytes are not consulted for a current binding');
+  await assertPlanningProof({ ...stale, facts: { ...stale.facts, warnings: ['Reworded diagnostic'] } }, body);
+  await assert.rejects(assertPlanningProof(stale, body + '\nChanged.\n'), /stale/, 'changed bytes: refuse');
+  await assert.rejects(assertPlanningProof({ ...stale, passed: false }, body), /stale/);
+  await assert.rejects(assertPlanningProof({ ...proof, passed: false }, body), /stale/, 'a failed proof refuses with a current binding too');
+  await assert.rejects(assertPlanningProof({ ...stale, facts: undefined }, body), /stale/);
+  await assert.rejects(assertPlanningProof({ ...stale, binding: { ...stale.binding, policy: 'planning-facts/2' } }, body), /stale/, 'another policy: refuse');
+  for (const facts of [{ policy: 'planning-facts/2' }, { acceptance: [] }, { criteria: [{ ...stale.facts.criteria[0], pass: 'value is 43' }] }])
+    await assert.rejects(assertPlanningProof({ ...stale, facts: { ...stale.facts, ...facts } }, body), /stale/, Object.keys(facts)[0]);
+  // A spec that the current rules fail does not refresh, grandfathered or not as recorded.
+  const unmodeled = prose.replace(/## Failure model\n[^\n]*\n/u, '');
+  const grand = await validatePlanning(unmodeled, { grandfathered: true }); assert.equal(grand.passed, true);
+  const staleGrand = { ...grand, binding: { ...grand.binding, parser: 'sha256:' + '1'.repeat(64) } };
+  await assertPlanningProof(staleGrand, unmodeled);
+  await assert.rejects(assertPlanningProof({ ...staleGrand, grandfathered: undefined }, unmodeled), /stale/);
+});
+
 // Issue #143, spec AC3-AC5: the failure-model section and the unbounded-wording lint.
 import { specificationRules, grandfatheredSpecification, PLANNING_POLICY } from '../../plugin-src/shared/resources/protocol/current/planning.js';
 const MODEL = '## Failure model\nHandled: one writer. Outside it: refuse with an error.\n';

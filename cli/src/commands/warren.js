@@ -22,9 +22,9 @@ export function parkLine(park){
   return `Park ${park.parkId.slice(7,19)}: ${park.record.reasonClass}${reclassified} (${park.record.classifiedBy}) ${state}: ${park.record.question}`;
 }
 
-export function warrenCommands() {
+// `operator` loads the operator module; tests may inject a stand-in.
+export function warrenCommands({operator=()=>loadResource('warren-operator.js')}={}) {
   const root=new Command('warren').description('Admit, run and observe logical workflows coordinated with Warren');
-  const operator=()=>loadResource('warren-operator.js');
   const withHost=async (options,fn,mode={})=>{
     const ops=await operator(),host=await ops.openWarrenOperator(resolve(options.hostConfig),mode);
     try{return await fn(ops,host)}finally{host.close()}
@@ -98,6 +98,15 @@ export function warrenCommands() {
       const result=await ops.extendWarrenOperator({host,workflowId:workflow,operationId:options.operationId,grantPath:resolve(options.grant)});
       console.log(JSON.stringify({workflowId:workflow,allowance:result.state.allowance,continuations:result.state.continuations,phase:result.state.phase}));
     },{cancellationOnly:true}));
+  root.command('repin').description('Record an explicit human move of a parked or ended workflow to the host\'s newer package; never dispatch')
+    .argument('<workflow>','Logical workflow ID')
+    .requiredOption('--host-config <path>','Private operator configuration naming the newer package')
+    .requiredOption('--operation-id <id>','Stable re-pin identity')
+    .requiredOption('--grant <path>','Private JSON: authority, checkpointId, previous {version, digest}, package {version, digest}')
+    .action(async(workflow,options)=>withHost(options,async(ops,host)=>{
+      const result=await ops.repinWarrenOperator({host,workflowId:workflow,operationId:options.operationId,grantPath:resolve(options.grant)});
+      console.log(JSON.stringify({workflowId:workflow,package:result.state.packagePin,phase:result.state.phase,replayed:result.replayed}));
+    }));
   root.command('continue-target').description('Continue the same PR after verified ordinary protected target drift')
     .argument('<workflow>','Logical workflow ID')
     .requiredOption('--host-config <path>','Private operator configuration')

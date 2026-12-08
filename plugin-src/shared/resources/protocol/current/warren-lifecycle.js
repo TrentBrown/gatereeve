@@ -431,9 +431,9 @@ export class WarrenLifecycle {
   // acceptance. It cannot be used as a delivery or readiness authorization.
   recordRuntimePin(workflowId,operationId,writer,pin){
     return this.change(workflowId,operationId,{kind:'record-runtime-pin',writer,pin},(state,admission)=>{
-      const work=state.workloads.at(-1),expected=state.verification?.package;
+      const work=state.workloads.at(-1),expected=state.verification?.package,pinned=state.packagePin??admission.package; // #254 re-pin
       requireThat(!state.cancelled&&state.active===writer.runId&&work?.requestId===writer.requestId
-        &&expected?.inventoryDigest&&pin.version===admission.package.version&&pin.digest===admission.package.digest
+        &&expected?.inventoryDigest&&pin.version===pinned.version&&pin.digest===pinned.digest
         &&pin.inventoryDigest===expected.inventoryDigest&&pin.files===expected.files
         &&typeof pin.packageRoot==='string'&&typeof pin.nodePath==='string',
       'Actual runtime pin differs from admitted package or active writer');

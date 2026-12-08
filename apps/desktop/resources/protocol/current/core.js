@@ -537,7 +537,7 @@ export class CurrentCore {
       requireThat(currentDesignApproval(state, docs['design.md'].hash), 'Design approval is not current');
       requireThat(state.specValidation.spec.hash === docs['spec.md'].hash && state.specValidation.design.hash === docs['design.md'].hash,
         'Specification validation is not current');
-      await assertPlanningProof(await this.store.json(state.specValidation.proof));
+      await assertPlanningProof(await this.store.json(state.specValidation.proof), await this.store.get(state.specValidation.spec));
       requireThat(value.subject === docs['spec.md'].hash, 'Specification approval does not match current bytes');
       value.documents = docs;
     } else if (value.kind === 'authorize-implementation' && lightRun(state)) {
@@ -557,7 +557,7 @@ export class CurrentCore {
       requireThat(currentDesignApproval(state, current.docs['design.md'].hash), 'Design approval is not current');
       requireThat(state.specValidation.spec.hash === current.docs['spec.md'].hash && state.specValidation.design.hash === current.docs['design.md'].hash,
         'Specification validation is not current');
-      await assertPlanningProof(await this.store.json(state.specValidation.proof));
+      await assertPlanningProof(await this.store.json(state.specValidation.proof), await this.store.get(state.specValidation.spec));
       requireThat(value.subject === current.subject, 'Implementation authorization does not match current commitments');
       value.documents = current.docs;
     } else if (value.kind === 'amend') {
@@ -1103,7 +1103,7 @@ export class CurrentCore {
     // freshly read once per final guard, never reused from earlier qualification.
     const environments = new Map(), retained = new Set(), patterns = new Map(), deadlines = [];
     await this.store.closure([state.decisions, state.specValidation], retained);
-    if (state.specValidation && !lightRun(state)) await assertPlanningProof(await this.store.json(state.specValidation.proof));
+    if (state.specValidation && !lightRun(state)) await assertPlanningProof(await this.store.json(state.specValidation.proof), await this.store.get(state.specValidation.spec));
     for (const { ref, candidate } of admission.proofs.values()) {
       await this.store.closure(ref, retained);
       const { result } = await this.recordedResult(ref, state);
@@ -1196,7 +1196,7 @@ export class CurrentCore {
       if (!lightRun(state) && (!state.specValidation || state.specValidation.spec.hash !== current.docs['spec.md'].hash
         || state.specValidation.design.hash !== current.docs['design.md'].hash)) missing.push('current specification validation');
       if (state.specValidation && !lightRun(state)) {
-        try { await assertPlanningProof(await this.store.json(state.specValidation.proof)); }
+        try { await assertPlanningProof(await this.store.json(state.specValidation.proof), await this.store.get(state.specValidation.spec)); }
         catch { missing.push('current trusted specification validator proof'); }
       }
     } catch (error) { missing.push(error.message); }

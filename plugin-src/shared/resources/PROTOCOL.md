@@ -239,6 +239,12 @@ Issue/tracker lint checks references; feature coverage and material-decision tri
 are independent judgments batched into existing reviews. No per-task rubric mapping
 or checkbox can grant passage. `spec.validate` refreshes unchanged commitments
 without new implementation authority. Failed validation remains retained.
+A passed proof bound to an earlier validator build stays current (#254) when
+the current validator, run in memory on the exact spec bytes the proof
+validated (its `facts.source`), passes with the same policy, source,
+acceptance and criteria facts; warnings may differ. Nothing is recorded. Any
+other stale proof, a failed proof, or a spec or design that differs from the
+validated one still needs `spec.validate`.
 
 Under policy `planning-facts/2`, validation also requires a `## Failure model`
 section (present, not empty, no `TODO`) and refuses unbounded wording in

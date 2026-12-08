@@ -9,6 +9,28 @@ import { githubIssueTracker, githubRepository } from './github-issues.js';
 const human = decision => decision?.authority?.kind === 'human-confirmed';
 const same = (left, right) => left?.hash && left.hash === right?.hash;
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
+// #254: a recorded issue snapshot stays current while what it records of the
+// issue (identity, repository, title, body and state) is unchanged. Only
+// updatedAt may differ: comments, including GateReeve's own park comments,
+// move it without changing the approved requirements. Both records must have
+// the exact shape the GitHub tracker writes, or they never match.
+const keys = (value, expected) => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+  && Object.keys(value).sort().join() === [...expected].sort().join();
+const STABLE = ['tracker', 'host', 'repositoryId', 'issueId', 'number'];
+const SNAPSHOT = ['stable', 'repository', 'title', 'body', 'state', 'updatedAt'];
+const wellFormedIssue = issue => keys(issue, ['schemaVersion', 'stable', 'snapshot', 'snapshotId']) && issue.schemaVersion === 1
+  && keys(issue.stable, STABLE) && keys(issue.snapshot, SNAPSHOT) && issue.snapshotId === identity(issue.snapshot)
+  && identity(issue.stable) === identity(issue.snapshot.stable) && typeof issue.snapshot.repository === 'string'
+  && typeof issue.snapshot.title === 'string' && (issue.snapshot.body === null || typeof issue.snapshot.body === 'string')
+  && ['open', 'closed'].includes(issue.snapshot.state) && typeof issue.snapshot.updatedAt === 'string';
+const issueContent = issue => identity(Object.fromEntries(SNAPSHOT.filter(key => key !== 'updatedAt').map(key => [key, issue.snapshot[key]])));
+// An unreadable record is a malformed record: it matches nothing.
+function parseRecord(bytes) {
+  try { return JSON.parse(bytes.toString('utf8')); } catch { return null; }
+}
+export function sameIssueContent(recorded, live) {
+  return wellFormedIssue(recorded) && wellFormedIssue(live) && issueContent(recorded) === issueContent(live);
+}
 
 // Reuse actual retained approval events. A prepared manifest is only a
 // reference to that authority; a later admission must reopen the same store
@@ -24,7 +46,7 @@ export async function approvedPreparation(core) {
   requireThat(human(design), 'Current human design approval is required');
   requireThat(same(state.specValidation?.design, docs['design.md']) && same(state.specValidation?.spec, docs['spec.md']),
     'Current specification validation is required');
-  await assertPlanningProof(await core.store.json(state.specValidation.proof));
+  await assertPlanningProof(await core.store.json(state.specValidation.proof), await core.store.get(state.specValidation.spec));
   // Existing full human-authorized plans already bind both design and spec.
   // The separate approval permits preparation without optional plan/issues.
   const spec = state.decisions.findLast(item => item.kind === 'approve-spec' || item.kind === 'amend' || item.kind === 'authorize-implementation');
@@ -49,7 +71,7 @@ export async function inspectIssuePreparation(context, reference, { tracker = gi
   const repo = context.repositories[0];
   const call = async args => (await runGit(repo.path, args, { gitExecutable: runtime.gitExecutable ?? 'git' })).trim();
   const slug = githubRepository(await call(['config', '--get', `remote.${repo.remote ?? 'origin'}.url`]), repo.path);
-  const issue = await tracker.retrieve(reference, slug);
+  const live = await tracker.retrieve(reference, slug);
   const branch = await call(['symbolic-ref', '--short', 'HEAD']);
   requireThat(branch === context.featureId, 'Prepare on the named feature branch, not another delivery branch');
   const target = repo.releaseBranch ?? repo.integrationBranch;
@@ -65,8 +87,8 @@ export async function inspectIssuePreparation(context, reference, { tracker = gi
   requireThat(featurePath && featurePath.split('/')[0] !== '..' && !isAbsolute(featurePath), 'Preparation artifacts must be inside the repository');
   const core = await CurrentCore.at(context, runtime, { mode: 'read' });
   const approval = await approvedPreparation(core);
-  const linkedIssue = JSON.parse((await core.store.localBytes('issue-preparation.json')).toString('utf8'));
-  requireThat(identity(linkedIssue) === identity(issue), 'Issue changed since preparation began; reprepare the approved requirements for the new snapshot');
+  const issue = parseRecord(await core.store.localBytes('issue-preparation.json'));
+  requireThat(sameIssueContent(issue, live), 'Issue changed since preparation began; reprepare the approved requirements for the new snapshot');
   const artifacts = {};
   for (const name of ['issue-preparation.json', 'design.md', 'spec.md', 'interview.md', 'plan.md', 'issues.md', 'tracker.md', 'scratchpad.md', 'decisions.md']) {
     const path = `${featurePath}/${name}`;
@@ -84,7 +106,7 @@ export async function inspectIssuePreparation(context, reference, { tracker = gi
     const captured = createHash(object.length === 64 ? 'sha256' : 'sha1')
       .update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
     requireThat(captured === object, `Uncommitted or mismatched preparation artifact: ${path}`);
-    if (name === 'issue-preparation.json') requireThat(identity(JSON.parse(bytes.toString('utf8'))) === identity(issue), 'Committed issue snapshot differs from selected issue');
+    if (name === 'issue-preparation.json') requireThat(identity(parseRecord(bytes)) === identity(issue), 'Committed issue snapshot differs from selected issue');
     else if (required) requireThat(same(approval.commitments[name], ref), `Committed ${name} differs from approved bytes`);
     artifacts[name] = { path, ...ref };
   }

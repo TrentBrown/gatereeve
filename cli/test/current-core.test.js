@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CurrentStore } from '../../plugin-src/shared/resources/protocol/current/store.js';
 import { CurrentCore } from '../../plugin-src/shared/resources/protocol/current/core.js';
-import { approvedPreparation, inspectIssuePreparation } from '../../plugin-src/shared/resources/protocol/current/issue-preparation.js';
+import { approvedPreparation, inspectIssuePreparation, sameIssueContent } from '../../plugin-src/shared/resources/protocol/current/issue-preparation.js';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { git, contentIdentity } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { selection, pairedAdapters } from './helpers/paired-review-fixture.js';
@@ -86,9 +86,100 @@ test('preparation can record human spec approval without implementation authorit
   await assert.rejects(f.request('human.decide', approval, 'stale-spec'), /validation is not current/);
 });
 
+// #254: a release that changes the validator's bytes (planning.js,
+// contracts.js, rubric-lifecycle.js) leaves the run's proof of unchanged
+// documents current at every caller; nothing new is recorded, and changed
+// results or documents refuse. Callers: approve-spec, authorize-implementation,
+// issue preparation, and the milestone check with its final input guard.
+async function staleBindingRun(t) {
+  const f = await fixture(t);
+  await writeFile(join(f.home, 'issue-preparation.json'), '{"snapshot":"prepared"}\n');
+  const design = await f.core.store.capture('design.md');
+  await f.request('human.decide', { kind: 'approve-design', subject: design.hash, authority: human,
+    reason: 'Approved design', consequences: 'Proceed to specification' }, 'refresh-design');
+  await f.request('spec.validate', {}, 'refresh-validate');
+  const proof = await f.core.store.json((await f.core.state()).state.specValidation.proof);
+  f.recordStale = async (change, id, mark) => {
+    const { state } = await f.core.state();
+    const stale = await f.core.store.putJson({ ...proof, binding: { ...proof.binding, contracts: `sha256:${'0'.repeat(64)}` }, ...change(proof) });
+    await f.core.append(state, 'SPEC_VALIDATED', { spec: state.specValidation.spec, design: state.specValidation.design, proof: stale },
+      { id, hash: `sha256:${mark.repeat(64)}` });
+  };
+  f.check = async () => (await f.request('milestone.check', { name: 'implementation' }));
+  f.approveSpec = async id => f.request('human.decide', { kind: 'approve-spec', subject: (await f.core.store.capture('spec.md')).hash, authority: human,
+    reason: 'Approved specification', consequences: 'Prepare only' }, id);
+  f.authorizeNow = async id => f.request('human.decide', { kind: 'authorize-implementation', subject: (await f.core.commitments()).subject,
+    authority: human, reason: 'Approved scope', consequences: 'May implement' }, id);
+  return f;
+}
+const staleMissing = missing => missing.filter(item => /trusted specification validator proof|Planning validation is stale/u.test(item));
+test('a stale planning-proof binding refreshes in memory at every caller for unchanged documents', async t => {
+  const f = await staleBindingRun(t);
+  // Another spec's facts under a stale binding: every caller refuses.
+  await f.recordStale(proof => ({ facts: { ...proof.facts, source: `sha256:${'9'.repeat(64)}` } }), 'stale-other', 'c');
+  assert.equal(staleMissing((await f.check()).missing).length, 2);
+  await assert.rejects(f.approveSpec('refused-spec'), /Planning validation is stale/);
+  await assert.rejects(f.authorizeNow('refused-implementation'), /Planning validation is stale/);
+  await assert.rejects(approvedPreparation(f.core), /Planning validation is stale/);
+  // The same bytes and facts under a stale binding: current everywhere, nothing written.
+  await f.recordStale(() => ({}), 'stale-same', 'd');
+  const before = (await f.core.state()).state.eventCount;
+  assert.deepEqual(staleMissing((await f.check()).missing), []);
+  assert.equal((await f.core.state()).state.eventCount, before);
+  await f.approveSpec('refreshed-spec');
+  assert.equal((await f.core.state()).state.eventCount, before + 1);
+  assert.equal((await approvedPreparation(f.core)).approvals.validation.hash, (await f.core.state()).state.specValidation.proof.hash);
+  await f.authorizeNow('refreshed-implementation');
+  const check = await f.check();
+  assert.equal(check.allowed, true, JSON.stringify(check.missing));
+  await f.request('milestone.pass', { name: 'implementation' }, 'refreshed-milestone');
+  assert.equal((await f.core.state()).state.eventCount, before + 3);
+});
+for (const changed of ['design.md', 'spec.md']) test(`a stale planning-proof binding never refreshes past a changed ${changed}`, async t => {
+  const f = await staleBindingRun(t);
+  await f.recordStale(() => ({}), 'stale-same', 'd');
+  await f.approveSpec('approved-before-change');
+  await writeFile(join(f.home, changed), (await readFile(join(f.home, changed), 'utf8')) + '\nchanged after validation\n');
+  const before = (await f.core.state()).state.eventCount;
+  const check = await f.check();
+  assert.equal(check.allowed, false);
+  assert.ok(check.missing.includes('current specification validation'), JSON.stringify(check.missing));
+  await assert.rejects(approvedPreparation(f.core), /Current (?:human design approval|specification validation) is required/);
+  await assert.rejects(f.approveSpec('changed-spec'), /(?:Design approval|Specification validation) is not current/);
+  await assert.rejects(f.authorizeNow('changed-implementation'), /(?:Design approval|Specification validation) is not current/);
+  assert.equal((await f.core.state()).state.eventCount, before);
+});
+
+// #254 round 2: a record that was already unreadable when the approvals
+// bound it refuses with the changed-issue diagnostic, not a JSON parse error.
+test('an approval-bound unreadable issue record refuses as a changed issue', async t => {
+  const f = await fixture(t, { nested: false });
+  await writeFile(join(f.home, 'issue-preparation.json'), '{"schemaVersion":1,');
+  const design = await f.core.store.capture('design.md');
+  await f.request('human.decide', { kind: 'approve-design', subject: design.hash, authority: human,
+    reason: 'Approved design', consequences: 'Proceed to specification' }, 'unreadable-design');
+  await f.request('spec.validate', {}, 'unreadable-validate');
+  const spec = await f.core.store.capture('spec.md');
+  await f.request('human.decide', { kind: 'approve-spec', subject: spec.hash, authority: human,
+    reason: 'Approved specification', consequences: 'Prepare for later dispatch only' }, 'unreadable-spec');
+  await git(f.repo, ['branch', '-m', 'feature']);
+  await git(f.repo, ['add', 'docs/issues/feature']); await git(f.repo, ['commit', '-m', 'approved preparation']);
+  const head = (await git(f.repo, ['rev-parse', 'HEAD'])).trim();
+  const context = { ...f.context, mode: 'configured', repositories: [{ ...f.context.repositories[0], releaseBranch: 'main', remote: 'origin' }] };
+  const stable = { tracker: 'github', host: 'github.com', repositoryId: 'repo-node', issueId: 'issue-node', number: 41 };
+  const snapshot = { stable, repository: 'example/project', title: 'Fixture', body: null, state: 'open', updatedAt: '2026-12-02T00:00:00Z' };
+  const options = { tracker: { retrieve: async () => ({ schemaVersion: 1, stable, snapshot, snapshotId: identity(snapshot) }), observeBranch: async () => head },
+    runGit: async (root, args) => args[0] === 'config' ? 'https://github.com/example/project' : git(root, args) };
+  await assert.rejects(inspectIssuePreparation(context, '41', options), /Issue changed since preparation began/);
+});
+
 test('prepared handoff pins approved regular Git blobs and the exact published branch', async t => {
   const f = await fixture(t, { nested: false });
-  const issue = { schemaVersion: 1, snapshotId: 'fixture-issue' };
+  const stable = { tracker: 'github', host: 'github.com', repositoryId: 'repo-node', issueId: 'issue-node', number: 41 };
+  const snapshot = { stable, repository: 'example/project', title: 'Fixture', body: 'Approved body', state: 'open', updatedAt: '2026-12-02T00:00:00Z' };
+  const issue = { schemaVersion: 1, stable, snapshot, snapshotId: identity(snapshot) };
+  let live = issue;
+  const observed = change => { const next = { ...snapshot, ...change }; return { ...issue, ...(change.stable ? { stable: change.stable } : {}), snapshot: next, snapshotId: identity(next) }; };
   await writeFile(join(f.home, 'issue-preparation.json'), JSON.stringify(issue));
   const design = await f.core.store.capture('design.md');
   await f.request('human.decide', { kind: 'approve-design', subject: design.hash, authority: human,
@@ -104,7 +195,7 @@ test('prepared handoff pins approved regular Git blobs and the exact published b
   const context = { ...f.context, mode: 'configured', repositories: [{ ...f.context.repositories[0], releaseBranch: 'main', remote: 'origin' }] };
   let published = head;
   const options = {
-    tracker: { retrieve: async () => issue, observeBranch: async () => published },
+    tracker: { retrieve: async () => live, observeBranch: async () => published },
     runGit: async (root, args) => args[0] === 'config' ? 'https://github.com/example/project' : git(root, args),
   };
   // Fixture has a local identity without a remote; the injected observation
@@ -113,6 +204,33 @@ test('prepared handoff pins approved regular Git blobs and the exact published b
   assert.equal(manifest.source.head, head);
   assert.equal(manifest.artifacts['spec.md'].hash, spec.hash);
   assert.equal(manifest.issue.snapshotId, issue.snapshotId);
+  // #254: only updatedAt moved (for example, park comments): the same
+  // manifest and preparation identity, built from the recorded snapshot.
+  live = observed({ updatedAt: '2026-12-07T09:00:00Z' });
+  assert.deepEqual(await inspectIssuePreparation(context, '41', options), manifest);
+  for (const change of [{ title: 'Retitled' }, { body: 'Changed body' }, { body: null }, { state: 'closed' }, { repository: 'example/other' },
+    { stable: { ...stable, issueId: 'other-node' } }]) {
+    live = observed(change);
+    await assert.rejects(inspectIssuePreparation(context, '41', options), /Issue changed since preparation began/, JSON.stringify(change));
+  }
+  live = { ...issue, snapshotId: identity('forged') };
+  await assert.rejects(inspectIssuePreparation(context, '41', options), /Issue changed since preparation began/);
+  live = issue;
+  // A malformed record never matches, even against itself.
+  const reshaped = change => { const next = { ...snapshot, ...change }; for (const key of Object.keys(change)) if (change[key] === undefined) delete next[key];
+    return { ...issue, snapshot: next, snapshotId: identity(next) }; };
+  for (const recorded of [{ ...issue, extra: true }, { ...issue, snapshotId: identity('forged') }, { ...issue, stable: { ...stable, number: 42 } },
+    { ...issue, schemaVersion: 2 }, reshaped({ title: undefined }), reshaped({ state: 'reopened' }), reshaped({ body: 7 }), reshaped({ extra: 'x' }),
+    reshaped({ updatedAt: undefined }), reshaped({ stable: { ...stable, extra: 1 } }), null, 'text'])
+    assert.equal(sameIssueContent(recorded, recorded), false, JSON.stringify(recorded));
+  assert.equal(sameIssueContent(issue, observed({ updatedAt: '2026-12-08T00:00:00Z' })), true);
+  // The recorded snapshot itself stays exact: a rewritten record, even one
+  // that differs only in updatedAt, is not the approval-bound record.
+  const recordedPath = join(f.home, 'issue-preparation.json'), recordedBytes = await readFile(recordedPath);
+  await writeFile(recordedPath, JSON.stringify(observed({ updatedAt: '2026-12-08T00:00:00Z' })));
+  await assert.rejects(inspectIssuePreparation(context, '41', options), /not bound/);
+  await writeFile(recordedPath, recordedBytes);
+  assert.deepEqual(await inspectIssuePreparation(context, '41', options), manifest);
   published = f.head;
   await assert.rejects(inspectIssuePreparation(context, '41', options), /Push the approved preparation/);
   published = head;
