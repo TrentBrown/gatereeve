@@ -91,7 +91,8 @@ export async function compareArchives(plainRoot, stampedRoot, { version, record 
 // Refuse unless the tag names this checkout's HEAD and the packed sources
 // (cli/ and plugin-src/, which prepack stages) are unchanged, including
 // ignored files such as caches. Only cli/node_modules/ (never packed) and
-// cli/resources/ (removed and restaged by prepack) may hold ignored files.
+// an ignored cli/resources/ may hold ignored files; the pack deletes the
+// latter and the forced prepack restages it from plugin-src/.
 async function checkSource(cliRoot, tag) {
   const manifest = JSON.parse(await readFile(join(cliRoot, 'package.json'), 'utf8'));
   if (manifest.version !== tag.baseVersion) {
@@ -107,17 +108,31 @@ async function checkSource(cliRoot, tag) {
   const changed = (await git(top, 'status', '--porcelain', '--untracked-files=all', '--ignored=matching', '--', cli, join(dirname(cli), 'plugin-src')))
     .split('\n').filter(line => line && !regenerated.some(prefix => line.startsWith(prefix))).join('\n');
   if (changed) refuse(`the source has uncommitted changes:\n${changed}`);
-  return head;
+  const status = await git(top, 'status', '--porcelain', '--ignored=matching', '--', join(cli, 'resources'));
+  return { head, staged: status.split('\n').some(line => line.startsWith(regenerated[1])), files: manifest.files ?? [] };
+}
+
+// Every directory the manifest packs must contribute files, so a skipped
+// restage refuses instead of shipping a package without its resources.
+async function requirePackedDirectories(root, entries) {
+  const packed = await files(root);
+  for (const entry of entries.filter(item => item.endsWith('/'))) {
+    if (!packed.some(path => path.startsWith(entry))) refuse(`the package has no files under ${entry}`);
+  }
 }
 
 export async function packRelease({ cliRoot, tag: input, destination }) {
   const tag = parseTag(input);
-  const sourceCommit = await checkSource(cliRoot, tag);
+  const { head: sourceCommit, staged, files: packedEntries } = await checkSource(cliRoot, tag);
+  // Generated, ignored resources never come from an earlier staging.
+  if (staged) await rm(join(cliRoot, 'resources'), { recursive: true, force: true });
   const record = { schemaVersion: 1, tag: tag.tag, version: tag.version, sourceCommit };
   const scratch = await mkdtemp(join(await realpath(tmpdir()), 'gatereeve-pack-release-'));
   try {
-    const plainArchive = await npmPack(cliRoot, join(scratch, 'plain'));
+    // prepack must restage even where the host's npm ignores scripts.
+    const plainArchive = await npmPack(cliRoot, join(scratch, 'plain'), ['--ignore-scripts=false']);
     const stage = await extract(plainArchive, join(scratch, 'stage'));
+    await requirePackedDirectories(stage, packedEntries);
     const manifest = JSON.parse(await readFile(join(stage, 'package.json'), 'utf8'));
     await writeFile(join(stage, 'package.json'), `${JSON.stringify({ ...manifest, version: tag.version }, null, 2)}\n`);
     await mkdir(join(stage, dirname(RELEASE_RECORD)), { recursive: true });

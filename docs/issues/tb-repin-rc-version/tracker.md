@@ -9,11 +9,11 @@
 
 | # | Criterion (short) | Status | Review | Notes |
 |---|-------------------|--------|----|-------|
-| R1 | Stamped pack | IN REVIEW | round 1 | pack-release.test.js, pack-release-compare.test.js; pack-receipt.sh |
-| R2 | Release record check | IN REVIEW | round 1 | warren-release-record.test.js |
-| R3 | Repin ordering | IN REVIEW | round 1 | warren-repin-ordering.test.js, warren-repin*.test.js, warren-admission.test.js; release-tags.sh, red-before-fix.sh |
-| R4 | Documents and copies | IN REVIEW | round 1 | documents.sh, staging-check.sh, pack-release-compare.test.js (marker paths) |
-| R5 | Delivery (boundary part) | IN REVIEW | round 1 | pr-state.sh, process.sh; PR #270 |
+| R1 | Stamped pack | IN REVIEW | round 2 | pack-release.test.js, pack-release-compare.test.js; pack-receipt.sh |
+| R2 | Release record check | IN REVIEW | round 2 | warren-release-record.test.js |
+| R3 | Repin ordering | IN REVIEW | round 2 | warren-repin-ordering.test.js, warren-repin*.test.js, warren-admission.test.js; release-tags.sh, red-before-fix.sh |
+| R4 | Documents and copies | IN REVIEW | round 2 | documents.sh, staging-check.sh, pack-release-compare.test.js (marker paths) |
+| R5 | Delivery (boundary part) | IN REVIEW | round 2 | pr-state.sh, process.sh; PR #270 |
 
 ## Log
 
@@ -28,3 +28,5 @@
 - 2026-12-08: boundary round 1: Claude PASS; Codex FAIL (ignored files in
   the pack cleanliness check, the process receipt not comparing the running
   Verification, stale tracker, tag-listing failure handling). All four fixed.
+- 2026-12-08: Verification 3 PASS; boundary round 2: Claude PASS (one low),
+  Codex FAIL (one high), both on the `prepack` assumption; fixed.

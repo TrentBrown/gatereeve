@@ -14,7 +14,7 @@ import { packRelease, RELEASE_RECORD } from '../scripts/pack-release.js';
 const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' };
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { env, encoding: 'utf8' }).trim();
 
-async function repo(t, { prepack = null, tag = null } = {}) {
+async function repo(t, { prepack = null, tag = null, generated = false } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pack-release-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const cli = join(root, 'cli');
@@ -25,7 +25,7 @@ async function repo(t, { prepack = null, tag = null } = {}) {
   await writeFile(join(cli, 'resources', 'data.txt'), 'packaged resource\n');
   await writeFile(join(cli, 'scripts', 'pack-release.js'), '// marker\n');
   await writeFile(join(root, 'plugin-src', 'protocol.txt'), 'protocol source\n');
-  await writeFile(join(root, '.gitignore'), 'node_modules/\n__pycache__/\n*.pyc\n');
+  await writeFile(join(root, '.gitignore'), `node_modules/\n__pycache__/\n*.pyc\n${generated ? 'cli/resources/\n' : ''}`);
   git(root, 'init', '-q', '-b', 'work');
   git(root, 'add', '.');
   git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-q', '-m', 'fixture');
@@ -112,6 +112,25 @@ test('an ignored file under cli/ or plugin-src/ refuses; cli/node_modules/ is ne
   await mkdir(join(f.cli, 'node_modules', 'dep'), { recursive: true });
   await writeFile(join(f.cli, 'node_modules', 'dep', 'index.js'), 'dependency\n');
   assert.equal((await packRelease({ cliRoot: f.cli, tag: 'v0.1.0-rc.46', destination: f.destination })).version, '0.1.0-rc.46');
+});
+
+// Like the real CLI: cli/resources/ is ignored and prepack restages it.
+const restage = "node -e \"const fs=require('fs');fs.rmSync('resources',{recursive:true,force:true});fs.mkdirSync('resources');fs.copyFileSync('../plugin-src/protocol.txt','resources/protocol.txt')\"";
+
+test('generated resources are restaged even when the host npm ignores scripts, never taken from an earlier staging', async t => {
+  const f = await repo(t, { tag: 'v0.1.0-rc.46', generated: true, prepack: restage });
+  await writeFile(join(f.cli, 'resources', 'stale.txt'), 'from an earlier staging\n');
+  const before = process.env.npm_config_ignore_scripts;
+  process.env.npm_config_ignore_scripts = 'true';
+  t.after(() => { if (before === undefined) delete process.env.npm_config_ignore_scripts; else process.env.npm_config_ignore_scripts = before; });
+  const result = await packRelease({ cliRoot: f.cli, tag: 'v0.1.0-rc.46', destination: f.destination });
+  const packed = await tree(unpack(result.archive, join(f.root, 'stamped-files')));
+  assert.ok(packed.includes('resources/protocol.txt'));
+  assert.ok(!packed.includes('resources/data.txt') && !packed.includes('resources/stale.txt'), packed.join(','));
+});
+
+test('a packed directory that ends up empty refuses', async t => {
+  await refuses(t, await repo(t, { tag: 'v0.1.0-rc.46', generated: true }), 'v0.1.0-rc.46', /no files under resources\//);
 });
 
 test('a failing npm pack refuses', async t => {

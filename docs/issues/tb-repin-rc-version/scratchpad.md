@@ -69,3 +69,27 @@ under `cli/` or `plugin-src/` refuses.
 **Reversibility:** reversible; one filter in `pack-release.js`.
 **Decision:** (a). (b) adds a manual step without protecting anything that
 ends up in the package; (c) is the defect Codex found.
+
+## 2026-12-08 — Boundary review round 2
+
+Claude passed with one low finding; Codex failed with one high finding. Both
+name the same gap: the `cli/resources/` exemption assumed npm runs
+`prepack`, which a host's npm configuration can disable.
+
+### 14 — How does the pack make sure generated resources come from HEAD?
+
+**Question:** `cli/resources/` is generated and ignored. If `prepack` does
+not run, the pack ships stale or missing resources under the tag's name. How
+is that prevented?
+**Answer:** `pack:release` deletes an ignored `cli/resources/` before
+packing, runs the plain pack with `--ignore-scripts=false` so `prepack`
+restages it from `plugin-src/` whatever the host's npm configuration, and
+refuses when a directory listed in the manifest's `files` contributes no
+packed file.
+**Answered by:** agent
+**Options:** (a) delete, force the hook and require packed directories;
+(b) run `npm run stage:protocol` explicitly before packing; (c) refuse any
+ignored `cli/resources/`.
+**Reversibility:** reversible; contained in `pack-release.js`.
+**Decision:** (a). (b) hard-codes one package's script name into the
+generic pack step; (c) adds a manual step without checking the restage.

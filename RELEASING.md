@@ -181,7 +181,9 @@ npm run pack:release --prefix cli -- v0.1.0-rc.46 /path/to/operator-directory
 points at `HEAD`, and `cli/` and `plugin-src/` have no uncommitted, untracked
 or ignored files (such as Python caches). The only exceptions are
 `cli/node_modules/`, which is never packed, and `cli/resources/`, which the
-pack removes and restages from `plugin-src/`. It packs normally, repacks with only the `package.json`
+pack deletes and then restages from `plugin-src/` through `prepack`, run even
+when the host's npm is configured to ignore scripts. A packed directory that
+ends up empty refuses. It packs normally, repacks with only the `package.json`
 version changed and the release record `resources/package-release.json`
 added (tag, version and source commit), and refuses unless the two packages
 otherwise match byte for byte. It prints the version, the archive path and
