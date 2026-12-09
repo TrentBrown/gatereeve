@@ -14,16 +14,19 @@ import { hostRedactor, environmentSecrets } from './warren-questions.js';
 // The order due reports are presented in; every holding state is reported.
 export const REPORT_STATES = Object.freeze(['blocked', 'failed', 'parked', 'question', 'ready-pr', 'merged', 'done']);
 const GITHUB = /^(?:git@github\.com:|https:\/\/github\.com\/)([^/]+\/[^/]+?)(?:\.git)?$/u;
-// No local path, host name or secret leaves the machine in a report: URLs,
-// filesystem paths (any token with a slash), IPv4 addresses, dotted host
-// names, then the secret patterns Warren questions are screened with.
+// No local path, host name or secret leaves the machine in a report. In text
+// an agent or human supplied (title, park blockers and question, an asked
+// question, a hand-back reason, a hosting blocker) every URL, token with a
+// slash, IPv4 address, dotted name with a letter and secret pattern is
+// replaced; GateReeve's own fixed wording (run.continue, ...) is not.
 const URL_TOKEN = /\b[a-z][a-z0-9+.-]*:\/\/\S+/giu;
-const PATH_TOKEN = /(?:~|\.{0,2})?\S*\/\S*/gu;
+const PATH_TOKEN = /\S*\/\S*/gu;
 const IPV4 = /\b\d{1,3}(?:\.\d{1,3}){3}\b/gu;
-const HOST = /\b(?:[a-z0-9-]+\.){2,}[a-z0-9-]+\b|\b[a-z0-9-]+\.(?:com|net|org|io|dev|app|local|internal|lan|home|test|example|cloud|ai|co|us|uk)\b/giu;
+const DOTTED = /\b[\w-]+(?:\.[\w-]+)+\b/gu;
 const secrets = hostRedactor({ values: environmentSecrets() });
-const scrub = text => secrets(String(text).replace(URL_TOKEN, '<url>').replace(PATH_TOKEN, '<path>').replace(IPV4, '<host>').replace(HOST, '<host>'))
-  .replace(/\s+/gu, ' ').trim().slice(0, 600);
+export const supplied = text => secrets(String(text ?? '').replace(URL_TOKEN, '<url>').replace(PATH_TOKEN, '<path>').replace(IPV4, '<host>')
+  .replace(DOTTED, token => (/[a-z]/iu.test(token) ? '<host>' : token)));
+const tidy = text => String(text).replace(/\s+/gu, ' ').trim().slice(0, 600);
 
 function asks(events) {
   const open = [];
@@ -37,13 +40,13 @@ function asks(events) {
   }
   return open;
 }
-const row = (state, key, summary, needs) => ({ state, key, summary: scrub(summary), needs: scrub(needs) });
+const row = (state, key, summary, needs) => ({ state, key, summary: tidy(summary), needs: tidy(needs) });
 function blocked(state, events, next) {
   const rows = [];
   if (state.externalBlocker) rows.push(row('blocked', `blocked:${state.externalBlocker.event}`,
-    `PR #${state.externalBlocker.number} is blocked by a hosting rule (${state.externalBlocker.blocker}).`, 'Resolve the hosting rule on GitHub; the agent then runs merge.execute again.'));
+    `PR #${state.externalBlocker.number} is blocked by a hosting rule (${supplied(state.externalBlocker.blocker)}).`, 'Resolve the hosting rule on GitHub; the agent then runs merge.execute again.'));
   if (state.handBack) rows.push(row('blocked', `blocked:${state.handBack.event}`,
-    `Unattended authority returned to supervised (${state.handBack.trigger ?? 'agent'}: ${state.handBack.reason ?? 'no reason recorded'}).`, 'A human decision before the run continues.'));
+    `Unattended authority returned to supervised (${state.handBack.trigger ?? 'agent'}: ${supplied(state.handBack.reason ?? 'no reason recorded')}).`, 'A human decision before the run continues.'));
   if (state.paused) rows.push(row('blocked', `blocked:${events.findLast(event => event.type === 'PAUSED')?.hash ?? 'paused'}`,
     'The run is paused by a human instruction.', 'A human run.continue when the work should resume.'));
   if (next?.step === 'unsupported') rows.push(row('blocked', `blocked:unsupported:${state.candidate?.hash}`, next.label, 'A candidate this delivery mode supports.'));
@@ -55,9 +58,9 @@ export function holdingReports({ state, events, next, candidate, goal }) {
   const hash = state.candidate?.hash;
   if (next?.step === 'ci-failed') rows.push(row('failed', `failed:${hash}`, 'Hosted CI failed on the exact candidate head.',
     'nothing yet: the agent fixes it as a new candidate and runs CI again.'));
-  if (state.park) rows.push(row('parked', `parked:${state.park.event}`, `Parked: ${state.park.blockers.join('; ')}`,
-    state.park.record?.question?.question ? `The human's answer: ${state.park.record.question.question} Then run.continue.` : 'The human\'s answer to the park, then run.continue.'));
-  for (const asked of asks(events)) rows.push(row('question', `question:${asked.hash}`, `Waiting for the human on ${asked.payload.decision.kind}.`, asked.payload.question));
+  if (state.park) rows.push(row('parked', `parked:${state.park.event}`, `Parked: ${state.park.blockers.map(supplied).join('; ')}`,
+    state.park.record?.question?.question ? `The human's answer: ${supplied(state.park.record.question.question)} Then run.continue.` : 'The human\'s answer to the park, then run.continue.'));
+  for (const asked of asks(events)) rows.push(row('question', `question:${asked.hash}`, `Waiting for the human on ${asked.payload.decision.kind}.`, supplied(asked.payload.question)));
   if (next?.actor === 'human' && next.step !== 'authorize') rows.push(row('question', `question:${next.step}:${hash}`, next.label, `The human's ${next.step} decision.`));
   const completed = events.findLast(event => event.type === 'MILESTONE' && event.payload.name === 'completion');
   // ready-pr ends once a repository merges or the run finishes; merged ends
@@ -96,7 +99,7 @@ export const messageDigest = text => `sha256:${createHash('sha256').update(text)
 export async function reportStatus(core, state, { events, next, candidate, goal }) {
   if (!state.report) return null;
   const target = parseTarget(state.report.target);
-  const title = scrub(state.report.title ?? state.featureId);
+  const title = tidy(supplied(state.report.title ?? state.featureId));
   const pr = await pullRequest(core, state);
   const held = target.kind === 'warren' ? state.warren?.coordinatorId === target.id : null;
   const reports = holdingReports({ state, events, next, candidate, goal }).map(report => {
