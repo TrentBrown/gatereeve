@@ -193,3 +193,27 @@ moves fails until `main` is merged.
 (b) keep the merge-base check only.
 **Reversibility:** reversible.
 **Decision:** (a).
+
+## 2026-12-09 — Verification 1
+
+### 19 — Where does the code-health check run?
+
+**Question:** Verification 1 passed 9 of 10 checks, including the full CLI
+suite (1,672 tests passed, none failed). The process receipt failed: no
+Verification declared a code-health check, while AC5 expects the
+protocol's code-health check in every Verification. How is it declared?
+**Answer:** The installed CLI runs code health as a Verification check that
+the run declares with `purpose: "code-health"`; the core ignores the
+declared command and runs its wrapper with `--base <candidate target>`.
+Verification 2 declares it; the other ten check identities stay unchanged.
+The process receipt now reads the code-health base from the retained
+receipt (or, for the running Verification, the candidate target), and
+requires it in every Verification from its first one on, equal to that
+candidate's `featureBaseSha`. Verification 1, which failed anyway, is the
+only one without it.
+**Answered by:** agent
+**Options:** (a) declare the check from Verification 2 on and say so in the
+receipt; (b) start a new run to have it from the first Verification.
+**Reversibility:** reversible.
+**Decision:** (a). (b) would discard the approved planning record for one
+missing declaration.
