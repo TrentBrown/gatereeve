@@ -1,38 +1,26 @@
 import './helpers/private-scratch.js';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { promisify } from 'node:util';
 
-const root = resolve(import.meta.dirname, '../..');
-const run = promisify(execFile);
+import { root, runStep } from './helpers/workflow-step.js';
+
 const fixture = (name) => resolve(root, 'cli/test/fixtures/trust-jobs', `${name}.json`);
+const TAG = 'v0.1.0-rc.47';
 
-// The discover job's own scripts: the later-run collection step, then the
-// outputs step up to its trust_restart line.
-async function discoverScripts() {
-  const source = await readFile(resolve(root, '.github/workflows/release-conductor.yml'), 'utf8');
-  const script = (marker, end) => {
-    const start = source.indexOf('        run: |\n', source.indexOf(marker)) + '        run: |\n'.length;
-    return source.slice(start, source.indexOf(end, start)).split('\n').map((line) => line.slice(10)).join('\n');
-  };
-  const collect = script('name: Collect every conductor attempt for the tag since the latest state', '      - id: outputs');
-  const outputs = script('      - id: outputs', "          node -e '");
-  return `${collect}\n${outputs}`;
-}
-
-async function restartDecision({ runIds, runsFail = false, jobs = {} }) {
+// Runs the discover job's later-run collection step and then its outputs
+// step, each separately with only its own declared env, against a stub gh.
+async function restartDecision({ runIds, runsFail = false, jobs = {}, runs }) {
   const temp = await mkdtemp(join(tmpdir(), 'conductor-restart-'));
   const bin = join(temp, 'bin');
   const stub = join(temp, 'stub');
   await mkdir(bin);
   await mkdir(stub);
   for (const [id, name] of Object.entries(jobs)) await copyFile(fixture(name), join(stub, `${id}.json`));
-  const runs = runIds.map((id) => ({ id, display_title: `Release Conductor resume ${id === 50 ? 'v0.1.0-rc.46' : 'v0.1.0-rc.47'}` }));
-  await writeFile(join(stub, 'runs.json'), JSON.stringify([{ total_count: runs.length, workflow_runs: runs }]));
+  const listed = runs ?? runIds.map((id) => ({ id, display_title: `Release Conductor resume ${id === 50 ? 'v0.1.0-rc.46' : TAG}`, run_attempt: 1 }));
+  await writeFile(join(stub, 'runs.json'), JSON.stringify([{ total_count: listed.length, workflow_runs: listed }]));
   await writeFile(join(bin, 'gh'), [
     '#!/bin/bash',
     'if [[ "$*" == *"/workflows/release-conductor.yml/runs?"* ]]; then',
@@ -45,22 +33,25 @@ async function restartDecision({ runIds, runsFail = false, jobs = {} }) {
     'echo "unexpected gh $*" >&2; exit 2',
   ].join('\n'));
   await chmod(join(bin, 'gh'), 0o755);
-  const chain = join(temp, 'chain.json');
-  await writeFile(chain, JSON.stringify([
+  await mkdir(join(temp, 'release-conductor-discovery'));
+  await writeFile(join(temp, 'release-conductor-discovery', 'latest-chain.json'), JSON.stringify([
     { stage: 'INITIALIZED', condition: 'ready', failure: null, run: { id: '100' } },
     { stage: 'TRUST_PENDING', condition: 'ready', failure: null, run: { id: '100' } },
     { stage: 'TRUST_PENDING', condition: 'failed', failure: { code: 'TRUST_PRESUBMISSION_FAILED', message: 'm', retryable: true }, run: { id: '100' } },
   ]));
   const output = join(temp, 'output');
   await writeFile(output, '');
-  await run('/bin/bash', ['-c', await discoverScripts()], {
-    cwd: root,
-    env: {
-      PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'owner/repo',
-      GITHUB_RUN_ID: '300', CHAIN: chain, LATER: join(temp, 'later'), RELEASE_TAG: 'v0.1.0-rc.47',
+  const runner = {
+    bin,
+    defaults: {
+      GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'owner/repo', GITHUB_RUN_ID: '300', GITHUB_RUN_ATTEMPT: '1', RUNNER_TEMP: temp,
       STUB_RUNS_FAIL: runsFail ? '1' : '0', STUB_DIR: stub,
     },
-  });
+  };
+  const expressions = { 'runner.temp': temp, 'inputs.tag': TAG, 'github.token': 'token' };
+  const step = { workflow: 'release-conductor.yml', job: 'discover', expressions, runner };
+  await runStep({ ...step, marker: 'name: Collect every conductor attempt for the tag since the latest state' });
+  await runStep({ ...step, marker: '- id: outputs', stopAt: "node -e '" });
   return (await readFile(output, 'utf8')).trim();
 }
 
@@ -73,11 +64,23 @@ test('R3 discover refuses a restart after a later, unrecorded attempt that start
   assert.equal(await restartDecision({ runIds: [300, 200, 100], jobs: { 100: 'rc43-signing-timestamp', 200: 'rc45-trusted' } }), 'trust_restart=false');
 });
 
-test('R3 discover refuses a restart when a successful run listing omits the failure\'s own run', async () => {
+test('R3 discover refuses a restart when a successful run listing omits the failure\'s own run or is malformed', async () => {
   assert.equal(await restartDecision({ runIds: [300, 200], jobs: { 200: 'rc41-source-acceptance' } }), 'trust_restart=false');
+  const jobs = { 100: 'rc43-signing-timestamp' };
+  const run = (id, title = `Release Conductor resume ${TAG}`) => ({ id, display_title: title, run_attempt: 1 });
+  assert.equal(await restartDecision({ runs: [run(200, ' '), run(100)], jobs }), 'trust_restart=false', 'a blank title');
+  assert.equal(await restartDecision({ runs: [run(100), run(100)], jobs }), 'trust_restart=false', 'a duplicated run');
 });
 
 test('R3 discover refuses a restart when the run or job listings cannot be read', async () => {
   assert.equal(await restartDecision({ runIds: [300, 100], runsFail: true, jobs: { 100: 'rc43-signing-timestamp' } }), 'trust_restart=false');
   assert.equal(await restartDecision({ runIds: [300, 200, 100], jobs: { 100: 'rc43-signing-timestamp' } }), 'trust_restart=false');
+});
+
+test('R3 each discover step declares every variable its script reads', async () => {
+  // runStep gives a step only its declared env; an undeclared RELEASE_TAG or
+  // CHAIN stops the step under `set -u`, which the tests above would show.
+  const source = await readFile(resolve(root, '.github/workflows/release-conductor.yml'), 'utf8');
+  const outputs = source.slice(source.indexOf('      - id: outputs\n'), source.indexOf('  trust-pending:\n'));
+  for (const name of ['CHAIN', 'DISCOVERY', 'LATER', 'RELEASE_TAG']) assert.match(outputs, new RegExp(`\\n {10}${name}: `, 'u'));
 });

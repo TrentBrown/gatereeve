@@ -5,8 +5,11 @@ import { readFileSync } from 'node:fs';
 
 export const TRUST_JOB = 'prepare-trust / desktop-trust';
 // Must equal the step name in coordinated-release-prepare.yml (a contract
-// test pins it): only this step runs `notarytool submit`.
+// test pins it): the only preparation step that can run `notarytool submit`.
 export const NOTARIZE_STEP = 'Notarize, staple, and assess the exact DMG';
+// Trust recovery (coordinated-release-trust-recover.yml, called by the
+// conductor's `recover-trust` job) can also submit, from retained bytes.
+export const RECOVERY_JOB = 'recover-trust';
 
 const STATUSES = new Set(['completed', 'in_progress', 'queued', 'waiting', 'pending', 'requested']);
 const CONCLUSIONS = new Set(['success', 'failure', 'cancelled', 'skipped', 'timed_out']);
@@ -14,11 +17,17 @@ const named = (value) => typeof value?.name === 'string' && value.name.trim() !=
 const settled = (value) => STATUSES.has(value.status)
   && (value.status === 'completed' ? CONCLUSIONS.has(value.conclusion) : value.conclusion === null);
 
-const isStep = (step) => named(step) && settled(step);
-const isJob = (job) => named(job) && settled(job) && Array.isArray(job.steps) && job.steps.every(isStep);
+const identified = (value) => Number.isSafeInteger(value?.id) && value.id > 0;
+const unique = (entries) => new Set(entries.map((entry) => entry.id)).size === entries.length;
 
-// A listing counts only when every entry in it is a well-formed job.
-export const isListing = (jobs) => Array.isArray(jobs) && jobs.every(isJob);
+const isStep = (step) => named(step) && settled(step);
+// A completed job's steps are all completed too.
+const isJob = (job) => identified(job) && named(job) && settled(job) && Array.isArray(job.steps)
+  && job.steps.every(isStep) && (job.status !== 'completed' || job.steps.every((step) => step.status === 'completed'));
+
+// A listing counts only when every entry in it is a well-formed job with its
+// own id.
+export const isListing = (jobs) => Array.isArray(jobs) && jobs.every(isJob) && unique(jobs);
 
 // No job, whatever its name, has a notarize step that started.
 function noNotarizeStepStarted(jobs) {
@@ -44,10 +53,17 @@ export function notarizationNeverStarted(jobs) {
   return trust.length === 1 && trustJobNeverNotarized(trust[0]);
 }
 
-// Any number of attempts of one run: every trust job never notarized.
+// A recovery job proves nothing reached Apple only when it was skipped
+// without running a step.
+const recoverySkipped = (job) => job.status === 'completed' && job.conclusion === 'skipped' && job.steps.length === 0;
+const isRecovery = (job) => job.name === RECOVERY_JOB || job.name.startsWith(`${RECOVERY_JOB} /`);
+
+// Any number of attempts of one run: every trust job never notarized and no
+// recovery job ran.
 export function runNeverNotarized(jobs) {
   return isListing(jobs) && noNotarizeStepStarted(jobs)
-    && jobs.every((job) => job.name !== TRUST_JOB || trustJobNeverNotarized(job));
+    && jobs.every((job) => job.name !== TRUST_JOB || trustJobNeverNotarized(job))
+    && jobs.every((job) => !isRecovery(job) || recoverySkipped(job));
 }
 
 // Reads `gh api --paginate --slurp` output: a nonempty array of pages, each
@@ -69,8 +85,11 @@ export function readPages(path, key) {
 
 export const readJobs = (path) => readPages(path, 'jobs');
 
-// Workflow runs with a numeric id and a string title, or null.
+// Workflow runs, each with its own positive id, a non-blank title and a
+// positive attempt number, or null.
 export function readRuns(path) {
   const runs = readPages(path, 'workflow_runs');
-  return runs?.every((run) => Number.isSafeInteger(run?.id) && typeof run.display_title === 'string') ? runs : null;
+  const valid = runs?.every((run) => identified(run) && typeof run.display_title === 'string'
+    && run.display_title.trim() !== '' && Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0);
+  return valid && unique(runs) ? runs : null;
 }

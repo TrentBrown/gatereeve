@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
+
+import { runStep } from './helpers/workflow-step.js';
 
 const root = resolve(import.meta.dirname, '../..');
 const run = promisify(execFile);
@@ -15,15 +17,8 @@ function job(source, name, next) {
   return source.slice(source.indexOf(`  ${name}:\n`), end === -1 ? undefined : end);
 }
 
-async function classifyStep() {
-  const source = job(await workflow('release-conductor.yml'), 'record-failure', 'no-such-job');
-  const start = source.indexOf('        run: |\n', source.indexOf('- id: classify')) + '        run: |\n'.length;
-  const body = source.slice(start, source.indexOf('      - uses: ./.github/actions/release-conductor-record', start));
-  return body.split('\n').map((line) => line.slice(10)).join('\n');
-}
-
-// Runs the workflow's own classify script with fixture expression values, a
-// stub `gh` first on PATH and a temporary GITHUB_OUTPUT.
+// Runs the workflow's own record-failure classify step with only its declared
+// env, a stub `gh` first on PATH and a temporary GITHUB_OUTPUT.
 async function runClassify({ jobsFixture, jobsFail = false, artifacts, prepare = 'failure' }) {
   const temp = await mkdtemp(join(tmpdir(), 'conductor-classify-'));
   const bin = join(temp, 'bin');
@@ -38,21 +33,29 @@ async function runClassify({ jobsFixture, jobsFail = false, artifacts, prepare =
     'echo "unexpected gh $*" >&2; exit 2',
   ].join('\n'));
   await chmod(join(bin, 'gh'), 0o755);
-  const values = {
-    'needs.trust-pending.outputs.artifact || needs.discover.outputs.artifact': 'state-artifact',
-    "needs.trust-pending.result == 'success' && github.run_id || needs.discover.outputs.run_id": '4242',
-  };
-  const script = (await classifyStep()).replaceAll(/\$\{\{ (.+?) \}\}/gu, (_, expression) => values[expression] ?? 'fixture');
   const output = join(temp, 'output');
   await writeFile(output, '');
-  const env = {
-    PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`,
-    GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'owner/repo', GITHUB_RUN_ID: '4242', GITHUB_RUN_ATTEMPT: '1',
-    RUNNER_TEMP: temp, PREPARE_TRUST: prepare, RECOVER_TRUST: prepare === 'failure' ? 'skipped' : 'failure',
-    STUB_ARTIFACTS: artifacts.join(' '), STUB_JOBS_FAIL: jobsFail ? '1' : '0',
-    STUB_JOBS: resolve(root, 'cli/test/fixtures/trust-jobs', `${jobsFixture}.json`),
-  };
-  await run('/bin/bash', ['-c', script], { cwd: root, env });
+  await runStep({
+    workflow: 'release-conductor.yml',
+    job: 'record-failure',
+    marker: '- id: classify',
+    expressions: {
+      'needs.prepare-trust.result': prepare,
+      'needs.recover-trust.result': prepare === 'failure' ? 'skipped' : 'failure',
+      'needs.trust-pending.outputs.artifact || needs.discover.outputs.artifact': 'state-artifact',
+      "needs.trust-pending.result == 'success' && github.run_id || needs.discover.outputs.run_id": '4242',
+      'github.token': 'token',
+    },
+    fallback: 'skipped',
+    runner: {
+      bin,
+      defaults: {
+        GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'owner/repo', GITHUB_RUN_ID: '4242', GITHUB_RUN_ATTEMPT: '1', RUNNER_TEMP: temp,
+        STUB_ARTIFACTS: artifacts.join(' '), STUB_JOBS_FAIL: jobsFail ? '1' : '0',
+        STUB_JOBS: resolve(root, 'cli/test/fixtures/trust-jobs', `${jobsFixture}.json`),
+      },
+    },
+  });
   return Object.fromEntries((await readFile(output, 'utf8')).trim().split('\n').map((line) => {
     const index = line.indexOf('=');
     return [line.slice(0, index), line.slice(index + 1)];
@@ -148,7 +151,7 @@ test('R3 a restart reuses the dispatched tag, the pinned source and the protecte
   assert.match(discover, /trust_restart: \$\{\{ steps\.outputs\.outputs\.trust_restart \}\}/u);
   assert.match(discover, /node cli\/scripts\/classify-trust-failure\.js select --chain "\$CHAIN" --runs "\$LATER\/runs\.json"/u);
   assert.match(discover, /node cli\/scripts\/classify-trust-failure\.js restart --chain "\$CHAIN" --runs "\$LATER\/runs\.json" \\\n\s+--tag "\$RELEASE_TAG" --current-run "\$GITHUB_RUN_ID" --jobs-dir "\$LATER\/jobs" >> "\$GITHUB_OUTPUT"/u);
-  assert.match(discover, /actions\/workflows\/release-conductor\.yml\/runs\?event=workflow_dispatch/u);
+  assert.match(discover, /actions\/workflows\/release-conductor\.yml\/runs\?per_page=100"/u);
   assert.match(discover, /actions\/runs\/\$run_id\/jobs\?filter=all/u);
   assert.match(discover, /failure_code: status\.failure\?\.code \?\? ""/u);
   const record = job(conductor, 'record-failure', 'no-such-job');

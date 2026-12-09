@@ -16,6 +16,7 @@ ln -s "$root/cli/node_modules" "$tmp/base/cli/node_modules"
 mkdir -p "$tmp/base/cli/test/fixtures"
 cp -R "$root/cli/test/fixtures/trust-jobs" "$tmp/base/cli/test/fixtures/"
 cp "$root/cli/test/release-conductor-trust-restart.test.js" "$root/cli/test/cli-version.test.js" "$tmp/base/cli/test/"
+cp "$root/cli/test/helpers/workflow-step.js" "$tmp/base/cli/test/helpers/"
 echo "feature base $base  head $head"
 status=0
 red_green() { # file, exact test name

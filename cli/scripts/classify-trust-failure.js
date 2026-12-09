@@ -50,13 +50,14 @@ export function classifyTrustFailure({ phase, attempt, jobs, artifacts }) {
   return { code: PHASE_FAILED, retryable: retainedEvidenceRetryable(phase, artifacts) };
 }
 
-// The conductor runs for the tag from `since` on, except the current run, or
-// null when the run listing is unreadable or does not reach `since` itself
-// (runs are listed newest first, so reaching it shows every later run).
+// The conductor runs for the tag from `since` on, plus any re-run of an older
+// one (a re-run keeps its old id), except the current run; or null when the
+// run listing is unreadable or does not reach `since` itself (runs are
+// listed newest first, so reaching it shows every later run).
 export function selectRuns(runs, { tag, since, currentRun }) {
   if (!Array.isArray(runs) || !Number.isSafeInteger(since)) return null;
   const selected = runs.filter((run) => run.display_title.endsWith(` ${tag}`)
-    && run.id >= since && run.id !== currentRun).map((run) => run.id);
+    && (run.id >= since || run.run_attempt > 1) && run.id !== currentRun).map((run) => run.id);
   return selected.includes(since) ? selected : null;
 }
 

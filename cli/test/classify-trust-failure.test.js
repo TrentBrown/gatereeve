@@ -14,6 +14,8 @@ import {
   TRUST_JOB,
 } from '../scripts/classify-trust-failure.js';
 
+let lastId = 1000;
+const nid = () => ++lastId;
 const fixture = (name) => new URL(`fixtures/trust-jobs/${name}.json`, import.meta.url);
 const pages = async (name) => readJobs(fixture(name));
 const BOTH = ['coordinated-plugin-candidate', 'coordinated-desktop-trusted'];
@@ -22,7 +24,7 @@ const TRUST_ONLY = ['coordinated-desktop-trusted'];
 
 const step = (name, conclusion) => ({ name, status: conclusion === null ? 'in_progress' : 'completed', conclusion });
 function trustJob(steps, conclusion = 'failure', status = 'completed') {
-  return [{ name: TRUST_JOB, status, conclusion, steps }];
+  return [{ id: nid(), name: TRUST_JOB, status, conclusion, steps }];
 }
 function stepsWithNotarize(conclusion) {
   return [step('Build the Developer ID-signed universal DMG', 'success'), step(NOTARIZE_STEP, conclusion)];
@@ -65,10 +67,10 @@ test('R2 missing, duplicate or unexpected evidence is never pre-submission', () 
   const ranWithoutNotarize = trustJob([step('Build the Developer ID-signed universal DMG', 'failure')]);
   const twoNotarize = trustJob([...stepsWithNotarize('skipped'), step(NOTARIZE_STEP, 'skipped')]);
   const twoJobs = [...trustJob([]), ...trustJob([])];
-  const otherJobs = [{ name: 'prepare-trust / plugin-candidate', status: 'completed', conclusion: 'failure', steps: [] }];
+  const otherJobs = [{ id: nid(), name: 'prepare-trust / plugin-candidate', status: 'completed', conclusion: 'failure', steps: [] }];
   const inProgress = trustJob([], null, 'in_progress');
-  const notarizeRunningElsewhere = [...trustJob([]), { name: 'prepare-trust / desktop-trust (rerun)', status: 'in_progress', conclusion: null, steps: [step(NOTARIZE_STEP, null)] }];
-  const noSteps = [{ name: TRUST_JOB, status: 'completed', conclusion: 'failure' }];
+  const notarizeRunningElsewhere = [...trustJob([]), { id: nid(), name: 'prepare-trust / desktop-trust (rerun)', status: 'in_progress', conclusion: null, steps: [step(NOTARIZE_STEP, null)] }];
+  const noSteps = [{ id: nid(), name: TRUST_JOB, status: 'completed', conclusion: 'failure' }];
   for (const jobs of [ranWithoutNotarize, twoNotarize, twoJobs, otherJobs, [], inProgress, noSteps, notarizeRunningElsewhere, null, undefined, 'x']) {
     assert.deepEqual(classify(jobs, { artifacts: BOTH }), { code: PHASE_FAILED, retryable: true });
     assert.deepEqual(classify(jobs, { artifacts: [] }), { code: PHASE_FAILED, retryable: false });
@@ -91,6 +93,18 @@ test('R2 a malformed or unreadable listing reads as no listing', async () => {
   assert.equal((await pages('rc43-signing-timestamp')).length > 0, true);
 });
 
+test('R2 only the prepare notarize step and trust recovery can submit to Apple', async () => {
+  const { readdir } = await import('node:fs/promises');
+  const directory = new URL('../../.github/workflows/', import.meta.url);
+  const submitting = [];
+  for (const name of await readdir(directory)) {
+    if ((await readFile(new URL(name, directory), 'utf8')).match(/notarize-macos\.mjs|notarytool submit/u)) submitting.push(name);
+  }
+  assert.deepEqual(submitting.sort(), ['coordinated-release-prepare.yml', 'coordinated-release-trust-recover.yml']);
+  const conductor = await readFile(new URL('release-conductor.yml', directory), 'utf8');
+  assert.deepEqual([...conductor.matchAll(/^ {2}([\w-]+):\n(?:.*\n){0,20}? {4}uses: \.\/\.github\/workflows\/coordinated-release-(prepare|trust-recover)\.yml/gmu)].map((match) => match[1]), ['prepare-trust', 'recover-trust']);
+});
+
 test('R2 the notarize step name in the prepare workflow equals the classifier constant', async () => {
   const workflow = await readFile(new URL('../../.github/workflows/coordinated-release-prepare.yml', import.meta.url), 'utf8');
   const desktopTrust = workflow.slice(workflow.indexOf('  desktop-trust:'), workflow.indexOf('  trusted-desktop-verification:'));
@@ -103,12 +117,12 @@ test('R2 the notarize step name in the prepare workflow equals the classifier co
 
 test('R2 a job entry or listing with a missing or unexpected name, status, conclusion or shape proves nothing', () => {
   const skippedNotarize = stepsWithNotarize('skipped');
-  const other = (fields) => [...trustJob([]), { name: 'prepare-trust / plugin-candidate', status: 'completed', conclusion: 'success', steps: [], ...fields }];
+  const other = (fields) => [...trustJob([]), { id: nid(), name: 'prepare-trust / plugin-candidate', status: 'completed', conclusion: 'success', steps: [], ...fields }];
   const malformed = [
-    [{ name: TRUST_JOB, status: 'completed', conclusion: null, steps: [] }],
-    [{ name: TRUST_JOB, status: 'completed', conclusion: 'success', steps: [] }],
-    [{ name: TRUST_JOB, status: 'completed', conclusion: 'weird', steps: [] }],
-    [{ name: TRUST_JOB, status: 'completed', steps: [] }],
+    [{ id: nid(), name: TRUST_JOB, status: 'completed', conclusion: null, steps: [] }],
+    [{ id: nid(), name: TRUST_JOB, status: 'completed', conclusion: 'success', steps: [] }],
+    [{ id: nid(), name: TRUST_JOB, status: 'completed', conclusion: 'weird', steps: [] }],
+    [{ id: nid(), name: TRUST_JOB, status: 'completed', steps: [] }],
     trustJob([{ name: NOTARIZE_STEP, status: 'completed' }]),
     trustJob([null, step(NOTARIZE_STEP, 'skipped')]),
     trustJob([{ ...step('x', 'success'), name: 7 }, step(NOTARIZE_STEP, 'skipped')]),
@@ -126,6 +140,11 @@ test('R2 a job entry or listing with a missing or unexpected name, status, concl
     other({ name: '   ' }),
     other({ status: 'in_progress', conclusion: 'success' }),
     other({ steps: undefined }),
+    other({ id: undefined }),
+    other({ id: 0 }),
+    other({ id: '5' }),
+    [...trustJob([]), ...trustJob([]).map((job) => ({ ...job, name: 'prepare-trust / other' }))].map((job) => ({ ...job, id: 7 })),
+    trustJob([step('Build the Developer ID-signed universal DMG', null), step(NOTARIZE_STEP, 'skipped')]),
     [...trustJob([]), null],
   ];
   for (const jobs of malformed) assert.deepEqual(classify(jobs), { code: PHASE_FAILED, retryable: false }, JSON.stringify(jobs));

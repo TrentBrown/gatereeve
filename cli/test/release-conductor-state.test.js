@@ -173,8 +173,8 @@ test('R3 pre-submission trust failures chain without a schema change, then resta
   });
   assert.equal(validateConductorStateChain([initialized, trustPending, first, second, trusted]).at(-1), trusted);
   const evidence31 = {
-    runs: [{ id: 9031, display_title: `Release Conductor resume ${TAG}` }],
-    jobsByRun: { 9031: [{ name: 'prepare-trust / desktop-trust', status: 'completed', conclusion: 'skipped', steps: [] }] },
+    runs: [{ id: 9031, display_title: `Release Conductor resume ${TAG}`, run_attempt: 1 }],
+    jobsByRun: { 9031: [{ id: 1, name: 'prepare-trust / desktop-trust', status: 'completed', conclusion: 'skipped', steps: [] }] },
     tag: TAG,
     currentRun: 9040,
   };

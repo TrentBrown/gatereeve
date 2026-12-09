@@ -236,7 +236,7 @@ jobs:
           # for this tag from the latest state's run on (#265). A listing that
           # can't be read is kept as unreadable, which refuses the restart.
           mkdir -p "$LATER/jobs"
-          if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/release-conductor.yml/runs?event=workflow_dispatch&per_page=100" > "$LATER/runs.json"; then
+          if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/release-conductor.yml/runs?per_page=100" > "$LATER/runs.json"; then
             echo unreadable > "$LATER/runs.json"
           fi
           node cli/scripts/classify-trust-failure.js select --chain "$CHAIN" --runs "$LATER/runs.json" \
@@ -250,6 +250,7 @@ jobs:
           CHAIN: ${{ runner.temp }}/release-conductor-discovery/latest-chain.json
           DISCOVERY: ${{ runner.temp }}/release-conductor-discovery/discovery.json
           LATER: ${{ runner.temp }}/release-conductor-discovery/later-runs
+          RELEASE_TAG: ${{ inputs.tag }}
         shell: bash
         run: |
           set -euo pipefail

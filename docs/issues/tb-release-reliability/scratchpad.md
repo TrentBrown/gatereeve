@@ -209,3 +209,57 @@ Unknown values anywhere prove nothing, so classification falls back to
 reported shape.
 **Reversibility:** reversible.
 **Decision:** Strict validation in one module.
+
+## 2026-12-09 — Boundary round 4 (Codex FAIL, Claude FAIL)
+
+### 21 — Step tests run each workflow step with only its own env (codex/REV-009, claude-code/RV4-1, codex/REV-010, codex/REV-011)
+
+**Question:** Round 4 found that the discover `outputs` step read
+`RELEASE_TAG` without declaring it. Every resume would have stopped. The
+step test hid it by running two steps in one shell with a shared
+environment. Codex also found that a completed job with an unfinished step,
+blank run titles and duplicate ids still passed. How is each closed, and
+the test gap with them?
+**Answer:**
+- The `outputs` step declares `RELEASE_TAG`.
+- A shared test helper (`cli/test/helpers/workflow-step.js`) runs any
+  workflow step the way Actions does: its own `run:` script, only its
+  declared `env:` and the runner's default variables. Both step tests use
+  it, so an undeclared variable now fails the test. The new test fails on
+  the previous workflow and passes on the fix.
+- Evidence also needs a completed job's steps to be completed, a positive
+  integer id on every job and run, unique ids in every listing, and a
+  non-blank run title.
+- An independent fail-open audit ran before round 5.
+
+**Answered by:** agent
+**Options:** per-step env isolation in tests; or a static lint of
+variables against step env.
+**Reversibility:** reversible.
+**Decision:** Per-step isolation. It executes the real script, so it also
+catches variables used indirectly.
+
+### 22 — Pre-round-5 audit: recovery jobs, run-listing cap, older re-runs
+
+**Question:** An independent fail-open audit before round 5 found no way to
+reach a restart without proof. It did raise three hardening points. Which
+are taken?
+**Answer:** All three:
+- Trust recovery can also submit to Apple, so a run with any
+  `recover-trust` job that ran a step refuses the restart. A contract test
+  pins that only the prepare and trust-recovery workflows can submit, and
+  that only `prepare-trust` and `recover-trust` call them.
+- The run listing drops its `event=` filter. GitHub caps filtered
+  listings at 1,000 results, which would refuse every restart forever. The
+  conductor has only the `workflow_dispatch` trigger, so the filter adds
+  nothing.
+- A re-run keeps its old run id, so runs of the tag with
+  `run_attempt > 1` are also selected, whatever their id. Every run needs
+  a positive `run_attempt`.
+
+**Answered by:** agent
+**Options:** take them; or leave them as follow-ups, since today's
+`recover-trust` gate and the rerun guard already prevent each.
+**Reversibility:** reversible.
+**Decision:** Take them, so the evidence rule does not rely on guards
+elsewhere.

@@ -17,12 +17,14 @@ import {
   trustRestartAllowed,
 } from '../scripts/classify-trust-failure.js';
 
+let lastId = 1000;
+const nid = () => ++lastId;
 const fixture = (name) => new URL(`fixtures/trust-jobs/${name}.json`, import.meta.url);
 const jobsOf = (name) => readJobs(fixture(name));
 const TAG = 'v0.1.0-rc.47';
 const step = (name, conclusion) => ({ name, status: conclusion === null ? 'in_progress' : 'completed', conclusion });
-const trustJob = (steps, conclusion = 'failure', status = 'completed') => ({ name: TRUST_JOB, status, conclusion, steps });
-const runsList = (ids, title = (id) => `Release Conductor resume ${TAG}`) => ids.map((id) => ({ id, display_title: title(id) }));
+const trustJob = (steps, conclusion = 'failure', status = 'completed') => ({ id: nid(), name: TRUST_JOB, status, conclusion, steps });
+const runsList = (ids, title = (id) => `Release Conductor resume ${TAG}`) => ids.map((id) => ({ id, display_title: title(id), run_attempt: 1 }));
 
 function state(stage, failure = null) {
   return { stage, condition: failure ? 'failed' : 'ready', failure, run: { id: '100' } };
@@ -58,27 +60,34 @@ test('R3 a restart needs the failure\'s own run and no notarization in any attem
   assert.equal(await allowed([200, 100], { 100: rc43, 200: [trustJob([step(NOTARIZE_STEP, 'cancelled')], 'cancelled')] }), false, 'cancelled while notarizing');
   assert.equal(await allowed([200, 100], { 100: rc43, 200: jobsOf('rc45-trusted') }), false, 'a later run notarized');
   assert.equal(await allowed([200, 100], { 100: rc43, 200: [trustJob([], null, 'in_progress')] }), false, 'a trust job still running');
-  assert.equal(await allowed([200, 100], { 100: rc43, 200: [{ name: 'renamed / job', status: 'completed', conclusion: 'cancelled', steps: [step(NOTARIZE_STEP, 'cancelled')] }] }), false, 'a notarize step under another job name');
+  assert.equal(await allowed([200, 100], { 100: rc43, 200: [{ id: nid(), name: 'renamed / job', status: 'completed', conclusion: 'cancelled', steps: [step(NOTARIZE_STEP, 'cancelled')] }] }), false, 'a notarize step under another job name');
   assert.equal(await allowed([200, 100], { 100: rc43, 200: null }), false, 'an unreadable later listing');
   assert.equal(await allowed([200, 100], { 100: rc43 }), false, 'a selected run without a listing');
-  assert.equal(await allowed([200, 100], { 100: rc43, 200: [{ name: '', status: 'completed', conclusion: 'success', steps: [] }] }), false, 'a malformed later listing');
+  assert.equal(await allowed([200, 100], { 100: rc43, 200: [{ id: nid(), name: '', status: 'completed', conclusion: 'success', steps: [] }] }), false, 'a malformed later listing');
   assert.equal(await allowed([200], { 100: rc43, 200: rc41 }), false, 'the run listing does not reach the failure run');
   assert.equal(await allowed([100], { 100: [] }), false, 'the failure run has no trust job');
   assert.equal(await restart(eligible, [100], { 100: rc43 }, { runs: null }), false, 'an unreadable run listing');
   assert.equal(await restart(eligible, [100], { 100: rc43 }, { tag: 'v0.1.0-rc.48' }), false, 'another tag');
+  assert.equal(await allowed([200, 100], { 100: rc43, 200: [...rc41, rc41[0]] }), false, 'a duplicated job id');
+  const recovery = (fields) => ({ id: nid(), name: 'recover-trust / recover', status: 'completed', conclusion: 'success', steps: [step('Poll the retained request and finalize exact trusted bytes', 'success')], ...fields });
+  assert.equal(await allowed([200, 100], { 100: rc43, 200: [recovery()] }), false, 'a recovery job that ran can submit');
+  assert.equal(await allowed([200, 100], { 100: rc43, 200: [recovery({ name: 'recover-trust', conclusion: 'skipped', steps: [] })] }), true, 'a skipped recovery job');
+  assert.equal(await allowed([200, 100], { 100: rc43, 200: [recovery({ conclusion: 'failure' })] }), false);
+  assert.equal(await allowed([200, 100], { 100: rc43, 200: [trustJob([step('build', null), step(NOTARIZE_STEP, 'skipped')])] }), false, 'a completed job with an unfinished step');
   assert.equal(laterRunsNeverNotarized([100], { 100: rc43 }, 100), true);
   assert.equal(laterRunsNeverNotarized(null, { 100: rc43 }, 100), false);
 });
 
 test('R3 selectRuns picks this tag\'s runs from the failure run on, except the current one, and needs the failure run', () => {
   const runs = [
-    { id: 400, display_title: `Release Conductor resume ${TAG}` },
-    { id: 350, display_title: 'Release Conductor resume v0.1.0-rc.470' },
-    { id: 300, display_title: `Release Conductor resume ${TAG}` },
-    { id: 100, display_title: `Release Conductor start ${TAG}` },
-    { id: 90, display_title: `Release Conductor start ${TAG}` },
+    { id: 400, display_title: `Release Conductor resume ${TAG}`, run_attempt: 1 },
+    { id: 350, display_title: 'Release Conductor resume v0.1.0-rc.470', run_attempt: 1 },
+    { id: 300, display_title: `Release Conductor resume ${TAG}`, run_attempt: 1 },
+    { id: 100, display_title: `Release Conductor start ${TAG}`, run_attempt: 1 },
+    { id: 90, display_title: `Release Conductor start ${TAG}`, run_attempt: 1 },
+    { id: 80, display_title: `Release Conductor resume ${TAG}`, run_attempt: 2 },
   ];
-  assert.deepEqual(selectRuns(runs, { tag: TAG, since: 100, currentRun: 300 }), [400, 100]);
+  assert.deepEqual(selectRuns(runs, { tag: TAG, since: 100, currentRun: 300 }), [400, 100, 80], 'a re-run of an older run is selected');
   assert.equal(selectRuns(runs.filter((run) => run.id !== 100), { tag: TAG, since: 100, currentRun: 300 }), null);
   assert.equal(selectRuns(null, { tag: TAG, since: 100, currentRun: 300 }), null);
   assert.equal(selectRuns(runs, { tag: TAG, since: Number.NaN, currentRun: 300 }), null);
@@ -107,8 +116,19 @@ test('R3 a paged listing must match GitHub\'s total_count on every page', async 
   assert.equal(readJobs(path), null);
   await writeFile(path, JSON.stringify([{ total_count: 2, workflow_runs: runsList([2, 1]) }]));
   assert.deepEqual(readRuns(path).map((run) => run.id), [2, 1]);
-  await writeFile(path, JSON.stringify([{ total_count: 2, workflow_runs: [{ id: '2', display_title: 'x' }, { id: 1, display_title: 'x' }] }]));
+  await writeFile(path, JSON.stringify([{ total_count: 2, workflow_runs: [{ id: '2', display_title: 'x', run_attempt: 1 }, { id: 1, display_title: 'x', run_attempt: 1 }] }]));
   assert.equal(readRuns(path), null);
   await writeFile(path, JSON.stringify([{ total_count: 3, workflow_runs: runsList([2, 1]) }]));
   assert.equal(readRuns(path), null);
+  for (const workflowRuns of [
+    [{ id: 2, display_title: '  ', run_attempt: 1 }, { id: 1, display_title: 'x', run_attempt: 1 }],
+    [{ id: 2, display_title: 'x', run_attempt: 1 }, { id: 2, display_title: 'x', run_attempt: 1 }],
+    [{ id: 0, display_title: 'x', run_attempt: 1 }, { id: 1, display_title: 'x', run_attempt: 1 }],
+    [{ id: -2, display_title: 'x', run_attempt: 1 }, { id: 1, display_title: 'x', run_attempt: 1 }],
+    [{ id: 2, display_title: 'x', run_attempt: 0 }, { id: 1, display_title: 'x', run_attempt: 1 }],
+    [{ id: 2, display_title: 'x' }, { id: 1, display_title: 'x', run_attempt: 1 }],
+  ]) {
+    await writeFile(path, JSON.stringify([{ total_count: 2, workflow_runs: workflowRuns }]));
+    assert.equal(readRuns(path), null, JSON.stringify(workflowRuns));
+  }
 });
