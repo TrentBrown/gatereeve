@@ -41,6 +41,12 @@ export async function refreshRepinnedPlanningProof(core, lifecycle) {
   return true;
 }
 
+// The refresh names exactly the documents the run validated and the
+// delivered candidate pinned.
+const sameDocuments = (payload, before, candidate) => Object.keys(payload).sort().join(',') === 'design,proof,spec'
+  && equal(payload.spec, before.spec) && equal(payload.design, before.design)
+  && equal(payload.spec, candidate?.requirements?.['spec.md']) && equal(payload.design, candidate?.requirements?.['design.md']);
+
 const proofFields = proof => identity({ guardId: proof?.guardId, binding: proof?.binding, passed: proof?.passed,
   exitCode: proof?.exitCode, facts: proof?.facts, grandfathered: proof?.grandfathered === true });
 
@@ -56,10 +62,7 @@ export async function assertHostPlanningRefresh(events, start, lifecycle, store,
   if (!refreshes.length) return;
   const [event] = refreshes, payload = event.payload, before = project(events.slice(0, start)).specValidation;
   requireThat(refreshes.length === 1 && event.operation?.id === repinPlanningOperation(lifecycle) && before
-    && Object.keys(payload).sort().join(',') === 'design,proof,spec'
-    && equal(payload.spec, before.spec) && equal(payload.design, before.design)
-    && equal(payload.spec, candidate?.requirements?.['spec.md']) && equal(payload.design, candidate?.requirements?.['design.md'])
-    && !await proofIsCurrent(store, before), UNAPPROVED);
+    && sameDocuments(payload, before, candidate) && !await proofIsCurrent(store, before), UNAPPROVED);
   const earlier = events.slice(0, events.indexOf(event));
   const grandfathered = await grandfatheredSpecification(earlier, payload.spec.hash, ref => store.json(ref));
   const fresh = await validatePlanning((await store.get(payload.spec)).toString(), { grandfathered });

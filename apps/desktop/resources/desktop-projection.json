@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:bc430d4720bfa4c697dbee27331b2a832964ed02a0777b59fce3a067c75e15fb",
+  "protocolHash": "sha256:316011f1ff2f25a49660a18438e06c8180d80ed6b77942f36df900f75a27bdc1",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -467,8 +467,8 @@
     },
     {
       "path": "current/warren-repin-planning.js",
-      "size": 4187,
-      "sha256": "04a9bf5a6cfe2ea1f60db57eb11048f143a81c70f6f2c734b3ad12730b1b4535"
+      "size": 4377,
+      "sha256": "d0498ede369b90aefed612f967e5941700b312c2a28e27385e22fb5f1bf06fba"
     },
     {
       "path": "current/warren-repin.js",
