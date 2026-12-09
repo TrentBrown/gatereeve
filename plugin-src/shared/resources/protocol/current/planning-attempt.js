@@ -13,28 +13,58 @@ export const planningAttemptId = (operationId, subject, documents, attempt = nul
   identity({ operation: operationId, subject, documents, ...(attempt ? { attempt } : {}) });
 const repairJob = operation => `planning_repair_${identity(operation.id).slice(7, 39)}`;
 
-async function attempt(core, ctx, kind, packet, original) {
-  const { state, operation, artifact, configuration, subject, documents, adapter, descriptor, reasoningEffort } = ctx;
-  const repair = kind === 'repair';
-  const request = { protocolVersion: AGENT_WORKFLOW_PROTOCOL_VERSION, runId: state.runId, featureId: core.context.featureId,
-    attemptId: planningAttemptId(operation.id, subject, documents, repair ? 'repair' : null),
+// The exact provider request for one attempt; a Warren host rebuilds the same.
+function attemptRequest(core, ctx, kind, packet) {
+  const { state, operation, configuration, subject, documents } = ctx;
+  return { protocolVersion: AGENT_WORKFLOW_PROTOCOL_VERSION, runId: state.runId, featureId: core.context.featureId,
+    attemptId: planningAttemptId(operation.id, subject, documents, kind === 'repair' ? 'repair' : null),
     module: { id: 'gatereeve/planning-review', version: '1.0.0', digest: identity(ctx.outputSchema) },
     stage: { id: 'planning-review', role: 'independent evaluator' }, capabilityProfile: HIGH_CAPABILITY_PROFILE,
     policy: { repositoryAccess: 'read-only', networkAccess: 'deny', scratch: 'isolated' },
     repositoryPath: ctx.viewRoot, snapshotDigest: identity(documents), instructions: ctx.instructions, input: packet, outputSchema: ctx.outputSchema,
     timeoutSeconds: configuration.timeoutSeconds ?? 900 };
+}
+
+// The receipt must prove an independent fresh-context run of exactly this request.
+function checkReceipt(ctx, request, result) {
+  const receipt = result.receipt, { descriptor } = ctx;
+  requireThat([receipt.status === 'completed', receipt.runId === ctx.state.runId, receipt.attemptId === request.attemptId,
+    receipt.isolation.freshContext === true, receipt.isolation.inheritedTurns === 0,
+    identity(receipt.capabilityProfile) === identity(HIGH_CAPABILITY_PROFILE), receipt.provider.reasoningEffort === ctx.reasoningEffort,
+    receipt.provider.id === descriptor.provider, receipt.provider.model === descriptor.model,
+    receipt.digests.input === sha256Digest(request.input), receipt.digests.instructions === sha256Digest(ctx.instructions),
+    receipt.digests.output === sha256Digest(result.output), receipt.digests.snapshot === request.snapshotDigest].every(Boolean),
+  'Planning review receipt does not match the requested independent proof');
+  requireThat(!ctx.state.implementers.includes(receipt.provider.contextId), 'Planning reviewer inherited an implementing context');
+}
+
+// Validate the output; only a contract error in the output itself is repairable.
+function checkOutput(ctx, kind, output, original) {
+  // The output as returned, before validateReview normalizes it.
+  const raw = structuredClone(output);
+  try {
+    if (kind === 'repair') validatePlanningRepair(original, raw, Object.keys(ctx.documents).map(name => `requirements/${name}`));
+    return ctx.validate(output, ctx.documents, ctx.packet.mandate);
+  } catch (error) {
+    if (error instanceof ContractError) Object.assign(error, { planningContract: true, rawOutput: raw });
+    throw error;
+  }
+}
+
+async function attempt(core, ctx, kind, packet, original) {
+  const { state, operation, artifact, configuration, subject, documents, adapter } = ctx;
+  const request = attemptRequest(core, ctx, kind, packet);
   const run = { kind, capture: null, launched: false, retained: [] };
   try {
     // Progress and activity capture (issue #147); the job is this operation.
-    run.capture = new ReviewCapture(core.store, { runId: state.runId, featureId: state.featureId, jobId: repair ? repairJob(operation) : operation.id,
+    run.capture = new ReviewCapture(core.store, { runId: state.runId, featureId: state.featureId, jobId: kind === 'repair' ? repairJob(operation) : operation.id,
       provider: configuration.provider, model: configuration.model, stage: 'planning-review' });
     run.capture.setRequest({ instructions: ctx.instructions, input: packet, outputSchema: ctx.outputSchema });
     await run.capture.start();
-    if (adapter.reportsSpawn !== true) run.launched = true;
-    const warrenIntent = core.runtime.warrenReview
-      ? await core.runtime.warrenReview.retainPlanning(core, { state, operation, artifact, configuration, subject, documents, request,
-        ...(repair ? { attempt: 'repair', repair: { original: packet.repair.original, diagnostic: packet.repair.diagnostic } } : {}) })
-      : null;
+    run.launched = adapter.reportsSpawn !== true;
+    const intent = { state, operation, artifact, configuration, subject, documents, request,
+      ...(packet.repair ? { attempt: 'repair', repair: { original: packet.repair.original, diagnostic: packet.repair.diagnostic } } : {}) };
+    const warrenIntent = core.runtime.warrenReview ? await core.runtime.warrenReview.retainPlanning(core, intent) : null;
     let result;
     try {
       result = await adapter.runStage(request, { ...(adapter.reportsSpawn === true ? { onSpawn: () => { run.launched = true; } } : {}),
@@ -42,27 +72,8 @@ async function attempt(core, ctx, kind, packet, original) {
     } finally { run.capture.exited(); }
     run.retained = [await core.store.putJson(result.receipt), await core.store.putJson(result.output)];
     validateAgentWorkflowStageResult(result);
-    const receipt = result.receipt;
-    requireThat(receipt.status === 'completed' && receipt.runId === state.runId && receipt.attemptId === request.attemptId
-      && receipt.isolation.freshContext === true && receipt.isolation.inheritedTurns === 0
-      && identity(receipt.capabilityProfile) === identity(HIGH_CAPABILITY_PROFILE) && receipt.provider.reasoningEffort === reasoningEffort
-      && receipt.provider.id === descriptor.provider && receipt.provider.model === descriptor.model
-      && receipt.digests.input === sha256Digest(packet) && receipt.digests.instructions === sha256Digest(ctx.instructions)
-      && receipt.digests.output === sha256Digest(result.output) && receipt.digests.snapshot === request.snapshotDigest,
-    'Planning review receipt does not match the requested independent proof');
-    requireThat(!state.implementers.includes(receipt.provider.contextId), 'Planning reviewer inherited an implementing context');
-    // The output as returned, before validateReview normalizes it.
-    const raw = structuredClone(result.output);
-    let normalized;
-    try {
-      if (repair) validatePlanningRepair(original, raw, Object.keys(documents).map(name => `requirements/${name}`));
-      normalized = ctx.validate(result.output, documents, packet.mandate);
-    } catch (error) {
-      // Only a contract error in the output itself is repairable.
-      if (error instanceof ContractError) Object.assign(error, { planningContract: true, rawOutput: raw });
-      throw error;
-    }
-    return { ...run, result, normalized };
+    checkReceipt(ctx, request, result);
+    return { ...run, result, normalized: checkOutput(ctx, kind, result.output, original) };
   } catch (error) { error.planningRun = run; throw error; }
 }
 

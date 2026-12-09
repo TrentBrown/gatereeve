@@ -16,7 +16,7 @@ import { ID, CONTRACT, PHASES, GATES, MILESTONES, ENFORCEMENT, DIALS, LOWERING_R
 import { CurrentStore } from './store.js';
 import { requirements, sourceCandidate, assertSourceIsolation, checkCandidate, checkSource, contentIdentity, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
 import { validatePlanning, assertPlanningProof, planningBinding, grandfatheredSpecification } from './planning.js';
-import { executeGates, reviewContract, coreEvidence, retainedContractQualifies } from './execution.js';
+import { reviewContract, coreEvidence, retainedContractQualifies } from './execution.js';
 import { executeWithRepair } from './gate-repair.js';
 import { prepareMerge, merge, observeIntegration } from './actions.js';
 import { abandonJob as abandonPendingJob } from './job-abandon.js';
