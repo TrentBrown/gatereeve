@@ -8,6 +8,7 @@ import { identity, canonical, requireThat, authority, identifier, validModel } f
 import { storeKeyFor } from '../../storage/run-stores.js';
 import { governedAuthorization, observeGovernedDelivery } from './warren-api.js';
 import { parkAnswer } from './warren-park.js';
+import { COORDINATOR_ID } from './coordination-state.js';
 
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 const HASH = /^sha256:[0-9a-f]{64}$/u;
@@ -22,10 +23,13 @@ const exact = (value, keys) => value && typeof value === 'object' && !Array.isAr
 // the operator-side admission adapter must observe protection, package and
 // provider qualification, preparation approvals and source on the host.
 // `model` (warren#7) is optional only so admissions recorded before it keep
-// their identity; every new dispatch resolves and pins one.
+// their identity; every new dispatch resolves and pins one. `coordinatorId`
+// (#264) is pinned only when the operator grant names a coordinator.
 export function workflowAdmission(input) {
-  requireThat(exact(input, ['preparation', 'warren', 'package', 'mandate', 'authority', 'continuationAllowance', ...(Object.hasOwn(input ?? {}, 'model') ? ['model'] : [])]) && (!Object.hasOwn(input, 'model') || validModel(input.model)),
-    'Admission requires exact preparation, Warren identity, package, mandate, human authority and continuation allowance, and an optional valid model');
+  const optional = ['model', 'coordinatorId'].filter(key => Object.hasOwn(input ?? {}, key));
+  requireThat(exact(input, ['preparation', 'warren', 'package', 'mandate', 'authority', 'continuationAllowance', ...optional])
+    && (!Object.hasOwn(input, 'model') || validModel(input.model)) && (!Object.hasOwn(input, 'coordinatorId') || COORDINATOR_ID.test(input.coordinatorId)),
+    'Admission requires exact preparation, Warren identity, package, mandate, human authority and continuation allowance, and an optional valid model and coordinator');
   const { preparation: p, warren, package: pinned, mandate } = input;
   requireThat(p?.schemaVersion === 1 && p.kind === 'gatereeve-issue-preparation' && HASH.test(p.preparationId)
     && identity(Object.fromEntries(Object.entries(p).filter(([key]) => key !== 'preparationId'))) === p.preparationId,

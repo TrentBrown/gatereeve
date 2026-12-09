@@ -22,6 +22,7 @@ import { project,CurrentCore } from './core.js';
 import { contentIdentity } from './evidence.js';
 import { loadPolicyFile,policyOptsOutCodeHealth,policyAuthority,policyCiRemedy,resolveDispatchModel,validModel } from './warren-policy.js';
 import { inspectGrantSetup,describeGrantSetup,githubApi } from './grant-setup.js';
+import { admissionCoordinator,requirePreparedReportRouting } from './warren-coordination.js';
 import { recordPolicySnapshot,policySnapshot } from './warren-park-ledger.js';
 import { consoleOrigin } from './warren-console.js';
 import { codeHealthRequired,optOutSubject } from './code-health.js';
@@ -64,9 +65,10 @@ export function dispatchAdmissionInput({ledger,preparation,grant,policy,warren,p
   let existing=null;
   try{existing=ledger.status(workflowAdmission(base).workflowId).admission}
   catch(error){if(!/Unknown logical workflow/u.test(error.message))throw error}
+  const coordinator=admissionCoordinator(existing,grant);
   if(existing&&grant.model===undefined)
-    return {existing,input:existing.model===undefined?base:{...base,model:existing.model}};
-  return {existing,input:{...base,model:resolveDispatchModel({grant,policy})}};
+    return {existing,input:{...(existing.model===undefined?base:{...base,model:existing.model}),...coordinator}};
+  return {existing,input:{...base,model:resolveDispatchModel({grant,policy}),...coordinator}};
 }
 
 const terminal=new Set(['succeeded','failed','cancelled','interrupted']);
@@ -90,9 +92,10 @@ async function privateDir(path){
 
 export async function readWarrenOperatorGrant(path){
   const grant=await privateFile(path);
-  const keys=['authority','mandate','continuationAllowance'];
-  requireThat(exact(grant,keys)||exact(grant,[...keys,'model'])&&validModel(grant.model),
-    'Operator grant must contain authority, mandate and finite allowance, and an optional valid model');
+  const keys=['authority','mandate','continuationAllowance'],optional=['model','coordinatorId'].filter(key=>Object.hasOwn(grant??{},key));
+  requireThat(exact(grant,[...keys,...optional])&&(grant.model===undefined||validModel(grant.model)),
+    'Operator grant must contain authority, mandate and finite allowance, and an optional valid model and coordinatorId');
+  admissionCoordinator(null,grant);
   authority(grant.authority);
   return grant;
 }
@@ -151,6 +154,7 @@ export async function admitAndDispatchWarren({host,preparation,grant,cwd,request
   const policy=c.policyFile?await loadPolicyFile(c.policyFile):null;
   const {existing:prior,input}=dispatchAdmissionInput({ledger:host.ledger,preparation,grant,policy,warren:{instanceId:c.instanceId,projectId:c.projectId},pinned:c.package});
   const admission=workflowAdmission(input);
+  await requirePreparedReportRouting({context,coordinatorId:admission.coordinatorId});
   if(policy)await applyDispatchPolicy({context,policy,repository:preparation.repository});
   // An admitted workflow was checked at its first dispatch; replays are not re-gated.
   if(!prior)await requireDispatchSetup({context,preparation,policy,api:host.githubApi});

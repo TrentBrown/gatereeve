@@ -259,7 +259,7 @@ export async function reviewPlanning(core, input, operation) {
   const packet = { artifact: input.artifact, decision: PLANNING_ARTIFACTS[input.artifact].decision, rule: planningReviewRule(input.artifact, raised),
     subject, ...(isAutonomous(state) ? { mandate: state.dials.autonomy.mandate, instruction: state.dials.autonomy.authority } : {}),
     // Goal runs hand every agent-answered decision to the planning reviewer (spec AC6).
-    ...(isGoal(state) ? { agentDecisions: { rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome) } } : {}),
+    ...(isGoal(state) ? { agentDecisions: { rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome, state) } } : {}),
     documents: Object.entries(documents).map(([name, ref]) => ({ path: `requirements/${name}`, hash: ref.hash })) };
   const view = await newView(core.store, { runId: state.runId });
   let retained = [], capture = null, launched = false;
@@ -533,7 +533,7 @@ export async function delegatedPlanningAuthority(core, state, value) {
   // decision entries (spec AC6): not one from before a raise to goal or before
   // a later agent entry.
   if (isGoal(state)) requireThat(identity(result.agentDecisions ?? null)
-    === identity({ rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome) }),
+    === identity({ rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome, state) }),
   'The cited planning review did not assess the current agent decision entries; run planning.review again');
   let judgment = null;
   if (autonomous && value.authority.judgment) {

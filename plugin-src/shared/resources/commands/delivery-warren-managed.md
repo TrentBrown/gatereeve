@@ -51,6 +51,26 @@ Never push, open, update or merge a PR, run `review.publish`,
 `merge.prepare` or `merge.execute`, or call `slice.backup`. Do not alter the
 package, leases, credentials or other repositories.
 
+**Steers.** Warren folds any steer sent before this workload spawned into
+your prompt (`[steer stc_… · kind: …]` header lines). The host reads them
+from Warren when it connects the workload and the bootstrap records them, so
+nothing is transcribed. Before acting on a steer, assess it against the fixed
+mandate with `steer assess <file>` (`steerId`, `assessment` `in-mandate` or
+`scope-change`, `reason`); `delivery.next` names step `steer` while one is
+unassessed, and acceptance waits for it. Never apply a scope change: assess it
+`scope-change` and record `goal.park` (no `pr`) so the host asks the human
+for the grant. Both independent reviews see each assessment with the
+verbatim steer, so an assessment made after a review needs a new review. The
+host checks Warren's records again before it delivers and refuses any steer
+that was not observed unchanged and assessed.
+
+**Dispatch tags and reports.** Every workload carries Warren's `workflowId`
+tag, and the coordinator tag when the operator grant names `coordinatorId`.
+Warren holds the run's state for that coordinator (`warren runs --parent`,
+`warren wait --parent`), so a `warren:` report target is never sent from
+the workload: `next` only carries the confirming `report` field. Do not
+change the report target or record reports inside the workload.
+
 **Follow-ups.** The host applies the follow-up policy defaults during
 finalization. An open high follow-up has no default: `next` reports step
 `park` before the handoff.

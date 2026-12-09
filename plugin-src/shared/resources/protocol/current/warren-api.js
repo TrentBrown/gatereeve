@@ -38,6 +38,9 @@ export function warrenHostClient({baseUrl,token,fetcher=fetch,timeoutMs=30000}={
     instance:()=>call('/instance'),
     project:id=>call('/projects/'+bounded(id,'project')),
     run:id=>call('/runs/'+bounded(id,'run')),
+    // Steering authority (warren#28) and coordinator identity (warren#23).
+    steers:id=>call('/runs/'+bounded(id,'run')+'/steers'),
+    coordinator:id=>call('/coordinators/'+bounded(id,'coordinator')),
     cancel:id=>call('/runs/'+bounded(id,'run')+'/cancel',{method:'POST',body:{}}),
     async dispatch(body,key,beforePost=()=>{}){
       requireThat(body?.delivery?.mode==='governed'&&exact(body.delivery,['mode'])&&!body.existingBranch,
@@ -75,6 +78,26 @@ export function warrenHostClient({baseUrl,token,fetcher=fetch,timeoutMs=30000}={
       throw Error('Warren run inventory is incomplete; reconcile manually instead of dispatching again');
     },
   };
+}
+
+// Before any dispatch effect: a coordinator-tagged admission needs a Warren
+// that advertises coordinators and knows this one, because an older Warren
+// silently ignores the tag (#264).
+export async function requireCoordinatorTag(client,instance,admission){
+  if(admission.coordinatorId===undefined)return null;
+  requireThat(instance?.capabilities?.coordinators===true,'Warren does not advertise coordinators; a coordinator-tagged dispatch is refused');
+  const response=await client.coordinator(admission.coordinatorId);
+  requireThat((response.coordinator??response)?.id===admission.coordinatorId,'Warren does not know coordinator '+admission.coordinatorId+'; dispatch refused');
+  return admission.coordinatorId;
+}
+// After dispatch: Warren's own run record must carry the tags it was sent. A
+// run without a workflowId key comes from a Warren without steering.
+export function requireDispatchTags(run,admission){
+  requireThat(!Object.hasOwn(run??{},'workflowId')||run.workflowId===admission.workflowId,
+    'Warren run '+run?.id+' does not carry this workflow tag; reconcile without retry');
+  requireThat(admission.coordinatorId===undefined||run?.coordinatorId===admission.coordinatorId,
+    'Warren run '+run?.id+' does not carry coordinator '+admission.coordinatorId+'; reconcile without retry');
+  return run;
 }
 
 export function dispatchIdentity(workflowId,requestId) {
@@ -128,8 +151,10 @@ export function buildWorkloadRequest({admission,lifecycle,bootstrap,baseCommit,b
   const marker=dispatchIdentity(admission.workflowId,lifecycle.pending.requestId);
   // warren#7: Warren's POST /runs reads the model as `modelOverride`. An
   // admission recorded before the pinned model sends none, as before.
+  // #267/#264: the workflow tag always, the coordinator tag when admitted.
   return {agent:'claude-code',project:admission.warren.projectId,prompt:marker+'\n'+bootstrap,
     ...(admission.model===undefined?{}:{modelOverride:admission.model}),
+    workflowId:admission.workflowId,...(admission.coordinatorId===undefined?{}:{coordinatorId:admission.coordinatorId}),
     ref:admission.preparation.source.target,baseCommit,
     targetBranch:branchName,delivery:{mode:'governed'},
     metadata:{gatereeve:{schemaVersion:1,workflowId:admission.workflowId,requestId:lifecycle.pending.requestId,admissionId:admission.admissionId}},
@@ -156,5 +181,6 @@ export async function reconcileReservedRun(client,ledger,workflowId,request,oper
   const actual=await client.run(matches[0].id);
   requireThat(matchingWarrenRuns([actual.run],request).length===1&&actual.run.deliveryMode==='governed',
     'Observed run no longer matches the reserved governed dispatch');
+  requireDispatchTags(actual.run,admission);
   return ledger.observe(workflowId,operationId,lifecycle.pending.requestId,{instanceId:admission.warren.instanceId,projectId:request.project,runId:actual.run.id});
 }

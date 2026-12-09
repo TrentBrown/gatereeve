@@ -37,6 +37,9 @@ import { cleanupViews, viewStatus } from './source-views.js';
 import { prepareWorkspace, workspaceInstruction, WORKSPACE_PREPARED } from './workspace.js';
 import { sliceDeliveryPolicy, isLocalSlice, localSlicePins, integrateLocalSlice, readLocalSlice, tagLocalSlice, backupLocalSlice } from './local-slices.js';
 import { CODE_HEALTH, isWrapperReceipt, startCodeHealth, projectCodeHealth, bindCodeHealthDecision, codeHealthStatus, consumedCodeHealth } from './code-health.js';
+import { initCoordination, trackCoordination, reportInput, COORDINATOR_ID } from './coordination-state.js';
+import { observeSteers, assessSteer, steerBlockers } from './steers.js';
+import { setReportTarget, recordReport } from './report-ops.js';
 
 const LIVE_PROOFS = Symbol('qualified live proof inputs');
 const RETAINED_CLOSURE = Symbol('retained bytes verified in this observation');
@@ -44,7 +47,7 @@ const admissions = new WeakMap();
 const lightRun = state => state.dials.rigor.value === 'light';
 // The decisions log a full-rigor paired review reads as supporting input (execution.js).
 const REVIEW_SUPPORT_DOCUMENTS = ['decisions.md'];
-const GOAL_READY_STALE = new Set(['DECIDED', 'FOLLOW_UP_RECORDED', 'FOLLOW_UP_DECIDED', 'SPEC_VALIDATED', 'REVIEWERS_SELECTED', 'REVIEW_ROUND_STARTED', 'BOUNDARY_REVIEWED', 'REVIEW_ADJUDICATED', 'CANDIDATE', 'JOB_FINISHED', 'INTEGRATED', OUTSIDE_MERGE, 'DIAL_SET']);
+const GOAL_READY_STALE = new Set(['DECIDED', 'FOLLOW_UP_RECORDED', 'FOLLOW_UP_DECIDED', 'SPEC_VALIDATED', 'REVIEWERS_SELECTED', 'REVIEW_ROUND_STARTED', 'BOUNDARY_REVIEWED', 'REVIEW_ADJUDICATED', 'CANDIDATE', 'JOB_FINISHED', 'INTEGRATED', OUTSIDE_MERGE, 'DIAL_SET', 'STEERS_OBSERVED', 'STEER_ASSESSED']);
 // A human stay-light decision covers the current tripwire hits only when every
 // current hit was named in it; a new hit needs a new decision (spec AC4).
 function stayLightCovers(state, hits) {
@@ -110,6 +113,7 @@ export function project(events) {
   state.dials = Object.fromEntries(Object.keys(DIALS).map(dial => [dial,
     { ...normalizedDial(first.dials?.[dial] ?? startDial(dial)), at: events[0].recordedAt, event: events[0].hash }]));
   state.dialHistory = Object.entries(state.dials).map(([dial, value]) => ({ dial, ...value }));
+  initCoordination(state, first); // Report target and Warren steers (issues #264, #267).
   for (const event of events.slice(1)) {
     const value = event.payload;
     switch (event.type) {
@@ -219,8 +223,10 @@ export function project(events) {
       // Follow-up records and decisions (issue #148) are read by follow-ups.js
       // from the journal; they carry no phase or authority state.
       case 'FOLLOW_UP_RECORDED': case 'FOLLOW_UP_DECIDED': break;
+      case 'REPORT_TARGET_SET': case 'REPORTED': case 'STEERS_OBSERVED': case 'STEER_ASSESSED': break; // coordination-state.js
       default: throw new Error(`Unsupported current event: ${event.type}`);
     }
+    trackCoordination(state, event);
     // A published ready summary describes one review state; any later change
     // to reviews, evidence, decisions or dials needs a republish (spec AC2).
     // A publication describes one review state too: delivery guidance asks to
@@ -269,7 +275,8 @@ export function validateStart(input) {
   const optionalGates = [...requested, ...(codeHealth.enabled ? [CODE_HEALTH] : [])];
   const dials = Object.fromEntries(Object.keys(DIALS).map(dial => [dial, startDial(dial, input[dial])]));
   workspaceInstruction(input.workspace);
-  return { optionalGates, dials, codeHealth: codeHealth.record, sliceDelivery: sliceDeliveryPolicy(input.sliceDelivery === undefined ? 'local' : input.sliceDelivery) };
+  return { optionalGates, dials, codeHealth: codeHealth.record, sliceDelivery: sliceDeliveryPolicy(input.sliceDelivery === undefined ? 'local' : input.sliceDelivery),
+    report: input.report === undefined ? null : reportInput(input.report) };
 }
 export class CurrentCore {
   constructor(context, store, runtime = {}) {
@@ -304,7 +311,7 @@ export class CurrentCore {
     return { state, events };
   }
   async start(input, operation, replacement = null, { workspace = false, workspaceOperation = 'run.start' } = {}) {
-    const { optionalGates, dials, codeHealth, sliceDelivery } = validateStart(input);
+    const { optionalGates, dials, codeHealth, sliceDelivery, report } = validateStart(input);
     if (replacement) requireThat(input.sliceDelivery === undefined || sliceDelivery === 'hosted', 'Retained activation must preserve hosted slice delivery');
     identifier(input.runId, 'run');
     const active = replacement ? null : await this.store.active();
@@ -324,7 +331,7 @@ export class CurrentCore {
         implementers: [...new Set(input.implementers)], optionalGates: [...new Set(optionalGates)], dials, codeHealth, followUps: 1, sliceDelivery: replacement ? 'hosted' : sliceDelivery,
         // Gates this run is held to; a run started before a gate existed lacks it (legacy).
         introducedGates: GATES.filter(item => item.introduced).map(item => item.id), ...(replacement ? { priorActive: await this.store.put(replacement.bytes) } : {}),
-        ...(recorded ? { workspace: recorded } : {}) }, operation);
+        ...(recorded ? { workspace: recorded } : {}), ...(report ? { report } : {}) }, operation);
     } catch (error) { await prepared?.rollback?.(); throw error; }
     if (replacement) await this.store.supersedeActive(input.runId, replacement);
     else await this.store.activate(input.runId);
@@ -956,8 +963,8 @@ export class CurrentCore {
     // decision entries (spec AC6): a review from before a raise to goal or
     // before a new agent entry no longer qualifies.
     if (result.gate === 'review' && isGoal(state)) {
-      const decisionsKey = `agent-decisions:${this.context.featureHome}`;
-      if (!memo.has(decisionsKey)) memo.set(decisionsKey, agentDecisions(this.context.featureHome));
+      const decisionsKey = `agent-decisions:${this.context.featureHome}:${state.eventCount}`;
+      if (!memo.has(decisionsKey)) memo.set(decisionsKey, agentDecisions(this.context.featureHome, state));
       requireThat(identity(inputs.agentDecisions ?? null) === identity({ rule: AGENT_DECISION_RULE, entries: await memo.get(decisionsKey) }),
         'Boundary review did not assess the current agent decision entries; run the paired review again');
     }
@@ -1186,6 +1193,7 @@ export class CurrentCore {
     const missing = [];
     if (state.paused) missing.push('feature is explicitly paused');
     if (state.phase === 'COMPLETE' && name !== 'completion') missing.push('feature is complete');
+    if (name !== 'completion') missing.push(...steerBlockers(state).map(item => item.message)); // Issue #267.
     let current;
     try {
       await this.assertContext();
@@ -1459,15 +1467,19 @@ export class CurrentCore {
   // only the scoped admitted workload runtime is accepted.
   async warrenBind(input, operation) {
     requireThat(this.runtime.warrenCheckpoint&&this.runtime.warrenReview,'Warren binding requires the scoped admitted workload');
-    requireThat(input&&typeof input==='object'&&Object.keys(input).sort().join()==='admissionId,preparationId,workflowId','Warren binding accepts exactly admissionId, workflowId and preparationId');
-    requireThat(/^sha256:[0-9a-f]{64}$/u.test(input.admissionId)&&/^sha256:[0-9a-f]{64}$/u.test(input.preparationId)&&/^wf-[0-9a-f]{32}$/u.test(input.workflowId),'Invalid Warren admission identity');
+    // The coordinator (#264) is bound only from an admission whose dispatches Warren acknowledged.
+    requireThat(input&&typeof input==='object'&&['admissionId,preparationId,workflowId','admissionId,coordinatorId,preparationId,workflowId'].includes(Object.keys(input).sort().join()),
+      'Warren binding accepts exactly admissionId, workflowId, preparationId and an optional coordinatorId');
+    requireThat(/^sha256:[0-9a-f]{64}$/u.test(input.admissionId)&&/^sha256:[0-9a-f]{64}$/u.test(input.preparationId)&&/^wf-[0-9a-f]{32}$/u.test(input.workflowId)
+      &&(input.coordinatorId===undefined||COORDINATOR_ID.test(input.coordinatorId)),'Invalid Warren admission identity');
     const {state}=await this.state();
     if(state.warren){
-      requireThat(state.warren.admissionId===input.admissionId&&state.warren.workflowId===input.workflowId&&state.warren.preparationId===input.preparationId,
-        'This run is already bound to another Warren admission');
+      requireThat(state.warren.admissionId===input.admissionId&&state.warren.workflowId===input.workflowId&&state.warren.preparationId===input.preparationId
+        &&state.warren.coordinatorId===input.coordinatorId,'This run is already bound to another Warren admission');
       return {event:null,state,replayed:true};
     }
-    return this.append(state,'WARREN_ADMITTED',{admissionId:input.admissionId,workflowId:input.workflowId,preparationId:input.preparationId},operation);
+    return this.append(state,'WARREN_ADMITTED',{admissionId:input.admissionId,workflowId:input.workflowId,preparationId:input.preparationId,
+      ...(input.coordinatorId===undefined?{}:{coordinatorId:input.coordinatorId})},operation);
   }
   async warrenHandoff(operation) {
     requireThat(this.runtime.warrenCheckpoint&&this.runtime.warrenReview,'Warren handoff requires the scoped admitted workload');
@@ -1566,7 +1578,7 @@ export class CurrentCore {
       codeHealth: codeHealthStatus(state),
       rounds: roundStatus(state, { light: lightRun(state), goal: isGoal(state) }), historyGaps: await this.historyGaps(state, memo), obligations: GATES.filter(item => requiredGate(state, item)),
       enforcement: ENFORCEMENT, ...await (async () => { const milestones = await Promise.all(MILESTONES.map(name => this.check(name, null, memo)));
-        return { milestones, goal: goalStatus(state, milestones, isGoal(state) ? await agentDecisions(this.context.featureHome) : [], followUps) }; })() };
+        return { milestones, goal: goalStatus(state, milestones, isGoal(state) ? await agentDecisions(this.context.featureHome, state) : [], followUps) }; })() };
   }
   async coverageStatus() {
     const { state } = await this.state();
@@ -1773,7 +1785,7 @@ export class CurrentCore {
           && item.head === record.head && identity(item.review) === identity(record.review)))
           state = (await this.append(state, 'REVIEW_PUBLISHED', record, { id: `${operation.id}-published`, hash: identity(record) })).state;
         // A multi-repository candidate is ready only once every repository's PR carries the current summary.
-        const ready = everyRepositoryPublished(state, await this.store.json(state.candidate)) && readyRecord(state, { scope: published.scope }, published, published.observed ?? {}, isGoal(state) ? await agentDecisions(this.context.featureHome) : []);
+        const ready = everyRepositoryPublished(state, await this.store.json(state.candidate)) && readyRecord(state, { scope: published.scope }, published, published.observed ?? {}, isGoal(state) ? await agentDecisions(this.context.featureHome, state) : []);
         if (ready && JSON.stringify(state.goalReady && { ...state.goalReady, at: undefined, event: undefined }) !== JSON.stringify({ ...ready, at: undefined, event: undefined }))
           await this.append(state, 'GOAL_READY', ready, { id: `${operation.id}-goal-ready`, hash: identity(ready) });
         return published;
@@ -1787,6 +1799,10 @@ export class CurrentCore {
         return renderFollowUps(this);
       case 'warren.handoff': requireThat(!Object.keys(input).length,'Warren handoff accepts no asserted candidate or verdict'); return this.warrenHandoff(operation);
       case 'warren.bind': return this.warrenBind(input, operation);
+      case 'report.target': return setReportTarget(this, input, operation);
+      case 'report.record': return recordReport(this, input, operation);
+      case 'steer.observe': return observeSteers(this, input, operation);
+      case 'steer.assess': return assessSteer(this, input, operation);
       case 'goal.park': {
         const { observePullRequest } = await import('./publication.js');
         return parkGoal(this, input, operation, observePullRequest);

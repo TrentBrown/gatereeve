@@ -147,10 +147,13 @@ export function currentCommands() {
       .option('--whiteboard', 'Include the optional whiteboard gate')
       .option('--slice-delivery <mode>', 'local (new run default) or hosted; resumption preserves recorded policy')
       .option('--choices <file>', 'Explicit per-run rigor/autonomy choices and optional runId; mandated and goal need a human mandate');
+    if (action === 'start') item.option('--report-target <target>', 'Where reports on this run go: t3:<threadId> or warren:<crd_ coordinator ID>')
+      .option('--report-title <title>', 'Title line of each report (default: the feature ID)');
     workspaceOptions(item);
     runCommand.addCommand(item.action(async options => run(options, `run.${action}`, { ...(options.choices ? await readJsonFile(options.choices) : {}), implementers: options.implementer,
       optionalGates: options.whiteboard ? ['whiteboard'] : [], ...(options.planning ? { planning: await readJsonFile(options.planning) } : {}),
       ...(options.sliceDelivery ? { sliceDelivery: options.sliceDelivery } : {}),
+      ...(options.reportTarget ? { report: { target: options.reportTarget, ...(options.reportTitle ? { title: options.reportTitle } : {}) } } : {}),
       ...(workspaceInput(options) ? { workspace: workspaceInput(options) } : {}) })));
   }
   runCommand.addCommand(command('set-dial', 'Record a per-run human choice or permitted agent return/escalation')
@@ -353,5 +356,17 @@ export function currentCommands() {
     .action(async (file, options) => run(options, 'followup.decide', await readJsonFile(file))));
   followUps.addCommand(command('render', 'Regenerate follow-ups.md in the feature folder from the workflow records')
     .action(options => run(options, 'followup.render')));
-  return [status, coverage, database, ask, note, read, review, runCommand, workspace, spec, candidate, ready, gate, selectReviewers, reviewBoundary, adjudicateReview, abandonJob, decide, delegatedDecision, autonomousDecision, planningReview, apply, applyDelegation, milestone, merge, publish, observe, reconcile, slice, delivery, followUps];
+  // Report-to-coordinator steps (issue #264) and steer governance (issue #267).
+  const report = new Command('report').description('Name where reports on this run go, and confirm a sent report');
+  report.addCommand(command('target', 'Set, replace or clear the run\'s report target (not in a Warren-managed run)')
+    .argument('[target]', 't3:<threadId> or warren:<crd_ coordinator ID>').option('--title <title>', 'Title line of each report').option('--clear', 'Clear the target')
+    .action(async (target, options) => run(options, 'report.target', options.clear ? { target: null } : { target, ...(options.title ? { title: options.title } : {}) })));
+  report.addCommand(command('record', 'Confirm that the due report status names was sent to the t3: target')
+    .requiredOption('--key <key>', 'The due report key from status delivery.next.report.key')
+    .action(async options => run(options, 'report.record', { key: options.key })));
+  const steer = new Command('steer').description('Assess the Warren steers this run\'s host recorded against the fixed mandate');
+  steer.addCommand(command('assess', 'Record whether one recorded steer stays inside the mandate (in-mandate) or asks for a scope change (scope-change)')
+    .argument('<file>', 'Exact steer.assess input: steerId, assessment and reason')
+    .action(async (file, options) => run(options, 'steer.assess', await readJsonFile(file))));
+  return [status, coverage, database, ask, note, read, review, runCommand, workspace, spec, candidate, ready, gate, selectReviewers, reviewBoundary, adjudicateReview, abandonJob, decide, delegatedDecision, autonomousDecision, planningReview, apply, applyDelegation, milestone, merge, publish, observe, reconcile, slice, delivery, followUps, report, steer];
 }

@@ -33,6 +33,9 @@ const CLI_FORMS = Object.freeze({
   'slice.tag': 'gatereeve slice tag --checkpoint <hash> --source-repository <alias>',
   'slice.backup': 'gatereeve slice backup <authority.json>',
   'merge.execute': 'gatereeve merge execute --number <PR> --source-repository <alias>',
+  'report.target': 'gatereeve report target <t3:threadId | warren:crd_…> [--title <title>]',
+  'report.record': 'gatereeve report record --key <key>',
+  'steer.assess': 'gatereeve steer assess <file>',
 });
 
 async function executableFile(path) {

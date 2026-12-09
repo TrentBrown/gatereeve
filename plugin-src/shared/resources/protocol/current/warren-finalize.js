@@ -314,7 +314,7 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
     await reobserve();
     const publish=await core.execute({operation:'review.publish',operationId:op+'-publish',input:{repository:configured.alias,number:pr.number}});
     await flush(op+'-published');
-    const final=(await core.state()).state,status=goalStatus(final,[await core.check('acceptance')],await agentDecisions(context.featureHome),followUps);
+    const final=(await core.state()).state,status=goalStatus(final,[await core.check('acceptance')],await agentDecisions(context.featureHome,final),followUps);
     const remote=await observeWarrenFinalDelivery(options);
     requireThat(remote.pr.number===pr.number&&remote.pr.head===proof.commit,'Published final PR changed');
     if(status.terminal==='ready-pr')
