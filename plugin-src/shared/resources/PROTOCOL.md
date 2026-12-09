@@ -393,7 +393,8 @@ optOutSubject, approvals}`; runs started earlier report `required: false`.
   own code health.
 - **Config approval.** A change to governed configuration (`.habit-hooks/**`,
   ESLint, tsconfig, Ruff and knip config, the lint tables of `pyproject.toml`,
-  and paths listed in `.habit-hooks/gatereeve.json`) is UNAVAILABLE until a
+  and paths listed in `.habit-hooks/code-health.json` or the legacy
+  `.habit-hooks/gatereeve.json`) is UNAVAILABLE until a
   human records `human.decide` kind `approve-code-health-config` with the
   subject the wrapper reports. A later governed edit needs a new approval.
 - **Opt-out.** Only a human opts a run out: `human.decide` kind
@@ -1790,7 +1791,10 @@ review or merge authorization, run `review.publish`. It renders the latest
 qualifying `review` result (PASS or FAIL) for the current candidate and writes it
 between `<!-- gatereeve:review-summary:start -->` and
 `<!-- gatereeve:review-summary:end -->` in the PR description, replacing an
-earlier section and keeping all other text. The section names the outcome,
+earlier section and keeping all other text. The section opens with an "At a
+glance" gist of the explainer (the outcome with each reviewer's verdict, the
+blocking and nonblocking finding counts, and the changed-file count with the
+first five paths). It then names the outcome,
 reviewed head, candidate, result identity, evaluator and basis (rubric or brief),
 then the summary, criteria, dimensions and findings. For an accepted candidate,
 the operation also retains the exact-head HTML explainer and any advisory mutation

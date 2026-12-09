@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:1ad1a17bfd56397f1b502d7f336f736f4863235755e6ffc44cf9cd2bf39e38ba",
+  "protocolHash": "sha256:47a0348dd6b6730b51eff6873a4cce1719ba8ad4dc7a462ab0d12be6ea214453",
   "contract": "gatereeve/current/8",
   "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
   "files": [
@@ -242,8 +242,8 @@
     },
     {
       "path": "current/publication.js",
-      "size": 22619,
-      "sha256": "73ff158c45a491b88d68ac6d05b4ec25029afd346c4d50beec7be4b0185cc90b"
+      "size": 24639,
+      "sha256": "4826ee37a022071297a383bd056dfd1afcd69daa746c96805d116e0d0acace3b"
     },
     {
       "path": "current/report-ops.js",

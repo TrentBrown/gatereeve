@@ -185,6 +185,40 @@ test('a governed change needs a matching approval; stale approvals are ignored',
   assert.equal((await check(root, { approved: [blocked.governed.subject] })).verdict, 'UNAVAILABLE', 'a later edit invalidates the earlier approval');
 });
 
+// #207: extra governed paths come from the tool-agnostic code-health.json and
+// from the earlier GateReeve-named file; a path in either one is governed.
+test('extra governed paths come from code-health.json and the legacy gatereeve.json', async () => {
+  const root = fixtureRepository({ files: {
+    '.habit-hooks/code-health.json': '{"governedPaths":["custom/**"]}\n',
+    '.habit-hooks/gatereeve.json': '{"governedPaths":["legacy/**"]}\n',
+    'custom/a.txt': 'a\n', 'legacy/b.txt': 'b\n', 'other/c.txt': 'c\n' } });
+  write(root, { 'other/c.txt': 'c2\n' });
+  commit(root, 'ungoverned edit');
+  assert.equal((await check(root)).governed.subject, null);
+  for (const [path, name] of [['custom/a.txt', 'code-health.json'], ['legacy/b.txt', 'gatereeve.json']]) {
+    write(root, { [path]: 'edited\n' });
+    commit(root, `edit ${path}`);
+    const result = await check(root);
+    assert.equal(result.verdict, 'UNAVAILABLE', `a path listed in ${name} is governed`);
+    assert.ok(result.governed.changes.some(change => change.path === path));
+  }
+  write(root, { '.habit-hooks/code-health.json': 'not json\n' });
+  commit(root, 'break settings');
+  const broken = await check(root);
+  assert.equal(broken.verdict, 'UNAVAILABLE');
+  assert.match(JSON.stringify(broken), /\.habit-hooks\/code-health\.json at [0-9a-f]{12} is not valid JSON/u);
+  for (const [text, message] of [['null\n', 'must be a JSON object'], ['[]\n', 'must be a JSON object'], ['{"governedPaths":null}\n', 'governedPaths must be an array']]) {
+    for (const path of ['.habit-hooks/code-health.json', '.habit-hooks/gatereeve.json']) {
+      write(root, { '.habit-hooks/code-health.json': '{}\n', '.habit-hooks/gatereeve.json': '{}\n', [path]: text });
+      commit(root, `malformed ${path}`);
+      const result = await check(root);
+      assert.equal(result.verdict, 'UNAVAILABLE');
+      assert.equal(result.reasons[0]?.cause, 'invalid-config');
+      assert.ok(JSON.stringify(result).includes(`${path}`) && JSON.stringify(result).includes(message), `${path} ${text}: ${JSON.stringify(result).slice(0, 400)}`);
+    }
+  }
+});
+
 test('pyproject dependency edits are not governed but its lint tables are', async () => {
   const root = fixtureRepository({ files: { 'pyproject.toml': '[project]\nname = "x"\ndependencies = []\n\n[tool.ruff.lint.pylint]\nmax-args = 5\n' } });
   write(root, { 'pyproject.toml': '[project]\nname = "x"\ndependencies = ["requests"]\n\n[tool.ruff.lint.pylint]\nmax-args = 5\n' });
