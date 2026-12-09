@@ -268,3 +268,22 @@ as a follow-up through the policy default.
 **Options:** (a) follow-up; (b) thread an attempt label through `executeGates`.
 **Reversibility:** reversible.
 **Decision:** (a).
+
+## 2026-12-09 — Boundary round 3
+
+Claude passed (claude-code/F1 resolved, codex/F1 unsupported). Codex failed
+with codex/F1 (the code-health `--base` reading, kept present) and codex/F2.
+
+### 33 — Round 3, codex/F2: stale round-policy text
+
+**Question:** PROTOCOL.md's Round policy section still said a round includes
+a reviewer that ran and was UNAVAILABLE, and the Paired review outcomes and
+regression-baseline paragraphs described only the earlier rule. Fix?
+**Answer:** Yes. The three paragraphs now state the substantive-result rule,
+name the statuses that charge nothing and say rounds recorded earlier replay
+as recorded. The documents receipt checks the new text and that the stale
+sentence is gone.
+**Answered by:** agent
+**Options:** (a) fix the text; (b) accept the risk.
+**Reversibility:** reversible.
+**Decision:** (a).

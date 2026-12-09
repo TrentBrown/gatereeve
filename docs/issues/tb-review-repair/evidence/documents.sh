@@ -22,5 +22,8 @@ check 'round charging by substantive result' 'A review round is charged only for
 check 'failures charge nothing' 'Provider failures, timeouts and verdicts still invalid after the repair charge nothing, and a repair or retry of the same revision never adds a round.'
 check 'replay marker' 'A `BOUNDARY_REVIEWED` recorded with `roundCharge: "substantive"` counts only when an outcome row is `completed` or `could-not-assess`; earlier events, including `ROUND_COUNTED` recorded at launch, replay as before.'
 check 'round counting paragraph' 'A round is counted (`ROUND_COUNTED`) when the first review of a new revision returns a substantive result'
+check 'round policy section (round 3, codex/F2)' 'in which a reviewer returned a substantive result: a contract-valid verdict, whatever its outcome, including a reviewer-reported UNAVAILABLE (see Round charging). A round in which no reviewer returned one (every outcome `refused`, `provider-failed` or `verdict-rejected` after the repair turn) is not counted'
+check 'paired outcome rows (round 3, codex/F2)' 'a round recorded with `roundCharge: "substantive"` is counted only when some row is `completed` or `could-not-assess`'
+if tr '\n' ' ' < "$doc" | tr -s ' ' | grep -qF 'including rounds where a reviewer ran and was UNAVAILABLE'; then echo "stale round rule removed: FAIL"; status=1; else echo "stale round rule removed: PASS"; fi
 [ $status -eq 0 ] && echo "PROTOCOL.md statements: PASS"
 exit $status

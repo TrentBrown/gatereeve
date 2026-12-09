@@ -537,9 +537,12 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
 Each review scope has a round counter: the slice PR candidate scope (`slice`),
 the feature-final review (`feature-final`) or one planning document
 (`planning:<artifact>`). One round is one paired review of one candidate revision
-(one planning review of one document revision), including rounds where a reviewer
-ran and was UNAVAILABLE. A round in which no reviewer was launched (every outcome
-`refused`, see Paired review outcomes) is not counted. Only consecutive reviews of one revision share a round: returning
+(one planning review of one document revision) in which a reviewer returned a
+substantive result: a contract-valid verdict, whatever its outcome, including a
+reviewer-reported UNAVAILABLE (see Round charging). A round in which no reviewer
+returned one (every outcome `refused`, `provider-failed` or `verdict-rejected`
+after the repair turn) is not counted; rounds recorded before this rule (#135)
+replay as recorded, where only an all-`refused` round was not counted. Only consecutive reviews of one revision share a round: returning
 to an earlier revision is a new round, so the counter never moves backwards, and
 retained proof of an earlier revision is qualified under the scope's next round
 (it cannot pass the round 6 hand-back). Planning regression history reads every
@@ -571,8 +574,9 @@ are not counted. `status.rounds` shows each scope, its round and band, and advic
   reintroduced keeps being judged from its reintroduction. A round is the round policy's scope epoch (how many times the scope
   has closed), round and revision (`packet.roundPolicy` carries all of them),
   so two individual selection-tagged reviews of one revision are judged as one
-  round. A planning round that failed at
-  the provider keeps its documents as the next round's regression baseline. Reviewers
+  round. A planning round counted by an earlier version when its review failed
+  at the provider keeps its documents as the next round's regression baseline
+  (such a review is no longer counted; see Round charging). Reviewers
   receive `packet.roundPolicy` (scope, round, band and the previous fix's changed
   paths) and apply the band themselves. Other findings stop blocking and stay
   visible on the pair member (`demotedFindings`). The mechanical demotion only
@@ -1202,7 +1206,9 @@ an idle-inhibitor wrapper the reviewer reports its own start through a stderr
 marker, confirmed by reviewer output or by an exit that is not an exec failure
 (126 or 127), so neither the wrapper's spawn nor a failed exec is a launch. For another adapter,
 invoking its stage is the launch. A round whose
-outcomes are all `refused` is not counted. A provider-failure result records
+outcomes are all `refused` is not counted, and a round recorded with
+`roundCharge: "substantive"` is counted only when some row is `completed` or
+`could-not-assess` (see Round charging). A provider-failure result records
 `providerFailure: {category}`; a `transient-service-failure` is retried once
 automatically under its own operation identity on the round baseline, and is not
 a new round. Rejections name the offending field path or finding/claim ID.
