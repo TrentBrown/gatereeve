@@ -1,5 +1,9 @@
 // @ts-check
 
+import { rm } from 'node:fs/promises';
+
+import { createMacosDmg } from './create-macos-dmg.mjs';
+
 // Bounded retry of Developer ID signing on a transient Apple timestamp-service
 // or network failure (#265). Signing only asks Apple's timestamp service to
 // timestamp a hash; nothing is submitted for notarization, so repeating it is
@@ -72,4 +76,36 @@ export async function retrySigning(label, operation, options = {}) {
       await sleep(delayMs);
     }
   }
+}
+
+/**
+ * Developer ID-sign the disk image with a secure timestamp. Before a retry
+ * the disk image is deleted and recreated from the signed application.
+ * @param {{
+ *   run: (file: string, arguments_: string[]) => Promise<unknown>,
+ *   signingIdentity: string, keychain?: string,
+ *   applicationPath: string, outputPath: string,
+ *   sleep?: (milliseconds: number) => Promise<void>,
+ *   recreate?: (options: {applicationPath: string, outputPath: string}) => Promise<unknown>,
+ *   log?: (line: string) => void,
+ * }} options
+ */
+export async function signDiskImage(options) {
+  const recreate = options.recreate ?? createMacosDmg;
+  const { applicationPath, outputPath } = options;
+  return retrySigning('Developer ID disk image signing', () => options.run('/usr/bin/codesign', [
+    '--force',
+    '--timestamp',
+    '--sign',
+    options.signingIdentity,
+    ...(options.keychain ? ['--keychain', options.keychain] : []),
+    outputPath,
+  ]), {
+    reset: async () => {
+      await rm(outputPath, { force: true });
+      await recreate({ applicationPath, outputPath });
+    },
+    sleep: options.sleep,
+    log: options.log,
+  });
 }

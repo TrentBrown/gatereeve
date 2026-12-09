@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import {
   isTransientSigningError,
   retrySigning,
+  signDiskImage,
   SIGNING_RETRY_DELAYS_MS,
 } from '../scripts/signing-retry.mjs';
 
@@ -96,15 +99,47 @@ test('R1 a non-transient error is thrown after one call, with no reset or wait',
   assert.deepEqual(calls.sleeps, []);
 });
 
-test('R1 package-macos retries only Developer ID signing, with resets that rebuild outputs', async () => {
+test('R1 a DMG signing retry deletes and recreates the disk image from the signed app before signing again', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'sign-disk-image-'));
+  const outputPath = join(directory, 'GateReeve.dmg');
+  await writeFile(outputPath, 'partly signed');
+  const events = [];
+  let calls = 0;
+  await signDiskImage({
+    signingIdentity: 'Developer ID Application: Example (ABCDEFGHIJ)',
+    keychain: '/tmp/release.keychain-db',
+    applicationPath: '/build/GateReeve.app',
+    outputPath,
+    run: async (file, args) => {
+      calls += 1;
+      events.push(['run', file, args]);
+      if (calls === 1) throw Object.assign(new Error('Command failed: codesign'), { stderr: TIMESTAMP });
+    },
+    recreate: async (options) => {
+      await assert.rejects(access(outputPath), { code: 'ENOENT' });
+      events.push(['recreate', options]);
+      await writeFile(outputPath, 'fresh');
+    },
+    sleep: async (milliseconds) => { events.push(['sleep', milliseconds]); },
+    log: () => {},
+  });
+  const sign = ['/usr/bin/codesign', ['--force', '--timestamp', '--sign', 'Developer ID Application: Example (ABCDEFGHIJ)',
+    '--keychain', '/tmp/release.keychain-db', outputPath]];
+  assert.deepEqual(events, [
+    ['run', ...sign],
+    ['sleep', 30_000],
+    ['recreate', { applicationPath: '/build/GateReeve.app', outputPath }],
+    ['run', ...sign],
+  ]);
+});
+
+test('R1 package-macos retries only Developer ID signing; the packager reset removes the application output', async () => {
   const source = await readFile(new URL('../scripts/package-macos.mjs', import.meta.url), 'utf8');
   const application = source.slice(source.indexOf('const paths = options.signingIdentity'), source.indexOf('if (paths.length !== 1'));
   assert.match(application, /\? await retrySigning\('Developer ID application signing', packageApplication, \{/u);
   assert.match(application, /reset: \(\) => rm\(applicationOutput, \{ recursive: true, force: true \}\)/u);
   assert.match(application, /: await packageApplication\(\);/u);
-  const diskImage = source.slice(source.indexOf("retrySigning('Developer ID disk image signing'"), source.indexOf("'--verify', '--strict'"));
-  assert.match(diskImage, /'--timestamp'/u);
-  assert.match(diskImage, /reset: async \(\) => \{\s+await rm\(outputPath, \{ force: true \}\);\s+await createMacosDmg\(\{ applicationPath, outputPath \}\);/u);
-  assert.match(source, /if \(options\.signingIdentity\) \{\n\s+const run = /u);
+  assert.match(source, /if \(options\.signingIdentity\) \{\n\s+const run = [^\n]+\n\s+await signDiskImage\(\{/u);
+  assert.equal((source.match(/'\/usr\/bin\/codesign'/gu) ?? []).length, 1, 'only the --verify call remains outside signDiskImage');
   assert.doesNotMatch(await readFile(new URL('../scripts/notarize-macos.mjs', import.meta.url), 'utf8'), /signing-retry/u);
 });

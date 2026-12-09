@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 import { createMacosDmg } from './create-macos-dmg.mjs';
-import { retrySigning } from './signing-retry.mjs';
+import { retrySigning, signDiskImage } from './signing-retry.mjs';
 import { buildRenderer } from './build-renderer.mjs';
 import { buildInstalledProviders } from './build-providers.mjs';
 import { generateMacosIcon } from './generate-macos-icon.mjs';
@@ -112,8 +112,7 @@ export async function packageMacos(options = {}) {
       sourcePath: sourceIcon,
       outputRoot: brandingOutput,
     });
-    // Developer ID signing (osxSign) calls Apple's timestamp service; a
-    // transient outage is retried after removing the partial output (#265).
+    // osxSign calls Apple's timestamp service; retry a transient outage (#265).
     const packageApplication = () => packager({ ...electronPackagerOptions({
       stageRoot,
       outputRoot: applicationOutput,
@@ -136,22 +135,9 @@ export async function packageMacos(options = {}) {
     await createMacosDmg({ applicationPath, outputPath });
     if (options.signingIdentity) {
       const run = options.run ?? ((file, arguments_) => execFileAsync(file, arguments_));
-      const signingIdentity = options.signingIdentity;
-      await retrySigning('Developer ID disk image signing', () => run('/usr/bin/codesign', [
-        '--force',
-        '--timestamp',
-        '--sign',
-        signingIdentity,
-        ...(options.keychain ? ['--keychain', options.keychain] : []),
-        outputPath,
-      ]), {
-        // Delete the disk image and recreate it from the signed application,
-        // then sign it again.
-        reset: async () => {
-          await rm(outputPath, { force: true });
-          await createMacosDmg({ applicationPath, outputPath });
-        },
-        sleep: options.sleep,
+      await signDiskImage({
+        run, signingIdentity: options.signingIdentity, keychain: options.keychain,
+        applicationPath, outputPath, sleep: options.sleep,
       });
       await run('/usr/bin/codesign', ['--verify', '--strict', '--verbose=4', outputPath]);
     }
