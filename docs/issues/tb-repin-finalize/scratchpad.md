@@ -1,0 +1,195 @@
+# Decision Scratchpad - tb-repin-finalize
+
+**Feature start:** 2026-12-08
+
+Working record of decisions made during this feature's lifetime. Append entries
+across delivery branches and sessions. Triage at each PR boundary; promoted
+entries are appended to `decisions.md`.
+
+Each entry records **Answered by:** `human | agent`. Agent entries also record
+their alternatives and **Reversibility:**; goal runs publish them on the PR.
+
+Design-phase decisions are interview entries 1-8 (`interview.md`).
+
+## 2026-12-08 — Spec review 1 (Codex gpt-6.2-sol)
+
+Review 1 failed with four findings (F1-F4). Entries 9-12 answer them; the
+tests named are in the candidate.
+
+### 9 — Is the latest repin's authority the one bound? (F1)
+
+**Question:** The spec allows several repins but only tested one. How is a
+refresh bound to an earlier repin caught?
+**Answer:** The fixture can record two successive repins (rc.46, then
+rc.47). A test shows the refresh's operation ID is the second repin's tag
+and not the first's, and the host final checkpoint refuses a
+`SPEC_VALIDATED` under the first repin's operation ID.
+**Answered by:** agent
+**Options:** (a) add the two-repin tests; (b) restrict the feature to one
+repin.
+**Reversibility:** reversible.
+**Decision:** (a). A workflow can be repinned more than once (#254 keeps
+every row).
+
+### 10 — Is a validation failure in the step tested? (F2)
+
+**Question:** The failure model says a spec the running validator rejects
+stops finalization before Verification and publishes nothing. Where is that
+proven?
+**Answer:** A test makes the host store return unreadable bytes for the
+validated spec, runs the pre-Verification step and sees "Specification
+validation failed"; publishing the host suffix then refuses with
+"Unapproved host finalization event: VALIDATION_FAILED" and the checkpoint
+ID is unchanged. The wiring test already shows the step runs before
+`gate.execute`.
+**Answered by:** agent
+**Options:** (a) this test; (b) leave it to `spec.validate`'s own tests.
+**Reversibility:** reversible.
+**Decision:** (a).
+
+### 11 — What happens without a repin? (F3)
+
+**Question:** The failure model said "no recorded repin" refuses, while a
+current proof must stay allowed. Which holds for a workflow with no repin
+and a current proof?
+**Answer:** It finalizes as before. Only a *stale* proof without a repin
+refuses. The failure model now says so, and a test covers a current proof
+with and without a repin (nothing recorded, Verification PASS).
+**Answered by:** agent
+**Options:** (a) qualify the refusal as stale-proof only; (b) refuse every
+unrepinned workflow.
+**Reversibility:** reversible.
+**Decision:** (a). (b) would break every ordinary finalization.
+
+### 12 — The code-health `--base` and a `main` merge (F4)
+
+**Question:** The mandate says both "keep Verification check arguments
+stable across rounds" and "When main moves as others merge, bring it in and
+update featureBaseSha". The protocol adds the code-health check with
+`--base <featureBaseSha>`. How do both hold?
+**Answer:** Every check this run declares keeps exactly the same
+repository, command and arguments in every Verification. The code-health
+check is not declared by the run: the protocol generates it from
+`featureBaseSha`, which the mandate's other constraint requires to change
+on each `main` merge. So the receipt checks that check strictly in the one
+way left: same command and other arguments, and a `--base` that is a
+commit of `origin/main`, an ancestor of HEAD, and a descendant of the
+previous Verification's base. No argument the run chooses changes.
+**Answered by:** agent
+**Options:** (a) read the two constraints together as above; (b) never
+merge `main` and re-pin the candidate's target instead (#269's approach),
+which disobeys "bring it in"; (c) normalize the base away entirely.
+**Reversibility:** reversible; how the receipt reads one check.
+**Decision:** (a). (b) breaks the mandate's merge constraint, and (c)
+checks less than (a).
+
+## 2026-12-08 — Spec review 2 (Codex gpt-6.2-sol)
+
+### 13 — Does the checkpoint refuse a refresh of a current proof? (F1)
+
+**Question:** AC2 never refreshes a current proof, but AC3's checkpoint rule
+did not require the earlier proof to be stale. Should it?
+**Answer:** Yes. The checkpoint now also requires that the run's validation
+before the suffix fails `assertPlanningProof` under the host's validator,
+so the two rules match. A test writes an otherwise valid refresh into a
+repinned workflow whose proof was current and sees the checkpoint refuse.
+**Answered by:** agent
+**Options:** (a) add the staleness condition to the checkpoint rule;
+(b) accept a redundant refresh as harmless.
+**Reversibility:** reversible; one condition.
+**Decision:** (a). The rule should accept exactly what finalization may
+record.
+
+## 2026-12-08 — Spec review 3 (Codex gpt-6.2-sol)
+
+### 14 — Rubric coverage of the proof comparison and the code-health base (F1, F2)
+
+**Question:** R3 did not test a mismatched `guardId`, `binding` or
+`exitCode`, and R5 checked the code-health base's ancestry but not that it
+is the Verification's own `featureBaseSha`. Are both added?
+**Answer:** Yes. The checkpoint refusal tests now include a proof with
+another `guardId`, `binding` and `exitCode`. The process receipt reads each
+Verification's retained candidate and requires the code-health `--base` to
+equal that candidate's recorded `featureBaseSha`, besides the ancestry
+checks.
+**Answered by:** agent
+**Options:** (a) add both; (b) argue the comparison is one identity.
+**Reversibility:** reversible.
+**Decision:** (a).
+
+## 2026-12-08 — Spec review 4 (Codex gpt-6.2-sol)
+
+### 15 — Which package does host finalization run? (F1)
+
+**Question:** The spec assumed the latest repin names the package host
+finalization runs. What enforces it, so a newer validator's proof is never
+attributed to an earlier repin?
+**Answer:** Existing operator guards. `openWarrenOperator` verifies the
+installed package against the host configuration's `package`, and
+`finalizeWarrenOperator` (the only caller of `finalizeWarrenHost`, used by
+`warren finalize` and the coordinator) refuses through `bindOperator`
+unless that `package` equals the workflow's effective package, the latest
+repin's. A new test repins twice and shows the operator refuses a host
+configured with the admitted package or the first repin's, recording
+nothing. The spec's failure model and AC2 now state the guard.
+**Answered by:** agent
+**Options:** (a) rely on and test the existing guard; (b) also record the
+running package in the refresh.
+**Reversibility:** reversible.
+**Decision:** (a). (b) would duplicate a guard that already refuses before
+finalization starts.
+
+### 16 — Does `featureBaseSha` follow each `main` merge exactly? (F2)
+
+**Question:** R5 checked ancestry, not that `featureBaseSha` is the `main`
+commit last merged. How is a missed update caught?
+**Answer:** The process receipt requires each Verification candidate's
+`featureBaseSha` to equal `git merge-base` of that candidate's head and
+`origin/main`, and the current `featureBaseSha` to equal
+`git merge-base HEAD origin/main`.
+**Answered by:** agent
+**Options:** (a) exact merge-base equality; (b) keep ancestry checks only.
+**Reversibility:** reversible.
+**Decision:** (a).
+
+## 2026-12-09 — Spec review 5 and implementation authorization
+
+Spec review 5 (round 5, Codex gpt-6.2-sol) failed with F1 (medium, demoted
+in round 5 as a non-regression) and F2 (high); its mandate assessment
+passed. A sixth spec round would hand back to the human under the installed
+CLI's round policy, so implementation was authorized by the autonomous
+evaluator on review 5 with a judgment (F2 accepted risk, with the receipt
+check below). The spec stays as review 5 assessed it; entries 17 and 18 are
+implementation decisions that add both checks.
+
+### 17 — Does the checkpoint know the documents are unchanged? (F1)
+
+**Question:** AC2 refreshes only for the current documents, but the
+checkpoint compared the refresh only with the run's earlier validation.
+What ties it to unchanged documents?
+**Answer:** The checkpoint now also requires the refresh's `spec` and
+`design` to equal the delivered candidate's `requirements`: the documents
+the candidate pinned, the reviewers assessed and the host delivered.
+`spec.validate` captures the documents it validates, so this equality is
+the "unchanged" condition the checkpoint can observe. A test shows the rule
+accepts a refresh against the real candidate and refuses it when the
+candidate's `spec.md` or `design.md` differs.
+**Answered by:** agent
+**Options:** (a) compare with the candidate's requirements; (b) re-read the
+restored feature home in the checkpoint.
+**Reversibility:** reversible; one condition.
+**Decision:** (a). The checkpoint has only the run store, and the
+candidate is its record of the delivered documents.
+
+### 18 — Is `main` actually merged in? (F2)
+
+**Question:** Merge-base equality holds for a branch that never merges a
+moved `main`. How does the receipt show `main` was brought in?
+**Answer:** The process receipt fetches `origin/main` and requires it to be
+an ancestor of HEAD in every Verification, so a Verification after `main`
+moves fails until `main` is merged.
+**Answered by:** agent
+**Options:** (a) require `origin/main` in HEAD at each Verification;
+(b) keep the merge-base check only.
+**Reversibility:** reversible.
+**Decision:** (a).

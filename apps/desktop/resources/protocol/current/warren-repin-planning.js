@@ -47,15 +47,19 @@ const proofFields = proof => identity({ guardId: proof?.guardId, binding: proof?
 // The host final checkpoint's rule for SPEC_VALIDATED in the suffix that
 // host finalization appended (`start` is the prior history length). At most
 // one, under the latest repin's operation, for the documents the run had
-// validated, with a passing proof the host validator reproduces from the
-// retained spec bytes and the run's earlier events.
-export async function assertHostPlanningRefresh(events, start, lifecycle, store) {
+// validated with a proof the host validator no longer accepts, which are
+// also the documents the delivered candidate pinned, with a passing proof the
+// host validator reproduces from the retained spec bytes and the run's
+// earlier events.
+export async function assertHostPlanningRefresh(events, start, lifecycle, store, candidate) {
   const refreshes = events.slice(start).filter(event => event.type === 'SPEC_VALIDATED');
   if (!refreshes.length) return;
   const [event] = refreshes, payload = event.payload, before = project(events.slice(0, start)).specValidation;
   requireThat(refreshes.length === 1 && event.operation?.id === repinPlanningOperation(lifecycle) && before
     && Object.keys(payload).sort().join(',') === 'design,proof,spec'
-    && equal(payload.spec, before.spec) && equal(payload.design, before.design), UNAPPROVED);
+    && equal(payload.spec, before.spec) && equal(payload.design, before.design)
+    && equal(payload.spec, candidate?.requirements?.['spec.md']) && equal(payload.design, candidate?.requirements?.['design.md'])
+    && !await proofIsCurrent(store, before), UNAPPROVED);
   const earlier = events.slice(0, events.indexOf(event));
   const grandfathered = await grandfatheredSpecification(earlier, payload.spec.hash, ref => store.json(ref));
   const fresh = await validatePlanning((await store.get(payload.spec)).toString(), { grandfathered });

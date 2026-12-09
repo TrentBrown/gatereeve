@@ -362,7 +362,7 @@ export async function retainWarrenHostFinalCheckpoint({ledger,root,workflowId,op
   // No new candidate, requirements, authority, local gate decisions or
   // implementation may be fabricated by the post-delivery host. A repinned
   // workflow's unchanged-document planning proof refresh is checked first (#277).
-  await assertHostPlanningRefresh(events,current.histories[verified.runId].length,lifecycle,store);
+  await assertHostPlanningRefresh(events,current.histories[verified.runId].length,lifecycle,store,candidate);
   for(const event of suffix){
     requireThat(['JOB_STARTED','JOB_OUTCOME_READY','JOB_FINISHED','FOLLOW_UP_DECIDED','MILESTONE','REVIEW_PUBLISHED','GOAL_READY','RESUMED','SPEC_VALIDATED'].includes(event.type)
       &&(event.type!=='RESUMED'||hostParkResume(event,lifecycle)),'Unapproved host finalization event: '+event.type);

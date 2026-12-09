@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { validatePlanning } from '../../plugin-src/shared/resources/protocol/current/planning.js';
 import { recordHostPreVerification, recordHostRetryContinuations } from '../../plugin-src/shared/resources/protocol/current/warren-finalize.js';
-import { repinPlanningOperation } from '../../plugin-src/shared/resources/protocol/current/warren-repin-planning.js';
+import { repinPlanningOperation, assertHostPlanningRefresh } from '../../plugin-src/shared/resources/protocol/current/warren-repin-planning.js';
 import { lifecycleOf } from './helpers/warren-host-park-fixture.js';
 import { repinnedDelivery, hostCore, publishHost } from './helpers/warren-repin-finalize-fixture.js';
 
@@ -89,4 +89,15 @@ test('the host final checkpoint refuses every other SPEC_VALIDATED and publishes
     await appendRefresh(fx, host);
     await assert.rejects(publishHost(fx, host), UNAPPROVED);
   });
+});
+
+test('the rule also requires the documents the delivered candidate pinned (#277)', async t => {
+  const { fx, host } = await prepared(t);
+  await recordHostPreVerification(host.core, lifecycleOf(fx));
+  const { events } = await host.core.state(), store = host.core.store, lifecycle = lifecycleOf(fx);
+  const start = lifecycle.checkpoint.histories[fx.opts.runId].length, candidate = await store.json(fx.proofPin.candidate);
+  await assertHostPlanningRefresh(events, start, lifecycle, store, candidate);
+  const plan = await store.capture('plan.md');
+  for (const name of ['spec.md', 'design.md'])
+    await assert.rejects(assertHostPlanningRefresh(events, start, lifecycle, store, { ...candidate, requirements: { ...candidate.requirements, [name]: plan } }), UNAPPROVED, name);
 });

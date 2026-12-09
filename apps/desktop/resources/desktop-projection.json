@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:904a9219b645f1caaf65298aaff0ec9001ecb342bf6f2cce14eb0c426b65bcfc",
+  "protocolHash": "sha256:bc430d4720bfa4c697dbee27331b2a832964ed02a0777b59fce3a067c75e15fb",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -362,8 +362,8 @@
     },
     {
       "path": "current/warren-checkpoint.js",
-      "size": 26799,
-      "sha256": "a7bb0d2e23bf82784647396a2516a28062fad1f471f3730435ee6b678f87ac5d"
+      "size": 26809,
+      "sha256": "e6d3f259e38791fff13ba105ca52608efeab24f0a36612c7ad685bef22b21cde"
     },
     {
       "path": "current/warren-ci-host.js",
@@ -467,8 +467,8 @@
     },
     {
       "path": "current/warren-repin-planning.js",
-      "size": 3885,
-      "sha256": "647f7a3f4656cfe523521156735de867674bea6e070807f0620663abe51c3cd5"
+      "size": 4187,
+      "sha256": "04a9bf5a6cfe2ea1f60db57eb11048f143a81c70f6f2c734b3ad12730b1b4535"
     },
     {
       "path": "current/warren-repin.js",
