@@ -134,3 +134,73 @@ receipt identity on the final head.
 **Reversibility:** reversible; a human can amend the mandate or ask for (b).
 **Decision:** (a). The two constraints come from one mandate, and the only
 moving argument is one the core derives from the base the mandate directs.
+
+## 2026-12-09 — Implementation
+
+### 26 — Existing tests that pinned the old behavior
+
+**Question:** Three existing tests pinned behavior this feature changes on
+purpose. How are they updated?
+**Answer:**
+- `round-policy.test.js` "a planning review that fails at the provider still
+  uses its round" becomes "... charges no round (#135)" (spec R5 names it).
+- `round-policy.test.js` "a reintroduced boundary finding stays a regression
+  in the round after its reintroduction": the fixture's round-3 verdicts
+  are both contract-rejected (they omit the reconsidered history), so that
+  round now charges nothing and the review labelled `round-5` is counted as
+  round 4, in the same narrowed band. The test asserts round 4 and still
+  asserts the FAIL it exists for.
+- `review-activity.test.js` "failed attempts after launch retain their
+  activity": the `rejected` and `malformed` individual reviews now get one
+  automatic repair, which fails the same way; the test reads the latest
+  result from `results` and asserts the repair count.
+- The two whole-identity mandate assertions (`reviewer-contract`,
+  `current-reviewer-selection`) are replaced by the AC1 rule (spec R1).
+**Answered by:** agent
+**Options:** (a) update each to the specified behavior with its reason;
+(b) rewrite the round-policy fixture so round 3 stays valid.
+**Reversibility:** reversible.
+**Decision:** (a). (b) would hide the new charging rule the change exists for.
+
+### 27 — Warren transport answers a refused repair intent as unavailable
+
+**Question:** Spec R4 says the host refuses a tampered or duplicate repair
+intent. How is that observed?
+**Answer:** The host transport (`warren-review-transport.js`, unchanged)
+answers any refused reconstruction with HTTP 200 and `status:
+"unavailable"`, `launched: false`; 409 is only for a malformed request or a
+digest that differs from the intent's own. The test asserts exactly that and
+that no reviewer launched.
+**Answered by:** agent
+**Options:** n/a (observed existing behavior).
+**Reversibility:** n/a.
+**Decision:** assert the transport's existing refusal shape.
+
+### 28 — A split single-gate repair names the original's consumed proof
+
+**Question:** `executeGates` derives consumed Verification automatically
+only for `review`, `spec` and `judge`, and the repair input requires the
+original's exact consumed proof. How is a gate split from a multi-gate call
+(for example `code` from `code`+`spec`) repaired?
+**Answer:** The wrapper reads the original execution's prepared input and
+passes its `consumed` list explicitly for a gate split from a multi-gate
+call. A single-gate call repeats its own input unchanged.
+**Answered by:** agent
+**Options:** (a) pass the original's consumed list; (b) relax the repair
+input check.
+**Reversibility:** reversible.
+**Decision:** (a). (b) would weaken the existing substance guard.
+
+### 29 — Operation-ID replay of `gate.execute` goes through the wrapper
+
+**Question:** A repeated `gate.execute` operation ID returned the recorded
+`JOB_FINISHED` without `results` or `repairs`. How does a replay return the
+same `results` (spec AC2)?
+**Answer:** `core.js`'s replay branch sends a `gate.execute` replay through
+`executeWithRepair`, whose executor returns each retained execution (the
+original and its derived repairs) and runs only a repair that never ran.
+**Answered by:** agent
+**Options:** (a) route replays through the wrapper; (b) document that a
+replay returns only the event.
+**Reversibility:** reversible.
+**Decision:** (a).
