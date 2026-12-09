@@ -27,7 +27,16 @@ export function admissionInput({ allowance = 2, issueId = 'issue-repin', pinned 
     package: pinned, mandate: { goal: 'One fixture PR', constraints: ['No merge'] }, authority: human, continuationAllowance: allowance };
 }
 
-export function packageObservation(pin, files = [{ path: 'package.json', hash: hash('manifest ' + pin.version) }]) {
+// Package inventories by class (#269): stamped by pack:release (the
+// default), built before the stamping command existed, or stamping-era
+// source packed without it.
+const manifestFile = pin => ({ path: 'package.json', hash: hash('manifest ' + pin.version) });
+export const inventories = {
+  stamped: pin => [manifestFile(pin), { path: 'resources/package-release.json', hash: hash('record ' + pin.version) }, { path: 'scripts/pack-release.js', hash: hash('stamping') }],
+  preStamping: pin => [manifestFile(pin)],
+  unstamped: pin => [manifestFile(pin), { path: 'scripts/pack-release.js', hash: hash('stamping') }],
+};
+export function packageObservation(pin, files = inventories.stamped(pin)) {
   return { version: pin.version, digest: pin.digest, files: files.length, fileDigests: files, inventoryDigest: identity(files) };
 }
 export function nativeQualification(pin, model = 'fixture') {
@@ -44,11 +53,11 @@ export async function privateRoot(t, prefix = 'warren-repin-') {
 
 // A verified workflow admitted at `pinned`, left in phase `stage`:
 // 'admitted', 'active', 'workload-ended' or 'parked'.
-export async function workflow(t, { stage = 'workload-ended', allowance = 2, issueId, pinned = OLD } = {}) {
+export async function workflow(t, { stage = 'workload-ended', allowance = 2, issueId, pinned = OLD, files, verified = pinned } = {}) {
   const root = await privateRoot(t), a = admissionInput({ allowance, issueId, pinned }), validation = workflowAdmission(a);
   const ledger = new WarrenLifecycle(root); t.after(() => ledger.close());
   const { workflowId: id } = ledger.registerVerified(a, { schemaVersion: 1, kind: 'warren-admission-proof', admissionId: validation.admissionId,
-    preparationId: a.preparation.preparationId, package: packageObservation(pinned), native: nativeQualification(pinned) });
+    preparationId: a.preparation.preparationId, package: packageObservation(verified, files), native: nativeQualification(pinned) });
   const { storeId, storeKey } = a.preparation.authority.store, runId = a.preparation.authority.runId;
   const checkpoint = { storeId, storeKey, runId, checkpointId: hash('checkpoint-' + id), transferId: hash('transfer'), directory: root, histories: { [runId]: [hash('start')] } };
   ledger.seedCheckpoint(id, 'seed', checkpoint);
@@ -62,4 +71,4 @@ export async function workflow(t, { stage = 'workload-ended', allowance = 2, iss
 
 export const grantFor = (f, overrides = {}) => ({ authority: human, checkpointId: f.ledger.status(f.id).lifecycle.checkpoint.checkpointId,
   previous: OLD, package: NEW, ...overrides });
-export const verificationFor = (pin = NEW, model = 'fixture') => ({ package: packageObservation(pin), native: nativeQualification(pin, model) });
+export const verificationFor = (pin = NEW, model = 'fixture', files = undefined) => ({ package: packageObservation(pin, files), native: nativeQualification(pin, model) });

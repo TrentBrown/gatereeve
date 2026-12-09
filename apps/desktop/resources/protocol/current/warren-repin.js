@@ -44,6 +44,56 @@ function precedence(a, b) {
 }
 export const newerVersion = (candidate, current) => precedence(candidate, current) > 0;
 
+// Release identity in the package itself (#269). `pack:release` stamps the
+// tag's version into package.json and adds the release record; source built
+// with that command also carries the command. Never remove or rename either
+// path: repin orders packages by their presence.
+export const RELEASE_RECORD = 'resources/package-release.json';
+export const STAMPING_SOURCE = 'scripts/pack-release.js';
+const CANONICAL = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc\.(0|[1-9]\d*))?$/u;
+// The only base version released before stamping existed. It was released
+// only as RCs (no v0.1.0 tag), so a pre-stamping 0.1.0 is an RC built from
+// older source than every stamped package.
+const PRE_STAMPING_RC_BASE = '0.1.0';
+
+// A valid record names exactly the package's own canonical version.
+export function readReleaseRecord(text, version) {
+  let record = null;
+  try { record = JSON.parse(text); } catch { record = null; }
+  requireThat(exact(record, ['schemaVersion', 'tag', 'version', 'sourceCommit']) && record.schemaVersion === 1
+    && typeof record.version === 'string' && CANONICAL.test(record.version) && record.version === version
+    && record.tag === `v${record.version}` && typeof record.sourceCommit === 'string' && /^[0-9a-f]{40}$/u.test(record.sourceCommit),
+  'Package release record is not valid for the package version');
+  return record;
+}
+
+// stamped: packed by pack:release. pre-stamping: built before the stamping
+// command existed. unstamped: stamping-era source packed without it.
+export function packageClass(inventory) {
+  requireThat(Array.isArray(inventory?.fileDigests), 'Re-pin needs the package file inventory');
+  const paths = new Set(inventory.fileDigests.map(file => file.path));
+  return paths.has(RELEASE_RECORD) ? 'stamped' : paths.has(STAMPING_SOURCE) ? 'unstamped' : 'pre-stamping';
+}
+const coreOf = version => {
+  const match = SEMVER.exec(version);
+  requireThat(match, 'Re-pin package versions must be Semantic Versioning 2.0.0 versions');
+  return match.slice(1, 4).join('.');
+};
+// The one exception to strict SemVer: from a pre-stamping 0.1.0 to a version
+// whose X.Y.Z is 0.1.0 or higher.
+const preStampingMove = (current, candidate) => current === PRE_STAMPING_RC_BASE && !newerVersion(PRE_STAMPING_RC_BASE, coreOf(candidate));
+const ROLLBACK = 'Re-pin moves only to a newer package version; a rollback is a cancellation and new dispatch';
+
+// The ordering decision once both inventories are known.
+export function requireRepinOrder(previous, previousInventory, candidate, candidateInventory) {
+  requireThat(packageClass(candidateInventory) === 'stamped',
+    'Re-pin moves only to a package packed with pack:release; it carries resources/package-release.json');
+  const from = packageClass(previousInventory);
+  requireThat(from !== 'unstamped',
+    'The current package is an unstamped build of stamping-era source; its release cannot be ordered, so cancel and dispatch again');
+  requireThat(newerVersion(candidate.version, previous.version) || (from === 'pre-stamping' && preStampingMove(previous.version, candidate.version)), ROLLBACK);
+}
+
 // The package every runtime comparison uses: the latest recorded re-pin,
 // otherwise the admitted one.
 export function effectivePackage(admission, lifecycle) {
@@ -54,7 +104,8 @@ export function readRepinGrant(grant) {
   requireThat(exact(grant, ['authority', 'checkpointId', 'previous', 'package']) && HASH.test(grant.checkpointId)
     && pin(grant.previous) && pin(grant.package) && grant.previous.digest !== grant.package.digest,
   'Re-pin grant needs exactly a human authority, the retained checkpoint and distinct previous and new package pins');
-  requireThat(newerVersion(grant.package.version, grant.previous.version), 'Re-pin moves only to a newer package version; a rollback is a cancellation and new dispatch');
+  // Before any observation: refuse what no package inventory could order.
+  requireThat(newerVersion(grant.package.version, grant.previous.version) || preStampingMove(grant.previous.version, grant.package.version), ROLLBACK);
   authority(grant.authority);
   return structuredClone(grant);
 }
@@ -81,6 +132,8 @@ export function repinWarrenPackage(ledger, workflowId, operationId, grant, verif
       'Re-pin requires the verified host admission and its package inventory');
     requireThat(state.checkpoint?.checkpointId === grant.checkpointId, 'Re-pin grant does not bind the retained checkpoint');
     requireThat(same(effectivePackage(admission, state), grant.previous), 'Re-pin grant does not name the current package pin');
+    requireThat(state.verification.package.digest === grant.previous.digest, 'Re-pin retained verification does not observe the current package');
+    requireRepinOrder(grant.previous, state.verification.package, grant.package, observed);
     requireThat(same(models(state.verification.native), models(verification.native)),
       'Re-pin native qualification names a different reviewer pair');
     state.packagePins = [...state.packagePins ?? [], { previous: structuredClone(grant.previous), package: structuredClone(grant.package),

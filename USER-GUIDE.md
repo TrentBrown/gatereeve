@@ -643,8 +643,7 @@ private grant file holding exactly `authority` (your recorded instruction),
 status <workflow> --json`), `previous` (the workflow's current `{version,
 digest}`: `lifecycle.packagePin` in the same output, or the admission's
 `package` before any re-pin) and `package` (the host's new
-`{version, digest}`). The version must be strictly newer by Semantic
-Versioning; a rollback is a cancellation and a new dispatch. The operator
+`{version, digest}`). The operator
 checks the installed files against the package archive and re-qualifies both
 native reviewers (the same models as before) under the new package, then
 records the re-pin in the ledger. The admission, mandate, checkpoint, allowance
@@ -653,6 +652,33 @@ and park history stay the same; the ledger keeps every earlier package in
 It never dispatches: continue or answer the park as usual afterwards. A
 cancelled workflow is resumed first; an active one is not re-pinned. Nothing
 re-pins a workflow implicitly.
+
+**Stamped packages and re-pin order.** Pack each release's CLI with
+`npm run pack:release --prefix cli -- <tag> <destination>` from a checkout of
+the release tag, not with a plain `npm pack` (see RELEASING.md). The packed
+`package.json` then carries the tag's full version (for example
+`0.1.0-rc.46`), and the package carries the release record
+`resources/package-release.json` (tag, version and source commit); the host
+refuses a package whose record does not name its own version. A re-pin
+compares the workflow's current package (its retained, verified file
+inventory) with the host's new one:
+- The new package must be stamped by `pack:release`. An unstamped package
+  is refused, whatever its version, because an unstamped `0.1.0` can come
+  from any release.
+- Between stamped packages, the new version must be strictly newer by
+  Semantic Versioning. An older RC, or the same RC with another digest, is
+  refused; a rollback is a cancellation and a new dispatch.
+- A current package that is an unstamped build of stamping-era source (it
+  contains `scripts/pack-release.js` but no release record) is refused,
+  whatever the versions: its release can't be known. Cancel and dispatch
+  again on a stamped package.
+- One-time move from a pre-stamping pin: packages built before
+  `pack:release` existed (such as rc.42's) carry version `0.1.0` and no
+  `scripts/pack-release.js`. Such a pin moves to a stamped package whose
+  `X.Y.Z` is `0.1.0` or higher (for example `0.1.0-rc.46`), since every
+  stamped package is built from later source. This applies only when the
+  current version is exactly `0.1.0`, the only base version released before
+  stamping, and only ever as RCs.
 Ordinary verified protected target drift is incorporated in a bounded
 continuation, never a development sink. All current exact-head Actions runs,
 check runs and commit statuses must qualify; the reviewed required job names

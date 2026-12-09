@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:023c2e49b60fb361cbbc16f9e673f37b9ebc2761d02a2ac1f0318b4b1d0ac7c6",
+  "protocolHash": "sha256:220fb3d2307bd103144efb8410abb69edca5d70f467b910fb120b1f02eaf1d94",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -332,8 +332,8 @@
     },
     {
       "path": "current/warren-admission.js",
-      "size": 12456,
-      "sha256": "8fadcaa7c0a6221bf11eb5dae52d93fc0210e84382378be0d173ff7dcfe15257"
+      "size": 12708,
+      "sha256": "3bf440e2ba7edbc69f0d91346eaed6d6744e3f40ae7df5590225d69b03308706"
     },
     {
       "path": "current/warren-answer.js",
@@ -467,8 +467,8 @@
     },
     {
       "path": "current/warren-repin.js",
-      "size": 6323,
-      "sha256": "7ff402719ab45ed9afc7d27808adaa376b9be3e195607272b6cecb16000c01a9"
+      "size": 9717,
+      "sha256": "278bb5894831a994a36b2dae39733b83a7f81c2f55870102f1733319d4f4101a"
     },
     {
       "path": "current/warren-review-host.js",
