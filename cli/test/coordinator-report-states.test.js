@@ -1,7 +1,7 @@
 import './helpers/private-scratch.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { holdingReports, reportStep, REPORT_STATES } from '../../plugin-src/shared/resources/protocol/current/report.js';
+import { holdingReports, reportStep, reportStatus, REPORT_STATES } from '../../plugin-src/shared/resources/protocol/current/report.js';
 import { parseTarget, reportInput } from '../../plugin-src/shared/resources/protocol/current/coordination-state.js';
 
 // Issue #264: report states come from recorded state only, keyed by occurrence.
@@ -24,6 +24,7 @@ test('the target grammar accepts t3 thread IDs and Warren coordinator IDs and re
   assert.deepEqual(reportInput({ target: null }, { clearable: true }), { target: null });
   assert.throws(() => reportInput({ target: null, title: 'x' }, { clearable: true }), /cleared target takes no title/u);
   assert.throws(() => reportInput({ title: 'Only a title' }), /A report needs a target/u, 'a title without a target is refused');
+  assert.throws(() => reportInput({}, { clearable: true }), /A report needs a target/u, 'report.target without a target or --clear is refused, not a clear');
 });
 
 test('each of the seven report states holds from its own recorded state, with the NEEDS the spec names', () => {
@@ -136,4 +137,43 @@ test('each state stops holding when its condition ends: a continued park, a merg
   const closed = { ...merged, phase: 'COMPLETE', closure: { event: 'sha256:closed' } };
   assert.deepEqual(states(holdingReports({ state: closed, events: [], next: null, candidate, goal })), ['merged', 'done'], 'an outside-merge closure still reports merged');
   assert.deepEqual(states(holdingReports({ state: base({ externalBlocker: null, handBack: null, paused: false }), events: [], next: { step: 'push' }, candidate, goal: null })), []);
+});
+
+test('the full message of each state has the five parts: title, STATE, summary, NEEDS and the PR line', async () => {
+  const head = 'f'.repeat(40);
+  const published = { publicationHistory: [{ candidate: C, repository: 'app', number: 9, head }] };
+  const core = url => ({ context: { repositories: [{ alias: 'app', path: '/repo', remote: 'origin' }] }, runtime: { git: async () => `${url}\n` } });
+  const report = { report: { target: 't3:thread-1', title: 'Worker A' }, reports: [], warren: null, featureId: 'feature' };
+  const candidate = { scope: 'FEATURE', repositories: [{ alias: 'app' }] };
+  const cases = [
+    [base({ externalBlocker: { event: 'sha256:blk', number: 9, blocker: 'required review', repository: 'app' } }), [], null, null, 'blocked',
+      'PR #9 is blocked by a hosting rule (required review).', 'Resolve the hosting rule on GitHub; the agent then runs merge.execute again.'],
+    [base(), [], { step: 'ci-failed' }, null, 'failed', 'Hosted CI failed on the exact candidate head.', 'nothing yet: the agent fixes it as a new candidate and runs CI again.'],
+    [base({ park: { event: 'sha256:p', blockers: ['Needs a secret.'], record: { question: { question: 'Which store?' } } } }), [], null, null, 'parked',
+      'Parked: Needs a secret.', 'The human\'s answer: Which store? Then run.continue.'],
+    [base(), [ev('DECISION_PENDING', 'sha256:a', { asked: true, decision: { kind: 'accept' }, question: 'Accept it?' })], null, null, 'question', 'Waiting for the human on accept.', 'Accept it?'],
+    [base(), [], null, { terminal: 'ready-pr', reason: 'PR #9 is ready.', ready: { head } }, 'ready-pr', 'PR #9 is ready.', 'The human\'s per-PR merge instruction.'],
+    [base({ integrations: { app: { candidate: { hash: C } } } }), [], null, null, 'merged', 'Every repository of the final candidate is merged.', 'nothing: the agent records completion.'],
+    [base({ phase: 'COMPLETE', integrations: { app: { candidate: { hash: C } } } }), [ev('MILESTONE', 'sha256:done', { name: 'completion' })], null, null, 'done', 'Completion is recorded.', 'nothing.'],
+  ];
+  for (const [state, events, next, goal, expected, summary, needs] of cases) {
+    const status = await reportStatus(core('git@github.com:fixture/project.git'), { ...state, ...report, ...published }, { events, next, candidate, goal });
+    const row = status.reports.find(item => item.state === expected);
+    assert.equal(row.message, `Worker A\nSTATE: ${expected}\n${summary}\nNEEDS: ${needs}\nPR: https://github.com/fixture/project/pull/9 head ${head}`, expected);
+  }
+  const none = await reportStatus(core('git@github.com:fixture/project.git'), { ...base({ park: { event: 'sha256:p', blockers: ['b'] } }), ...report }, { events: [], next: null, candidate: null, goal: null });
+  assert.match(none.reports[0].message, /\nPR: none recorded$/u);
+});
+
+test('the PR line recognizes every GitHub remote form and names a non-GitHub remote by number', async () => {
+  const head = 'f'.repeat(40);
+  const state = { ...base({ park: { event: 'sha256:p', blockers: ['b'] } }), report: { target: 't3:thread-1' }, reports: [], warren: null, featureId: 'feature',
+    publicationHistory: [{ candidate: C, repository: 'app', number: 9, head }] };
+  const line = async url => (await reportStatus({ context: { repositories: [{ alias: 'app', path: '/repo', remote: 'origin' }] }, runtime: { git: async () => `${url}\n` } },
+    state, { events: [], next: null, candidate: null, goal: null })).reports[0].message.split('\n').at(-1);
+  for (const url of ['git@github.com:fixture/project.git', 'git@github.com:fixture/project', 'https://github.com/fixture/project.git', 'https://github.com/fixture/project',
+    'ssh://git@github.com/fixture/project.git', 'ssh://github.com/fixture/project', 'https://github.com/fixture/project/'])
+    assert.equal(await line(url), `PR: https://github.com/fixture/project/pull/9 head ${head}`, url);
+  assert.equal(await line('https://git.example.test/fixture/project.git'), `PR: #9 (no GitHub remote) head ${head}`);
+  assert.equal(await line('git@gitlab.com:fixture/project.git'), `PR: #9 (no GitHub remote) head ${head}`);
 });

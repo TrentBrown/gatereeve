@@ -116,3 +116,12 @@ test('a new assessment makes earlier boundary reviews stop qualifying; the next 
   await f.request('review.publish', { repository: 'app', number: 12 }, 'publish');
   assert.doesNotMatch(f.gh.pr.body, /stc_0123456789ab/u, 'the published summary lists documents only');
 });
+
+test('steer records refuse an unknown kind source, malformed optional tags and a non-object sender', async t => {
+  const f = await fixture(t);
+  const cases = [[{ kindSource: 'guessed' }, /known kind, kind source and disposition/u], [{ questionId: 'q'.repeat(201) }, /Steer question must be null or 1-200/u],
+    [{ workflowId: 42 }, /Steer workflow must be null or 1-200/u], [{ runWorkflowId: '' }, /Steer run workflow must be null or 1-200/u],
+    [{ sender: ['coordinator'] }, /asserted sender/u], [{ runId: '' }, /stc_ ID and run ID/u]];
+  for (const [index, [extra, pattern]] of cases.entries()) await assert.rejects(observe(f, [steer('stc_0123456789ab', extra)], `bad-${index}`), pattern);
+  assert.equal((await f.core.state()).state.observedSteers.length, 0, 'nothing recorded');
+});

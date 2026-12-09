@@ -142,3 +142,24 @@ test('warren.bind records an admitted coordinator and refuses a replay naming an
   assert.match(line, /is never applied/u);
   assert.match(line, /parked for the human \(run park\)/u);
 });
+
+test('a lost dispatch response is reconciled once and refused when the observed run lacks the admitted coordinator tag', async t => {
+  const full = { capabilities: { governedDelivery: true, coordinators: true } };
+  const fx = await dispatchFixture(t, { instance: full, respond: request => ({ workflowId: request.workflowId, coordinatorId: request.coordinatorId }) });
+  let row = null;
+  fx.options.client.dispatch = async (request, _key, beforePost) => { beforePost(); fx.sent.push(request);
+    // Warren created the run but dropped the response, and (the regression this guards) lost the coordinator tag.
+    row = { id: 'run_fixture', projectId: request.project, prompt: request.prompt, ref: request.ref, baseCommit: request.baseCommit,
+      branch: request.targetBranch, deliveryMode: 'governed', state: 'running', workflowId: request.workflowId, coordinatorId: null };
+    throw Error('Fixture lost response'); };
+  fx.options.client.runs = async () => (row ? [row] : []);
+  fx.options.client.run = async () => ({ run: row });
+  await assert.rejects(dispatchWarrenWorkflow(fx.options), /lost response/u);
+  await assert.rejects(dispatchWarrenWorkflow(fx.options), /does not carry coordinator crd_0123456789ab; reconcile without retry/u);
+  assert.equal(fx.sent.length, 1, 'never a second POST');
+  assert.equal(fx.ledger.status(fx.workflowId).lifecycle.active, null, 'the untagged run is not bound as the workload');
+  row.coordinatorId = CRD;
+  const reconciled = await dispatchWarrenWorkflow(fx.options);
+  assert.equal(reconciled.state.active, 'run_fixture', 'the tagged run reconciles');
+  assert.equal(fx.sent.length, 1);
+});

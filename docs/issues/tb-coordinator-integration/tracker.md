@@ -46,3 +46,7 @@
   tracker record progress.
 
 Append pull-request review boundary entries here.
+- 2026-12-08 round 2: Claude Opus 5.5 PASS (one low: `report target` with no
+  argument cleared the target; now refused). Codex FAIL: an `ssh://` GitHub
+  remote lost the PR link (fixed); tests added for each state's full message,
+  the reconcile-path tag check and the remaining steer-record refusals.

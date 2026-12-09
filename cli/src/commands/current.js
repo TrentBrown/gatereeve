@@ -361,7 +361,7 @@ export function currentCommands() {
   report.addCommand(command('target', 'Set, replace or clear the run\'s report target (not in a Warren-managed run)')
     .argument('[target]', 't3:<threadId> or warren:<crd_ coordinator ID>').option('--title <title>', 'Title line of each report').option('--clear', 'Clear the target')
     .action(async (target, options) => run(options, 'report.target', options.clear ? { target: null, ...(options.title !== undefined ? { title: options.title } : {}) }
-      : { target: target ?? null, ...(options.title !== undefined ? { title: options.title } : {}) })));
+      : { ...(target !== undefined ? { target } : {}), ...(options.title !== undefined ? { title: options.title } : {}) })));
   report.addCommand(command('record', 'Confirm that the due report status names was sent to the t3: target')
     .requiredOption('--key <key>', 'The due report key from status delivery.next.report.key')
     .action(async options => run(options, 'report.record', { key: options.key })));

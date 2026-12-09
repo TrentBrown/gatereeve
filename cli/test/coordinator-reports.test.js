@@ -45,6 +45,9 @@ test('report.target sets, replaces and clears the target, and is refused once Wa
   await f.request('report.target', { target: null }, 'target-3');
   assert.equal((await f.core.state()).state.report, null);
   await assert.rejects(f.request('report.target', { target: 't3:bad target' }, 'bad'), /report target is t3:/u);
+  await f.request('report.target', { target: 't3:thread-1' }, 'target-4');
+  await assert.rejects(f.request('report.target', {}, 'no-target'), /A report needs a target/u, 'no target and no clear is refused, not a silent clear');
+  assert.equal((await f.core.state()).state.report.target, 't3:thread-1');
   const managed = new CurrentCore(f.context, f.core.store, { warrenCheckpoint: { flush: async () => {}, sourceBindings: [] } });
   await assert.rejects(managed.execute({ operation: 'report.target', input: { target: 't3:x' }, operationId: 'managed' }), /not available in a Warren-managed run/u);
   await append(f, 'WARREN_ADMITTED', admitted('crd_0123456789ab'), 'bound');
