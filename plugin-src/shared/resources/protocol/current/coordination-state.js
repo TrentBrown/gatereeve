@@ -2,16 +2,14 @@
 // target, the reports sent to it, the Warren steers its host observed and the
 // agent's assessment of each. Projection only; the operations live in
 // report.js and steers.js.
-import { requireThat } from './contracts.js';
+import { requireThat, validCoordinator } from './contracts.js';
 
 // T3 thread IDs (for example mcp:launch:<hex> or a UUID) and Warren
 // coordinator IDs (`crd_` plus 12 characters of Warren's base32 alphabet).
 const T3_TARGET = /^t3:([A-Za-z0-9:._-]{1,200})$/u;
 const WARREN_TARGET = /^warren:(crd_[0-9a-hjkmnp-tv-z]{12})$/u;
-export const COORDINATOR_ID = /^crd_[0-9a-hjkmnp-tv-z]{12}$/u;
-// eslint-disable-next-line no-control-regex -- the class is the control characters
+export const COORDINATOR_ID = Object.freeze({ test: validCoordinator });
 const CONTROL = /[\u0000-\u001f\u007f]/u;
-export const COORDINATION_EVENTS = Object.freeze(['REPORT_TARGET_SET', 'REPORTED', 'STEERS_OBSERVED', 'STEER_ASSESSED']);
 
 // The parsed target: its kind and the ID the host addresses.
 export function parseTarget(target) {

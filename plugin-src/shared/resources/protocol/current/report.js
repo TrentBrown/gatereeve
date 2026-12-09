@@ -52,27 +52,43 @@ function blocked(state, events, next) {
   if (next?.step === 'unsupported') rows.push(row('blocked', `blocked:unsupported:${state.candidate?.hash}`, next.label, 'A candidate this delivery mode supports.'));
   return rows;
 }
-// Every report state that currently holds, in presentation order.
-export function holdingReports({ state, events, next, candidate, goal }) {
-  const rows = blocked(state, events, next);
-  const hash = state.candidate?.hash;
-  if (next?.step === 'ci-failed') rows.push(row('failed', `failed:${hash}`, 'Hosted CI failed on the exact candidate head.',
+function failedAndParked(state, next) {
+  const rows = [];
+  if (next?.step === 'ci-failed') rows.push(row('failed', `failed:${state.candidate?.hash}`, 'Hosted CI failed on the exact candidate head.',
     'nothing yet: the agent fixes it as a new candidate and runs CI again.'));
+  const question = state.park?.record?.question?.question;
   if (state.park) rows.push(row('parked', `parked:${state.park.event}`, `Parked: ${state.park.blockers.map(supplied).join('; ')}`,
-    state.park.record?.question?.question ? `The human's answer: ${supplied(state.park.record.question.question)} Then run.continue.` : 'The human\'s answer to the park, then run.continue.'));
-  for (const asked of asks(events)) rows.push(row('question', `question:${asked.hash}`, `Waiting for the human on ${asked.payload.decision.kind}.`, supplied(asked.payload.question)));
-  if (next?.actor === 'human' && next.step !== 'authorize') rows.push(row('question', `question:${next.step}:${hash}`, next.label, `The human's ${next.step} decision.`));
-  const completed = events.findLast(event => event.type === 'MILESTONE' && event.payload.name === 'completion');
-  // ready-pr ends once a repository merges or the run finishes; merged ends
-  // once completion is recorded (an outside-merge closure still reports it).
+    question ? `The human's answer: ${supplied(question)} Then run.continue.` : 'The human\'s answer to the park, then run.continue.'));
+  return rows;
+}
+function questions(state, events, next) {
+  const rows = asks(events).map(asked => row('question', `question:${asked.hash}`, `Waiting for the human on ${asked.payload.decision.kind}.`, supplied(asked.payload.question)));
+  if (next?.actor === 'human' && next.step !== 'authorize') rows.push(row('question', `question:${next.step}:${state.candidate?.hash}`, next.label, `The human's ${next.step} decision.`));
+  return rows;
+}
+// ready-pr ends once a repository merges or the run finishes.
+function readyPr(state, next, candidate, goal) {
+  const hash = state.candidate?.hash;
   const pastReady = (candidate?.repositories ?? []).some(repo => countedMerge(state, repo.alias)) || state.phase === 'COMPLETE' || Boolean(state.closure);
-  if (!pastReady && goal?.terminal === 'ready-pr') rows.push(row('ready-pr', `ready-pr:${hash}:${goal.ready.head}`, goal.reason, 'The human\'s per-PR merge instruction.'));
-  else if (!pastReady && next?.step === 'authorize' && next.actor === 'human') rows.push(row('ready-pr', `ready-pr:${hash}:authorize`, 'The published PR waits for merge authorization.', 'The human\'s acceptance and merge authorization.'));
+  if (pastReady) return [];
+  if (goal?.terminal === 'ready-pr') return [row('ready-pr', `ready-pr:${hash}:${goal.ready.head}`, goal.reason, 'The human\'s per-PR merge instruction.')];
+  if (next?.step === 'authorize' && next.actor === 'human') return [row('ready-pr', `ready-pr:${hash}:authorize`, 'The published PR waits for merge authorization.', 'The human\'s acceptance and merge authorization.')];
+  return [];
+}
+// merged ends once completion is recorded (an outside-merge closure still reports it).
+function finished(state, events, candidate) {
+  const rows = [];
   if (state.phase !== 'COMPLETE' && candidate?.scope === 'FEATURE' && candidate.repositories.every(repo => countedMerge(state, repo.alias)))
-    rows.push(row('merged', `merged:${hash}`, 'Every repository of the final candidate is merged.', 'nothing: the agent records completion.'));
+    rows.push(row('merged', `merged:${state.candidate?.hash}`, 'Every repository of the final candidate is merged.', 'nothing: the agent records completion.'));
+  const completed = events.findLast(event => event.type === 'MILESTONE' && event.payload.name === 'completion');
   if (state.phase === 'COMPLETE' && completed) rows.push(row('done', `done:${completed.hash}`, 'Completion is recorded.', 'nothing.'));
   if (state.closure) rows.push(row('done', `done:${state.closure.event}`, 'The run was closed by an outside, ungoverned merge.', 'nothing.'));
-  return rows.sort((a, b) => REPORT_STATES.indexOf(a.state) - REPORT_STATES.indexOf(b.state));
+  return rows;
+}
+// Every report state that currently holds, in presentation order.
+export function holdingReports({ state, events, next, candidate, goal }) {
+  return [...blocked(state, events, next), ...failedAndParked(state, next), ...questions(state, events, next), ...readyPr(state, next, candidate, goal), ...finished(state, events, candidate)]
+    .sort((a, b) => REPORT_STATES.indexOf(a.state) - REPORT_STATES.indexOf(b.state));
 }
 
 // The PR a report names: the current candidate's publication, else the park's

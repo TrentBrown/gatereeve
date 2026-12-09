@@ -16,8 +16,7 @@ const MAX_BODY = 16 * 1024;
 export const bodyDigest = body => `sha256:${createHash('sha256').update(String(body).replace(/\s+$/u, '')).digest('hex')}`;
 const nullable = (value, label) => { requireThat(value === null || (typeof value === 'string' && value.length > 0 && value.length <= 200), `${label} must be null or 1-200 characters`); return value; };
 
-// One Warren steer record, reduced to what the mandate check needs.
-export function observedSteer(value) {
+function steerShape(value) {
   requireThat(value && typeof value === 'object' && !Array.isArray(value), 'A Warren steer record is an object');
   requireThat(STEER_ID.test(value.id) && typeof value.runId === 'string' && value.runId.length > 0 && value.runId.length <= 128, 'A Warren steer needs its stc_ ID and run ID');
   requireThat(KINDS.includes(value.kind) && ['declared', 'default'].includes(value.kindSource) && DISPOSITIONS.includes(value.disposition),
@@ -25,6 +24,10 @@ export function observedSteer(value) {
   requireThat(typeof value.body === 'string' && value.body.length > 0 && Buffer.byteLength(value.body) <= MAX_BODY && !value.body.includes('\u0000'),
     'A Warren steer body is 1 byte to 16 KiB without NUL');
   requireThat(value.sender && typeof value.sender === 'object' && !Array.isArray(value.sender), 'A Warren steer needs its asserted sender');
+}
+// One Warren steer record, reduced to what the mandate check needs.
+export function observedSteer(value) {
+  steerShape(value);
   return { id: value.id, runId: value.runId, sentAt: String(value.sentAt ?? ''), kind: value.kind, kindSource: value.kindSource,
     sender: structuredClone(value.sender), body: value.body, questionId: nullable(value.questionId ?? null, 'Steer question'),
     workflowId: nullable(value.workflowId ?? null, 'Steer workflow'), runWorkflowId: nullable(value.runWorkflowId ?? null, 'Steer run workflow'),
