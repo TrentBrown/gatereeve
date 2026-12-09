@@ -17,6 +17,7 @@ import { CurrentStore } from './store.js';
 import { requirements, sourceCandidate, assertSourceIsolation, checkCandidate, checkSource, contentIdentity, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
 import { validatePlanning, assertPlanningProof, planningBinding, grandfatheredSpecification } from './planning.js';
 import { executeGates, reviewContract, coreEvidence, retainedContractQualifies } from './execution.js';
+import { executeWithRepair } from './gate-repair.js';
 import { prepareMerge, merge, observeIntegration } from './actions.js';
 import { abandonJob as abandonPendingJob } from './job-abandon.js';
 import { OUTSIDE_MERGE, reconcileOutsideMerge, recordOutsideMerge, closeOnOutsideMerge, closureText, deliveryMerged } from './outside-merge.js';
@@ -25,7 +26,7 @@ import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } fr
 import { publishReview, requirePublishedReview } from './publication.js';
 import { selectReviewers, executeBoundaryReviews, boundaryReviews, pairWaiverReport } from './boundary-review.js';
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
-import { countRound, resetRounds, closeScope, recordRoundDecision, recordContinuation, latestContinuation, planningScope, roundStatus, HANDBACK_AT, ROUND_CHOICES } from './round-policy.js';
+import { countRound, resetRounds, closeScope, recordRoundDecision, recordContinuation, latestContinuation, planningScope, roundStatus, HANDBACK_AT, ROUND_CHOICES, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
 import { parkGoal, readyRecord, everyRepositoryPublished, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { evaluateTripwires, describeHits, hitKey } from './tripwires.js';
@@ -141,7 +142,10 @@ export function project(events) {
       case 'BOUNDARY_REVIEWED': state.boundaryReviewHistory.push({ ...value, event: event.hash, at: event.recordedAt });
         // A round in which no reviewer ran (every outcome refused) is not a
         // round (issue #140). Earlier events have no refused rows and count as before.
-        if (value.roundPolicy && !(value.outcomes?.length && value.outcomes.every(row => row.status === 'refused')))
+        // A round marked `roundCharge: substantive` counts only when a reviewer
+        // returned a contract-valid verdict (#135); earlier events keep their rule.
+        if (value.roundPolicy && (value.roundCharge === ROUND_CHARGE ? value.outcomes?.some(row => SUBSTANTIVE_ROWS.includes(row.status))
+          : !(value.outcomes?.length && value.outcomes.every(row => row.status === 'refused'))))
           countRound(state, value.roundPolicy.scope, value.roundPolicy.revision, { candidate: value.candidate, event: event.hash, at: event.recordedAt });
         break;
       case 'REVIEW_ADJUDICATED': state.adjudications.push({ ...value, event: event.hash, at: event.recordedAt }); break;
@@ -1723,6 +1727,8 @@ export class CurrentCore {
           const check=await this.checkObserved('acceptance',current,new Map(),{warrenDelivery:true});
           requireThat(check.allowed,'Retained local delivery handoff no longer qualifies',check);
         }
+        // A gate.execute replay also reconnects to its repair executions (#135).
+        if (request.operation === 'gate.execute') return executeWithRepair(this, input, operation);
         return { event: existing, state: current };
       }
     }
@@ -1757,7 +1763,7 @@ export class CurrentCore {
         const { state } = await this.state();
         return this.append(state, 'OBSERVATION', note, operation);
       }
-      case 'gate.execute': return executeGates(this, input, operation);
+      case 'gate.execute': return executeWithRepair(this, input, operation);
       case 'milestone.check': return this.check(input.name);
       case 'milestone.pass': return this.pass(input.name, operation);
       case 'merge.prepare': return prepareMerge(this, input);

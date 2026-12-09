@@ -39,7 +39,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `slice.read` | `checkpoint`: accepted local slice identity from status; return the retained qualification receipt and references. Read-only. |
 | `slice.tag` | `checkpoint`, `repository`: annotate the exact accepted commit with a stable local tag; verify an existing tag on retry; never overwrite a conflicting tag. |
 | `slice.backup` | `checkpoint`, `repository`, `authority`: explicit human authorization to push the exact accepted commit to its own existing, observably unprotected GitHub feature branch. No branch creation, force push, tag push, release or development destination. Remote identity must match the checkpoint; a retry observes the exact commit. |
-| `gate.execute` | `gates: [id]` or `["code","spec"]`, explicit `configuration`, typed `consumed`, bounded `history`, labeled `claims`, optional `prior` for a delta. `["dependency-scan"]` takes no configuration (send none or `{}`) and an optional top-level `forceRescan: true` (CLI `gatereeve evaluate dependency-scan --force-rescan`); see Dependency scan |
+| `gate.execute` | `gates: [id]` or `["code","spec"]`, explicit `configuration`, typed `consumed`, bounded `history`, labeled `claims`, optional `prior` for a delta. `["dependency-scan"]` takes no configuration (send none or `{}`) and an optional top-level `forceRescan: true` (CLI `gatereeve evaluate dependency-scan --force-rescan`); see Dependency scan. Read the outcome from `results`: each requested gate's latest result, in request order. A reviewer gate's contract-invalid or malformed verdict gets one automatic repair execution (see Format repair); the value then also carries `repairs` and `repairOf`, while `event` stays the original execution's `JOB_FINISHED` |
 | `job.abandon` | `jobId`, `reason`, optional `authority`: records `JOB_ABANDONED` for a pending verification or acceptance-assessment job that will never finish. An abandoned job no longer invalidates proof recorded before it, and neither source cleanup nor `delivery.resume` waits for it. A job with an owner record is abandoned only when its owning process is verifiably gone (its recorded process identity no longer matches), and `authority` is refused for it. A job without an owner record (started before owner records existed; issue #198) needs human-confirmed `authority` and a `JOB_STARTED` at least 24 hours old; its record adds `owner: null`, the authority, `startedAt` and `basis: "ownerless-age"`. Refused for a live process, a job with a retained outcome (reconcile it), and delivery (completion) jobs |
 | `milestone.check` | `name: implementation|acceptance|merge|completion`; reports missing proof/authority without writing |
 | `milestone.pass` | Record an allowed milestone; merge must use its protected action |
@@ -625,9 +625,12 @@ are not counted. `status.rounds` shows each scope, its round and band, and advic
   and mandated runs keep the round-6 hand-back unchanged.
 
 A round is counted (`ROUND_COUNTED`) when the first review of a new revision
-starts, on every entry path: `review.execute`, an individual selection-tagged
-`gate.execute` review, or a planning review. A provider error, timeout or
-malformed output therefore still uses its round. A new revision past round 6 is
+returns a substantive result (a contract-valid verdict, whatever its
+outcome; #135), on every entry path: `review.execute`, an individual
+selection-tagged `gate.execute` review, or a planning review. A provider
+error, timeout, or malformed or contract-invalid output still invalid after
+the repair turn therefore uses no round. Rounds counted at review start by
+earlier versions replay unchanged (see Round charging). A new revision past round 6 is
 refused without the human decision, except that in a goal run a round from 6
 to 10 also starts under the goal round continuation's `continue` for that
 round and revision, and a goal run's round 6 itself does not start without
@@ -1915,7 +1918,51 @@ from the same provider using current discovery and record the rationale. A
 contract-invalid or malformed verdict triggers at most one repair turn per
 reviewer per round, for either provider, using the same model and effort; a
 transient provider failure gets one automatic retry first (see Paired review
-outcomes). Reuse the pair within the run; replace it only
+outcomes).
+
+**Format repair (#167, #135).** Every reviewer entry point repairs a
+contract-invalid or malformed answer at most once, with the same provider,
+model, effort and inputs, and keeps the original attempt retained:
+
+- `review.execute`: one repair turn per reviewer per round, as above.
+- `gate.execute` of reviewer gates (role `independent` or `assessment`, with
+  or without `reviewerSelection`) without an explicit `repair`: one repair
+  execution per invalid verdict, under an operation identity derived from
+  the call's. A verdict whose original was retained is repaired with
+  `{gates: [gate], repair: <result>}`; when no verdict was parseable the
+  whole request runs once more; an invalid gate without a retained verdict
+  beside parseable peers runs once more on its own. Runner gates and an
+  explicit `repair` are unchanged.
+- `planning.review`: when the output fails the planning contract or cannot
+  be parsed, one repair attempt whose packet adds `repair: {original,
+  diagnostic, rule}` (`original` is `null` for unparseable output). The
+  planning instructions and output schema are unchanged. A parseable
+  original's outcome and each valid stated finding field are kept; omitted
+  or invalid ones may be supplied. A planning PASS that reports a blocking
+  finding is not repairable. The recorded review names the failed first
+  attempt in `repairOf`. Under a managed Warren workload the repair retains
+  its own `WARREN_REVIEW_INTENT` (`attempt: "repair"`, `repair: {original,
+  diagnostic}`), from which the host rebuilds the request.
+
+A repair keeps the verdict outcome GateReeve records for the original's own
+content. The mandate assessment may be supplied when the original omitted
+it, and a stated one may reword its `evidence`, but a valid stated
+`outcome` is kept and a stated assessment is never removed.
+
+**Round charging.** A review round is charged only for a substantive
+result: a contract-valid reviewer verdict, whatever its outcome (a
+reviewer-reported UNAVAILABLE is recorded with reason `missing-evidence`).
+A planning review counts its round after a valid output, just before
+`PLANNING_REVIEWED`; a selection-tagged review (alone or in a pair) counts
+it after its verdicts are checked. Provider failures, timeouts and verdicts
+still invalid after the repair charge nothing, and a repair or retry of the
+same revision never adds a round. A `BOUNDARY_REVIEWED` recorded with
+`roundCharge: "substantive"` counts only when an outcome row is `completed`
+or `could-not-assess`; earlier events, including `ROUND_COUNTED` recorded at
+launch, replay as before. The round 6 check still runs before any reviewer
+launches.
+
+Reuse the pair within the run; replace it only
 for availability changes or developer direction, identifying the previous
 selection and reason. Autonomous mode may choose an available comparably capable
 replacement; changing user-pinned choices in other modes needs developer
