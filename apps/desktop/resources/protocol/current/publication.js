@@ -60,10 +60,35 @@ const OUTCOME_NOTE = {
   FAIL: '',
   UNAVAILABLE: ' (the latest independent review reached no conclusion; this is not a PASS, and no earlier result is shown in its place)',
 };
+// The gist of the PR explainer at the top of the section (#208), so a reviewer
+// on GitHub sees the verdict, the findings and what changed without opening
+// the local HTML explainer. Rendered from the same pinned inputs as the rest
+// of the section, so the read-back comparison still holds.
+const GLANCE_FILES = 5;
+export function changedPaths(pin) {
+  const base = new Map((pin.baseFiles ?? []).map(file => [file.path, file]));
+  const head = new Map((pin.files ?? []).map(file => [file.path, file]));
+  return [...new Set([...base.keys(), ...head.keys()])].sort()
+    .filter(path => base.get(path)?.oid !== head.get(path)?.oid || base.get(path)?.mode !== head.get(path)?.mode);
+}
+function atAGlance({ pin, outcome, verdicts, findings }) {
+  const blocking = findings.filter(finding => finding.blocking).length;
+  const paths = changedPaths(pin);
+  const shown = paths.slice(0, GLANCE_FILES).map(path => `\`${inline(path)}\``).join(', ');
+  const more = paths.length > GLANCE_FILES ? ` and ${paths.length - GLANCE_FILES} more` : '';
+  return ['**At a glance**',
+    `- **Verdict:** ${outcome}${verdicts.length ? ` (${verdicts.join('; ')})` : ''}`,
+    `- **Findings:** ${blocking} blocking, ${findings.length - blocking} nonblocking`,
+    `- **Changed:** ${paths.length} file${paths.length === 1 ? '' : 's'}${paths.length ? `: ${shown}${more}` : ''}`,
+    '- The details follow; the full PR explainer is the HTML file `review.publish` prints.', ''];
+}
 export function renderSummary({ candidateRef, candidate, pin, review }) {
   if (review.pair) {
     const { pair, adjudication } = review;
     const lines = [SUMMARY_START, '### GateReeve independent reviews', '',
+      ...atAGlance({ pin, outcome: pair.outcome,
+        verdicts: pair.members.map(member => `${inline(member.reviewer.modelProvider)} ${member.result.outcome}`),
+        findings: pair.members.flatMap(member => member.result.findings ?? []) }),
       `- **Outcome:** ${pair.outcome}${adjudication ? ' — autonomous adjudication accepts the documented residual risk; original reviewer verdicts are preserved' : ''}`,
       `- **Reviewed head:** \`${pin.alias}\` \`${pin.head}\` (base \`${pin.base}\`, target \`${pin.target}\`)`,
       `- **Candidate:** \`${candidateRef.hash}\` (${candidate.scope}; ${briefBased(candidate) ? 'light rigor, brief basis' : 'full rigor, rubric basis'})`,
@@ -108,6 +133,7 @@ export function renderSummary({ candidateRef, candidate, pin, review }) {
   const { result, receipt, ref } = review;
   const evaluator = receipt.evaluator ?? {};
   const lines = [SUMMARY_START, '### GateReeve independent review', '',
+    ...atAGlance({ pin, outcome: result.outcome, verdicts: [], findings: result.findings ?? [] }),
     `- **Outcome:** ${result.outcome}${OUTCOME_NOTE[result.outcome] ?? ''}`,
     `- **Reviewed head:** \`${pin.alias}\` \`${pin.head}\` (base \`${pin.base}\`, target \`${pin.target}\`)`,
     `- **Candidate:** \`${candidateRef.hash}\` (${candidate.scope}; ${briefBased(candidate) ? 'light rigor, brief basis' : 'full rigor, rubric basis'}; criteria ${candidate.criteria.join(', ')})`,

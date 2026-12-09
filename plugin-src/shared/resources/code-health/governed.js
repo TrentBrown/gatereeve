@@ -3,7 +3,7 @@
 // bound to the exact change (design D5, C1.6).
 import { createHash } from 'node:crypto';
 import { git, globMatcher, parseToml, Unavailable } from './process.js';
-import { readCommitted, SETTINGS_PATH } from './scope.js';
+import { LEGACY_SETTINGS_PATH, readCommitted, SETTINGS_PATH } from './scope.js';
 
 export const DEFAULT_GOVERNED = Object.freeze([
   '.habit-hooks/**',
@@ -50,20 +50,25 @@ async function treeBlobs(root, commit) {
   return blobs;
 }
 
-async function extraGlobs(root, commit) {
-  const text = await readCommitted(root, commit, SETTINGS_PATH);
+async function settingsGlobs(root, commit, path) {
+  const text = await readCommitted(root, commit, path);
   if (text === null) return [];
   let settings;
   try {
     settings = JSON.parse(text);
   } catch {
-    throw new Unavailable('invalid-config', `${SETTINGS_PATH} at ${commit.slice(0, 12)} is not valid JSON`);
+    throw new Unavailable('invalid-config', `${path} at ${commit.slice(0, 12)} is not valid JSON`);
   }
   const globs = settings.governedPaths ?? [];
   if (!Array.isArray(globs) || !globs.every(glob => typeof glob === 'string' && glob.length > 0)) {
-    throw new Unavailable('invalid-config', `${SETTINGS_PATH} governedPaths must be an array of glob strings`);
+    throw new Unavailable('invalid-config', `${path} governedPaths must be an array of glob strings`);
   }
   return globs;
+}
+
+// Both settings files count: a path listed in either one is governed.
+async function extraGlobs(root, commit) {
+  return [...await settingsGlobs(root, commit, SETTINGS_PATH), ...await settingsGlobs(root, commit, LEGACY_SETTINGS_PATH)];
 }
 
 function pick(object, path) {

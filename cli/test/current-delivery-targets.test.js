@@ -471,6 +471,28 @@ test('model-authored review text cannot close or forge the published section', (
   assert.equal(publishedSection(withSummary('Description', section)), section);
 });
 
+// #208: the gist of the explainer leads the published section.
+test('the published section opens with an at-a-glance gist of the explainer', () => {
+  const file = (path, oid) => ({ path, oid, mode: '100644' });
+  const base = [file('same.js', '1'), file('gone.js', '2'), ...['a', 'b', 'c', 'd', 'e'].map(name => file(`${name}.js`, '3'))];
+  const head = [file('same.js', '1'), file('new.js', '4'), ...['a', 'b', 'c', 'd', 'e'].map(name => file(`${name}.js`, '5'))];
+  const render = (files, findings) => renderSummary({ candidateRef: { hash: `sha256:${'1'.repeat(64)}` },
+    candidate: { scope: 'FEATURE', criteria: ['brief'], requirements: { 'brief.md': {} } },
+    pin: { alias: 'app', head: 'a'.repeat(40), base: 'b'.repeat(40), target: 'b'.repeat(40), ...files },
+    review: { ref: { hash: `sha256:${'2'.repeat(64)}` }, receipt: { evaluator: { provider: 'codex', model: 'm', contextId: 'c' } },
+      result: { outcome: 'FAIL', summary: 'Summary.', findings } } });
+  const section = render({ baseFiles: base, files: head }, [
+    { id: 'f1', blocking: true, criterion: 'brief', path: 'a.js', evidence: 'x' },
+    { id: 'f2', blocking: false, criterion: 'brief', path: 'b.js', evidence: 'y' }]);
+  assert.ok(section.startsWith(`${SUMMARY_START}\n### GateReeve independent review\n\n**At a glance**\n- **Verdict:** FAIL\n`
+    + '- **Findings:** 1 blocking, 1 nonblocking\n'
+    + '- **Changed:** 7 files: `a.js`, `b.js`, `c.js`, `d.js`, `e.js` and 2 more\n'), section);
+  assert.ok(section.indexOf('**At a glance**') < section.indexOf('- **Outcome:**'));
+  assert.equal(publishedSection(withSummary('Description', section)), section);
+  const empty = render({}, []);
+  assert.match(empty, /- \*\*Findings:\*\* 0 blocking, 0 nonblocking\n- \*\*Changed:\*\* 0 files\n/u);
+});
+
 // GitHub and gh as observed on a real PR with gh 2.97.0 (#155). GitHub stores
 // the description bytes, except that it drops a raw NUL. gh's control-character
 // sanitizer rewrites what it reads: a JSON-style escape for a C0 or C1 control
@@ -527,6 +549,7 @@ test('review publication survives GitHub rewrites and still refuses any other re
   };
   const published = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish-rewrites');
   assert.equal(published.changed, true);
+  assert.match(published.section, /\*\*At a glance\*\*\n- \*\*Verdict:\*\* PASS \([^)]+ PASS; [^)]+ PASS\)\n- \*\*Findings:\*\* 0 blocking, 0 nonblocking\n- \*\*Changed:\*\* 1 file: `[^`]+`\n/u);
   assert.match(f.gh.pr.body, /&#92;u0000/u);
   assert.equal(publishedSection(read(f.gh.pr.body)), published.section);
   const { requirePublishedReview } = await import('../../plugin-src/shared/resources/protocol/current/publication.js');
