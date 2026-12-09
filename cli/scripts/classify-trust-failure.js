@@ -4,8 +4,8 @@
 //   classify-trust-failure.js classify --phase prepare|recover --attempt N
 //     --jobs <attempt jobs JSON> --artifacts <artifact names, one per line>
 //   classify-trust-failure.js restart --chain <discovered state chain JSON>
-//     --later-runs [<jobs JSON of each conductor run for the tag since the
-//     failure's run, every attempt> ...]
+//     --later-runs [<run id>.json: every-attempt jobs of each conductor run
+//     for the tag from the failure's run on ...]
 //
 // `classify` prints `code=` and `retryable=` lines for GITHUB_OUTPUT. A
 // failure is TRUST_PRESUBMISSION_FAILED only on positive evidence from
@@ -33,32 +33,42 @@ export function retainedEvidenceRetryable(phase, artifacts) {
   return phase !== 'prepare' || names.has('coordinated-plugin-candidate');
 }
 
-const isStep = (step) => typeof step?.name === 'string' && typeof step.conclusion === 'string';
+const CONCLUSIONS = new Set(['success', 'failure', 'cancelled', 'skipped']);
+const isStep = (step) => typeof step?.name === 'string' && CONCLUSIONS.has(step.conclusion);
+const isJob = (job) => typeof job?.name === 'string' && typeof job.status === 'string'
+  && (job.status !== 'completed' || (CONCLUSIONS.has(job.conclusion) && Array.isArray(job.steps) && job.steps.every(isStep)));
 
-// One completed trust job proves notarization never started only when it ran
-// no step (skipped, a rejected deployment, cancelled before starting) or its
-// one notarize step was skipped. Any malformed entry proves nothing.
+// A completed trust job proves notarization never started only when it ran
+// no step (skipped, a rejected deployment, cancelled before starting), or it
+// failed or was cancelled with its one notarize step skipped. Anything else,
+// including an unknown conclusion anywhere, proves nothing.
 function trustJobNeverNotarized(job) {
-  const { status, conclusion, steps } = job ?? {};
-  if (status !== 'completed' || typeof conclusion !== 'string' || !Array.isArray(steps)) return false;
-  if (steps.length === 0) return ['skipped', 'failure', 'cancelled'].includes(conclusion);
-  if (!steps.every(isStep)) return false;
-  const notarize = steps.filter((step) => step.name === NOTARIZE_STEP);
+  if (!isJob(job) || job.status !== 'completed') return false;
+  if (job.steps.length === 0) return ['skipped', 'failure', 'cancelled'].includes(job.conclusion);
+  if (!['failure', 'cancelled'].includes(job.conclusion)) return false;
+  const notarize = job.steps.filter((step) => step.name === NOTARIZE_STEP);
   return notarize.length === 1 && notarize[0].conclusion === 'skipped';
 }
 
+// A listing counts only when every entry in it is a well-formed job.
+const isListing = (jobs) => Array.isArray(jobs) && jobs.every(isJob);
+
 function notarizationNeverStarted(jobs) {
-  if (!Array.isArray(jobs)) return false;
-  const trust = jobs.filter((job) => job?.name === TRUST_JOB);
+  if (!isListing(jobs)) return false;
+  const trust = jobs.filter((job) => job.name === TRUST_JOB);
   return trust.length === 1 && trustJobNeverNotarized(trust[0]);
 }
 
-// Every attempt of every conductor run for the tag since the failure's run
-// (a cancelled run records no state) must show no notarization; an
-// unreadable listing refuses the restart.
-export function laterRunsNeverNotarized(runs) {
-  return Array.isArray(runs) && runs.every((jobs) => Array.isArray(jobs)
-    && jobs.every((job) => job?.name !== TRUST_JOB || trustJobNeverNotarized(job)));
+// `runs` maps each conductor run id for the tag, from the failure's run
+// (`since`) on, to its every-attempt job listing (null when unreadable). The
+// failure's own run must be present and hold its trust job, which shows the
+// newest-first run listing reached it; every trust job in every run must show
+// no notarization (a cancelled run records no state).
+export function laterRunsNeverNotarized(runs, since) {
+  if (runs === null || typeof runs !== 'object' || !isListing(runs[since])) return false;
+  if (!runs[since].some((job) => job.name === TRUST_JOB)) return false;
+  return Object.values(runs).every((jobs) => isListing(jobs)
+    && jobs.every((job) => job.name !== TRUST_JOB || trustJobNeverNotarized(job)));
 }
 
 export function classifyTrustFailure({ phase, attempt, jobs, artifacts }) {
@@ -76,7 +86,7 @@ export function trustRestartAllowed(chain, laterRuns) {
     && latest.condition === 'failed'
     && latest.failure?.code === PRESUBMISSION
     && !chain.some((state) => state?.failure?.code === PHASE_FAILED)
-    && laterRunsNeverNotarized(laterRuns);
+    && laterRunsNeverNotarized(laterRuns, String(latest.run?.id));
 }
 
 // Reads `gh api --paginate --slurp` output (an array of pages, each with a
@@ -90,7 +100,9 @@ export function readJobs(path) {
     return null;
   }
   if (!Array.isArray(pages) || pages.length === 0 || !pages.every((page) => Array.isArray(page?.jobs))) return null;
-  return pages.flatMap((page) => page.jobs);
+  const jobs = pages.flatMap((page) => page.jobs);
+  // A listing shorter than GitHub's own total is incomplete.
+  return jobs.length === pages[0].total_count ? jobs : null;
 }
 
 function option(argv, name) {
@@ -113,8 +125,13 @@ export function main(argv, write = (text) => process.stdout.write(text)) {
     write(`code=${result.code}\nretryable=${result.retryable}\n`);
   } else if (command === 'restart') {
     const chain = JSON.parse(readFileSync(option(rest, '--chain'), 'utf8'));
+    // Each --later-runs file is named <run id>.json; any other name
+    // (such as an unreadable-listing marker) refuses the restart.
     const index = rest.indexOf('--later-runs');
-    const laterRuns = index === -1 ? null : rest.slice(index + 1).map(readJobs);
+    const laterRuns = index === -1 ? null : Object.fromEntries(rest.slice(index + 1).map((path) => {
+      const id = /(?:^|\/)(\d+)\.json$/u.exec(path)?.[1] ?? `invalid:${path}`;
+      return [id, id.startsWith('invalid:') ? null : readJobs(path)];
+    }));
     write(`trust_restart=${trustRestartAllowed(chain, laterRuns)}\n`);
   } else {
     throw new Error('Usage: classify-trust-failure.js classify|restart ...');

@@ -10,12 +10,12 @@
 | # | Criterion (short) | Status | Review | Notes |
 |---|-------------------|--------|----|-------|
 | R1 | Signing retry | IMPLEMENTED | round 1 | signing-retry.test.js |
-| R2 | Classifier | IN REVIEW | round 1 | classify-trust-failure.test.js (real rc.41/43/45 listings) |
-| R3 | Routing | IN REVIEW | round 1 | release-conductor-trust-restart.test.js, release-conductor-state.test.js; unchanged.sh, red-before-fix.sh |
-| R4 | CLI tarball | IN REVIEW | round 1 | cli-release-package.test.js, coordinated-release-cli-package.test.js, release-finalize-cli-package.test.js; cli-package-receipt.sh |
-| R5 | Version | IN REVIEW | round 1 | cli-version.test.js; cli-package-receipt.sh |
-| R6 | Documents | IN REVIEW | round 1 | documents.sh |
-| R7 | Delivery (boundary part) | IN REVIEW | round 1 | pr-state.sh, process.sh |
+| R2 | Classifier | IN REVIEW | round 2 | classify-trust-failure.test.js (real rc.41/43/45 listings) |
+| R3 | Routing | IN REVIEW | round 2 | release-conductor-trust-restart.test.js, release-conductor-state.test.js; unchanged.sh, red-before-fix.sh |
+| R4 | CLI tarball | IN REVIEW | round 2 | cli-release-package.test.js, coordinated-release-cli-package.test.js, release-finalize-cli-package.test.js; cli-package-receipt.sh |
+| R5 | Version | IN REVIEW | round 2 | cli-version.test.js; cli-package-receipt.sh |
+| R6 | Documents | IN REVIEW | round 2 | documents.sh |
+| R7 | Delivery (boundary part) | IN REVIEW | round 2 | pr-state.sh, process.sh |
 
 ## Log
 
@@ -30,3 +30,8 @@
   unrecorded cancelled attempt; REV-002 malformed job entries; REV-003, REV-004
   lows), Claude FAIL (RV-1: pre-#271 pinned sources can't take
   `--cli-package`). All five fixed (scratchpad 16-18).
+- 2026-12-08: Verification 2 UNAVAILABLE (full CLI suite timed out at 60
+  minutes under host load); Verification 3 PASS with a 2-hour timeout
+  (same checks). Boundary round 2: Claude PASS (one low, RV2-L1), Codex FAIL
+  (REV-005 malformed stepful job entries, REV-006 incomplete listings). All
+  three fixed (scratchpad 19).

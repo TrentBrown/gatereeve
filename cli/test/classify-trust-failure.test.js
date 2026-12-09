@@ -1,6 +1,8 @@
 import './helpers/private-scratch.js';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import {
@@ -103,25 +105,27 @@ test('R2 the notarize step name in the prepare workflow equals the classifier co
 });
 
 function state(stage, failure = null) {
-  return { stage, condition: failure ? 'failed' : 'ready', failure };
+  return { stage, condition: failure ? 'failed' : 'ready', failure, run: { id: '100' } };
 }
 const presubmission = { code: PRESUBMISSION, message: 'm', retryable: true };
 const phaseFailed = { code: PHASE_FAILED, message: 'm', retryable: true };
 
-test('R3 trust_restart only follows a pre-submission failure with no earlier TRUST_PHASE_FAILED', () => {
+test('R3 trust_restart only follows a pre-submission failure with no earlier TRUST_PHASE_FAILED', async () => {
+  const runs = { 100: await pages('rc43-signing-timestamp') };
   const base = [state('INITIALIZED'), state('TRUST_PENDING')];
-  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', presubmission)], []), true);
-  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', presubmission), state('TRUST_PENDING', presubmission)], []), true);
-  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', phaseFailed), state('TRUST_PENDING', presubmission)], []), false);
-  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', phaseFailed)], []), false);
-  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', { ...presubmission, code: 'OTHER' })], []), false);
-  assert.equal(trustRestartAllowed(base, []), false);
-  assert.equal(trustRestartAllowed([...base, state('TRUSTED'), state('TRUSTED', { ...presubmission })], []), false);
-  assert.equal(trustRestartAllowed([], []), false);
-  assert.equal(trustRestartAllowed(null, []), false);
+  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', presubmission)], runs), true);
+  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', presubmission), state('TRUST_PENDING', presubmission)], runs), true);
+  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', phaseFailed), state('TRUST_PENDING', presubmission)], runs), false);
+  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', phaseFailed)], runs), false);
+  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', { ...presubmission, code: 'OTHER' })], runs), false);
+  assert.equal(trustRestartAllowed(base, runs), false);
+  assert.equal(trustRestartAllowed([...base, state('TRUSTED'), state('TRUSTED', { ...presubmission })], runs), false);
+  assert.equal(trustRestartAllowed([], runs), false);
+  assert.equal(trustRestartAllowed(null, runs), false);
 });
 
-test('R2 a trust job entry with a missing or unexpected conclusion, status or step shape proves nothing', () => {
+test('R2 a trust job entry or listing with a missing or unexpected conclusion, status or shape proves nothing', () => {
+  const skippedNotarize = stepsWithNotarize('skipped');
   const malformed = [
     [{ name: TRUST_JOB, status: 'completed', conclusion: null, steps: [] }],
     [{ name: TRUST_JOB, status: 'completed', conclusion: 'success', steps: [] }],
@@ -130,24 +134,48 @@ test('R2 a trust job entry with a missing or unexpected conclusion, status or st
     [{ name: TRUST_JOB, status: 'completed', conclusion: 'failure', steps: [{ name: NOTARIZE_STEP }] }],
     [{ name: TRUST_JOB, status: 'completed', conclusion: 'failure', steps: [null, { name: NOTARIZE_STEP, conclusion: 'skipped' }] }],
     [{ name: TRUST_JOB, status: 'completed', conclusion: 'failure', steps: [{ name: 7, conclusion: 'success' }, { name: NOTARIZE_STEP, conclusion: 'skipped' }] }],
+    trustJob(skippedNotarize, 'weird'),
+    trustJob(skippedNotarize, ''),
+    trustJob(skippedNotarize, 'success'),
+    trustJob([{ name: 'Build the Developer ID-signed universal DMG', conclusion: 'odd' }, { name: NOTARIZE_STEP, conclusion: 'skipped' }]),
+    [...trustJob([]), { name: 'prepare-trust / plugin-candidate', status: 'completed', conclusion: 'weird', steps: [] }],
+    [...trustJob([]), null],
+    [...trustJob([]), { status: 'completed', conclusion: 'success', steps: [] }],
   ];
   for (const jobs of malformed) assert.deepEqual(classify(jobs), { code: PHASE_FAILED, retryable: false }, JSON.stringify(jobs));
   assert.deepEqual(classify(trustJob([], 'cancelled')), { code: PRESUBMISSION, retryable: true });
+  assert.deepEqual(classify(trustJob(skippedNotarize, 'cancelled')), { code: PRESUBMISSION, retryable: true });
 });
 
-test('R3 a restart is refused when any conductor attempt for the tag since the failure started notarization', async () => {
+test('R3 a job listing shorter than GitHub\'s total_count reads as no listing', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'trust-jobs-'));
+  const path = join(directory, '1.json');
+  const pagesOf = JSON.parse(await readFile(fixture('rc43-signing-timestamp'), 'utf8'));
+  await writeFile(path, JSON.stringify(pagesOf));
+  assert.equal(readJobs(path).length, pagesOf[0].total_count);
+  await writeFile(path, JSON.stringify([{ ...pagesOf[0], total_count: pagesOf[0].total_count + 1 }]));
+  assert.equal(readJobs(path), null);
+  await writeFile(path, JSON.stringify([{ jobs: pagesOf[0].jobs }]));
+  assert.equal(readJobs(path), null);
+});
+
+test('R3 a restart needs the failure\'s own run and no notarization in any attempt for the tag since then', async () => {
   const chain = [state('INITIALIZED'), state('TRUST_PENDING'), state('TRUST_PENDING', presubmission)];
   const rc43 = await pages('rc43-signing-timestamp');
   const rc41 = await pages('rc41-source-acceptance');
-  const cancelledWhileNotarizing = trustJob(stepsWithNotarize('cancelled'), 'cancelled');
-  const queued = [];
-  assert.equal(trustRestartAllowed(chain, [rc43]), true);
-  assert.equal(trustRestartAllowed(chain, [rc43, rc41, queued]), true);
-  assert.equal(trustRestartAllowed(chain, [rc43, [...rc41, ...trustJob(stepsWithNotarize('skipped'))]]), true);
-  assert.equal(trustRestartAllowed(chain, [rc43, cancelledWhileNotarizing]), false);
-  assert.equal(trustRestartAllowed(chain, [rc43, await pages('rc45-trusted')]), false);
-  assert.equal(trustRestartAllowed(chain, [rc43, trustJob([], null, 'in_progress')]), false);
-  assert.equal(trustRestartAllowed(chain, [rc43, null]), false, 'an unreadable listing refuses');
-  assert.equal(trustRestartAllowed(chain, null), false, 'no collected runs refuses');
-  assert.equal(laterRunsNeverNotarized([[{ name: 'recover-trust / recover', status: 'completed', conclusion: 'success', steps: [] }]]), true);
+  const allowed = (runs) => trustRestartAllowed(chain, runs);
+  assert.equal(allowed({ 100: rc43 }), true);
+  assert.equal(allowed({ 100: rc43, 200: rc41 }), true);
+  assert.equal(allowed({ 100: rc43, 200: [...rc41, ...trustJob(stepsWithNotarize('skipped'))] }), true);
+  assert.equal(allowed({ 100: rc43, 200: trustJob(stepsWithNotarize('cancelled'), 'cancelled') }), false, 'cancelled while notarizing');
+  assert.equal(allowed({ 100: rc43, 200: await pages('rc45-trusted') }), false, 'a later run notarized');
+  assert.equal(allowed({ 100: rc43, 200: trustJob([], null, 'in_progress') }), false, 'a trust job still running');
+  assert.equal(allowed({ 100: rc43, 200: null }), false, 'an unreadable later listing');
+  assert.equal(allowed({ 100: rc43, 'invalid:missing-latest-state-run.json': null }), false, 'the run listing missed the failure run');
+  assert.equal(allowed({ 200: rc41 }), false, 'the failure\'s own run is missing');
+  assert.equal(allowed({ 100: [] }), false, 'the failure\'s own run has no trust job');
+  assert.equal(allowed({ 100: rc43, 200: [null] }), false, 'a malformed later listing');
+  assert.equal(allowed({}), false);
+  assert.equal(allowed(null), false);
+  assert.equal(laterRunsNeverNotarized({ 100: [...rc43, { name: 'recover-trust / recover', status: 'completed', conclusion: 'success', steps: [] }] }, '100'), true);
 });

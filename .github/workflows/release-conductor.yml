@@ -241,6 +241,11 @@ jobs:
             --jq '.workflow_runs[] | select(.display_title | endswith(" " + env.RELEASE_TAG)) | .id' > "$LATER/run-ids.txt"; then
             echo unreadable > "$LATER/unreadable.json"
           fi
+          # Runs are listed newest first, so finding the latest state's own run
+          # shows that every later run was listed too.
+          if ! grep -qx "$since" "$LATER/run-ids.txt"; then
+            echo unreadable > "$LATER/missing-latest-state-run.json"
+          fi
           while read -r run_id; do
             if (( run_id >= since && run_id != GITHUB_RUN_ID )); then
               gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?filter=all&per_page=100" > "$LATER/$run_id.json" \

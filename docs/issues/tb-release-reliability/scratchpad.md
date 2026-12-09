@@ -153,3 +153,29 @@ must be `skipped`. Anything else is not pre-submission.
 **Options:** as above; or accept any zero-step job.
 **Reversibility:** reversible.
 **Decision:** As above.
+
+## 2026-12-08 — Boundary round 2 (Codex FAIL, Claude PASS)
+
+### 19 — Restart evidence must be complete and well formed (codex/REV-005, codex/REV-006, claude-code/RV2-L1)
+
+**Question:** Round 2 found that a listing GitHub returned successfully but
+incompletely, or a stepful trust job with an unknown conclusion, could
+still read as "no notarization". How is missing evidence kept distinct
+from proof?
+**Answer:** Four rules close it:
+- Every job in a listing must be well formed, and every completed job's
+  and step's conclusion must be `success`, `failure`, `cancelled` or
+  `skipped`. A trust job that ran steps proves pre-submission only when it
+  failed or was cancelled.
+- A jobs listing must contain exactly GitHub's `total_count` of jobs.
+- The restart guard requires the failure's own run in the listing, holding
+  its trust job. Runs are listed newest first, so finding it shows every
+  later run was listed too.
+- Any marker for a missing or unreadable listing refuses the restart.
+
+**Answered by:** agent
+**Options:** these completeness checks; or refuse every restart when any
+later run exists.
+**Reversibility:** reversible.
+**Decision:** The completeness checks. Refusing every restart would
+bring back burned RCs after an ordinary second pre-submission failure.

@@ -71,6 +71,10 @@ test('R3 discover refuses a restart after a later, unrecorded attempt that start
   assert.equal(await restartDecision({ runIds: [300, 200, 100], jobs: { 100: 'rc43-signing-timestamp', 200: 'rc45-trusted' } }), 'trust_restart=false');
 });
 
+test('R3 discover refuses a restart when a successful run listing omits the failure\'s own run', async () => {
+  assert.equal(await restartDecision({ runIds: [300, 200], jobs: { 200: 'rc41-source-acceptance' } }), 'trust_restart=false');
+});
+
 test('R3 discover refuses a restart when the run or job listings cannot be read', async () => {
   assert.equal(await restartDecision({ runIds: [300, 100], runsFail: true, jobs: { 100: 'rc43-signing-timestamp' } }), 'trust_restart=false');
   assert.equal(await restartDecision({ runIds: [300, 200, 100], jobs: { 100: 'rc43-signing-timestamp' } }), 'trust_restart=false');
