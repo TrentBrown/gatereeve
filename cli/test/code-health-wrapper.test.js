@@ -207,6 +207,16 @@ test('extra governed paths come from code-health.json and the legacy gatereeve.j
   const broken = await check(root);
   assert.equal(broken.verdict, 'UNAVAILABLE');
   assert.match(JSON.stringify(broken), /\.habit-hooks\/code-health\.json at [0-9a-f]{12} is not valid JSON/u);
+  for (const [text, message] of [['null\n', 'must be a JSON object'], ['[]\n', 'must be a JSON object'], ['{"governedPaths":null}\n', 'governedPaths must be an array']]) {
+    for (const path of ['.habit-hooks/code-health.json', '.habit-hooks/gatereeve.json']) {
+      write(root, { '.habit-hooks/code-health.json': '{}\n', '.habit-hooks/gatereeve.json': '{}\n', [path]: text });
+      commit(root, `malformed ${path}`);
+      const result = await check(root);
+      assert.equal(result.verdict, 'UNAVAILABLE');
+      assert.equal(result.reasons[0]?.cause, 'invalid-config');
+      assert.ok(JSON.stringify(result).includes(`${path}`) && JSON.stringify(result).includes(message), `${path} ${text}: ${JSON.stringify(result).slice(0, 400)}`);
+    }
+  }
 });
 
 test('pyproject dependency edits are not governed but its lint tables are', async () => {

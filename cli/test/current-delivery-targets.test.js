@@ -549,7 +549,7 @@ test('review publication survives GitHub rewrites and still refuses any other re
   };
   const published = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish-rewrites');
   assert.equal(published.changed, true);
-  assert.match(published.section, /\*\*At a glance\*\*\n- \*\*Verdict:\*\* PASS \([^)]+ PASS; [^)]+ PASS\)\n- \*\*Findings:\*\* 0 blocking, 0 nonblocking\n- \*\*Changed:\*\* 1 file: `[^`]+`\n/u);
+  assert.match(published.section, /\*\*At a glance\*\*\n- \*\*Verdict:\*\* PASS \([^)]+ PASS; [^)]+ PASS\)\n- \*\*Findings, summed over the reviewers:\*\* 0 blocking, 0 nonblocking\n- \*\*Changed:\*\* 1 file: `[^`]+`\n/u);
   assert.match(f.gh.pr.body, /&#92;u0000/u);
   assert.equal(publishedSection(read(f.gh.pr.body)), published.section);
   const { requirePublishedReview } = await import('../../plugin-src/shared/resources/protocol/current/publication.js');

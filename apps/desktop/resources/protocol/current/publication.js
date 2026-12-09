@@ -71,16 +71,16 @@ export function changedPaths(pin) {
   return [...new Set([...base.keys(), ...head.keys()])].sort()
     .filter(path => base.get(path)?.oid !== head.get(path)?.oid || base.get(path)?.mode !== head.get(path)?.mode);
 }
-function atAGlance({ pin, outcome, verdicts, findings }) {
+function atAGlance({ pin, outcome, verdicts, findings, adjudicated = false }) {
   const blocking = findings.filter(finding => finding.blocking).length;
   const paths = changedPaths(pin);
   const shown = paths.slice(0, GLANCE_FILES).map(path => `\`${inline(path)}\``).join(', ');
   const more = paths.length > GLANCE_FILES ? ` and ${paths.length - GLANCE_FILES} more` : '';
   return ['**At a glance**',
-    `- **Verdict:** ${outcome}${verdicts.length ? ` (${verdicts.join('; ')})` : ''}`,
-    `- **Findings:** ${blocking} blocking, ${findings.length - blocking} nonblocking`,
+    `- **Verdict:** ${outcome}${verdicts.length ? ` (${verdicts.join('; ')})` : ''}${adjudicated ? '; residual risk accepted by autonomous adjudication' : ''}`,
+    `- **Findings${verdicts.length > 1 ? ', summed over the reviewers' : ''}:** ${blocking} blocking, ${findings.length - blocking} nonblocking`,
     `- **Changed:** ${paths.length} file${paths.length === 1 ? '' : 's'}${paths.length ? `: ${shown}${more}` : ''}`,
-    '- The details follow; the full PR explainer is the HTML file `review.publish` prints.', ''];
+    '- The details follow. Once the candidate is accepted, `review.publish` also writes the full HTML PR explainer.', ''];
 }
 export function renderSummary({ candidateRef, candidate, pin, review }) {
   if (review.pair) {
@@ -88,7 +88,7 @@ export function renderSummary({ candidateRef, candidate, pin, review }) {
     const lines = [SUMMARY_START, '### GateReeve independent reviews', '',
       ...atAGlance({ pin, outcome: pair.outcome,
         verdicts: pair.members.map(member => `${inline(member.reviewer.modelProvider)} ${member.result.outcome}`),
-        findings: pair.members.flatMap(member => member.result.findings ?? []) }),
+        findings: pair.members.flatMap(member => member.result.findings ?? []), adjudicated: Boolean(adjudication) }),
       `- **Outcome:** ${pair.outcome}${adjudication ? ' — autonomous adjudication accepts the documented residual risk; original reviewer verdicts are preserved' : ''}`,
       `- **Reviewed head:** \`${pin.alias}\` \`${pin.head}\` (base \`${pin.base}\`, target \`${pin.target}\`)`,
       `- **Candidate:** \`${candidateRef.hash}\` (${candidate.scope}; ${briefBased(candidate) ? 'light rigor, brief basis' : 'full rigor, rubric basis'})`,

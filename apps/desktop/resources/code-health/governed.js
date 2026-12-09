@@ -59,7 +59,10 @@ async function settingsGlobs(root, commit, path) {
   } catch {
     throw new Unavailable('invalid-config', `${path} at ${commit.slice(0, 12)} is not valid JSON`);
   }
-  const globs = settings.governedPaths ?? [];
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    throw new Unavailable('invalid-config', `${path} at ${commit.slice(0, 12)} must be a JSON object`);
+  }
+  const globs = Object.hasOwn(settings, 'governedPaths') ? settings.governedPaths : [];
   if (!Array.isArray(globs) || !globs.every(glob => typeof glob === 'string' && glob.length > 0)) {
     throw new Unavailable('invalid-config', `${path} governedPaths must be an array of glob strings`);
   }
