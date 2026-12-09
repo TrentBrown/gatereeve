@@ -31,11 +31,13 @@ async function restartDecision({ runIds, runsFail = false, jobs = {} }) {
   await mkdir(bin);
   await mkdir(stub);
   for (const [id, name] of Object.entries(jobs)) await copyFile(fixture(name), join(stub, `${id}.json`));
+  const runs = runIds.map((id) => ({ id, display_title: `Release Conductor resume ${id === 50 ? 'v0.1.0-rc.46' : 'v0.1.0-rc.47'}` }));
+  await writeFile(join(stub, 'runs.json'), JSON.stringify([{ total_count: runs.length, workflow_runs: runs }]));
   await writeFile(join(bin, 'gh'), [
     '#!/bin/bash',
     'if [[ "$*" == *"/workflows/release-conductor.yml/runs?"* ]]; then',
     '  [[ "$STUB_RUNS_FAIL" == 1 ]] && exit 1',
-    '  printf "%s\\n" $STUB_RUN_IDS; exit 0',
+    '  cat "$STUB_DIR/runs.json"; exit 0',
     'fi',
     'if [[ "$*" =~ /runs/([0-9]+)/jobs\\?filter=all ]]; then',
     '  file="$STUB_DIR/${BASH_REMATCH[1]}.json"; [[ -f "$file" ]] || exit 1; cat "$file"; exit 0',
@@ -56,7 +58,7 @@ async function restartDecision({ runIds, runsFail = false, jobs = {} }) {
     env: {
       PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'owner/repo',
       GITHUB_RUN_ID: '300', CHAIN: chain, LATER: join(temp, 'later'), RELEASE_TAG: 'v0.1.0-rc.47',
-      STUB_RUN_IDS: runIds.join(' '), STUB_RUNS_FAIL: runsFail ? '1' : '0', STUB_DIR: stub,
+      STUB_RUNS_FAIL: runsFail ? '1' : '0', STUB_DIR: stub,
     },
   });
   return (await readFile(output, 'utf8')).trim();

@@ -10,12 +10,12 @@
 | # | Criterion (short) | Status | Review | Notes |
 |---|-------------------|--------|----|-------|
 | R1 | Signing retry | IMPLEMENTED | round 1 | signing-retry.test.js |
-| R2 | Classifier | IN REVIEW | round 2 | classify-trust-failure.test.js (real rc.41/43/45 listings) |
-| R3 | Routing | IN REVIEW | round 2 | release-conductor-trust-restart.test.js, release-conductor-state.test.js; unchanged.sh, red-before-fix.sh |
-| R4 | CLI tarball | IN REVIEW | round 2 | cli-release-package.test.js, coordinated-release-cli-package.test.js, release-finalize-cli-package.test.js; cli-package-receipt.sh |
-| R5 | Version | IN REVIEW | round 2 | cli-version.test.js; cli-package-receipt.sh |
-| R6 | Documents | IN REVIEW | round 2 | documents.sh |
-| R7 | Delivery (boundary part) | IN REVIEW | round 2 | pr-state.sh, process.sh |
+| R2 | Classifier | IN REVIEW | round 3 | classify-trust-failure.test.js (real rc.41/43/45 listings) |
+| R3 | Routing | IN REVIEW | round 3 | release-conductor-trust-restart.test.js, release-conductor-state.test.js; unchanged.sh, red-before-fix.sh |
+| R4 | CLI tarball | IN REVIEW | round 3 | cli-release-package.test.js, coordinated-release-cli-package.test.js, release-finalize-cli-package.test.js; cli-package-receipt.sh |
+| R5 | Version | IN REVIEW | round 3 | cli-version.test.js; cli-package-receipt.sh |
+| R6 | Documents | IN REVIEW | round 3 | documents.sh |
+| R7 | Delivery (boundary part) | IN REVIEW | round 3 | pr-state.sh, process.sh |
 
 ## Log
 
@@ -35,3 +35,7 @@
   (same checks). Boundary round 2: Claude PASS (one low, RV2-L1), Codex FAIL
   (REV-005 malformed stepful job entries, REV-006 incomplete listings). All
   three fixed (scratchpad 19).
+- 2026-12-08: Verification 4 PASS. Boundary round 3: Claude PASS, Codex
+  FAIL (REV-007 unknown statuses and blank names, REV-008 per-page totals and
+  an unvalidated run listing). Evidence validation moved into
+  `trust-evidence.js` (scratchpad 20).

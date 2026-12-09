@@ -179,3 +179,33 @@ later run exists.
 **Reversibility:** reversible.
 **Decision:** The completeness checks. Refusing every restart would
 bring back burned RCs after an ordinary second pre-submission failure.
+
+## 2026-12-08 — Boundary round 3 (Codex FAIL, Claude PASS)
+
+### 20 — The restart guard validates all of its evidence itself (codex/REV-007, codex/REV-008)
+
+**Question:** Round 3 found more shapes that slipped past the evidence
+checks: unknown job statuses, blank names, totals checked only on the first
+page, and a run listing projected by the shell before any validation. How
+is this closed once rather than case by case?
+**Answer:** The evidence predicates now live in
+`cli/scripts/trust-evidence.js` and validate everything:
+- Every job and step needs a non-empty name and a known status. A completed
+  entry needs a known conclusion (`success`, `failure`, `cancelled`,
+  `skipped`, `timed_out`); any other entry has none.
+- A notarize step that started fails the check in any job, whatever that
+  job's name.
+- Every page must carry the same `total_count`, and the entries must add up
+  to it.
+- The classifier reads the raw run listing itself. It validates each run's
+  id and title, and selects this tag's runs from the failure's run on
+  (`select`, which the workflow uses to fetch job listings). Then
+  `restart` requires a valid listing for every selected run.
+
+Unknown values anywhere prove nothing, so classification falls back to
+`TRUST_PHASE_FAILED` and the restart is refused.
+**Answered by:** agent
+**Options:** strict validation of all evidence in one module; patch each
+reported shape.
+**Reversibility:** reversible.
+**Decision:** Strict validation in one module.

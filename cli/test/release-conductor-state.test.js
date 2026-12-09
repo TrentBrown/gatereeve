@@ -172,9 +172,14 @@ test('R3 pre-submission trust failures chain without a schema change, then resta
     actor: actor('github-actions[bot]'), recordedAt: time(32),
   });
   assert.equal(validateConductorStateChain([initialized, trustPending, first, second, trusted]).at(-1), trusted);
-  const runs = { 9031: [{ name: 'prepare-trust / desktop-trust', status: 'completed', conclusion: 'skipped', steps: [] }] };
-  assert.equal(trustRestartAllowed([initialized, trustPending, first, second], runs), true);
-  assert.equal(trustRestartAllowed([initialized, trustPending, first, second, trusted], runs), false);
+  const evidence31 = {
+    runs: [{ id: 9031, display_title: `Release Conductor resume ${TAG}` }],
+    jobsByRun: { 9031: [{ name: 'prepare-trust / desktop-trust', status: 'completed', conclusion: 'skipped', steps: [] }] },
+    tag: TAG,
+    currentRun: 9040,
+  };
+  assert.equal(trustRestartAllowed([initialized, trustPending, first, second], evidence31), true);
+  assert.equal(trustRestartAllowed([initialized, trustPending, first, second, trusted], evidence31), false);
 });
 
 test('returns unexplained conflicts to model investigation', () => {

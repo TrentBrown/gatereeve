@@ -235,22 +235,15 @@ jobs:
           # needs GitHub's job record of every attempt of every conductor run
           # for this tag from the latest state's run on (#265). A listing that
           # can't be read is kept as unreadable, which refuses the restart.
-          mkdir -p "$LATER"
-          since="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.env.CHAIN, "utf8")).at(-1).run.id')"
-          if ! gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/release-conductor.yml/runs?event=workflow_dispatch&per_page=100" \
-            --jq '.workflow_runs[] | select(.display_title | endswith(" " + env.RELEASE_TAG)) | .id' > "$LATER/run-ids.txt"; then
-            echo unreadable > "$LATER/unreadable.json"
+          mkdir -p "$LATER/jobs"
+          if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/release-conductor.yml/runs?event=workflow_dispatch&per_page=100" > "$LATER/runs.json"; then
+            echo unreadable > "$LATER/runs.json"
           fi
-          # Runs are listed newest first, so finding the latest state's own run
-          # shows that every later run was listed too.
-          if ! grep -qx "$since" "$LATER/run-ids.txt"; then
-            echo unreadable > "$LATER/missing-latest-state-run.json"
-          fi
+          node cli/scripts/classify-trust-failure.js select --chain "$CHAIN" --runs "$LATER/runs.json" \
+            --tag "$RELEASE_TAG" --current-run "$GITHUB_RUN_ID" > "$LATER/run-ids.txt"
           while read -r run_id; do
-            if (( run_id >= since && run_id != GITHUB_RUN_ID )); then
-              gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?filter=all&per_page=100" > "$LATER/$run_id.json" \
-                || echo unreadable > "$LATER/$run_id.json"
-            fi
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?filter=all&per_page=100" > "$LATER/jobs/$run_id.json" \
+              || echo unreadable > "$LATER/jobs/$run_id.json"
           done < "$LATER/run-ids.txt"
       - id: outputs
         env:
@@ -263,9 +256,8 @@ jobs:
           # A pre-submission trust failure restarts the trust phase only when
           # the chain never recorded TRUST_PHASE_FAILED and no conductor
           # attempt for the tag since then started notarization (#265).
-          shopt -s nullglob
-          later=("$LATER"/*.json)
-          node cli/scripts/classify-trust-failure.js restart --chain "$CHAIN" --later-runs "${later[@]}" >> "$GITHUB_OUTPUT"
+          node cli/scripts/classify-trust-failure.js restart --chain "$CHAIN" --runs "$LATER/runs.json" \
+            --tag "$RELEASE_TAG" --current-run "$GITHUB_RUN_ID" --jobs-dir "$LATER/jobs" >> "$GITHUB_OUTPUT"
           node -e '
             const fs = require("node:fs");
             const result = JSON.parse(fs.readFileSync(process.env.DISCOVERY, "utf8"));

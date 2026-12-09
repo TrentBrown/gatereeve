@@ -146,7 +146,8 @@ test('R3 a restart reuses the dispatched tag, the pinned source and the protecte
   const discover = job(conductor, 'discover', 'trust-pending');
   assert.match(discover, /failure_code: \$\{\{ steps\.outputs\.outputs\.failure_code \}\}/u);
   assert.match(discover, /trust_restart: \$\{\{ steps\.outputs\.outputs\.trust_restart \}\}/u);
-  assert.match(discover, /node cli\/scripts\/classify-trust-failure\.js restart --chain "\$CHAIN" --later-runs "\$\{later\[@\]\}" >> "\$GITHUB_OUTPUT"/u);
+  assert.match(discover, /node cli\/scripts\/classify-trust-failure\.js select --chain "\$CHAIN" --runs "\$LATER\/runs\.json"/u);
+  assert.match(discover, /node cli\/scripts\/classify-trust-failure\.js restart --chain "\$CHAIN" --runs "\$LATER\/runs\.json" \\\n\s+--tag "\$RELEASE_TAG" --current-run "\$GITHUB_RUN_ID" --jobs-dir "\$LATER\/jobs" >> "\$GITHUB_OUTPUT"/u);
   assert.match(discover, /actions\/workflows\/release-conductor\.yml\/runs\?event=workflow_dispatch/u);
   assert.match(discover, /actions\/runs\/\$run_id\/jobs\?filter=all/u);
   assert.match(discover, /failure_code: status\.failure\?\.code \?\? ""/u);
