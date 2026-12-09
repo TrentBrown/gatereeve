@@ -22,7 +22,7 @@
 | R11 | Workload instruction | IN REVIEW | - | coordinator-*.test.js |
 | R12 | Model unchanged | IN REVIEW | - | grant-setup.test.js; red-before-fix.sh |
 | R13 | Documentation | IN REVIEW | - | documents.sh; staging-check.sh |
-| R14 | Ready PR | IN PROGRESS | - | pr-state.sh; process.sh |
+| R14 | Ready PR | IN REVIEW | - | pr-state.sh; process.sh (PR #275) |
 
 ## Log
 
@@ -35,5 +35,14 @@
   documents and evidence receipts written; code health PASS.
 
 ## Review Log
+
+- 2026-12-08 round 1 (Codex gpt-6-sol, Claude Opus 5.5; both high): both
+  FAIL. Fixed: an outside-merge closure now reports `merged` (codex/F1);
+  tests added for `report.record` refusals and the goal-run Stop hook
+  (claude-code/F1, F2); the CLI passes a blank or orphaned report title on
+  to be refused (claude-code/F3); this tracker updated (codex/F2). Issue
+  statuses in `issues.md` stay as authorized: that file is an implementation
+  commitment, and editing it would void the authorization; the PR and this
+  tracker record progress.
 
 Append pull-request review boundary entries here.

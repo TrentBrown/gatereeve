@@ -153,7 +153,7 @@ export function currentCommands() {
     runCommand.addCommand(item.action(async options => run(options, `run.${action}`, { ...(options.choices ? await readJsonFile(options.choices) : {}), implementers: options.implementer,
       optionalGates: options.whiteboard ? ['whiteboard'] : [], ...(options.planning ? { planning: await readJsonFile(options.planning) } : {}),
       ...(options.sliceDelivery ? { sliceDelivery: options.sliceDelivery } : {}),
-      ...(options.reportTarget ? { report: { target: options.reportTarget, ...(options.reportTitle ? { title: options.reportTitle } : {}) } } : {}),
+      ...(options.reportTarget !== undefined || options.reportTitle !== undefined ? { report: { target: options.reportTarget ?? null, ...(options.reportTitle !== undefined ? { title: options.reportTitle } : {}) } } : {}),
       ...(workspaceInput(options) ? { workspace: workspaceInput(options) } : {}) })));
   }
   runCommand.addCommand(command('set-dial', 'Record a per-run human choice or permitted agent return/escalation')
@@ -360,7 +360,8 @@ export function currentCommands() {
   const report = new Command('report').description('Name where reports on this run go, and confirm a sent report');
   report.addCommand(command('target', 'Set, replace or clear the run\'s report target (not in a Warren-managed run)')
     .argument('[target]', 't3:<threadId> or warren:<crd_ coordinator ID>').option('--title <title>', 'Title line of each report').option('--clear', 'Clear the target')
-    .action(async (target, options) => run(options, 'report.target', options.clear ? { target: null } : { target, ...(options.title ? { title: options.title } : {}) })));
+    .action(async (target, options) => run(options, 'report.target', options.clear ? { target: null, ...(options.title !== undefined ? { title: options.title } : {}) }
+      : { target: target ?? null, ...(options.title !== undefined ? { title: options.title } : {}) })));
   report.addCommand(command('record', 'Confirm that the due report status names was sent to the t3: target')
     .requiredOption('--key <key>', 'The due report key from status delivery.next.report.key')
     .action(async options => run(options, 'report.record', { key: options.key })));

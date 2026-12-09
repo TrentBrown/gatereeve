@@ -23,6 +23,7 @@ test('the target grammar accepts t3 thread IDs and Warren coordinator IDs and re
   assert.throws(() => reportInput({ target: null }), /Only report.target clears/u);
   assert.deepEqual(reportInput({ target: null }, { clearable: true }), { target: null });
   assert.throws(() => reportInput({ target: null, title: 'x' }, { clearable: true }), /cleared target takes no title/u);
+  assert.throws(() => reportInput({ title: 'Only a title' }), /A report needs a target/u, 'a title without a target is refused');
 });
 
 test('each of the seven report states holds from its own recorded state, with the NEEDS the spec names', () => {
@@ -39,7 +40,7 @@ test('each of the seven report states holds from its own recorded state, with th
     [base(), [], { step: 'authorize', actor: 'human', label: 'Authorize.' }, 'ready-pr', `ready-pr:${C}:authorize`, /acceptance and merge authorization/u],
     [base({ integrations: { app: { candidate: { hash: C } } } }), [], null, 'merged', `merged:${C}`, /^nothing: the agent records completion\.$/u],
     [base({ phase: 'COMPLETE' }), [ev('MILESTONE', 'sha256:done', { name: 'completion' })], null, 'done', 'done:sha256:done', /^nothing\.$/u],
-    [base({ closure: { event: 'sha256:closed' } }), [], null, 'done', 'done:sha256:closed', /^nothing\.$/u],
+    [base({ phase: 'COMPLETE', closure: { event: 'sha256:closed' } }), [], null, 'done', 'done:sha256:closed', /^nothing\.$/u],
   ];
   for (const [state, events, next, expected, key, needs] of cases) {
     const rows = holdingReports({ state, events, next, candidate: { scope: 'FEATURE', repositories: [{ alias: 'app' }] }, goal: null });
@@ -55,7 +56,7 @@ test('each of the seven report states holds from its own recorded state, with th
 });
 
 test('several holding states are all listed in the stated order, none hiding another, and keys follow occurrences', () => {
-  const state = base({ closure: { event: 'sha256:closed' }, integrations: { app: { candidate: { hash: C } } }, park: { event: 'sha256:p1', blockers: ['b'] } });
+  const state = base({ phase: 'COMPLETE', closure: { event: 'sha256:closed' }, integrations: { app: { candidate: { hash: C } } }, park: { event: 'sha256:p1', blockers: ['b'] } });
   const rows = holdingReports({ state, events: [ev('DECISION_PENDING', 'sha256:a1', { asked: true, decision: { kind: 'accept' }, question: 'Q?' })], next: { step: 'ci-failed' },
     candidate: { scope: 'FEATURE', repositories: [{ alias: 'app' }] }, goal: null });
   assert.deepEqual(states(rows), ['failed', 'parked', 'question', 'merged', 'done']);
@@ -132,7 +133,7 @@ test('each state stops holding when its condition ends: a continued park, a merg
   const complete = { ...merged, phase: 'COMPLETE' };
   assert.deepEqual(states(holdingReports({ state: complete, events: [ev('MILESTONE', 'sha256:done', { name: 'completion' })], next: null, candidate, goal })), ['done'],
     'merged ends once completion is recorded');
-  const closed = { ...merged, closure: { event: 'sha256:closed' } };
+  const closed = { ...merged, phase: 'COMPLETE', closure: { event: 'sha256:closed' } };
   assert.deepEqual(states(holdingReports({ state: closed, events: [], next: null, candidate, goal })), ['merged', 'done'], 'an outside-merge closure still reports merged');
   assert.deepEqual(states(holdingReports({ state: base({ externalBlocker: null, handBack: null, paused: false }), events: [], next: { step: 'push' }, candidate, goal: null })), []);
 });

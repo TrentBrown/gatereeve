@@ -75,13 +75,14 @@ function readyPr(state, next, candidate, goal) {
   if (next?.step === 'authorize' && next.actor === 'human') return [row('ready-pr', `ready-pr:${hash}:authorize`, 'The published PR waits for merge authorization.', 'The human\'s acceptance and merge authorization.')];
   return [];
 }
-// merged ends once completion is recorded (an outside-merge closure still reports it).
+// merged ends once completion is recorded. An outside-merge closure marks the
+// run COMPLETE without recording completion, so it still reports merged.
 function finished(state, events, candidate) {
   const rows = [];
-  if (state.phase !== 'COMPLETE' && candidate?.scope === 'FEATURE' && candidate.repositories.every(repo => countedMerge(state, repo.alias)))
-    rows.push(row('merged', `merged:${state.candidate?.hash}`, 'Every repository of the final candidate is merged.', 'nothing: the agent records completion.'));
   const completed = events.findLast(event => event.type === 'MILESTONE' && event.payload.name === 'completion');
-  if (state.phase === 'COMPLETE' && completed) rows.push(row('done', `done:${completed.hash}`, 'Completion is recorded.', 'nothing.'));
+  if (!completed && candidate?.scope === 'FEATURE' && candidate.repositories.every(repo => countedMerge(state, repo.alias)))
+    rows.push(row('merged', `merged:${state.candidate?.hash}`, 'Every repository of the final candidate is merged.', 'nothing: the agent records completion.'));
+  if (completed) rows.push(row('done', `done:${completed.hash}`, 'Completion is recorded.', 'nothing.'));
   if (state.closure) rows.push(row('done', `done:${state.closure.event}`, 'The run was closed by an outside, ungoverned merge.', 'nothing.'));
   return rows;
 }

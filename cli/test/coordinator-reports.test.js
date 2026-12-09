@@ -151,3 +151,53 @@ test('the PR line names the GitHub URL and head, or the number without a GitHub 
   const local = (await reportStatus(elsewhere, state, { events, next: null, candidate: null, goal: null })).reports.find(item => item.state === 'parked');
   assert.match(local.message, /\nPR: #12 \(no GitHub remote\) head 1{40}$/u);
 });
+
+test('an outside-merge closure (COMPLETE without a completion milestone) reports merged then done, and both can be recorded', async t => {
+  const { outsideRun, mergeOnHost, mergedPr, publish, NUMBER } = await import('./helpers/outside-merge-fixture.js');
+  const f = await outsideRun(t, { report: { target: 't3:thread-1' } });
+  const merge = await mergeOnHost(f.repo, { base: f.release, head: f.head, number: NUMBER });
+  publish(f.host, mergedPr({ repo: f.repo, head: f.head, merge, base: f.release, number: NUMBER }));
+  await f.reconcile({ repository: 'app', number: NUMBER }, 'reconcile');
+  assert.equal((await f.core.state()).state.phase, 'COMPLETE');
+  const status = await snapshot(f);
+  assert.deepEqual(status.delivery.report.reports.map(item => item.state), ['merged', 'done']);
+  assert.equal(status.delivery.next.step, 'report');
+  assert.equal(status.delivery.next.report.state, 'merged');
+  await f.request('report.record', { key: status.delivery.next.report.key }, 'record-merged');
+  const next = (await snapshot(f)).delivery.next;
+  assert.equal(next.report.state, 'done');
+  await f.request('report.record', { key: next.report.key }, 'record-done');
+  assert.equal((await snapshot(f)).delivery.next.step, 'closed', 'every report sent; next is the closure again');
+});
+
+test('report.record is refused without a target and once Warren holds the run (bound or inside the managed workload)', async t => {
+  const none = await fixture(t);
+  const askedNone = (await ask(none)).event;
+  await assert.rejects(none.request('report.record', { key: `question:${askedNone.hash}` }, 'record'), /this run has no t3: target/u);
+  const f = await fixture(t, { report: { target: 't3:thread-1' } });
+  const key = `question:${(await ask(f)).event.hash}`;
+  const managed = new CurrentCore(f.context, f.core.store, { warrenCheckpoint: { flush: async () => {}, sourceBindings: [] } });
+  await assert.rejects(managed.execute({ operation: 'report.record', input: { key }, operationId: 'managed' }), /not available in a Warren-managed run/u);
+  await append(f, 'WARREN_ADMITTED', admitted('crd_0123456789ab'), 'bound');
+  await assert.rejects(f.request('report.record', { key }, 'bound-record'), /not available in a Warren-managed run/u);
+  assert.equal((await f.core.state()).state.reports.length, 0, 'nothing was recorded');
+});
+
+test('the Stop hook blocks a goal run with a due t3 report, even once the goal is terminal (parked)', async t => {
+  const { openPr } = await import('./helpers/lightweight-fixture.js');
+  const f = await fixture(t, { report: { target: 't3:thread-1' } });
+  const runtime = { contextFor: async () => f.context, core: { gh: f.core.runtime.gh }, stallDirectory: await mkdtemp(join(tmpdir(), 'gatereeve-report-goal-')) };
+  await f.request('run.set-dial', { dial: 'autonomy', value: 'goal', actor: 'human', runId: 'run-one', authority: { ...human, instruction: 'Goal mode for run-one.' },
+    reason: 'Unattended', mandate: { goal: 'Export the constant answer.', constraints: [] } }, 'goal');
+  openPr(f, 'topic', f.release, f.base, 'Blocked: Needs credentials.');
+  const question = { question: 'Which secret store?', reasonClass: 'external', options: [{ id: 'retry', label: 'Retry', consequences: 'Retries.', authorizes: { kind: 'retry' } }], recommended: { option: 'retry', reason: 'Transient.' } };
+  await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: ['Needs credentials.'], evidence: ['A secret is missing.'], question }, 'park');
+  const status = await snapshot(f);
+  assert.equal(status.goal.terminal, 'parked');
+  assert.equal(status.delivery.next.report.state, 'parked');
+  const blocked = await stopHook({ cwd: '/unused' }, runtime);
+  assert.equal(blocked.decision, 'block', 'a terminal goal no longer ends the turn while its report is due');
+  assert.match(blocked.reason, /Send this parked report to T3 thread thread-1/u);
+  await f.request('report.record', { key: status.delivery.next.report.key }, 'record');
+  assert.deepEqual(await stopHook({ cwd: '/unused' }, runtime), {}, 'reported and parked: the turn may end');
+});

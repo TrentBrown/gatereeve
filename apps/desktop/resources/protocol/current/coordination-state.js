@@ -23,8 +23,9 @@ export function parseTarget(target) {
 export function reportInput(value, { clearable = false } = {}) {
   requireThat(value && typeof value === 'object' && !Array.isArray(value)
     && Object.keys(value).every(key => ['target', 'title'].includes(key)), 'A report target accepts only target and an optional title');
-  if (value.target === null) {
-    requireThat(clearable && value.title === undefined, 'Only report.target clears the target, and a cleared target takes no title');
+  if (value.target === null || value.target === undefined) {
+    requireThat(clearable && value.target === null, 'A report needs a target (t3:<threadId> or warren:<crd_ coordinator ID>); Only report.target clears one');
+    requireThat(value.title === undefined, 'A cleared target takes no title');
     return { target: null };
   }
   parseTarget(value.target);
