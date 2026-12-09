@@ -24,6 +24,7 @@ const jobsOf = (name) => readJobs(fixture(name));
 const TAG = 'v0.1.0-rc.47';
 const step = (name, conclusion) => ({ name, status: conclusion === null ? 'in_progress' : 'completed', conclusion });
 const trustJob = (steps, conclusion = 'failure', status = 'completed') => ({ id: nid(), name: TRUST_JOB, status, conclusion, steps });
+const OK_TITLE = `Release Conductor resume ${TAG}`;
 const runsList = (ids, title = (id) => `Release Conductor resume ${TAG}`) => ids.map((id) => ({ id, display_title: title(id), run_attempt: 1 }));
 
 function state(stage, failure = null) {
@@ -116,17 +117,20 @@ test('R3 a paged listing must match GitHub\'s total_count on every page', async 
   assert.equal(readJobs(path), null);
   await writeFile(path, JSON.stringify([{ total_count: 2, workflow_runs: runsList([2, 1]) }]));
   assert.deepEqual(readRuns(path).map((run) => run.id), [2, 1]);
-  await writeFile(path, JSON.stringify([{ total_count: 2, workflow_runs: [{ id: '2', display_title: 'x', run_attempt: 1 }, { id: 1, display_title: 'x', run_attempt: 1 }] }]));
+  await writeFile(path, JSON.stringify([{ total_count: 2, workflow_runs: [{ id: '2', display_title: OK_TITLE, run_attempt: 1 }, { id: 1, display_title: OK_TITLE, run_attempt: 1 }] }]));
   assert.equal(readRuns(path), null);
   await writeFile(path, JSON.stringify([{ total_count: 3, workflow_runs: runsList([2, 1]) }]));
   assert.equal(readRuns(path), null);
   for (const workflowRuns of [
-    [{ id: 2, display_title: '  ', run_attempt: 1 }, { id: 1, display_title: 'x', run_attempt: 1 }],
-    [{ id: 2, display_title: 'x', run_attempt: 1 }, { id: 2, display_title: 'x', run_attempt: 1 }],
-    [{ id: 0, display_title: 'x', run_attempt: 1 }, { id: 1, display_title: 'x', run_attempt: 1 }],
-    [{ id: -2, display_title: 'x', run_attempt: 1 }, { id: 1, display_title: 'x', run_attempt: 1 }],
-    [{ id: 2, display_title: 'x', run_attempt: 0 }, { id: 1, display_title: 'x', run_attempt: 1 }],
-    [{ id: 2, display_title: 'x' }, { id: 1, display_title: 'x', run_attempt: 1 }],
+    [{ id: 2, display_title: '  ', run_attempt: 1 }, { id: 1, display_title: OK_TITLE, run_attempt: 1 }],
+    [{ id: 2, display_title: OK_TITLE, run_attempt: 1 }, { id: 2, display_title: OK_TITLE, run_attempt: 1 }],
+    [{ id: 0, display_title: OK_TITLE, run_attempt: 1 }, { id: 1, display_title: OK_TITLE, run_attempt: 1 }],
+    [{ id: -2, display_title: OK_TITLE, run_attempt: 1 }, { id: 1, display_title: OK_TITLE, run_attempt: 1 }],
+    [{ id: 2, display_title: OK_TITLE, run_attempt: 0 }, { id: 1, display_title: OK_TITLE, run_attempt: 1 }],
+    [{ id: 2, display_title: OK_TITLE }, { id: 1, display_title: OK_TITLE, run_attempt: 1 }],
+    ...['Release Conductor', 'Release Conductor resume', 'Release Conductor publish v0.1.0-rc.47', 'Other Workflow resume v0.1.0-rc.47',
+      'Release Conductor resume v0.1.0-rc.47 extra', ' Release Conductor resume v0.1.0-rc.47', 'Release Conductor resume  v0.1.0-rc.47']
+      .map((title) => [{ id: 2, display_title: title, run_attempt: 1 }, { id: 1, display_title: OK_TITLE, run_attempt: 1 }]),
   ]) {
     await writeFile(path, JSON.stringify([{ total_count: 2, workflow_runs: workflowRuns }]));
     assert.equal(readRuns(path), null, JSON.stringify(workflowRuns));

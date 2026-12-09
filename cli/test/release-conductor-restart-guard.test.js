@@ -70,6 +70,7 @@ test('R3 discover refuses a restart when a successful run listing omits the fail
   const run = (id, title = `Release Conductor resume ${TAG}`) => ({ id, display_title: title, run_attempt: 1 });
   assert.equal(await restartDecision({ runs: [run(200, ' '), run(100)], jobs }), 'trust_restart=false', 'a blank title');
   assert.equal(await restartDecision({ runs: [run(100), run(100)], jobs }), 'trust_restart=false', 'a duplicated run');
+  assert.equal(await restartDecision({ runs: [run(200, 'Release Conductor'), run(100)], jobs }), 'trust_restart=false', 'a title that names no tag');
 });
 
 test('R3 discover refuses a restart when the run or job listings cannot be read', async () => {

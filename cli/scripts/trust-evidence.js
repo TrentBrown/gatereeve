@@ -85,11 +85,16 @@ export function readPages(path, key) {
 
 export const readJobs = (path) => readPages(path, 'jobs');
 
-// Workflow runs, each with its own positive id, a non-blank title and a
+// Every conductor run's title is rendered from the run-name template
+// `Release Conductor <operation> <tag>` (release-conductor.yml), so a title
+// that doesn't match it can't be attributed to a tag and refuses the listing.
+export const RUN_TITLE = /^Release Conductor (?:start|resume) \S+$/u;
+
+// Workflow runs, each with its own positive id, a template title and a
 // positive attempt number, or null.
 export function readRuns(path) {
   const runs = readPages(path, 'workflow_runs');
   const valid = runs?.every((run) => identified(run) && typeof run.display_title === 'string'
-    && run.display_title.trim() !== '' && Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0);
+    && RUN_TITLE.test(run.display_title) && Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0);
   return valid && unique(runs) ? runs : null;
 }

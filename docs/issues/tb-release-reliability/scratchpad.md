@@ -263,3 +263,22 @@ are taken?
 **Reversibility:** reversible.
 **Decision:** Take them, so the evidence rule does not rely on guards
 elsewhere.
+
+## 2026-12-09 — Re-pinned round 6 (Claude PASS, Codex FAIL on codex/REV-012)
+
+### 23 — Conductor run titles must match the run-name template (codex/REV-012, #282)
+
+**Question:** `main` moved, and the candidate was re-pinned to its tip.
+That re-pinned round was round 6, where adjudication is refused. Codex
+repeated REV-012, which was adjudicated as unsupported in round 5. How does
+the run reach a qualifying review?
+**Answer:** Take the defense in depth filed as #282. `readRuns` refuses the
+whole listing when any conductor run's title doesn't match
+`^Release Conductor (start|resume) \S+$`. All 87 recorded runs match it,
+so the rule refuses nothing real. The round-6 hand-back still needs the
+human's decision before another round.
+**Answered by:** agent
+**Options:** fix it now; or wait for the human decision and adjudicate
+again (refused from round 6).
+**Reversibility:** reversible.
+**Decision:** Fix it now.
