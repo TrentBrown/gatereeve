@@ -13,8 +13,9 @@ import { hostRedactor, environmentSecrets } from './warren-questions.js';
 
 // The order due reports are presented in; every holding state is reported.
 export const REPORT_STATES = Object.freeze(['blocked', 'failed', 'parked', 'question', 'ready-pr', 'merged', 'done']);
-// git@github.com:o/r, https://github.com/o/r and ssh://git@github.com/o/r (each with an optional .git).
-const GITHUB = /^(?:git@github\.com:|(?:https|ssh):\/\/(?:git@)?github\.com\/)([^/]+\/[^/]+?)(?:\.git)?\/?$/u;
+// git@github.com:o/r, https://github.com/o/r and ssh://[git@](ssh.)github.com[:port]/o/r
+// (SSH over 443 uses ssh.github.com), each with an optional .git and trailing slash.
+const GITHUB = /^(?:git@(?:ssh\.)?github\.com:|https:\/\/github\.com(?::443)?\/|ssh:\/\/(?:git@)?(?:ssh\.)?github\.com(?::\d{1,5})?\/)([^/]+\/[^/]+?)(?:\.git)?\/?$/u;
 // No local path, host name or secret leaves the machine in a report. In text
 // an agent or human supplied (title, park blockers and question, an asked
 // question, a hand-back reason, a hosting blocker) every URL, token with a

@@ -172,8 +172,10 @@ test('the PR line recognizes every GitHub remote form and names a non-GitHub rem
   const line = async url => (await reportStatus({ context: { repositories: [{ alias: 'app', path: '/repo', remote: 'origin' }] }, runtime: { git: async () => `${url}\n` } },
     state, { events: [], next: null, candidate: null, goal: null })).reports[0].message.split('\n').at(-1);
   for (const url of ['git@github.com:fixture/project.git', 'git@github.com:fixture/project', 'https://github.com/fixture/project.git', 'https://github.com/fixture/project',
-    'ssh://git@github.com/fixture/project.git', 'ssh://github.com/fixture/project', 'https://github.com/fixture/project/'])
+    'ssh://git@github.com/fixture/project.git', 'ssh://github.com/fixture/project', 'https://github.com/fixture/project/',
+    'ssh://git@github.com:22/fixture/project.git', 'ssh://git@ssh.github.com:443/fixture/project.git', 'git@ssh.github.com:fixture/project.git'])
     assert.equal(await line(url), `PR: https://github.com/fixture/project/pull/9 head ${head}`, url);
   assert.equal(await line('https://git.example.test/fixture/project.git'), `PR: #9 (no GitHub remote) head ${head}`);
   assert.equal(await line('git@gitlab.com:fixture/project.git'), `PR: #9 (no GitHub remote) head ${head}`);
+  assert.equal(await line('ssh://git@github.com.evil.test/fixture/project.git'), `PR: #9 (no GitHub remote) head ${head}`, 'a look-alike host is not GitHub');
 });

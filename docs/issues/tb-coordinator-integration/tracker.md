@@ -50,3 +50,7 @@ Append pull-request review boundary entries here.
   argument cleared the target; now refused). Codex FAIL: an `ssh://` GitHub
   remote lost the PR link (fixed); tests added for each state's full message,
   the reconcile-path tag check and the remaining steer-record refusals.
+- 2026-12-09 round 3: Claude Opus 5.5 PASS (one low: SSH over port 443 via
+  ssh.github.com). Codex FAIL on one medium: an explicit-port SSH remote
+  (`ssh://git@github.com:22/...`). Both remote forms are now recognized and
+  tested.
