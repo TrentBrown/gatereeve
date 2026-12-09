@@ -103,7 +103,22 @@ jobs:
           path: ${{ runner.temp }}/trusted-lifecycle
           github-token: ${{ github.token }}
           run-id: ${{ inputs.trust_artifact_run_id }}
+      - id: cli-support
+        name: Detect whether the pinned source can seal a CLI package
+        shell: bash
+        run: |
+          set -euo pipefail
+          # This workflow comes from the dispatch ref, but finalization runs
+          # the pinned source's CLI. A source from before #271 has no
+          # --cli-package option, so it finalizes as before, without the tarball.
+          if [[ -f cli/src/plugin/cli-release-package.js ]]; then
+            echo "supported=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "supported=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::The pinned source predates the conductor-built CLI tarball; finalizing without it."
+          fi
       - name: Pack the stamped operator CLI tarball at the pinned source
+        if: ${{ steps.cli-support.outputs.supported == 'true' }}
         env:
           RELEASE_TAG: ${{ inputs.tag }}
           SOURCE_COMMIT: ${{ inputs.source_commit }}
@@ -122,15 +137,23 @@ jobs:
           npm run pack:release --prefix cli -- "$RELEASE_TAG" "$RUNNER_TEMP/cli-package"
       - name: Seal checksums, update metadata, exact assets, and publication plan
         env:
+          CLI_PACKAGE_SUPPORTED: ${{ steps.cli-support.outputs.supported }}
           VERSION: ${{ inputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
           version="${VERSION#v}"
-          cli_packages=("$RUNNER_TEMP"/cli-package/*.tgz)
-          test "${#cli_packages[@]}" -eq 1 && test -f "${cli_packages[0]}"
+          cli_package_args=()
+          if [[ "$CLI_PACKAGE_SUPPORTED" == "true" ]]; then
+            cli_packages=("$RUNNER_TEMP"/cli-package/*.tgz)
+            if [[ "${#cli_packages[@]}" -ne 1 || ! -f "${cli_packages[0]}" ]]; then
+              echo "Expected exactly one packed CLI tarball in $RUNNER_TEMP/cli-package" >&2
+              exit 1
+            fi
+            cli_package_args=(--cli-package "${cli_packages[0]}")
+          fi
           node cli/bin/workflow.js plugin release finalize-hosted \
-            --cli-package "${cli_packages[0]}" \
+            ${cli_package_args[@]+"${cli_package_args[@]}"} \
             --trusted-record "$RUNNER_TEMP/trusted-lifecycle/release-record.json" \
             --plugin-root "$RUNNER_TEMP/coordinated-plugin-candidate/marketplace" \
             --plugin-integrity "$RUNNER_TEMP/coordinated-plugin-candidate/integrity.json" \

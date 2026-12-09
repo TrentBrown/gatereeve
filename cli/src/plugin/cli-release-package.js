@@ -77,7 +77,8 @@ export function assertCliPackageCandidate(value, releaseVersion) {
     || value.path !== `cli/${value.filename}`
     || !Number.isSafeInteger(value.bytes)
     || value.bytes < 1
-    || !SHA256.test(value.sha256 ?? '')
+    || typeof value.sha256 !== 'string'
+    || !SHA256.test(value.sha256)
     || value.version !== releaseVersion
   ) throw new Error('Coordinated CLI package candidate is invalid');
 }

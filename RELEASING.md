@@ -184,9 +184,11 @@ gh release download v0.1.0-rc.46 \
 shasum -a 256 /path/to/operator-directory/quality-code-gatereeve-0.1.0-rc.46.tgz
 ```
 
-As a fallback, for example for a release published before the conductor
-built the tarball, a host can still pack it by hand from a checkout of the
-release tag with `pack:release`, never with a plain `npm pack`:
+A release whose pinned source predates the conductor-built tarball is
+finalized without it, because that source's CLI can't seal one. As a
+fallback for such a release, a host can still pack it by hand from a
+checkout of the release tag with `pack:release`, never with a plain
+`npm pack`:
 
 ```bash
 git checkout --detach v0.1.0-rc.46
@@ -271,7 +273,10 @@ attempt. Nothing reached Apple's notary, so `resume` with the same tag
 restarts the trust phase under that tag. The restart builds the pinned
 source again and needs a new `release-trust` approval. A transient outage
 does not burn the RC. The restart is refused once the state chain has
-recorded `TRUST_PHASE_FAILED`.
+recorded `TRUST_PHASE_FAILED`. It is also refused when GitHub's job record
+shows that any conductor run for the tag since that failure started
+notarization, including a cancelled run that recorded nothing, or when that
+record can't be read.
 
 Any other trust failure keeps today's fail-closed handling: one where
 notarization may have started, one GitHub's record can't prove otherwise

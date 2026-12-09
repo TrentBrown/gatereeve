@@ -76,6 +76,8 @@ test('R4 candidates.cli is absent or exactly the sealed shape', () => {
     { ...valid, filename: '../x.tgz', path: 'cli/../x.tgz' },
     { ...valid, bytes: 0 },
     { ...valid, sha256: 'A'.repeat(64) },
+    { ...valid, sha256: ['a'.repeat(64)] },
+    { ...valid, sha256: { toString: () => 'a'.repeat(64) } },
     { ...valid, version: '0.1.0-rc.45' },
   ]) assert.throws(() => assertCliPackageCandidate(invalid, '0.1.0-rc.46'), /CLI package candidate is invalid/u);
 });

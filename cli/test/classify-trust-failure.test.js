@@ -8,6 +8,7 @@ import {
   NOTARIZE_STEP,
   PHASE_FAILED,
   PRESUBMISSION,
+  laterRunsNeverNotarized,
   readJobs,
   TRUST_JOB,
   trustRestartAllowed,
@@ -109,13 +110,44 @@ const phaseFailed = { code: PHASE_FAILED, message: 'm', retryable: true };
 
 test('R3 trust_restart only follows a pre-submission failure with no earlier TRUST_PHASE_FAILED', () => {
   const base = [state('INITIALIZED'), state('TRUST_PENDING')];
-  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', presubmission)]), true);
-  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', presubmission), state('TRUST_PENDING', presubmission)]), true);
-  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', phaseFailed), state('TRUST_PENDING', presubmission)]), false);
-  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', phaseFailed)]), false);
-  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', { ...presubmission, code: 'OTHER' })]), false);
-  assert.equal(trustRestartAllowed(base), false);
-  assert.equal(trustRestartAllowed([...base, state('TRUSTED'), state('TRUSTED', { ...presubmission })]), false);
-  assert.equal(trustRestartAllowed([]), false);
-  assert.equal(trustRestartAllowed(null), false);
+  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', presubmission)], []), true);
+  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', presubmission), state('TRUST_PENDING', presubmission)], []), true);
+  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', phaseFailed), state('TRUST_PENDING', presubmission)], []), false);
+  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', phaseFailed)], []), false);
+  assert.equal(trustRestartAllowed([...base, state('TRUST_PENDING', { ...presubmission, code: 'OTHER' })], []), false);
+  assert.equal(trustRestartAllowed(base, []), false);
+  assert.equal(trustRestartAllowed([...base, state('TRUSTED'), state('TRUSTED', { ...presubmission })], []), false);
+  assert.equal(trustRestartAllowed([], []), false);
+  assert.equal(trustRestartAllowed(null, []), false);
+});
+
+test('R2 a trust job entry with a missing or unexpected conclusion, status or step shape proves nothing', () => {
+  const malformed = [
+    [{ name: TRUST_JOB, status: 'completed', conclusion: null, steps: [] }],
+    [{ name: TRUST_JOB, status: 'completed', conclusion: 'success', steps: [] }],
+    [{ name: TRUST_JOB, status: 'completed', conclusion: 'weird', steps: [] }],
+    [{ name: TRUST_JOB, status: 'completed', steps: [] }],
+    [{ name: TRUST_JOB, status: 'completed', conclusion: 'failure', steps: [{ name: NOTARIZE_STEP }] }],
+    [{ name: TRUST_JOB, status: 'completed', conclusion: 'failure', steps: [null, { name: NOTARIZE_STEP, conclusion: 'skipped' }] }],
+    [{ name: TRUST_JOB, status: 'completed', conclusion: 'failure', steps: [{ name: 7, conclusion: 'success' }, { name: NOTARIZE_STEP, conclusion: 'skipped' }] }],
+  ];
+  for (const jobs of malformed) assert.deepEqual(classify(jobs), { code: PHASE_FAILED, retryable: false }, JSON.stringify(jobs));
+  assert.deepEqual(classify(trustJob([], 'cancelled')), { code: PRESUBMISSION, retryable: true });
+});
+
+test('R3 a restart is refused when any conductor attempt for the tag since the failure started notarization', async () => {
+  const chain = [state('INITIALIZED'), state('TRUST_PENDING'), state('TRUST_PENDING', presubmission)];
+  const rc43 = await pages('rc43-signing-timestamp');
+  const rc41 = await pages('rc41-source-acceptance');
+  const cancelledWhileNotarizing = trustJob(stepsWithNotarize('cancelled'), 'cancelled');
+  const queued = [];
+  assert.equal(trustRestartAllowed(chain, [rc43]), true);
+  assert.equal(trustRestartAllowed(chain, [rc43, rc41, queued]), true);
+  assert.equal(trustRestartAllowed(chain, [rc43, [...rc41, ...trustJob(stepsWithNotarize('skipped'))]]), true);
+  assert.equal(trustRestartAllowed(chain, [rc43, cancelledWhileNotarizing]), false);
+  assert.equal(trustRestartAllowed(chain, [rc43, await pages('rc45-trusted')]), false);
+  assert.equal(trustRestartAllowed(chain, [rc43, trustJob([], null, 'in_progress')]), false);
+  assert.equal(trustRestartAllowed(chain, [rc43, null]), false, 'an unreadable listing refuses');
+  assert.equal(trustRestartAllowed(chain, null), false, 'no collected runs refuses');
+  assert.equal(laterRunsNeverNotarized([[{ name: 'recover-trust / recover', status: 'completed', conclusion: 'success', steps: [] }]]), true);
 });

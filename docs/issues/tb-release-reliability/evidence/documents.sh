@@ -19,6 +19,8 @@ need "$pack" "the conductor builds the tarball with pack:release" 'The conductor
 need "$pack" "its SHA-256 in the publication plan" 'seals the tarball into the +publication plan, which shows its SHA-256'
 need "$pack" "published as a release asset" 'publishes it as a release asset'
 need "$pack" "hosts download and check it" 'A Warren host downloads the asset and checks +it against the plan'"'"'s digest'
+need "$recovery" "restart refused after a later attempt started notarization" 'any conductor run for the tag since that failure started +notarization, including a cancelled run'
+need "$pack" "older pinned sources finalize without the tarball" 'predates the conductor-built tarball is +finalized without it'
 need "$pack" "hand packing as a fallback" 'As a fallback.*pack it by hand.*with `pack:release`'
 [ $status -eq 0 ] && echo "documents: PASS"
 exit $status

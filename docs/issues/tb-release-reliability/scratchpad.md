@@ -99,3 +99,57 @@ is outside #265's scope. It is recorded as a follow-up.
 **Options:** fix here; follow-up issue.
 **Reversibility:** reversible.
 **Decision:** Follow-up issue.
+
+## 2026-12-08 — Boundary round 1 (Codex FAIL, Claude FAIL)
+
+### 16 — A restart also checks every conductor attempt since the failure (codex/REV-001)
+
+**Question:** A cancelled conductor run records no state. Say a restarted
+trust run starts notarization and is then cancelled. The latest state is
+still the earlier `TRUST_PRESUBMISSION_FAILED`, so another resume could
+rebuild and submit again. How is that closed?
+**Answer:** `discover` reads GitHub's job record (`jobs?filter=all`, every
+attempt) of every conductor run for the tag from the latest state's run on,
+excluding the current run. `trust_restart` is `true` only when every
+`prepare-trust / desktop-trust` job in them ran no step or skipped the
+notarize step. An unreadable run listing or job listing refuses the
+restart. A non-failed TRUST_PENDING left by a cancelled first run is
+today's behaviour and is unchanged (decision 15).
+**Answered by:** agent
+**Options:** (a) scan later attempts at discovery; (b) record an
+attempt-start checkpoint before a restart (the state schema forbids a
+non-failure repeat of a stage, so this needs a schema change); (c) also
+record cancelled phases in `record-failure` (best effort only, because a
+cancelled run may not run it).
+**Reversibility:** reversible.
+**Decision:** (a). It needs no schema change and reads GitHub's own
+record, which a cancellation can't skip.
+
+### 17 — Pinned sources from before #271 finalize without the tarball (claude-code/RV-1)
+
+**Question:** The finalize workflow comes from the dispatch ref, but it runs
+the pinned source's CLI. A source from before this change has no
+`--cli-package` option, so finalization would fail, and that would burn
+the RC. What happens instead?
+**Answer:** The finalize job detects
+`cli/src/plugin/cli-release-package.js` in the pinned checkout. Only then
+does it pack and pass `--cli-package`. Otherwise it finalizes exactly as
+before, with a notice, and hosts pack by hand (RELEASING.md).
+**Answered by:** agent
+**Options:** detect the module; parse `finalize-hosted --help`; fail.
+**Reversibility:** reversible.
+**Decision:** Detect the module. It ships with the option in the same
+change.
+
+### 18 — Malformed trust job entries prove nothing (codex/REV-002)
+
+**Question:** Which job entries count as evidence?
+**Answer:** A trust job counts only when it is `completed` and has a string
+`conclusion` and a `steps` array. A job with no steps also needs a
+conclusion of `skipped`, `failure` or `cancelled`. In a job that ran steps,
+every step needs a string name and conclusion, and its one notarize step
+must be `skipped`. Anything else is not pre-submission.
+**Answered by:** agent
+**Options:** as above; or accept any zero-step job.
+**Reversibility:** reversible.
+**Decision:** As above.
