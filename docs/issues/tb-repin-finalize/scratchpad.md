@@ -249,3 +249,30 @@ it.
 which needs a planning round past the round-6 hand-back.
 **Reversibility:** reversible.
 **Decision:** (a).
+
+## 2026-12-09 — Round 2 adjudication, merge order and the rc.46 plugin
+
+Round 2 (after the #273 merge): Claude passed with two lows; codex/F1
+(Verification 1 lacked the code-health check) was settled by an autonomous
+adjudication, with Codex's FAIL retained. Exact-head CI and the final `ci`
+Verification passed on `123269eb`, and the review summary was published.
+
+### 21 — Continuing under the rc.46 plugin after Trent's merge instruction
+
+**Question:** Trent said "merge all six, then cut rc.47 and retry Pilot
+C", with #279 third after #278 and #274. Both merged, so `main` must come
+in again. Meanwhile the installed plugin became rc.46, whose validator
+(`planning-facts/3`) found the run's rc.40 planning proof stale, exactly
+the #277 pattern. Which entry point does the run use now?
+**Answer:** The run re-ran `spec.validate` under rc.46 for the unchanged
+spec (grandfathered) and uses the rc.46 plugin adapter for every later
+operation, so one validator and one code-health wrapper apply. The process
+receipt reduces the code-health wrapper's install path to its shape,
+since GateReeve recognizes those receipts by command shape. `main`
+(#278, #274) is merged and `featureBaseSha` is the new merge base,
+`aa0484e7`.
+**Answered by:** agent
+**Options:** (a) the rc.46 adapter for the rest of the run; (b) keep the
+rc.40 PATH CLI and let the plugin's hooks disagree.
+**Reversibility:** reversible.
+**Decision:** (a).

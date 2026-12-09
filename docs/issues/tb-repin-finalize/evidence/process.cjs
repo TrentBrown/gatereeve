@@ -46,7 +46,11 @@ const runs=events.filter(e=>e.type==='JOB_STARTED'&&JSON.stringify(e.payload.gat
       const receipt=receipts.find(r=>r.purpose==='code-health');
       healthBase=baseOf(receipt?.args);healthSource='receipt';
       // The executed command and every argument but the --base value.
-      healthShape=receipt?JSON.stringify([receipt.repository,receipt.command,receipt.args.map((a,i,all)=>all[i-1]==='--base'?'<base>':a)]):null;
+      // GateReeve recognizes code-health receipts by command shape, not by one
+      // installation's wrapper path, so the node binary and wrapper location are
+      // reduced to their names (the CLI moved from rc.40 to the rc.46 plugin).
+      const shape=a=>/resources\/code-health\/cli\.js$/u.test(a)?'<install>/resources/code-health/cli.js':a;
+      healthShape=receipt?JSON.stringify([receipt.repository,receipt.command.split('/').at(-1),receipt.args.map((a,i,all)=>all[i-1]==='--base'?'<base>':shape(a))]):null;
     }else{healthBase=repo.target??null;healthSource='candidate target (running)'}
   }
   return {seq:e.sequence,at:e.recordedAt,finished:Boolean(finishedEvent),recorded,candidateHead,health:checks.some(healthOf),healthBase,healthSource,healthShape,
