@@ -1,6 +1,6 @@
 import './helpers/private-scratch.js';
 // Round policy (spec AC6, rubric R6; interview D7, D14, D23): one counter per
-// review scope, UNAVAILABLE rounds counted, reset only by a human amendment,
+// review scope, rounds counted for substantive results (#135), reset only by a human amendment,
 // the three schedule bands, the round 6 hand-back, planning and light runs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -343,13 +343,13 @@ test('successive individual selection-tagged review pairs advance the counter un
   await assert.rejects(individualPair('r7'), /reached round 6/);
 });
 
-test('a planning review that fails at the provider still uses its round', async t => {
+test('a planning review that fails at the provider charges no round (#135)', async t => {
   const f = await fixture(t, { rigor: 'light', authorize: false });
   await delegate(f);
   f.core.runtime.evaluator = { async describe() { return { provider: 'codex', model: 'fixture', reasoningEffort: 'high' }; },
     async runStage() { throw Object.assign(new Error('codex timed out'), { code: 'AGENT_PROVIDER_TIMEOUT' }); } };
   await assert.rejects(f.request('planning.review', { artifact: 'brief', configuration: reviewConfig }, 'brief-timeout'), /timed out/);
-  assert.deepEqual((await f.request('status')).rounds.scopes.map(row => [row.scope, row.round]), [['planning:brief', 1]]);
+  assert.deepEqual((await f.request('status')).rounds.scopes.map(row => [row.scope, row.round]), []);
 });
 
 test('a result retained from an earlier review contract keeps its qualification (AC11)', () => {
@@ -464,7 +464,10 @@ test('a reintroduced boundary finding stays a regression in the round after its 
   reviewers(f, { findings: { codex: finding }, patch: { codex: passRows } });
   await f.request('review.execute', {}, 'round-5');
   const reviewed = await pair(f);
-  assert.equal(reviewed.round.round, 5);
+  // The fixture's round-3 verdicts are both contract-rejected (they omit the
+  // reconsidered history), so that round charges nothing (#135): the
+  // 'round-5' review is counted as round 4, in the same narrowed band.
+  assert.equal(reviewed.round.round, 4);
   assert.equal(reviewed.outcome, 'FAIL', reviewed.summary);
 });
 

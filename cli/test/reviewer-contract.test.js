@@ -291,10 +291,12 @@ test('a claimed finding without a supported disposition says what the claim need
 test('format repair rejections name the changed field or ID', () => {
   const original = pass({ outcome: 'FAIL', summary: 'One defect.', findings: [finding('F1')],
     criteria: [{ id: 'R1', outcome: 'FAIL', evidence: 'Defect' }], dispositions: [disposition('O1', 'present')],
-    dimensions: dimensionRows('FAIL'), coverageDecisions: [{ id: 'K1', outcome: 'PASS', evidence: 'Covered.' }] });
+    dimensions: dimensionRows('FAIL'), coverageDecisions: [{ id: 'K1', outcome: 'PASS', evidence: 'Covered.' }],
+    mandateAssessment: { outcome: 'FAIL', evidence: 'The change leaves the goal unmet.' } });
   const cases = [
     [value => { value.outcome = 'PASS'; }, /Verdict changes require substantive reassessment, not format repair: gate\/outcome changed from code\/FAIL to code\/PASS/],
-    [value => { value.mandateAssessment = { outcome: 'PASS', evidence: 'x' }; }, /Format repair must preserve mandate assessment: mandateAssessment changed/],
+    [value => { value.mandateAssessment = null; }, /Format repair must preserve mandate assessment: the stated mandateAssessment was removed/],
+    [value => { value.mandateAssessment.outcome = 'PASS'; }, /Format repair must preserve mandate assessment: mandateAssessment\.outcome changed from FAIL to PASS/],
     [value => { value.findings = []; }, /Format repair must preserve all original findings: findings has 0 entries; the original had 1/],
     [value => { value.findings[0].severity = 'medium'; }, /Format repair must preserve finding identity, severity and evidence: findings\[0\] \(F1\)/],
     [value => { value.findings[0].id = 'F9'; }, /Format repair must preserve finding identity, severity and evidence: original findings\[0\] \(F1\) is missing/],
