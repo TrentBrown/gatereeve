@@ -217,3 +217,35 @@ receipt; (b) start a new run to have it from the first Verification.
 **Reversibility:** reversible.
 **Decision:** (a). (b) would discard the approved planning record for one
 missing declaration.
+
+## 2026-12-09 — Boundary review round 1
+
+Claude passed with four lows; Codex failed with codex/F1 (high) and
+codex/F2-F4 (medium). codex/F2 (two refusal subtests now assert the
+checkpoint ID is unchanged), codex/F3 and claude-code/F4 (a Desktop focused
+test receipt, `evidence/desktop-tests.sh`), codex/F4 and claude-code/F2
+(the two packaged-runtime jobs added to `ciRequiredChecks`), and
+claude-code/F3 (tracker and issue statuses) are fixed. One part needed a
+decision.
+
+### 20 — Verification 1 and the code-health check (codex/F1, claude-code/F1)
+
+**Question:** Verification 1 did not declare the code-health check, and
+AC5 says the check appears in every Verification. Verification 1 can't be
+changed. How is this answered?
+**Answer:** In two parts. Fixed: the process receipt now also compares the
+code-health command and every argument but the `--base` value across
+Verifications, and it allows a missing code-health check only in
+Verifications before the first boundary review. Disputed: Verification 1
+failed, ran before the PR's first boundary review, and no review consumed
+it; every Verification consumed by a round declares the identical
+code-health check, and Verification 1's ten identities appear unchanged in
+every later one. The mandate constraint is check stability across rounds,
+which holds. The receipt prints the exception by name instead of hiding
+it.
+**Answered by:** agent
+**Options:** (a) fix the comparison and dispute the Verification 1 part;
+(b) restart the run to have a clean first Verification; (c) amend AC5,
+which needs a planning round past the round-6 hand-back.
+**Reversibility:** reversible.
+**Decision:** (a).

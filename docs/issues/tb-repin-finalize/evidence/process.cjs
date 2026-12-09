@@ -39,16 +39,18 @@ const runs=events.filter(e=>e.type==='JOB_STARTED'&&JSON.stringify(e.payload.gat
   // The featureBaseSha and target the Verification's retained candidate records.
   const candidate=obj(input.candidate.hash),repo=candidate.repositories?.[0]??{};
   const recorded=repo.identity?.featureBaseSha??null,candidateHead=repo.head??null;
-  let healthBase=null,healthSource='none';
+  let healthBase=null,healthSource='none',healthShape=null;
   if(checks.some(healthOf)){
     if(finishedEvent){
       const result=obj(finishedEvent.payload.results[0].hash),receipts=result.runner?obj(result.runner.hash).receipts:[];
       const receipt=receipts.find(r=>r.purpose==='code-health');
       healthBase=baseOf(receipt?.args);healthSource='receipt';
+      // The executed command and every argument but the --base value.
+      healthShape=receipt?JSON.stringify([receipt.repository,receipt.command,receipt.args.map((a,i,all)=>all[i-1]==='--base'?'<base>':a)]):null;
     }else{healthBase=repo.target??null;healthSource='candidate target (running)'}
   }
-  return {seq:e.sequence,at:e.recordedAt,finished:Boolean(finishedEvent),recorded,candidateHead,health:checks.some(healthOf),healthBase,healthSource,
-    ids:checks.filter(c=>!healthOf(c)).map(c=>JSON.stringify([c.repository,c.command,c.args]))};
+  return {seq:e.sequence,at:e.recordedAt,finished:Boolean(finishedEvent),recorded,candidateHead,health:checks.some(healthOf),healthBase,healthSource,healthShape,
+    ids:checks.map(c=>JSON.stringify([c.repository,c.command,c.args]))};
 });
 let stable=runs.length>0;
 const firstHealth=runs.findIndex(run=>run.health);
@@ -64,10 +66,18 @@ runs.forEach((run,i)=>{
     else if(run.healthBase!==run.recorded){stable=false;console.log(`  code-health --base ${run.healthBase} differs from the candidate's featureBaseSha ${run.recorded}`)}
     const prev=runs.slice(firstHealth,i).filter(r=>r.healthBase).at(-1);
     if(prev&&!git('merge-base','--is-ancestor',prev.healthBase,run.healthBase??'')){stable=false;console.log('  code-health base moved back')}
+    const shapes=runs.slice(firstHealth,i+1).map(r=>r.healthShape).filter(Boolean);
+    if(new Set(shapes).size>1){stable=false;console.log('  executed code-health command or non-base arguments changed:',[...new Set(shapes)].join(' | '))}
   }
 });
 if(firstHealth<0){stable=false;console.log('No Verification declares the code-health check')}
-else if(firstHealth>0)console.log(`Verifications before #${firstHealth+1} did not declare the code-health check (scratchpad entry 19); every later one does.`);
+else if(firstHealth>0){
+  const early=runs.slice(0,firstHealth),reviewed=events.filter(e=>e.type==='BOUNDARY_REVIEWED'),firstReview=reviewed[0]?.sequence??Infinity;
+  console.log(`Exception (scratchpad entry 19, disputed in boundary round 2): Verification ${early.map((r,i)=>`#${i+1} (event ${r.seq}, ${r.finished?'finished':'running'})`).join(', ')} did not declare the code-health check; every later one does.`);
+  // The exception is bounded: only Verifications before the first boundary review may lack it.
+  if(early.some(r=>r.seq>firstReview)){stable=false;console.log('  a Verification after the first boundary review lacks the code-health check')}
+}
+const shape=runs.find(r=>r.healthShape)?.healthShape;if(shape)console.log('Executed code-health command (base normalized):',shape);
 const latest=runs.at(-1);
 console.log(`Identities of the latest Verification (event ${latest?.seq}):`);
 for(const id of latest?.ids??[])console.log('  ',id);

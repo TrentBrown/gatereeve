@@ -9,11 +9,11 @@
 
 | # | Criterion (short) | Status | Review | Notes |
 |---|-------------------|--------|----|-------|
-| R1 | Reproduction | NOT YET | pending | warren-repin-finalize.test.js; rc42-fixture.sh |
-| R2 | Refresh step | NOT YET | pending | warren-repin-finalize.test.js; red-before-fix.sh |
-| R3 | Checkpoint rule | NOT YET | pending | warren-repin-checkpoint.test.js |
-| R4 | Documents and copies | NOT YET | pending | documents.sh, staging-check.sh |
-| R5 | Delivery (boundary part) | NOT YET | pending | pr-state.sh, process.sh |
+| R1 | Reproduction | IN REVIEW | round 2 | warren-repin-finalize.test.js; rc42-fixture.sh |
+| R2 | Refresh step | IN REVIEW | round 2 | warren-repin-finalize.test.js; red-before-fix.sh |
+| R3 | Checkpoint rule | IN REVIEW | round 2 | warren-repin-checkpoint.test.js |
+| R4 | Documents and copies | IN REVIEW | round 2 | documents.sh, staging-check.sh |
+| R5 | Delivery (boundary part) | IN REVIEW | round 2 | pr-state.sh, process.sh |
 
 ## Log
 
@@ -33,3 +33,12 @@
 - 2026-12-09: spec review 5 FAIL (F1 medium, F2 high; mandate PASS).
   Implementation authorized by the autonomous evaluator with a round-5
   judgment; both checks implemented (scratchpad entries 17-18).
+- 2026-12-09: implementation and evidence committed; PR #279 opened before
+  round 1. Verification 1 FAIL (process receipt: no code-health check),
+  Verification 2 FAIL on code health (complexity 16), Verification 3 PASS
+  (11 checks).
+- 2026-12-09: boundary round 1: Claude PASS (four lows); Codex FAIL
+  (F1 high: code-health missing from Verification 1; F2-F4 medium: two
+  refusal assertions, a Desktop receipt, packaged-runtime CI jobs).
+  F2-F4 and the receipt's command check fixed; F1's Verification 1 part
+  disputed (scratchpad entry 20).

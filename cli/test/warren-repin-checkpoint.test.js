@@ -82,12 +82,16 @@ test('the host final checkpoint refuses every other SPEC_VALIDATED and publishes
   await t.test('when the earlier proof was current', async st => {
     const { fx, host } = await prepared(st, { proof: null });
     await appendRefresh(fx, host);
+    const before = lifecycleOf(fx).checkpoint.checkpointId;
     await assert.rejects(publishHost(fx, host), UNAPPROVED);
+    assert.equal(lifecycleOf(fx).checkpoint.checkpointId, before, 'Nothing is published');
   });
   await t.test('without any repin', async st => {
     const { fx, host } = await prepared(st, { repin: false });
     await appendRefresh(fx, host);
+    const before = lifecycleOf(fx).checkpoint.checkpointId;
     await assert.rejects(publishHost(fx, host), UNAPPROVED);
+    assert.equal(lifecycleOf(fx).checkpoint.checkpointId, before, 'Nothing is published');
   });
 });
 
