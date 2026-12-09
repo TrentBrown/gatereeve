@@ -119,3 +119,16 @@ agent can clear, so it does not block.
 **Answered by:** agent
 **Options:** block on every report step; block only on agent-sendable ones.
 **Reversibility:** reversible.
+
+## S9 — Keep issues.md as authorized
+
+**Context:** Boundary review round 1 codex/F2 (low): `issues.md` statuses lag
+the delivered work.
+**Decision:** `issues.md` is one of the implementation commitments (design,
+spec, plan, issues); editing it after `authorize-implementation` would void
+that authorization and need an in-mandate amendment past planning round 5.
+Progress is recorded in `tracker.md` and on the PR instead. The low finding
+is left to the follow-up defaults.
+**Answered by:** agent
+**Options:** edit issues.md and amend; record progress in the tracker.
+**Reversibility:** reversible; a later run can refresh the statuses.
