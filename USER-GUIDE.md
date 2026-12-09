@@ -328,7 +328,9 @@ runs apply them on their own before the PR is ready and stop for you on an
 open high; in a Warren-managed workload the host applies them when it
 finalizes the delivery.
 
-The PR's review summary lists every follow-up with its decision and issue
+The PR's review summary opens with an "At a glance" gist: the verdict, the
+finding counts and the changed files, so you see the point of the PR explainer
+without opening it. It lists every follow-up with its decision and issue
 link. `follow-ups.md` in the feature folder is a generated view (never edit
 it), and `gatereeve follow-ups` lists them. A finding a later review marks
 resolved is `fixed` and needs no decision. Reviewers sometimes reuse a finding
@@ -957,9 +959,9 @@ failed retained evidence blocks readiness; exact-head hosted CI remains required
 ### Approve configuration changes
 
 Changes to `.habit-hooks/**`, ESLint, tsconfig, Ruff or knip config, the lint
-tables of `pyproject.toml`, and any paths listed in `.habit-hooks/gatereeve.json`
-make the check UNAVAILABLE until you approve that exact change. Loosened
-thresholds, snoozes and narrower scope all need your approval. The check names
+tables of `pyproject.toml`, and any paths listed in `.habit-hooks/code-health.json`
+(or the older `.habit-hooks/gatereeve.json`, which is still read) make the check
+UNAVAILABLE until you approve that exact change. Loosened thresholds, snoozes and narrower scope all need your approval. The check names
 the subject; record it with:
 
 ```bash
