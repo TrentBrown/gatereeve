@@ -3,7 +3,10 @@
 import { git, parseToml, selector, Unavailable } from './process.js';
 
 export const CONFIG_PATH = '.habit-hooks/config.toml';
-export const SETTINGS_PATH = '.habit-hooks/gatereeve.json';
+// Extra governed paths (#207): a tool-agnostic file any code-health tool can
+// read. The earlier GateReeve-named file is still honoured.
+export const SETTINGS_PATH = '.habit-hooks/code-health.json';
+export const LEGACY_SETTINGS_PATH = '.habit-hooks/gatereeve.json';
 
 export async function readCommitted(root, commit, path) {
   try {
