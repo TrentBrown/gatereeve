@@ -297,6 +297,7 @@ export async function verifyHostedPublicationPacket(recordPath) {
     || plugin.treeSha256 !== projected.candidates.plugin.artifact.sha256
   ) throw new Error('Finalized Plugin candidate changed');
   await verifyIdentity(root, projected.candidates.desktop.artifact);
+  if (projected.candidates.cli) await verifyIdentity(root, projected.candidates.cli);
   for (const evidence of projected.candidates.desktop.verification.evidence) {
     await verifyIdentity(root, {
       ...evidence,
@@ -326,6 +327,7 @@ export async function finalizeHostedPublicationV2({
   desktopEvidencePaths,
   currentUpdateManifestPath,
   outputRoot,
+  cliPackagePath = null,
   now = () => new Date(),
 }) {
   const trusted = assertReleaseLifecycleV2(
@@ -354,6 +356,7 @@ export async function finalizeHostedPublicationV2({
       desktopEvidencePaths,
       currentUpdateManifestPath,
       outputRoot: packet,
+      cliPackagePath,
       now,
     });
     await assertFinalizationMatchesTrustedLifecycle({

@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 import { createMacosDmg } from './create-macos-dmg.mjs';
+import { retrySigning, signDiskImage } from './signing-retry.mjs';
 import { buildRenderer } from './build-renderer.mjs';
 import { buildInstalledProviders } from './build-providers.mjs';
 import { generateMacosIcon } from './generate-macos-icon.mjs';
@@ -79,7 +80,8 @@ export async function stageDesktopSource(options) {
 /**
  * @param {{desktopRoot?: string, outputRoot?: string, platform?: NodeJS.Platform,
  *   version?: string, signingIdentity?: string, keychain?: string,
- *   run?: (file: string, arguments_: string[]) => Promise<unknown>}} [options]
+ *   run?: (file: string, arguments_: string[]) => Promise<unknown>,
+ *   sleep?: (milliseconds: number) => Promise<void>}} [options]
  */
 export async function packageMacos(options = {}) {
   if ((options.platform ?? process.platform) !== 'darwin') {
@@ -110,7 +112,8 @@ export async function packageMacos(options = {}) {
       sourcePath: sourceIcon,
       outputRoot: brandingOutput,
     });
-    const paths = await packager({ ...electronPackagerOptions({
+    // osxSign calls Apple's timestamp service; retry a transient outage (#265).
+    const packageApplication = () => packager({ ...electronPackagerOptions({
       stageRoot,
       outputRoot: applicationOutput,
       iconPath: icnsPath,
@@ -118,6 +121,12 @@ export async function packageMacos(options = {}) {
       signingIdentity: options.signingIdentity,
       keychain: options.keychain,
     }), tmpdir: resolve(scratch.path, 'packager') });
+    const paths = options.signingIdentity
+      ? await retrySigning('Developer ID application signing', packageApplication, {
+        reset: () => rm(applicationOutput, { recursive: true, force: true }),
+        sleep: options.sleep,
+      })
+      : await packageApplication();
     if (paths.length !== 1 || paths[0] === undefined) {
       throw new Error(`Desktop packager returned ${paths.length} output paths.`);
     }
@@ -126,14 +135,10 @@ export async function packageMacos(options = {}) {
     await createMacosDmg({ applicationPath, outputPath });
     if (options.signingIdentity) {
       const run = options.run ?? ((file, arguments_) => execFileAsync(file, arguments_));
-      await run('/usr/bin/codesign', [
-        '--force',
-        '--timestamp',
-        '--sign',
-        options.signingIdentity,
-        ...(options.keychain ? ['--keychain', options.keychain] : []),
-        outputPath,
-      ]);
+      await signDiskImage({
+        run, signingIdentity: options.signingIdentity, keychain: options.keychain,
+        applicationPath, outputPath, sleep: options.sleep,
+      });
       await run('/usr/bin/codesign', ['--verify', '--strict', '--verbose=4', outputPath]);
     }
     return Object.freeze({
