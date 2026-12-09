@@ -121,7 +121,8 @@ test('the Stop hook blocks any run while a t3 report is due, releases after repo
   assert.equal(blocked.decision, 'block');
   assert.match(blocked.reason, /GateReeve report due: Send this question report to T3 thread thread-1/u);
   assert.match(blocked.reason, /STATE: question/u);
-  assert.match(blocked.reason, /report record --key/u);
+  const due = (await snapshot(f)).delivery.next.report.key;
+  assert.ok(blocked.reason.includes(`Record it with report.record {"key":"${due}"}`), 'the operation and exact input are named whatever is installed');
   for (let count = 2; count <= STALL_LIMIT; count += 1) assert.equal((await stopHook({ cwd: '/unused' }, runtime)).decision, 'block');
   assert.deepEqual(await stopHook({ cwd: '/unused' }, runtime), {}, 'the stall valve still admits the stop');
   const key = (await snapshot(f)).delivery.next.report.key;

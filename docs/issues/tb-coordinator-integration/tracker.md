@@ -54,3 +54,8 @@ Append pull-request review boundary entries here.
   ssh.github.com). Codex FAIL on one medium: an explicit-port SSH remote
   (`ssh://git@github.com:22/...`). Both remote forms are now recognized and
   tested.
+- 2026-12-09 round 4: both PASS. Hosted CI on that head failed one test on
+  every Linux job: the Stop-hook message named `report record --key` only when
+  the gatereeve CLI is on PATH. The message now names `report.record` and its
+  exact input in every installation; the test passes with and without the
+  CLI on PATH.

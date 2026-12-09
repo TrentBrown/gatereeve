@@ -36,7 +36,9 @@ export async function stopHook(event, runtime = {}) {
     await mkdir(directory, { recursive: true });
     await writeFile(path, JSON.stringify({ eventCount, blocks }));
     if (blocks > STALL_LIMIT) return {};
-    if (report) return block(`GateReeve report due: ${report.label} Message:\n${report.report.message}\nRecord it with: ${report.command ?? 'report.record'} (input ${JSON.stringify(report.input ?? {})}).`);
+    // The operation and its input are named in every installation; the command
+    // form (CLI or bundled adapter) depends on what is installed here.
+    if (report) return block(`GateReeve report due: ${report.label} Message:\n${report.report.message}\nRecord it with report.record ${JSON.stringify(report.input ?? {})}${report.command ? ` (command: ${report.command})` : ''}.`);
     const next = status.current?.phase ? `phase ${status.current.phase}; ${goal.reason}` : goal.reason;
     return block(`GateReeve goal run is not finished: ${goal.condition} Current state: ${next}. `
       + 'Keep working toward a ready final PR without asking the human. If a real blocker stops you, open a PR listing the blockers, '
