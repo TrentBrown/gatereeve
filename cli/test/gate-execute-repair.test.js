@@ -120,11 +120,13 @@ test('R2: an invalid repair is not repaired again; an explicit repair runs once;
   const explicit = await f.request('gate.execute', { gates: ['review'], configuration: await tagged(f), repair: done.results[0] }, 'explicit-repair');
   assert.equal(launches(), 3, 'an explicit repair runs once with no further repair');
   assert.equal(explicit.repairs, undefined);
+  assert.deepEqual(explicit.results, explicit.event.payload.results, 'every gate.execute value names its outcome in results');
   const verified = await f.request('gate.execute', { gates: ['verification'], configuration: {
     validation: { kind: 'alternative', reason: 'Offline fixture', scope: 'Constant export' },
     checks: [{ repository: 'app', command: process.execPath, args: ['-e', 'process.exit(0)'], purpose: 'Fixture' }] } }, 'verify-again');
   assert.equal(launches(), 3);
   assert.equal(verified.repairs, undefined, 'runner gates execute as before');
+  assert.deepEqual(verified.results, verified.event.payload.results, 'a runner gate also names its outcome in results');
 });
 
 test('R2: an assessment gate (explanation) gets one automatic repair', async t => {

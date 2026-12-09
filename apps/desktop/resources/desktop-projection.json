@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:281f2c637ee517d35713a62ffde688a97d2eb7f1af52df086099f3ef2c5694fc",
+  "protocolHash": "sha256:6a8511b8b4da1eeecc938092be2bbe0cd75739832be568175c890d54c77a2880",
   "contract": "gatereeve/current/8",
   "contractSha256": "688d67d86992ac6944dcb237e2806466cf9eb660d09d7539065e632c15ae5cfe",
   "files": [
@@ -152,8 +152,8 @@
     },
     {
       "path": "current/gate-repair.js",
-      "size": 4534,
-      "sha256": "4ab7a71d5614060b55f580f14aec88c7b224dc5bc2ef47d28238f7592d605416"
+      "size": 4751,
+      "sha256": "0be71127d527919ee986274d32f752d0667b9c9037bba23afef8c293792cdad6"
     },
     {
       "path": "current/generated-inputs.js",

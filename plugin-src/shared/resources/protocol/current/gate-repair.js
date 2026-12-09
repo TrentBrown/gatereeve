@@ -44,7 +44,12 @@ export async function replayOrExecute(core, input, operation) {
 }
 export async function executeWithRepair(core, input, operation, execute = replayOrExecute) {
   const reviewer = Array.isArray(input?.gates) && input.gates.length > 0 && input.gates.every(id => REVIEWER_ROLES.includes(roleOf(id)));
-  if (!reviewer || input.repair !== undefined) return execute(core, input, operation);
+  // Every gate.execute value names its outcome in `results` (PROTOCOL.md);
+  // runner gates and an explicit repair get no automatic repair.
+  if (!reviewer || input.repair !== undefined) {
+    const value = await execute(core, input, operation);
+    return { ...value, results: resultsOf(value) };
+  }
   const value = await execute(core, input, operation);
   const original = resultsOf(value);
   const rows = await Promise.all(original.map(async ref => {
