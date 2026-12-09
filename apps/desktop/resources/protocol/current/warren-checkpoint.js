@@ -12,6 +12,7 @@ import { project } from './core.js';
 import { HOST_RECEIPT_PATH,safeWarrenFileReceipt,retainedWarrenCodeHealth } from './warren-host-receipts.js';
 import { checkIdentity } from './coverage.js';
 import { hostParkContinuations, parkFollowUpAnswer } from './warren-park-answers.js';
+import { assertHostPlanningRefresh } from './warren-repin-planning.js';
 import { DATABASE_NAME, database } from './workflow-database.js';
 import { digest, identity, requireThat } from './contracts.js';
 import { readOrigin, validateOrigin, objectNames } from '../../storage/run-stores.js';
@@ -359,9 +360,11 @@ export async function retainWarrenHostFinalCheckpoint({ledger,root,workflowId,op
   }
   const retainedHealth=await retainedWarrenCodeHealth(store,handoff,state,candidate);
   // No new candidate, requirements, authority, local gate decisions or
-  // implementation may be fabricated by the post-delivery host.
+  // implementation may be fabricated by the post-delivery host. A repinned
+  // workflow's unchanged-document planning proof refresh is checked first (#277).
+  await assertHostPlanningRefresh(events,current.histories[verified.runId].length,lifecycle,store);
   for(const event of suffix){
-    requireThat(['JOB_STARTED','JOB_OUTCOME_READY','JOB_FINISHED','FOLLOW_UP_DECIDED','MILESTONE','REVIEW_PUBLISHED','GOAL_READY','RESUMED'].includes(event.type)
+    requireThat(['JOB_STARTED','JOB_OUTCOME_READY','JOB_FINISHED','FOLLOW_UP_DECIDED','MILESTONE','REVIEW_PUBLISHED','GOAL_READY','RESUMED','SPEC_VALIDATED'].includes(event.type)
       &&(event.type!=='RESUMED'||hostParkResume(event,lifecycle)),'Unapproved host finalization event: '+event.type);
     if(event.type==='JOB_STARTED'){
       const input=await store.json(event.payload.input);

@@ -6,14 +6,17 @@
 import { join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { identity } from '../../../plugin-src/shared/resources/protocol/current/contracts.js';
-import { WarrenLifecycle } from '../../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
+import { WarrenLifecycle, workflowAdmission } from '../../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
+import { inventories, packageObservation, nativeQualification } from './repin-fixture.js';
 import { exportWorkflowCheckpoint, retainWarrenCheckpoint } from '../../../plugin-src/shared/resources/protocol/current/warren-checkpoint.js';
 
 const fixtureAuthority = { kind: 'human-confirmed', instruction: 'Fixture only', context: 'Warren host finalization test fixture' };
 
 // `f` is a lightweight fixture whose current candidate is the delivered
 // FEATURE at `head`; `handoff` is the frozen local handoff's outcomes.
-export async function deliveredHostLedger(t, f, { head, handoff }) {
+// `verified` registers the host's admission verification of the admitted
+// pre-stamping package, which a repin (#254) needs.
+export async function deliveredHostLedger(t, f, { head, handoff, verified = false }) {
   const { state } = await f.core.state();
   const root = join(f.root, 'warren-host-checkpoint'); await mkdir(root, { mode: 0o700 });
   const ledger = new WarrenLifecycle(join(root, 'ledger')); t.after(() => ledger.close());
@@ -28,7 +31,9 @@ export async function deliveredHostLedger(t, f, { head, handoff }) {
       approvals: { design: identity('design'), spec: identity('spec'), validation: { hash: identity('validation') } } } };
   const admission = { preparation: { ...prepared, preparationId: identity(prepared) }, warren: { instanceId: 'fixture', projectId: 'prj_fixture' },
     package: { version: '0.1.0', digest: identity('package') }, mandate: { goal: 'Controlled fixture', constraints: [] }, authority: fixtureAuthority, continuationAllowance: 1 };
-  const { workflowId } = ledger.registerVerified(admission);
+  const { workflowId } = ledger.registerVerified(admission, verified ? { schemaVersion: 1, kind: 'warren-admission-proof',
+    admissionId: workflowAdmission(admission).admissionId, preparationId: admission.preparation.preparationId,
+    package: packageObservation(admission.package, inventories.preStamping(admission.package)), native: nativeQualification(admission.package) } : undefined);
   const seed = await retainWarrenCheckpoint({ ledger, root, workflowId, operationId: 'seed', checkpoint: await exportNow() });
   const writer = { runId: 'run_fixture', requestId: 'dispatch' };
   ledger.reserve(workflowId, 'dispatch'); ledger.beginDispatch(workflowId, 'submit', 'dispatch');

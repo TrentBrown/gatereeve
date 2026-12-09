@@ -343,6 +343,7 @@
       "current/warren-park-ledger.js",
       "current/warren-park-answers.js",
       "current/warren-repin.js",
+      "current/warren-repin-planning.js",
       "current/warren-policy.js",
       "current/grant-setup.js",
       "current/grant-setup-ci.js",
