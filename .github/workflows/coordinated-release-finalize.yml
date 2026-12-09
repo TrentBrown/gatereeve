@@ -103,6 +103,23 @@ jobs:
           path: ${{ runner.temp }}/trusted-lifecycle
           github-token: ${{ github.token }}
           run-id: ${{ inputs.trust_artifact_run_id }}
+      - name: Pack the stamped operator CLI tarball at the pinned source
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          # pack:release requires the tag at HEAD. This local tag is never
+          # pushed; the publication tag surface later creates the real tag at
+          # the same commit (#271).
+          if git rev-parse -q --verify "refs/tags/$RELEASE_TAG" >/dev/null; then
+            test "$(git rev-parse "$RELEASE_TAG^{commit}")" = "$SOURCE_COMMIT"
+          else
+            git tag "$RELEASE_TAG" "$SOURCE_COMMIT"
+          fi
+          npm run pack:release --prefix cli -- "$RELEASE_TAG" "$RUNNER_TEMP/cli-package"
       - name: Seal checksums, update metadata, exact assets, and publication plan
         env:
           VERSION: ${{ inputs.tag }}
@@ -110,7 +127,10 @@ jobs:
         run: |
           set -euo pipefail
           version="${VERSION#v}"
+          cli_packages=("$RUNNER_TEMP"/cli-package/*.tgz)
+          test "${#cli_packages[@]}" -eq 1 && test -f "${cli_packages[0]}"
           node cli/bin/workflow.js plugin release finalize-hosted \
+            --cli-package "${cli_packages[0]}" \
             --trusted-record "$RUNNER_TEMP/trusted-lifecycle/release-record.json" \
             --plugin-root "$RUNNER_TEMP/coordinated-plugin-candidate/marketplace" \
             --plugin-integrity "$RUNNER_TEMP/coordinated-plugin-candidate/integrity.json" \

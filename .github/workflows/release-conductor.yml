@@ -131,10 +131,12 @@ jobs:
       artifact: ${{ steps.outputs.outputs.artifact }}
       condition: ${{ steps.outputs.outputs.condition }}
       evidence: ${{ steps.outputs.outputs.evidence }}
+      failure_code: ${{ steps.outputs.outputs.failure_code }}
       failure_retryable: ${{ steps.outputs.outputs.failure_retryable }}
       run_id: ${{ steps.outputs.outputs.run_id }}
       source_commit: ${{ steps.outputs.outputs.source_commit }}
       stage: ${{ steps.outputs.outputs.stage }}
+      trust_restart: ${{ steps.outputs.outputs.trust_restart }}
       version: ${{ steps.outputs.outputs.version }}
     steps:
       - uses: actions/checkout@v7
@@ -222,9 +224,14 @@ jobs:
           cat "$root/discovery.json"
       - id: outputs
         env:
+          CHAIN: ${{ runner.temp }}/release-conductor-discovery/latest-chain.json
           DISCOVERY: ${{ runner.temp }}/release-conductor-discovery/discovery.json
         shell: bash
         run: |
+          set -euo pipefail
+          # A pre-submission trust failure restarts the trust phase only when
+          # the chain never recorded TRUST_PHASE_FAILED (#265).
+          node cli/scripts/classify-trust-failure.js restart --chain "$CHAIN" >> "$GITHUB_OUTPUT"
           node -e '
             const fs = require("node:fs");
             const result = JSON.parse(fs.readFileSync(process.env.DISCOVERY, "utf8"));
@@ -233,6 +240,7 @@ jobs:
               artifact: result.latestArtifact.name,
               condition: status.condition,
               evidence: JSON.stringify(status.evidence),
+              failure_code: status.failure?.code ?? "",
               failure_retryable: String(status.failure?.retryable === true),
               run_id: String(result.latestArtifact.workflowRun.id),
               source_commit: status.release.sourceCommit,
@@ -278,7 +286,7 @@ jobs:
       ${{
         always() && (
           needs.trust-pending.result == 'success' ||
-          (needs.discover.result == 'success' && needs.discover.outputs.stage == 'TRUST_PENDING' && needs.discover.outputs.condition != 'failed')
+          (needs.discover.result == 'success' && needs.discover.outputs.stage == 'TRUST_PENDING' && (needs.discover.outputs.condition != 'failed' || needs.discover.outputs.trust_restart == 'true'))
         )
       }}
     uses: ./.github/workflows/coordinated-release-prepare.yml
@@ -300,6 +308,7 @@ jobs:
         needs.discover.result == 'success' &&
         needs.discover.outputs.stage == 'TRUST_PENDING' &&
         needs.discover.outputs.condition == 'failed' &&
+        needs.discover.outputs.failure_code == 'TRUST_PHASE_FAILED' &&
         needs.discover.outputs.failure_retryable == 'true'
       }}
     uses: ./.github/workflows/coordinated-release-trust-recover.yml
@@ -880,6 +889,9 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
       - id: classify
         env:
           CASK_FINALIZE: ${{ needs.cask-finalize.result }}
@@ -902,16 +914,33 @@ jobs:
           run_id=""
           code=""
           retryable=true
+          message="The phase failed without advancing release authority; use conductor resume for the retained state."
+          evidence="{}"
           if [[ "$PREPARE_TRUST" == "failure" || "$RECOVER_TRUST" == "failure" ]]; then
             stage=TRUST_PENDING
             artifact="${{ needs.trust-pending.outputs.artifact || needs.discover.outputs.artifact }}"
             run_id="${{ needs.trust-pending.result == 'success' && github.run_id || needs.discover.outputs.run_id }}"
-            code=TRUST_PHASE_FAILED
-            names="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name')"
-            if ! grep -Fxq coordinated-desktop-trusted <<<"$names"; then
-              retryable=false
-            elif [[ "$PREPARE_TRUST" == "failure" ]] && ! grep -Fxq coordinated-plugin-candidate <<<"$names"; then
-              retryable=false
+            phase=recover
+            if [[ "$PREPARE_TRUST" == "failure" ]]; then
+              phase=prepare
+              evidence="{\"preparationArtifact\":\"coordinated-plugin-candidate\",\"preparationRunId\":\"$GITHUB_RUN_ID\"}"
+            fi
+            names_file="$RUNNER_TEMP/trust-artifact-names.txt"
+            jobs_file="$RUNNER_TEMP/trust-attempt-jobs.json"
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name' > "$names_file"
+            # GitHub's step record for this attempt proves whether notarization
+            # started. A failed request leaves no listing, which the
+            # classifier never treats as pre-submission (#265).
+            if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" > "$jobs_file"; then
+              rm -f "$jobs_file"
+            fi
+            classification="$(node cli/scripts/classify-trust-failure.js classify \
+              --phase "$phase" --attempt "$GITHUB_RUN_ATTEMPT" \
+              --jobs "$jobs_file" --artifacts "$names_file")"
+            code="$(sed -n 's/^code=//p' <<<"$classification")"
+            retryable="$(sed -n 's/^retryable=//p' <<<"$classification")"
+            if [[ "$code" == "TRUST_PRESUBMISSION_FAILED" ]]; then
+              message="The trust phase failed before notarization started, so nothing reached Apple's notary; resume restarts the trust phase under the same tag."
             fi
           elif [[ "$PRIMARY_FINALIZE" == "failure" ]]; then
             stage=TRUSTED
@@ -953,6 +982,8 @@ jobs:
           {
             echo "artifact=$artifact"
             echo "code=$code"
+            echo "evidence=$evidence"
+            echo "message=$message"
             echo "retryable=$retryable"
             echo "run_id=$run_id"
             echo "stage=$stage"
@@ -962,6 +993,6 @@ jobs:
           stage: ${{ steps.classify.outputs.stage }}
           previous-artifact: ${{ steps.classify.outputs.artifact }}
           previous-run-id: ${{ steps.classify.outputs.run_id }}
-          evidence-json: "{}"
+          evidence-json: ${{ steps.classify.outputs.evidence }}
           failure-json: >-
-            {"code":"${{ steps.classify.outputs.code }}","message":"The phase failed without advancing release authority; use conductor resume for the retained state.","retryable":${{ steps.classify.outputs.retryable }}}
+            {"code":"${{ steps.classify.outputs.code }}","message":"${{ steps.classify.outputs.message }}","retryable":${{ steps.classify.outputs.retryable }}}

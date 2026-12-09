@@ -12,6 +12,7 @@ import {
   validateConductorState,
   validateConductorStateChain,
 } from '../src/plugin/release-conductor-state.js';
+import { trustRestartAllowed } from '../scripts/classify-trust-failure.js';
 
 const TAG = 'v0.1.0-rc.9';
 const SOURCE = 'a'.repeat(40);
@@ -146,6 +147,33 @@ test('records retryable failure without advancing and then resumes forward', () 
   });
   assert.equal(trusted.predecessorSha256, releaseStateSha256(failed));
   assert.equal(validateConductorStateChain([initialized, trustPending, failed, trusted]).at(-1), trusted);
+});
+
+test('R3 pre-submission trust failures chain without a schema change, then restart forward (#265)', () => {
+  const [initialized, trustPending] = fullChain();
+  const failure = {
+    code: 'TRUST_PRESUBMISSION_FAILED',
+    message: "The trust phase failed before notarization started, so nothing reached Apple's notary; resume restarts the trust phase under the same tag.",
+    retryable: true,
+  };
+  const evidence = { preparationArtifact: 'coordinated-plugin-candidate', preparationRunId: '9030' };
+  const first = createConductorState({
+    previous: trustPending, stage: 'TRUST_PENDING', evidence, run: run(30),
+    actor: actor('github-actions[bot]'), recordedAt: time(30), failure,
+  });
+  const second = createConductorState({
+    previous: first, stage: 'TRUST_PENDING', evidence: { ...evidence, preparationRunId: '9031' }, run: run(31),
+    actor: actor('github-actions[bot]'), recordedAt: time(31), failure,
+  });
+  assert.deepEqual([second.condition, second.nextAction], ['failed', 'INVESTIGATE']);
+  assert.equal(second.evidence.preparationRunId, '9031');
+  const trusted = createConductorState({
+    previous: second, stage: 'TRUSTED', evidence: EVIDENCE.TRUSTED, run: run(32),
+    actor: actor('github-actions[bot]'), recordedAt: time(32),
+  });
+  assert.equal(validateConductorStateChain([initialized, trustPending, first, second, trusted]).at(-1), trusted);
+  assert.equal(trustRestartAllowed([initialized, trustPending, first, second]), true);
+  assert.equal(trustRestartAllowed([initialized, trustPending, first, second, trusted]), false);
 });
 
 test('returns unexplained conflicts to model investigation', () => {

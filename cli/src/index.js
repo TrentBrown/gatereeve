@@ -1,6 +1,7 @@
 import { metricsCommands } from './commands/metrics.js';
 import { codeHealthCommands } from './commands/code-health.js';
 import { Command } from 'commander';
+import { readFileSync } from 'node:fs';
 
 import { pluginCommands } from './commands/plugin.js';
 import { currentCommands } from './commands/current.js';
@@ -11,13 +12,20 @@ import { storeCommands } from './commands/store.js';
 import { githubCommands } from './commands/github.js';
 import { warrenCommands } from './commands/warren.js';
 
+// The installed package's own version: the stamped release version (for
+// example 0.1.0-rc.46) in a package built by pack:release, the base version
+// in a source checkout (#272).
+const packageVersion = JSON.parse(
+  readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+).version;
+
 export function createProgram() {
   const program = new Command().enablePositionalOptions();
 
   program
     .name('gatereeve')
     .description('Observe and enforce the GateReeve workflow protocol')
-    .version('0.1.0')
+    .version(packageVersion)
     .showHelpAfterError();
 
   program.addCommand(metricsCommands());

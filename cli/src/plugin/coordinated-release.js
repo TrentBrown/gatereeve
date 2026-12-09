@@ -19,6 +19,11 @@ import {
   renderDesktopReleaseManifest,
   textIdentity,
 } from './desktop-release-manifest.js';
+import {
+  assertCliPackageCandidate,
+  cliPackageCandidate,
+  inspectCliReleasePackage,
+} from './cli-release-package.js';
 import { assertNativeTrustEvidenceV2 } from './native-trust-evidence-v2.js';
 import { verifyPluginCandidateIntegrity } from './plugin-candidate-integrity.js';
 import { parseReleaseTag } from './release.js';
@@ -218,6 +223,10 @@ function publicationPlanText(record) {
     `- Source commit: \`${record.source.commit}\``,
     `- Plugin candidate SHA-256: \`${record.candidates.plugin.artifact.sha256}\``,
     `- Desktop DMG SHA-256: \`${record.candidates.desktop.artifact.sha256}\``,
+    // Earlier records have no CLI package; their plan text is unchanged.
+    ...(record.candidates.cli
+      ? [`- CLI package SHA-256: \`${record.candidates.cli.sha256}\` (\`${record.candidates.cli.filename}\`)`]
+      : []),
     ...record.candidates.desktop.verification.evidence.map(
       (item) => `- Desktop ${item.architecture} evidence SHA-256: \`${item.sha256}\``
     ),
@@ -228,7 +237,9 @@ function publicationPlanText(record) {
       ? '- Update manifest: unavailable until complete Apple trust exists'
       : `- Update manifest SHA-256: \`${record.publication.outputs.updateManifest.sha256}\``,
     `- Update manifest base SHA-256: \`${record.publication.inputs.updateManifest.sha256}\``,
-    '- GitHub release: public prerelease with the exact DMG and SHA256SUMS assets',
+    record.candidates.cli
+      ? '- GitHub release: public prerelease with the exact DMG, CLI package and SHA256SUMS assets'
+      : '- GitHub release: public prerelease with the exact DMG and SHA256SUMS assets',
     '- Update destination: `TrentBrown/gatereeve:main/workflow-site/releases/desktop.json` via an exact generated pull request',
     '- Early Access verification: `https://gatereeve.pages.dev/releases/desktop.json`',
     '',
@@ -261,6 +272,7 @@ export async function prepareCoordinatedRelease({
   currentUpdateManifestPath,
   outputRoot,
   stablePromotionRecord = null,
+  cliPackagePath = null,
   now = () => new Date(),
 }) {
   const parsed = parseReleaseTag(sourceTag);
@@ -333,6 +345,10 @@ export async function prepareCoordinatedRelease({
     throw new Error('Desktop verification evidence disagrees about Apple trust');
   }
 
+  const cliPackage = cliPackagePath === null
+    ? null
+    : await inspectCliReleasePackage(cliPackagePath, { sourceTag, sourceCommit });
+
   const output = resolve(outputRoot);
   await requireFreshOutput(output);
   await mkdir(dirname(output), { recursive: true });
@@ -351,6 +367,10 @@ export async function prepareCoordinatedRelease({
     await cp(resolve(pluginRoot), pluginOutput, { recursive: true });
     if (pluginIntegrityPath) await cp(resolve(pluginIntegrityPath), pluginIntegrityOutput);
     await cp(dmgPath, desktopOutput);
+    if (cliPackage !== null) {
+      await mkdir(resolve(stagingRoot, 'cli'), { recursive: true });
+      await cp(resolve(cliPackagePath), resolve(stagingRoot, 'cli', cliPackage.filename));
+    }
     const evidenceRecords = [];
     for (const item of evidence) {
       const filename = `desktop-${item.runner.architecture}.json`;
@@ -405,6 +425,7 @@ export async function prepareCoordinatedRelease({
           },
           trust: desktopTrust,
         },
+        ...(cliPackage === null ? {} : { cli: cliPackageCandidate(cliPackage) }),
       },
       publication: {
         order: [...PUBLICATION_SURFACES],
@@ -526,6 +547,7 @@ export function assertCoordinatedReleaseV1(value) {
     || !SHA256.test(commitment.sha256 ?? '')
     || commitment.treeSha256 !== value.candidates.plugin.artifact.sha256
   )) throw new Error('Coordinated Plugin integrity commitment is invalid');
+  assertCliPackageCandidate(value.candidates.cli, value.version);
   validateCoordinatedTrust(value.candidates.desktop.trust);
   const desktopEvidence = value.candidates.desktop.verification.evidence;
   if (
@@ -677,6 +699,15 @@ export async function verifyCoordinatedReleaseWorkspace(recordPath) {
     || await sha256File(dmgPath) !== record.candidates.desktop.artifact.sha256
   ) {
     throw new Error('Recorded Desktop candidate identity changed');
+  }
+  if (record.candidates.cli) {
+    const cliPath = resolve(root, record.candidates.cli.path);
+    const cliDetails = await stat(cliPath);
+    if (
+      !cliDetails.isFile()
+      || cliDetails.size !== record.candidates.cli.bytes
+      || await sha256File(cliPath) !== record.candidates.cli.sha256
+    ) throw new Error('Recorded CLI package identity changed');
   }
   for (const evidence of record.candidates.desktop.verification.evidence) {
     if (await sha256File(resolve(root, evidence.path)) !== evidence.sha256) {
