@@ -28,6 +28,7 @@ import { fitHistory, writeHistoryIndex, HISTORY_PRIORITY } from './review-histor
 import { findingObligations, reviewScope } from './review-findings.js';
 import { checkClaims, packetSweepRecords } from './sweep-records.js';
 import { ReviewCapture } from './review-activity.js';
+import { mandateAssessmentRepaired } from './review-repair.js';
 import { qualifyCi, isCiVerification, plannedCiCoverage } from './ci-qualification.js';
 import { sha256Digest, validateAgentWorkflowStageResult, AGENT_WORKFLOW_PROTOCOL_VERSION, HIGH_CAPABILITY_PROFILE, validateEvaluatorCapability } from '../agent-workflow.js';
 import { validateJsonSchema } from '../json-schema.js';
@@ -204,7 +205,8 @@ export function reviewSchema(gates, criteria, ledgers = {}) {
 }
 
 // Format repair is judged by substance identity (spec AC5, D33): outcome,
-// mandate assessment, findings with severity and evidence, criterion outcomes,
+// the mandate assessment's valid stated outcome (an omitted assessment may be
+// supplied, its evidence reworded; #167), findings with severity and evidence, criterion outcomes,
 // coverage completeness and limits, coverage decisions, dispositions and
 // responsibility outcomes. Text that depends on a repaired field (summaries,
 // criterion or disposition evidence, coverage path lists, carry-forward
@@ -223,8 +225,8 @@ export function validateFormatRepair(original, corrected, selectedCriteria = [],
       && (passBlockers(original, prior).length > 0 || passBlockers(supplied, prior).length > 0));
   requireThat(corrected.gate === original.gate && repairedOutcome,
     `Verdict changes require substantive reassessment, not format repair: gate/outcome changed from ${original.gate}/${original.outcome} to ${corrected.gate}/${corrected.outcome}`);
-  requireThat(identity(original.mandateAssessment ?? null) === identity(corrected.mandateAssessment ?? null),
-    'Format repair must preserve mandate assessment: mandateAssessment changed');
+  // An omitted assessment may be supplied; a valid stated outcome is kept (#167).
+  mandateAssessmentRepaired(original.mandateAssessment, corrected.mandateAssessment);
   const oldFindings = original.findings ?? [];
   requireThat(Array.isArray(corrected.findings) && corrected.findings.length === oldFindings.length,
     `Format repair must preserve all original findings: findings has ${Array.isArray(corrected.findings) ? corrected.findings.length : 'no'} entries; the original had ${oldFindings.length}`);
@@ -1255,7 +1257,8 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   }
   let repair = null;
   if (input.repair) {
-    requireThat(role === 'independent' && input.gates.length === 1, 'Contract repair needs one independent verdict');
+    // Any reviewer gate's verdict can be repaired (#135): independent or assessment.
+    requireThat(['independent', 'assessment'].includes(role) && input.gates.length === 1, 'Contract repair needs one reviewer verdict');
     const recorded = await core.recordedResult(input.repair, reviewBaseline ? (await core.state()).state : state);
     const originalInput = await core.store.json(recorded.result.input);
     requireThat(recorded.result.gate === input.gates[0] && recorded.result.outcome === 'UNAVAILABLE' && recorded.result.unvalidatedVerdict,
@@ -1399,18 +1402,20 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   try {
     if (role === 'independent' || role === 'assessment') {
       const {packet,ledgers,contractContext}=await boundaryReviewPacket(core,state,candidate,value,history,changes);
-      // Count a round only when an actual reviewer provider launches.
       capture = new ReviewCapture(core.store, { runId: state.runId, featureId: state.featureId, jobId, provider: configuration.provider,
         model: configuration.model, stage: input.gates.includes('review') ? 'review' : input.gates.join('+') });
       const reviewed = await independent(core, state, candidate, prepared, configuration, packet, jobId, history, priorities, ledgers, contractContext, value.incorporated?.documents ?? [], async () => {
-        // Mark the launch first, so a failed count never hides a running reviewer.
         launched = progress.launched = true;
-        if (roundPolicy) await countReviewRound(core, roundPolicy.scope, contentIdentity(candidate), state.candidate);
       }, capture);
       evaluator = reviewed.evaluator; metrics = reviewed.metrics; artifacts.push(...reviewed.artifacts);
       executionNormalized.push(...reviewed.normalized);
       // The same contract the reviewer's validate_verdict tool applies (issue #142).
       verdicts = checkReviewVerdicts(reviewed.output.verdicts, contractContext);
+      // A round is charged only for a substantive result (#135): a
+      // contract-valid verdict, whatever its outcome. A provider failure, or
+      // a verdict the contract rejected, charges nothing; a repair or retry
+      // of the same revision shares its round.
+      if (roundPolicy && verdicts.some(verdict => !verdict.invalidVerdictContract)) await countReviewRound(core, roundPolicy.scope, contentIdentity(candidate), state.candidate);
     } else if (dependencyScan) {
       const scanned = await executeDependencyScan(core, state, candidate, { configuration, environment: runnerEnvironment,
         forceRescan: input.forceRescan === true, runCheck: runCheckProcess });
