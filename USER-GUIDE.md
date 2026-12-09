@@ -691,6 +691,7 @@ is grandfathered as usual. The host final checkpoint accepts that one
 validation only when the host's own validator reproduces it. A changed spec
 or design is never refreshed and still refuses: it needs the workflow's own
 `validate-spec` and authorization.
+
 Ordinary verified protected target drift is incorporated in a bounded
 continuation, never a development sink. All current exact-head Actions runs,
 check runs and commit statuses must qualify; the reviewed required job names
