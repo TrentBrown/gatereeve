@@ -173,14 +173,21 @@ test('R3: a round carries its fixed claims as sweep records, and later rounds an
   // its own re-claim of the same finding as a second record.
   await revise(f, { 'other.js': 'export const other = 3;\n' }, 'r6');
   seen.length = 0;
-  reviewers(f); packets(f, seen);
+  // Each reviewer dispositions both earlier findings, so the individual
+  // review's verdict is contract-valid and charges its round (#135).
+  const valid = (verdict, request) => { dispose([[F0, 'resolved'], [F1, 'resolved']])(verdict, request);
+    verdict.historyAssessment = { affected: [F1], carryForwardReason: 'No other closure is affected by this revision.' }; };
+  reviewers(f, { patch: { codex: valid, 'claude-code': valid } }); packets(f, seen);
   const { state } = await f.core.state();
   const reviewer = state.reviewerSelection.selection.reviewers[0];
   const again = fixed(F0, 'Fixed a third site.', { sites: [{ path: 'app/other.js', line: 1 }] });
   await f.request('gate.execute', { gates: ['review'], claims: [again], configuration: { provider: reviewer.provider, model: reviewer.model,
     reasoningEffort: reviewer.reasoningEffort, reviewerSelection: state.reviewerSelection.event } }, 'individual-r6');
   assert.equal(seen.length, 1);
-  assert.deepEqual(seen[0].sweepRecords.records, [expected, { findingId: F0, classId: 'swept-class', round: 6, ...again.sweep }]);
+  // The fixture's 'round-5' answers leave the claimed finding without a
+  // disposition, so both are contract-rejected and charge no round (#135):
+  // this individual review is the next charged round, 5.
+  for (const packet of seen) assert.deepEqual(packet.sweepRecords.records, [expected, { findingId: F0, classId: 'swept-class', round: 5, ...again.sweep }]);
   // A closed scope (integration, split or amendment removes its entry) carries nothing.
   const current = (await f.core.state()).state;
   assert.equal((await scopeSweepRecords(f.core, current, 'slice')).length, 2);

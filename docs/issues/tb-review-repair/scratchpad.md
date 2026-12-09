@@ -156,6 +156,17 @@ purpose. How are they updated?
   result from `results` and asserts the repair count.
 - The two whole-identity mandate assertions (`reviewer-contract`,
   `current-reviewer-selection`) are replaced by the AC1 rule (spec R1).
+- `current-boundary-review.test.js` "a reviewer whose adapter reports spawn
+  counts only once its process starts": a reviewer that spawned and then
+  timed out now charges no round (spec AC5).
+- `current-core.test.js` "qualified closure reuses equivalent review": the
+  fixture's last answer leaves the open finding without a disposition, so it
+  runs once plus its automatic repair (2 launches), and stays UNAVAILABLE.
+- `sweep-records.test.js` "a round carries its fixed claims as sweep
+  records": the fixture's `round-5` pair is contract-rejected (no disposition
+  for the claimed finding), so it charges no round and the individual review
+  is round 5; that individual review now answers validly (dispositions and
+  history assessment), so its claim joins the counted round as before.
 **Answered by:** agent
 **Options:** (a) update each to the specified behavior with its reason;
 (b) rewrite the round-policy fixture so round 3 stays valid.
