@@ -1622,8 +1622,11 @@ for (const claims of [[], [fixed('finding-1', 'Corrected the retained defect')]]
   await f.request('gate.execute', { ...input, configuration: { ...input.configuration, reviewRevision: 2 } }, 'newer-failure');
   const newCount = fakeEvaluator(f);
   const retry = await f.request('gate.execute', { ...input, claims }, 'no-old-pass-resurrection');
-  assert.notEqual(retry.reused, true); assert.equal(newCount(), 1);
+  // The fixture's answer leaves the open finding without a disposition: the
+  // review runs once plus its one automatic repair turn (#135), and stays UNAVAILABLE.
+  assert.notEqual(retry.reused, true); assert.equal(newCount(), 2);
   assert.equal((await f.core.store.json(retry.event.payload.results[0])).outcome, 'UNAVAILABLE');
+  assert.equal((await f.core.store.json(retry.results[0])).outcome, 'UNAVAILABLE');
 });
 
 test('repository order and grouped gate order preserve equivalent review identity', async t => {

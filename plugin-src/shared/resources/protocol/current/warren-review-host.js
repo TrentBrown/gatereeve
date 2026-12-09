@@ -14,6 +14,8 @@ import { reviewRequestIdentity } from './warren-review-request.js';
 import { warrenContinuationEvidence } from './warren-continuation-evidence.js';
 import { PLANNING_ARTIFACTS, planningInstructions, planningOutputSchema, planningReviewRule, raisedFromLight } from './delegation.js';
 import { newView } from './source-views.js';
+import { planningRepairPacket } from './review-repair.js';
+import { planningAttemptId } from './planning-attempt.js';
 import { AGENT_WORKFLOW_PROTOCOL_VERSION, HIGH_CAPABILITY_PROFILE, sha256Digest, validateAgentWorkflowStageResult } from '../agent-workflow.js';
 
 const HASH=/^sha256:[0-9a-f]{64}$/u;
@@ -133,7 +135,9 @@ export async function prepareWarrenPlanningReview({ledger,workflowId,writer,even
   const retained=new CurrentStore(g.directory,g.directory),events=await retained.events(options.runId);
   const event=events.find(row=>row.hash===eventId),intent=event?.payload;
   requireThat(event?.type==='WARREN_REVIEW_INTENT'&&intent?.kind==='planning-review'&&intent.schemaVersion===1
-    && ['design','spec'].includes(intent.artifact)&&intent.selfValidation===false,'Unknown retained full-rigor planning intent');
+    && ['design','spec'].includes(intent.artifact)&&intent.selfValidation===false
+    && (intent.attempt===undefined||intent.attempt==='repair'&&intent.repair&&typeof intent.repair.diagnostic==='string'
+      && (intent.repair.original===null||typeof intent.repair.original==='object')),'Unknown retained full-rigor planning intent');
   const boundary=events[intent.baseline?.sequence-1];
   requireThat(boundary?.hash===intent.baseline?.hash&&boundary.sequence<event.sequence,'Planning baseline was not retained before intent');
   const baseline=project(events.slice(0,boundary.sequence)),state=project(events);
@@ -143,8 +147,9 @@ export async function prepareWarrenPlanningReview({ledger,workflowId,writer,even
     && exact(baseline.dials.autonomy.authority,admission.authority)
     && exact(state.dials.autonomy.authority,admission.authority)
     && !raisedFromLight(baseline),'Planning review differs from the admitted full-rigor mandate');
+  // One intent per (operation, attempt): an initial attempt and at most one repair turn (#135).
   requireThat(events.filter(row=>row.type==='WARREN_REVIEW_INTENT'&&row.payload.kind==='planning-review'
-    && row.payload.operationId===intent.operationId).length===1,
+    && row.payload.operationId===intent.operationId&&(row.payload.attempt??null)===(intent.attempt??null)).length===1,
     'Planning operation has competing retained intents');
   requireThat(!events.some(row=>row.sequence>event.sequence&&row.type==='PLANNING_REVIEWED'&&row.operation.id===intent.operationId),
     'Planning intent has already completed');
@@ -178,11 +183,13 @@ export async function prepareWarrenPlanningReview({ledger,workflowId,writer,even
     // order after disk serialization.
     packet.documents=expected.filter(name=>documents[name]).concat(names.filter(name=>!expected.includes(name)))
       .map(name=>({path:'requirements/'+name,hash:documents[name].hash}));
+    // A repair turn's packet is the first packet plus the retained repair inputs.
+    const input=intent.attempt==='repair'?planningRepairPacket(packet,intent.repair.original,intent.repair.diagnostic):packet;
     const request={protocolVersion:AGENT_WORKFLOW_PROTOCOL_VERSION,runId:options.runId,featureId:p.featureId,
-      attemptId:identity({operation:intent.operationId,subject,documents}),module:{id:'gatereeve/planning-review',version:'1.0.0',digest:identity(planningOutputSchema)},
+      attemptId:planningAttemptId(intent.operationId,subject,documents,intent.attempt??null),module:{id:'gatereeve/planning-review',version:'1.0.0',digest:identity(planningOutputSchema)},
       stage:{id:'planning-review',role:'independent evaluator'},capabilityProfile:HIGH_CAPABILITY_PROFILE,
       policy:{repositoryAccess:'read-only',networkAccess:'deny',scratch:'isolated'},repositoryPath:view.root,
-      snapshotDigest:identity(documents),instructions:planningInstructions,input:packet,outputSchema:planningOutputSchema,timeoutSeconds:intent.timeoutSeconds};
+      snapshotDigest:identity(documents),instructions:planningInstructions,input,outputSchema:planningOutputSchema,timeoutSeconds:intent.timeoutSeconds};
     requireThat(reviewRequestIdentity(request)===intent.requestDigest,'Host-reconstructed planning request differs from retained exact request');
     return {adapter,request,intent,runId:options.runId,implementers:baseline.implementers,
       close:async()=>{try{await view.close()}finally{await rm(temp,{recursive:true,force:true})}}};

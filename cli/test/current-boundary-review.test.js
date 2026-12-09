@@ -753,7 +753,9 @@ test('a reviewer whose adapter reports spawn counts only once its process starts
   spawn = 'then-timeout';
   done = await f.request('review.execute', {}, 'spawned-then-timeout');
   assert.equal(done.event.payload.outcomes[0].status, 'provider-failed');
-  assert.equal((await rounds(f)).slice.round, 1, 'A spawned reviewer counts the round');
+  // A spawned reviewer that then timed out returned no substantive result,
+  // so it charges no round either (#135).
+  assert.deepEqual(await rounds(f), {}, 'A provider failure charges no round');
 });
 test('reused retained results launch no reviewer and are reported as refused with reused', async t => {
   const f = await prepared(t, 'full'), launches = pairedAdapters(f);

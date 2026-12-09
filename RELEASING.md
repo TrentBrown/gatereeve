@@ -167,9 +167,28 @@ example `0.1.0-rc.46`):
 - the Desktop DMG and its update metadata; and
 - the CLI npm package that Warren hosts install.
 
-The conductor does not build or publish the CLI npm package. A Warren host
-packs it from a checkout of the release tag with `pack:release`, never with a
-plain `npm pack`:
+The conductor builds the stamped CLI tarball itself. Primary finalization
+checks out the pinned source and creates a local tag there that is never
+pushed. It packs the CLI with `pack:release` and seals the tarball into the
+publication plan, which shows its SHA-256. Primary publication then
+publishes it as a release asset next to the DMG and `SHA256SUMS`, which
+still holds only the DMG line. A Warren host downloads the asset and checks
+it against the plan's digest and GitHub's asset digest instead of packing
+one itself:
+
+```bash
+gh release download v0.1.0-rc.46 \
+  --repo TrentBrown/gatereeve \
+  --pattern 'quality-code-gatereeve-*.tgz' \
+  --dir /path/to/operator-directory
+shasum -a 256 /path/to/operator-directory/quality-code-gatereeve-0.1.0-rc.46.tgz
+```
+
+A release whose pinned source predates the conductor-built tarball is
+finalized without it, because that source's CLI can't seal one. As a
+fallback for such a release, a host can still pack it by hand from a
+checkout of the release tag with `pack:release`, never with a plain
+`npm pack`:
 
 ```bash
 git checkout --detach v0.1.0-rc.46
@@ -238,6 +257,31 @@ gh workflow run release-conductor.yml \
 Resume validates every retained state record, digest link, source ancestor,
 workflow identity, artifact name, and run conclusion. It rejects missing,
 expired, malformed, or divergent histories rather than guessing.
+
+Developer ID signing calls Apple's timestamp service. When that service is
+unavailable or the network fails during signing, the trust job retries the
+signing step in place. It makes at most 3 attempts, waiting 30 s and then
+90 s, and rebuilds the signed output before each retry. Signing sends Apple
+only a hash to timestamp, so nothing has been submitted for notarization
+yet. Notarization itself is never retried in place.
+
+When the trust phase fails before its notarization step started, the
+conductor records `TRUST_PRESUBMISSION_FAILED`. Examples are an outage longer
+than the signing retry, or a preparation failure before the trust job ran.
+The conductor decides this from GitHub's own step record for the run's first
+attempt. Nothing reached Apple's notary, so `resume` with the same tag
+restarts the trust phase under that tag. The restart builds the pinned
+source again and needs a new `release-trust` approval. A transient outage
+does not burn the RC. The restart is refused once the state chain has
+recorded `TRUST_PHASE_FAILED`. It is also refused when GitHub's job record
+shows that any conductor run for the tag since that failure started
+notarization, including a cancelled run that recorded nothing, or when that
+record can't be read.
+
+Any other trust failure keeps today's fail-closed handling: one where
+notarization may have started, one GitHub's record can't prove otherwise
+for, a later run attempt, or a recovery failure. It is recorded as
+`TRUST_PHASE_FAILED`.
 
 When eligible Apple evidence exists, resume uses the retained submitted bytes
 and request history through bounded trust recovery. It never rebuilds,

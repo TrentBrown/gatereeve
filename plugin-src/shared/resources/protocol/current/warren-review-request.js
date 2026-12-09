@@ -29,13 +29,16 @@ export async function retainBoundaryIntent(core,{state,jobId,prepared,configurat
 }
 
 
-export async function retainPlanningIntent(core,{state,operation,artifact,configuration,subject,documents,request}){
+// A planning repair turn (#135) retains its own intent for the same operation,
+// with attempt 'repair' and the repair inputs the host rebuilds the packet from.
+export async function retainPlanningIntent(core,{state,operation,artifact,configuration,subject,documents,request,attempt=null,repair=null}){
   const events=await core.store.events(state.runId),baseline=events[state.eventCount-1];
   requireThat(baseline&&baseline.sequence===state.eventCount,'Missing retained planning baseline');
   const value={schemaVersion:1,kind:'planning-review',operationId:operation.id,artifact,subject,documents,
     baseline:{sequence:baseline.sequence,hash:baseline.hash},provider:configuration.provider,model:configuration.model,
     reasoningEffort:configuration.reasoningEffort??'high',timeoutSeconds:configuration.timeoutSeconds??900,
-    agentDecisions:request.input.agentDecisions??null,requestDigest:reviewRequestIdentity(request),selfValidation:false};
+    agentDecisions:request.input.agentDecisions??null,requestDigest:reviewRequestIdentity(request),selfValidation:false,
+    ...(attempt==='repair'?{attempt,repair:{original:repair?.original??null,diagnostic:String(repair?.diagnostic??'')}}:{})};
   const record={id:'warren_plan_'+identity(value).slice(7),hash:identity(value)};
   const current=(await core.state()).state;
   requireThat(current.runId===state.runId&&!current.paused,'Planning review no longer belongs to the active workflow');
