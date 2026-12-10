@@ -68,9 +68,14 @@ test('correction removes only ineligible affected IDs and preserves present disp
   assert.doesNotThrow(() => validateFormatRepair(original, corrected, [], ['closed']));
   const mandateAssessment = { outcome: 'PASS', evidence: 'Observed mandate compliance' };
   assert.doesNotThrow(() => validateFormatRepair({ ...original, mandateAssessment }, { ...corrected, mandateAssessment }, [], ['closed']));
-  assert.throws(() => validateFormatRepair(original, { ...corrected, mandateAssessment }, [], ['closed']), /preserve mandate assessment/);
+  // An omitted assessment may be supplied and stated evidence reworded (#167);
+  // a valid stated outcome is kept and a stated assessment never removed.
+  assert.doesNotThrow(() => validateFormatRepair(original, { ...corrected, mandateAssessment }, [], ['closed']));
+  assert.doesNotThrow(() => validateFormatRepair({ ...original, mandateAssessment },
+    { ...corrected, mandateAssessment: { ...mandateAssessment, evidence: 'A different claim' } }, [], ['closed']));
   assert.throws(() => validateFormatRepair({ ...original, mandateAssessment },
-    { ...corrected, mandateAssessment: { ...mandateAssessment, evidence: 'A different claim' } }, [], ['closed']), /preserve mandate assessment/);
+    { ...corrected, mandateAssessment: { ...mandateAssessment, outcome: 'FAIL' } }, [], ['closed']), /preserve mandate assessment/);
+  assert.throws(() => validateFormatRepair({ ...original, mandateAssessment }, corrected, [], ['closed']), /preserve mandate assessment/);
   assert.throws(() => validateFormatRepair(original, { ...corrected, dispositions: [] }, [], ['closed']), /Substantive assessment changes/);
   assert.throws(() => validateFormatRepair(original, { ...corrected, historyAssessment: { affected: [], carryForwardReason: '' } }, [], ['closed']), /Substantive assessment changes/);
 });

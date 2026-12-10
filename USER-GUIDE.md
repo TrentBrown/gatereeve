@@ -681,6 +681,19 @@ inventory) with the host's new one:
   stamped package is built from later source. This applies only when the
   current version is exactly `0.1.0`, the only base version released before
   stamping, and only ever as RCs.
+
+**Planning proof after a re-pin.** The run's spec validation was proven by
+the validator of the package it ran under. When the newer package's
+validator differs (for example rc.42's `planning-facts/2` and rc.46's
+`planning-facts/3`), host finalization of a re-pinned workflow refreshes that
+proof before its final Verification: it runs `spec.validate` again on the
+unchanged documents, recorded in the run under the latest re-pin
+(`repin-spec-validate-<tag>`), and a spec validated under an earlier policy
+is grandfathered as usual. The host final checkpoint accepts that one
+validation only when the host's own validator reproduces it. A changed spec
+or design is never refreshed and still refuses: it needs the workflow's own
+`validate-spec` and authorization.
+
 Ordinary verified protected target drift is incorporated in a bounded
 continuation, never a development sink. All current exact-head Actions runs,
 check runs and commit statuses must qualify; the reviewed required job names

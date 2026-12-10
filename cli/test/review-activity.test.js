@@ -79,8 +79,12 @@ test('R3: failed attempts after launch retain their activity; a pre-launch refus
   const f = await prepared(t, 'full');
   for (const mode of ['rejected', 'malformed', 'provider-failure', 'timeout', 'limit']) {
     const seen = streamingAdapters(f, { mode });
-    const { event } = await f.request('gate.execute', reviewJob({ provider: 'claude-code', model: 'fixture' }), `individual-${mode}`);
-    const [ref] = event.payload.results;
+    const done = await f.request('gate.execute', reviewJob({ provider: 'claude-code', model: 'fixture' }), `individual-${mode}`);
+    const { event } = done;
+    // A rejected or unparseable verdict gets one automatic repair (#135), which
+    // fails the same way; its result is the latest, and the last one seen.
+    assert.equal(done.repairs.length, ['rejected', 'malformed'].includes(mode) ? 1 : 0, mode);
+    const [ref] = done.results;
     const result = await f.core.store.json(ref);
     assert.equal(result.outcome, 'UNAVAILABLE', `${mode}: ${result.summary}`);
     assert.ok(result.activity, `${mode} retains activity`);

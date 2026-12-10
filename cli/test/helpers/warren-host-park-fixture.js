@@ -20,15 +20,17 @@ export const answerAuthority = { kind: 'human-confirmed', instruction: 'Retry', 
 export const laterAuthority = { ...answerAuthority, instruction: 'Answered again', context: `Warren question q2 answer revision 1 at ${AT}; park ${LATER}` };
 export const RETRY = { id: 'retry', label: 'Retry', authorizes: { kind: 'retry' } };
 
-// `before` adds run records ahead of the frozen handoff.
-export async function delivered(t, before = async () => {}) {
+// `before` adds run records ahead of the frozen handoff. `rigor` and
+// `verified` (a host admission verification, which a repin needs) are for
+// the #277 repinned finalization tests.
+export async function delivered(t, before = async () => {}, { rigor = 'light', verified = false } = {}) {
   // A canonical remote gives the run the store key a GitHub admission names;
   // each delivered run gets its own run-store root, since that key repeats.
   const previous = process.env.GATEREEVE_RUN_STORE_ROOT;
   const stores = await mkdtemp(join(tmpdir(), 'gatereeve-host-park-'));
   process.env.GATEREEVE_RUN_STORE_ROOT = join(stores, 'run-stores');
   t.after(async () => { process.env.GATEREEVE_RUN_STORE_ROOT = previous; await rm(stores, { recursive: true, force: true }); });
-  const f = await fixture(t, { canonicalRemote: true });
+  const f = await fixture(t, { canonicalRemote: true, rigor });
   await git(f.repo, ['config', `url.${join(f.root, 'host.git')}.insteadOf`, 'https://github.com/fixture/project.git']);
   const head = await branchWith(f, 'feature', 'export const answer = 42;\n');
   await candidate(f, 'FEATURE', head);
@@ -37,7 +39,7 @@ export async function delivered(t, before = async () => {}) {
   const parked = { pr: { repository: 'app', number: 12 }, blockers: ['External blocker'], evidence: ['Fixture'] };
   await f.core.append(state, 'PARKED', parked, { id: 'workload-park', hash: identity(parked) });
   await before(f);
-  const fx = await deliveredHostLedger(t, f, { head, handoff: { outcomes: [] } });
+  const fx = await deliveredHostLedger(t, f, { head, handoff: { outcomes: [] }, verified });
   return { ...fx, f, head };
 }
 // The sweep's answer path: record the park, the answer, and the effect the

@@ -69,6 +69,8 @@ function expectedReleaseAssets(record) {
       ...record.publication.outputs.checksums,
       absolutePath: null,
     },
+    // The stamped operator CLI tarball, when the sealed record carries one.
+    ...(record.candidates.cli ? [{ ...record.candidates.cli, absolutePath: null }] : []),
   ];
 }
 

@@ -333,9 +333,11 @@ export function releaseCommands({ repositoryRoot }) {
     .requiredOption('--desktop-evidence <paths...>', 'Retained ARM64 and Intel evidence')
     .requiredOption('--current-update-manifest <path>', 'Exact update-manifest base input')
     .requiredOption('--output-root <path>', 'Fresh sealed publication packet directory')
+    .option('--cli-package <path>', 'Stamped operator CLI tarball built by pack:release')
     .option('--json', 'Print machine-readable finalization results')
     .action(async (options) => {
       const result = await finalizeHostedPublicationV2({
+        cliPackagePath: options.cliPackage ? resolve(options.cliPackage) : null,
         trustedRecordPath: resolve(options.trustedRecord),
         pluginRoot: resolve(options.pluginRoot),
         pluginIntegrityPath: resolve(options.pluginIntegrity),

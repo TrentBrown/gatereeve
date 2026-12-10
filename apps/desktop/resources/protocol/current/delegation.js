@@ -8,8 +8,8 @@ import { deliveryBranches, configuredGit } from './authorization.js';
 import { checkCandidate } from './evidence.js';
 import { newView } from './source-views.js';
 import { localPath } from './store.js';
-import { ReviewCapture, PLANNING_ATTEMPT_KIND } from './review-activity.js';
-import { HIGH_CAPABILITY_PROFILE, AGENT_WORKFLOW_PROTOCOL_VERSION, sha256Digest, validateAgentWorkflowStageResult, validateEvaluatorCapability } from '../agent-workflow.js';
+import { runPlanningAttempts, retainFailedPlanningAttempt } from './planning-attempt.js';
+import { HIGH_CAPABILITY_PROFILE, AGENT_WORKFLOW_PROTOCOL_VERSION, validateEvaluatorCapability } from '../agent-workflow.js';
 import { createCodexAgentAdapter, createClaudeCodeAgentAdapter } from '../local-agent-adapters.js';
 import { allowedRunOutcome } from './autonomous.js';
 import { evaluateContinuation } from './round-continuation.js';
@@ -262,7 +262,7 @@ export async function reviewPlanning(core, input, operation) {
     ...(isGoal(state) ? { agentDecisions: { rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome, state) } } : {}),
     documents: Object.entries(documents).map(([name, ref]) => ({ path: `requirements/${name}`, hash: ref.hash })) };
   const view = await newView(core.store, { runId: state.runId });
-  let retained = [], capture = null, launched = false;
+  let run = null;
   try {
     await mkdir(join(view.root, 'requirements'));
     for (const [name, ref] of Object.entries(documents)) await writeFile(join(view.root, 'requirements', localPath(name)), await core.store.get(ref), { mode: 0o400, flag: 'wx' });
@@ -270,82 +270,39 @@ export async function reviewPlanning(core, input, operation) {
     const descriptor = await adapter.describe();
     requireThat(descriptor.provider === configuration.provider && descriptor.model === configuration.model && descriptor.reasoningEffort === reasoningEffort,
       'Evaluator descriptor differs from the requested provider, model or reasoning');
-    const attemptId = identity({ operation: operation.id, subject, documents });
-    const request = { protocolVersion: AGENT_WORKFLOW_PROTOCOL_VERSION, runId: state.runId, featureId: core.context.featureId, attemptId,
-      module: { id: 'gatereeve/planning-review', version: '1.0.0', digest: identity(outputSchema) },
-      stage: { id: 'planning-review', role: 'independent evaluator' }, capabilityProfile: HIGH_CAPABILITY_PROFILE,
-      policy: { repositoryAccess: 'read-only', networkAccess: 'deny', scratch: 'isolated' },
-      repositoryPath: view.root, snapshotDigest: identity(documents), instructions, input: packet, outputSchema,
-      timeoutSeconds: configuration.timeoutSeconds ?? 900 };
-    // A new revision past round 6 is not reviewed until the human decides; then
-    // count the round before the provider runs, so an error, timeout or
-    // malformed output still uses it (spec AC6, failure model).
+    // A new revision past round 6 is not reviewed until the human decides,
+    // checked before any provider launches (spec AC6, issue #230).
     await evaluateContinuation(core, planningScope(input.artifact), subject); // Goal round continuation (issue #230).
     assertRoundOpen((await core.state()).state, planningScope(input.artifact), subject, isGoal(state));
-    await countReviewRound(core, planningScope(input.artifact), subject, null, documents);
-    // Progress and activity capture (issue #147); the job is this operation.
-    capture = new ReviewCapture(core.store, { runId: state.runId, featureId: state.featureId, jobId: operation.id,
-      provider: configuration.provider, model: configuration.model, stage: 'planning-review' });
-    capture.setRequest({ instructions, input: packet, outputSchema });
-    await capture.start();
-    if (adapter.reportsSpawn !== true) launched = true;
-    const warrenIntent=core.runtime.warrenReview
-      ? await core.runtime.warrenReview.retainPlanning(core,{state,operation,artifact:input.artifact,configuration,subject,documents,request})
-      : null;
-    let result;
-    try {
-      result = await adapter.runStage(request, { ...(adapter.reportsSpawn === true ? { onSpawn: () => { launched = true; } } : {}),
-        ...(adapter.reportsActivity === true ? capture.hooks() : {}), ...(warrenIntent?{warrenIntent}:{}) });
-    } finally { capture.exited(); }
-    retained = [await core.store.putJson(result.receipt), await core.store.putJson(result.output)];
-    validateAgentWorkflowStageResult(result);
-    const receipt = result.receipt;
-    requireThat(receipt.status === 'completed' && receipt.runId === state.runId && receipt.attemptId === attemptId
-      && receipt.isolation.freshContext === true && receipt.isolation.inheritedTurns === 0
-      && identity(receipt.capabilityProfile) === identity(HIGH_CAPABILITY_PROFILE) && receipt.provider.reasoningEffort === reasoningEffort
-      && receipt.provider.id === descriptor.provider && receipt.provider.model === descriptor.model
-      && receipt.digests.input === sha256Digest(packet) && receipt.digests.instructions === sha256Digest(instructions)
-      && receipt.digests.output === sha256Digest(result.output) && receipt.digests.snapshot === request.snapshotDigest,
-    'Planning review receipt does not match the requested independent proof');
-    requireThat(!state.implementers.includes(receipt.provider.contextId), 'Planning reviewer inherited an implementing context');
-    const normalized = validateReview(result.output, documents, packet.mandate);
+    // The first attempt and at most one repair turn (#135).
+    run = await runPlanningAttempts(core, { state, operation, artifact: input.artifact, configuration, reasoningEffort, subject, documents, adapter, descriptor,
+      packet, instructions, outputSchema, viewRoot: view.root, validate: validateReview });
+    const { result, normalized } = run;
     await documentsCurrent(core, state, documents);
-    const evaluator = { provider: descriptor.provider, model: descriptor.model, reasoningEffort, contextId: receipt.provider.contextId, freshContext: true, inheritedTurns: 0 };
-    const activity = await capture.retain({ receipt: retained[0], output: retained[1] });
+    // The round is charged only for a substantive result: a valid output (#135).
+    await countReviewRound(core, planningScope(input.artifact), subject, null, documents);
+    const evaluator = { provider: descriptor.provider, model: descriptor.model, reasoningEffort, contextId: result.receipt.provider.contextId, freshContext: true, inheritedTurns: 0 };
+    const activity = await run.capture.retain({ receipt: run.retained[0], output: run.retained[1] });
     const reference = await core.store.putJson({ contract: CONTRACT, kind: 'planning-review', runId: state.runId, featureId: state.featureId, activity,
       artifact: input.artifact, subject, documents, reviewContract: planningReviewContract(input.artifact, raised), outcome: result.output.outcome,
       ...(result.output.outcome === 'UNAVAILABLE' ? { unavailableReason: 'missing-evidence' } : {}),
-      ...(normalized.length ? { normalized } : {}),
+      ...(normalized.length ? { normalized } : {}), ...(run.repairOf ? { repairOf: run.repairOf } : {}),
       summary: result.output.summary, findings: result.output.findings, ...(packet.mandate ? { mandate: packet.mandate, mandateAssessment: result.output.mandateAssessment } : {}),
-      ...(packet.agentDecisions ? { agentDecisions: packet.agentDecisions } : {}), evaluator, receipt: retained[0], output: retained[1] });
-    // The round was counted at review start, so append on the current journal.
+      ...(packet.agentDecisions ? { agentDecisions: packet.agentDecisions } : {}), evaluator, receipt: run.retained[0], output: run.retained[1] });
     const reviewed = await core.append((await core.state()).state, 'PLANNING_REVIEWED', { artifact: input.artifact, subject, documents, outcome: result.output.outcome, result: reference, evaluator, roundPolicy: ROUND_POLICY }, operation);
-    await capture.finish({ outcome: result.output.outcome });
+    await run.capture.finish({ outcome: result.output.outcome });
     return reviewed;
   } catch (error) {
-    error.artifacts = [...new Set([...(error.artifacts ?? []), ...retained])];
-    // A launched attempt that ended without a PLANNING_REVIEWED event keeps its
-    // activity in a planning-review record marked failedAttempt, linked from the journal by
-    // an artifact observation (issue #147). The failure itself is unchanged.
-    if (capture && launched) await retainFailedPlanningAttempt(core, state, input.artifact, subject, configuration, capture, retained, operation, error)
-      .catch(async cause => { error.activityRetention = cause.message; await capture.finish({ outcome: 'UNAVAILABLE' }).catch(() => {}); });
-    // Refused before launch: no activity, but the progress file still ends.
-    else if (capture) await capture.finish({ outcome: 'UNAVAILABLE' }).catch(() => {});
+    // A valid attempt that then failed (changed documents, a failed record)
+    // keeps its activity as a failed attempt, like any other (issue #147).
+    if (run && !error.planningRun) {
+      error.artifacts = [...new Set([...(error.artifacts ?? []), ...run.retained])];
+      await retainFailedPlanningAttempt(core, { state, artifact: input.artifact, subject, configuration, operation }, run, error)
+        .catch(async cause => { error.activityRetention = cause.message; await run.capture.finish({ outcome: 'UNAVAILABLE' }).catch(() => {}); });
+    }
     throw error;
   }
   finally { await view.close(); }
-}
-
-async function retainFailedPlanningAttempt(core, state, artifact, subject, configuration, capture, retained, operation, error) {
-  const activity = await capture.retain({ receipt: retained[0] ?? null, output: retained[1] ?? null });
-  const attempt = await core.store.putJson({ contract: CONTRACT, kind: PLANNING_ATTEMPT_KIND, failedAttempt: true, runId: state.runId, featureId: state.featureId,
-    artifact, subject, provider: configuration.provider, model: configuration.model, outcome: 'UNAVAILABLE',
-    summary: String(error?.message ?? error).slice(0, 2000), activity });
-  const note = { kind: 'artifact', reason: `Planning review attempt (${artifact}) ended without a review record; its retained review activity is linked`,
-    outcome: 'UNAVAILABLE', links: [attempt.hash] };
-  await core.append((await core.state()).state, 'OBSERVATION', note, { id: `activity_${operation.id}`.slice(0, 128), hash: identity(note) });
-  await capture.finish({ outcome: 'UNAVAILABLE' });
-  error.retainedActivity = attempt;
 }
 
 // The scope-bearing content of a brief: everything except its Findings log.
