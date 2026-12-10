@@ -313,6 +313,20 @@ and a reasoned iteration stop under autonomous authority. Original reviews keep
 their verdicts. Missing assessments, mandatory failures and known mandate
 violations still block; final release merge remains separately authorized.
 
+Coordinator reports (issue #264): `gatereeve run start --report-target
+t3:<threadId>` (or `warren:<crd_ coordinator ID>`, with optional
+`--report-title`) records where reports on the run go, and
+`gatereeve report target <target> | --clear` changes it later. On a reportable
+state (`blocked`, `failed`, `parked`, `question`, `ready-pr`, `merged`,
+`done`) `status` carries the prewritten STATE/NEEDS message; for a `t3:`
+target, `next` is a `report` step until `gatereeve report record --key <key>`
+confirms the agent sent it. A `warren:` target is never sent: Warren holds a
+dispatched run's state for that coordinator. Steer governance (issue #267):
+inside a Warren workload, `gatereeve steer assess <file>` (`steerId`,
+`assessment` `in-mandate` or `scope-change`, `reason`) records the agent's
+judgment of each steer the host recorded; see PROTOCOL.md, Coordinator
+reports and steer governance.
+
 `gatereeve status` shows milestone blockers and any accepted exceptions with
 their original outcomes and consequences. `--json` retains full structured
 detail. The installed plugin exposes the same current protocol without requiring

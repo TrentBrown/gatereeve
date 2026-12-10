@@ -338,7 +338,7 @@ test('warren.bind records the admission only inside the scoped workload, idempot
   const binding = { admissionId: `sha256:${'1'.repeat(64)}`, workflowId: `wf-${'2'.repeat(32)}`, preparationId: `sha256:${'3'.repeat(64)}` };
   await assert.rejects(f.request('warren.bind', binding, 'outside'), /scoped admitted workload/);
   f.core.runtime.warrenCheckpoint = { flush: async () => {} }; f.core.runtime.warrenReview = {}; // Policy fixture, not a transport.
-  await assert.rejects(f.request('warren.bind', { ...binding, extra: true }, 'extra'), /exactly admissionId, workflowId and preparationId/);
+  await assert.rejects(f.request('warren.bind', { ...binding, extra: true }, 'extra'), /exactly admissionId, workflowId, preparationId and an optional coordinatorId/);
   await assert.rejects(f.request('warren.bind', { ...binding, workflowId: 'wf-short' }, 'invalid'), /Invalid Warren admission identity/);
   const bound = await f.request('warren.bind', binding, 'bind');
   assert.equal(bound.event.type, 'WARREN_ADMITTED');

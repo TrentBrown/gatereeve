@@ -1271,7 +1271,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   const mandate = autonomousValue(state.dials.autonomy.value) ? state.dials.autonomy.mandate : null;
   // Goal runs hand every agent-answered decision to the boundary reviewers (spec AC6).
   const agentDecisionInput = state.dials.autonomy.value === 'goal' && role === 'independent'
-    ? { agentDecisions: { rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome) } } : {};
+    ? { agentDecisions: { rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome, state) } } : {};
   // A boundary review (selection-tagged, from review.execute or an individual
   // gate.execute) runs under the round policy: it is refused past round 6
   // without the human decision, and the reviewer is told its round, band and

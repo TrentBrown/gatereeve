@@ -13,6 +13,8 @@ import { quote } from './delivery-render.js';
 import { repairRun } from './delivery-prepare.js';
 import { hostedNext } from './delivery-hosted.js';
 import { countedMerge, closureText } from './outside-merge.js';
+import { reportStatus, reportStep } from './report.js';
+import { steerStep } from './steer-step.js';
 
 export const DELIVERY_MODES = Object.freeze(['local-slice', 'hosted', 'warren-managed', 'unsupported']);
 export const PROCEDURES = Object.freeze({
@@ -121,9 +123,17 @@ function recordedAdmission(data, events, issue) {
 }
 const acceptanceOf = data => (data.milestones ?? []).find(item => item.name === 'acceptance') ?? { allowed: false, missing: [] };
 
-// delivery for the snapshot; null with no current run.
-export async function deliveryStatus(core, data, { events = [], entry, cwd, issue = null } = {}) {
+// delivery for the snapshot; null with no current run. Steer governance
+// (#267) and report steps (#264) are layered over the delivery step.
+export async function deliveryStatus(core, data, options = {}) {
   if (!data) return null;
+  const result = await deliveryCore(core, data, options);
+  const { events = [], entry, cwd } = options;
+  const report = await reportStatus(core, data, { events, next: result.next, candidate: await pinnedCandidate(core, data), goal: data.goal });
+  const next = (data.park || data.closure ? null : steerStep(data, { entry, cwd })) ?? result.next;
+  return { ...result, report, next: reportStep(report, next, { entry, cwd }) };
+}
+async function deliveryCore(core, data, { events = [], entry, cwd, issue = null } = {}) {
   const warren = recordedAdmission(data, events, issue);
   const basis = deliveryBasis(core, data, warren);
   const candidate = await pinnedCandidate(core, data);

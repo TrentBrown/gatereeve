@@ -15,6 +15,7 @@ import { governedAuthorization } from './warren-api.js';
 import { retainWarrenSourceBundle } from './warren-source-archive.js';
 import { observeMountedWarrenRuntime } from './warren-bootstrap.js';
 import { realpath } from 'node:fs/promises';
+import { requireAssessedSteers } from './warren-steers.js';
 
 const same=(a,b)=>identity(a)===identity(b);
 function active(ledger,workflowId,writer){
@@ -157,6 +158,9 @@ export async function qualifyLiveWarrenDelivery({ledger,workflowId,writer,review
   requireThat(expectedArchive?.candidateHash===proof.candidate.hash&&sourceRoot,
     'Delivery requires the already-retained exact source archive');
   const store=new CurrentStore(retained.directory,retained.directory);
+  // #267: every steer Warren delivered to a workload of this workflow is
+  // observed unchanged and assessed against the mandate, before any intent.
+  await requireAssessedSteers({client,admission,lifecycle,state:project(await store.events(p.authority.runId))});
   const archive=await retainWarrenSourceBundle({root:sourceRoot,workflowId,candidateRef:proof.candidate,
     candidate:await store.json(proof.candidate),repository,repositoryKey:'github.com/'+p.repository,featureId:p.featureId});
   requireThat(same(archive,expectedArchive),'Source archive changed after checkpoint qualification');

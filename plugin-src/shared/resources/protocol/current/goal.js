@@ -8,6 +8,7 @@ import { requireThat, text, identity } from './contracts.js';
 import { isGoal } from './delegation.js';
 import { validateAgentQuestion, agentParkRecord } from './warren-park.js';
 import { outsideMerged } from './outside-merge.js';
+import { steerDecisionEntries } from './steers.js';
 
 // The one provenance-tagged decision record (spec AC6): entries marked
 // "Answered by: agent" in these feature documents, identified by file+heading.
@@ -56,14 +57,16 @@ export function parseDecisionEntries(file, markdown) {
   });
   return entries;
 }
-export async function agentDecisions(featureHome) {
+// With the run state, the agent's assessments of Warren steers (issue #267)
+// follow the document entries; the published PR summary lists documents only.
+export async function agentDecisions(featureHome, state = null) {
   const found = [];
   for (const file of DECISION_FILES) {
     let markdown;
     try { markdown = await readFile(join(featureHome, file), 'utf8'); } catch { continue; }
     found.push(...parseDecisionEntries(file, markdown).filter(entry => entry.answeredBy === 'agent'));
   }
-  return found;
+  return [...found, ...steerDecisionEntries(state)];
 }
 export const AGENT_DECISION_RULE = 'This is a goal run: the human was not asked. Assess every supplied agent-answered decision entry against the fixed mandate '
   + 'and the approved requirements. An entry that contradicts the mandate, exceeds its scope or makes an irreversible choice the human would need to make is blocking.';

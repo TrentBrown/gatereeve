@@ -69,7 +69,8 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
   const {client,options,lease}=await workloadCheckpointConfig(leasePath);
   const response=await client.admission(),admission=response.admission,p=admission.preparation;
   const validated=workflowAdmission({preparation:p,warren:admission.warren,package:admission.package,
-    mandate:admission.mandate,authority:admission.authority,continuationAllowance:admission.continuationAllowance,...(admission.model===undefined?{}:{model:admission.model})});
+    mandate:admission.mandate,authority:admission.authority,continuationAllowance:admission.continuationAllowance,...(admission.model===undefined?{}:{model:admission.model}),
+    ...(admission.coordinatorId===undefined?{}:{coordinatorId:admission.coordinatorId})});
   requireThat(validated.admissionId===admission.admissionId&&validated.workflowId===lease.workflowId
     && identity(p.authority.store)===identity({storeId:options.storeId,storeKey:options.storeKey})
     && p.authority.runId===options.runId,'Verified host admission differs from the exact checkpoint lease');
@@ -131,13 +132,17 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
     // sees its Warren-managed delivery mode (issue #220). Idempotent; a run
     // admitted before the binding existed gains it at its next bootstrap.
     const bind=()=>core.execute({operation:'warren.bind',operationId:'warren-bind-'+admission.admissionId.slice(7),
-      input:{admissionId:admission.admissionId,workflowId:admission.workflowId,preparationId:p.preparationId}});
+      input:{admissionId:admission.admissionId,workflowId:admission.workflowId,preparationId:p.preparationId,
+        ...(admission.coordinatorId===undefined?{}:{coordinatorId:admission.coordinatorId})}});
+    // #267: the host's record of the steers Warren folded into this workload's prompt.
+    const observe=()=>scope.steers?core.execute({operation:'steer.observe',operationId:'warren-steers-'+identity(scope.steers).slice(7,39),input:scope.steers}):null;
     requireThat(state.runId===p.authority.runId&&core.store.resolved.origin.storeId===options.storeId,'Restored workflow authority mismatch');
     if(state.dials.autonomy.value==='goal'){
       requireThat(identity(state.dials.autonomy.mandate)===identity(admission.mandate)
         && identity(state.dials.autonomy.authority)===identity(admission.authority),'Existing Goal authority differs from admitted mandate');
       await runtime.warrenCheckpoint.flush(core);
       await bind();
+      await observe();
       const answered=await applyParkAnswer(core,scope.answer);
       return {workflowId:admission.workflowId,runId:state.runId,phase:state.phase,autonomy:'goal',replayed:true,...(answered?{answered}:{})};
     }
@@ -154,6 +159,7 @@ export async function bootstrapWarrenWorkload({cwd,root,leasePath,reviewLeasePat
         reason:'Observed explicit Warren admission for this pinned workflow',mandate:admission.mandate}});
     requireThat(result.state.dials.autonomy.value==='goal','Goal authority was not established');
     await bind();
+    await observe();
     return {workflowId:admission.workflowId,runId:state.runId,phase:result.state.phase,autonomy:'goal',replayed:false};
   });
 }

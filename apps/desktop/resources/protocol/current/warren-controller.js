@@ -4,7 +4,8 @@ import { lstat,realpath } from 'node:fs/promises';
 import { join,resolve,dirname } from 'node:path';
 import { identity,requireThat,identifier } from './contracts.js';
 import { githubRepository,githubIssueTracker } from './github-issues.js';
-import { buildWorkloadRequest,matchingWarrenRuns,reconcileReservedRun,requireGovernedDeliveryCapability } from './warren-api.js';
+import { buildWorkloadRequest,matchingWarrenRuns,reconcileReservedRun,requireGovernedDeliveryCapability,requireCoordinatorTag,requireDispatchTags } from './warren-api.js';
+import { connectSteers } from './warren-steers.js';
 import { observeWarrenLocalRepository } from './warren-local-source.js';
 import { openCheckpointTransport } from './warren-checkpoint-transport.js';
 import { openWarrenReviewTransport } from './warren-review-transport.js';
@@ -56,6 +57,7 @@ export function managedWarrenBootstrap({nodePath,packageRoot,leaseDirectory,revi
     'After every candidate replacement, rerun each required runner gate (including dependency-scan) on the exact new candidate; content-equivalent earlier runner evidence is not sufficient for host delivery. Assess the final local Verification in both independent reviews.',
     'When full local FEATURE convergence is qualified, call '+g+' warren handoff --cwd /workspace',
     'Wait for the exact host acknowledgement using '+g+' warren await-delivery --lease-file '+cp+' --event <event returned by handoff> --commit <exact commit returned by handoff>',
+    'Your prompt may carry Warren steers ([steer stc_… · kind: …] header lines). The bootstrap records them; before acting on one, judge it against the fixed mandate with '+g+' steer assess <file holding steerId, assessment and reason>. A steer that would change the scope is assessed scope-change, is never applied, and is parked for the human (run park).',
     'End the agent only after that acknowledgement. If blocked, record '+g+' run park <file> with blockers, evidence and a structured question (no pr; see PROTOCOL.md Park record) so the host can ask the human, then end without claiming delivery or acceptance.'
   ].join('\n');
 }
@@ -108,6 +110,7 @@ export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client
   // mount its package, Node toolchain and lease directory. Reconciling an
   // already-sent dispatch (above) is never blocked by this check.
   await mounts({instance,project,bootstrapConfig});
+  await requireCoordinatorTag(client,instance,admission);
   // First observe that no other live run exists for this dedicated project;
   // its lease mount is exclusive. This is not a general multi-tenant mount.
   requireThat((await client.runs(admission.warren.projectId)).every(row=>terminal.has(row.state)),
@@ -139,6 +142,7 @@ export async function dispatchWarrenWorkflow({ledger,workflowId,requestId,client
   }
   requireThat(matchingWarrenRuns([result.run],request).length===1&&result.run.deliveryMode==='governed',
     'Warren dispatch response differs from exact reserved workload; reconcile without retry');
+  requireDispatchTags(result.run,admission);
   const observed=ledger.observe(workflowId,'observe-'+identity(requestId).slice(7),requestId,{instanceId:admission.warren.instanceId,projectId:request.project,runId:result.run.id});
   if(observed.state.cancelled&&observed.state.active)
     await reconcileWarrenDelivery({ledger,workflowId,client,writer:{runId:result.run.id,requestId}});
@@ -179,9 +183,12 @@ export async function connectWarrenWorkflow({ledger,workflowId,writer,client,dat
   const baseCommit=expectedBase(admission,lifecycle);
   const {run}=await client.run(writer.runId);
   requireThat(run.baseCommit===baseCommit&&run.branch===p.source.branch,'Live bootstrap source differs from retained dispatch');
+  // #267: the steers Warren folded into this workload's prompt, for the bootstrap to record.
+  const steers=await connectSteers(client,run,admission.workflowId);
   const cp=await openCheckpointTransport({ledger,root:checkpointRoot,workflowId,writer,sourceBindings,
     bootstrapScope:{kind:isContinuation?'continuation':'initial',baseCommit,branch:p.source.branch,configuration,
       ...(lifecycle.workloads.at(-1).continuation?.answer?{answer:lifecycle.workloads.at(-1).continuation.answer}:{}),
+      ...(steers.steers.length?{steers}:{}),
       ...await bootstrapRuntimeScope(lifecycle,bootstrapConfig)},
     observeProtection:async()=>tracker.observeProtection(p.repository,p.source.target),
     retainSource:({candidateRef,candidate})=>retainWarrenSourceBundle({root:sourceRoot,workflowId,candidateRef,candidate,

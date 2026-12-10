@@ -4,7 +4,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { lstatSync, mkdirSync, openSync, closeSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { identity, canonical, requireThat, authority, identifier, validModel } from './contracts.js';
+import { identity, canonical, requireThat, authority, identifier, validModel, validCoordinator } from './contracts.js';
 import { storeKeyFor } from '../../storage/run-stores.js';
 import { governedAuthorization, observeGovernedDelivery } from './warren-api.js';
 import { parkAnswer } from './warren-park.js';
@@ -21,11 +21,11 @@ const exact = (value, keys) => value && typeof value === 'object' && !Array.isAr
 // Shape validation is deliberately separate from actual admission evidence:
 // the operator-side admission adapter must observe protection, package and
 // provider qualification, preparation approvals and source on the host.
-// `model` (warren#7) is optional only so admissions recorded before it keep
-// their identity; every new dispatch resolves and pins one.
+// `model` (warren#7, pinned by every new dispatch) and `coordinatorId` (#264, only
+// when the grant names one) are optional so earlier admissions keep their identity.
 export function workflowAdmission(input) {
-  requireThat(exact(input, ['preparation', 'warren', 'package', 'mandate', 'authority', 'continuationAllowance', ...(Object.hasOwn(input ?? {}, 'model') ? ['model'] : [])]) && (!Object.hasOwn(input, 'model') || validModel(input.model)),
-    'Admission requires exact preparation, Warren identity, package, mandate, human authority and continuation allowance, and an optional valid model');
+  requireThat(exact(input, ['preparation', 'warren', 'package', 'mandate', 'authority', 'continuationAllowance', ...['model', 'coordinatorId'].filter(key => Object.hasOwn(input ?? {}, key))]) && (!Object.hasOwn(input, 'model') || validModel(input.model)) && (!Object.hasOwn(input, 'coordinatorId') || validCoordinator(input.coordinatorId)),
+    'Admission requires exact preparation, Warren identity, package, mandate, human authority and continuation allowance, and an optional valid model and coordinator');
   const { preparation: p, warren, package: pinned, mandate } = input;
   requireThat(p?.schemaVersion === 1 && p.kind === 'gatereeve-issue-preparation' && HASH.test(p.preparationId)
     && identity(Object.fromEntries(Object.entries(p).filter(([key]) => key !== 'preparationId'))) === p.preparationId,

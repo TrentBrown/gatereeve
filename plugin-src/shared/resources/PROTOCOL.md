@@ -24,7 +24,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `status`, `snapshot`, `next` | Current phase, commitment hashes, obligations, applicability, exceptions and milestone blockers, and `delivery`: the delivery procedure and next step chosen from the run's recorded state (see Delivery procedures) |
 | `read` | Top-level `kind` = artifact/events/model/result/activity; artifact/result `id` must come from status. `activity` takes a review record hash (a review result, a planning review, or a failed planning review attempt linked by an `artifact` observation) and rebuilds that review from the run store alone (see Review progress and retained activity) |
 | `review.progress` | Optional `job` (a review job or planning review operation ID). Read-only: one row per review attempt with provider, model, elapsed time, files read, current activity, tokens and state (see Review progress and retained activity) |
-| `run.start` | `implementers`: actual implementing context IDs; optional `runId`, `sliceDelivery: local|hosted` (new run default local, retained runs preserve policy), `optionalGates: ["whiteboard"]`, `rigor`/`autonomy` choices `{value, authority?, reason?}` (defaults `full`/`supervised`; every explicit choice needs `authority` or `reason`, and a non-default value needs an observed human `authority`; `delegated` and `autonomous` also need the protected release branch; autonomous additionally needs a fixed human mandate); optional `codeHealth: {optOut: true, authority}` (a human opt-out of the default-on code-health check; see Code health); optional `workspace: {confirmFeature, authority}` or `{replace: true, authority}` (see Workspace configuration). In a repository with a GitHub remote and no workspace configuration it writes a minimal one and records it in `STARTED.workspace` |
+| `run.start` | `implementers`: actual implementing context IDs; optional `runId`, `sliceDelivery: local|hosted` (new run default local, retained runs preserve policy), `optionalGates: ["whiteboard"]`, `rigor`/`autonomy` choices `{value, authority?, reason?}` (defaults `full`/`supervised`; every explicit choice needs `authority` or `reason`, and a non-default value needs an observed human `authority`; `delegated` and `autonomous` also need the protected release branch; autonomous additionally needs a fixed human mandate); optional `codeHealth: {optOut: true, authority}` (a human opt-out of the default-on code-health check; see Code health); optional `workspace: {confirmFeature, authority}` or `{replace: true, authority}` (see Workspace configuration); optional `report: {target, title?}` (see Coordinator reports and steer governance). In a repository with a GitHub remote and no workspace configuration it writes a minimal one and records it in `STARTED.workspace` |
 | `workspace.configure` | Optional `{confirmFeature, authority}` or `{replace: true, authority}`. For an existing run without a workspace configuration, write it under the run-start rules and record `WORKSPACE_CONFIGURED`; reports `written: false` when the configuration already names the feature |
 | `run.set-dial` | `dial: rigor|autonomy`, `value`, `actor: human|agent`, `reason`, `authority` (required for `human`, forbidden for `agent`). Raising rigor or returning to supervised is open to either actor. Rigor never falls within a run: to work light, start a new light run on a new topic branch; this run and its evidence stay retained. Asking for `light` on a light run reports that it is already light Delegating (`autonomy: delegated`) is human-only, must name the run (`runId`) and needs the release branch observed as protected (see Delegated autonomy) |
 | `planning.review` | `artifact: design|spec|brief`, `configuration: {provider, model, reasoningEffort?}`; an independent fresh-context review of the planning artifact, recorded as `PLANNING_REVIEWED` with its exact subject. A delegated planning decision cites a PASS |
@@ -48,7 +48,11 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `review.execute` | Run the selected pair in parallel; optional `consumed`, bounded `history`/`claims`, `coverageClaims`, per-provider `prior` and shared non-identity `configuration`. Requires a current passing verification: order `candidate.prepare` → `gate.execute ["verification"]` → `review.execute`; without one it refuses with `VERIFICATION_REQUIRED` and records nothing (see Paired review outcomes). Individual `gate.execute review` results alone do not satisfy acceptance |
 | `review.adjudicate` | Autonomous authority (`mandated` or `goal`) only: exact `candidate` hash and `pair` identity, complete material-finding `dispositions`, `reason`, retained `evidence`, optional `stopReason`; preserves original reviewer outcomes |
 | `review.publish` | `repository`, optional PR `number` (default: the single open PR from the delivery branch, as for `merge.prepare`); write the current independent `review` summary for the candidate head into a delimited section of the open PR's description and record `REVIEW_PUBLISHED` (repository, number, head, candidate, review). Idempotent; refuses without a current qualifying review result, on a closed PR, or when the PR head differs from the candidate head |
-| `warren.handoff`, `warren.bind` | Warren-managed workload only (the scoped admitted runtime). `warren.handoff` takes no input and records the qualified local FEATURE handoff (`WARREN_DELIVERY_READY`); `warren.bind` takes exactly `admissionId`, `workflowId` and `preparationId` and records `WARREN_ADMITTED`. Only `warren bootstrap` calls `warren.bind`, after verifying the host admission; it is idempotent per admission |
+| `warren.handoff`, `warren.bind` | Warren-managed workload only (the scoped admitted runtime). `warren.handoff` takes no input and records the qualified local FEATURE handoff (`WARREN_DELIVERY_READY`); `warren.bind` takes exactly `admissionId`, `workflowId`, `preparationId` and, when the admission names one, `coordinatorId`, and records `WARREN_ADMITTED`. Only `warren bootstrap` calls `warren.bind`, after verifying the host admission; it is idempotent per admission |
+| `report.target` | `target` (`t3:<threadId>` or `warren:<crd_ coordinator ID>`, or `null` to clear) and optional `title`: set, replace or clear where reports on this run go (`REPORT_TARGET_SET`; `run.start` takes the same as optional `report`). Refused in a Warren-bound run and inside a managed workload. See Coordinator reports |
+| `report.record` | Exactly `key`: confirm that the due report `next` named was sent to the run's `t3:` target (`REPORTED {key, state, target, messageDigest}`). Refused for any other key, a `warren:` target, a Warren-bound run and a managed workload |
+| `steer.observe` | Managed workload only, called by `warren bootstrap`: exactly `runId` and at most 500 `steers`, the host's Warren steer records for that run (`STEERS_OBSERVED`). A known record is not recorded again; a different record under a known ID is refused. See Steer governance |
+| `steer.assess` | Goal runs only: exactly `steerId`, `assessment` (`in-mandate` or `scope-change`) and `reason` for a host-observed delivered steer (`STEER_ASSESSED`, with the observed kind, sender and body). One assessment per steer; an identical repeat is idempotent |
 | `merge.execute` | Same action selector; requires current proof, human acceptance, authorization bound to the prepared action and the current review summary on the PR. A hosting-rule refusal fails with `EXTERNAL_BLOCKER`, not a gate failure |
 | `integration.observe` | `repository`, optional configured `branch`; fetch and verify actual reviewed-content integration, independent of acceptance |
 | `integration.reconcile` | `repository`, `number`, `reason`: record a PR merged outside GateReeve as `OUTSIDE_MERGE_RECORDED`, an observed, ungoverned merge (issue #199; see Outside merges). The run then moves on or closes |
@@ -2238,3 +2242,78 @@ real path, and the lease directory must each equal or lie inside a listed
 path that exists. Otherwise dispatch fails with `Warren sandbox cannot see`,
 naming each missing path and the file to edit; nothing is reserved or spent.
 Only Warren's local runtime is supported.
+
+## Coordinator reports and steer governance (issues #264, #267)
+
+**Report target.** `run.start` takes an optional `report: {target, title?}`
+and `report.target` sets, replaces or clears it later. A target is
+`t3:<threadId>` (1-200 of letters, digits, `:`, `.`, `_`, `-`) or
+`warren:<coordinatorId>` (`crd_` plus 12 of Warren's base32 characters); the
+title is 1-120 characters without control characters. Anything else is
+refused before anything is written. The target is routing, not authority.
+
+**Report states.** `status`/`next` carry `delivery.report` (null without a
+target) listing every report state that currently holds, from recorded state
+only, each keyed by its exact occurrence and holding only while its
+condition holds: `blocked` (external merge blocker, delegation hand-back,
+pause, delivery step `unsupported`), `failed` (delivery step `ci-failed`),
+`parked` (a recorded park, until `run.continue`), `question` (an unanswered
+`decision.ask`, or a delivery step other than `authorize` whose actor is the
+human), `ready-pr` (`goal.terminal` `ready-pr`, or the human's `authorize`
+step, until a repository merges), `merged` (the FEATURE candidate integrated,
+until completion) and `done` (completion recorded, or an outside-merge
+closure). Each report's message has five lines: the title (else the feature
+ID), `STATE: <state>`, a summary, `NEEDS: <…>` and the PR line
+(`PR: <github URL> head <SHA>`, `PR: #<n> (no GitHub remote)`, or
+`PR: none recorded`). The title, summary and NEEDS carry no filesystem path,
+URL, IP address, dotted host name or secret pattern: each is replaced by a
+placeholder.
+
+**Sending.** For a `t3:` target a report is due until `REPORTED` records its
+key for that target, so a changed target receives it again. While one is due,
+`delivery.next` is a `report` step for the first due report (order:
+`blocked`, `failed`, `parked`, `question`, `ready-pr`, `merged`, `done`) with
+the message, the thread ID and the `report.record` input, keeping the
+displaced step as `then`. The agent sends the message with its host's thread
+tool; GateReeve calls no T3 tool. The Stop hook blocks the turn from ending,
+in any autonomy, while a `t3:` report is due (with the usual stall valve).
+`REPORTED` and `REPORT_TARGET_SET` never make a published goal summary stale.
+
+**Warren targets.** A `warren:` report is never sent or recorded; its step
+only confirms whether Warren holds the state. `next` keeps its step and
+carries the holding reports in a `report` field (`action: "none"`): `held:
+true` once the run's Warren binding records the same coordinator (the
+coordinator reads `warren runs --parent` and `warren wait --parent`), or
+`held: false` before dispatch. A bound run whose binding names another
+coordinator gets a `report` step for the human.
+
+**Dispatch tags.** Every Warren workload request sends top-level
+`workflowId`. The operator grant may name `coordinatorId` (a pre-dispatch
+grant policy): the admission pins it (an admission without one keeps its
+identity), replays keep the admitted value, `warren bootstrap` carries it,
+`warren.bind` records it, and every request sends it. Before admission,
+dispatch refuses a prepared run whose report target is `t3:` (a workload
+cannot send it) or `warren:` without the same coordinator in the grant.
+A coordinator-tagged dispatch refuses before the POST unless Warren
+advertises `capabilities.coordinators` and returns the coordinator, and
+afterwards unless Warren's run carries the coordinator tag and (when it has
+the key) the workflow tag; a reconciled run is checked the same way.
+
+**Steer governance.** When the host connects a workload it reads that run's
+Warren steers (`GET /runs/:id/steers`; none from a Warren whose run has no
+`workflowId` key; a read failure or a foreign workflow tag stops the
+connection) and passes them in the bootstrap scope; `warren bootstrap`
+records them with `steer.observe`. The agent assesses each delivered steer
+with `steer.assess` before acting on it; until every delivered steer is
+assessed, acceptance misses it and `next` is a `steer` step. Assessments join
+the agent decision entries the planning and boundary reviewers assess against
+the mandate (with the verbatim body) and the goal-ready record binds, so a
+boundary pair recorded before an assessment stops qualifying until a new pair
+assesses it; the published PR summary lists document entries only. A
+`scope-change` assessment is never applied: acceptance misses it and `next`
+names `goal.park` until a park recorded after it is cleared by the human's
+`run.continue`. Before authorizing delivery, the host reads every workload
+run of the workflow and its steers again and refuses delivery when a delivered
+steer was not observed unchanged (same ID, kind and body, trailing whitespace
+aside), is not assessed, or is an unanswered scope change, or when a run or
+steer carries another workflow's tag.

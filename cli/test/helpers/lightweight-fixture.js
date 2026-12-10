@@ -21,7 +21,7 @@ export async function writeFullDocuments(home) {
 }
 
 export async function fixture(t, { rigor = 'light', integration = 'feature-int', release = 'main', protection = { [release]: true },
-  autonomy = undefined, authorize = true, files = {}, codeHealth = false, sliceDelivery = 'hosted', canonicalRemote = false } = {}) {
+  autonomy = undefined, authorize = true, files = {}, codeHealth = false, sliceDelivery = 'hosted', canonicalRemote = false, report = undefined } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gatereeve-s5-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const repo = join(root, 'app'), home = join(root, 'docs/issues/feature');
@@ -51,7 +51,7 @@ export async function fixture(t, { rigor = 'light', integration = 'feature-int',
   f.gh = github(f, protection);
   await request('run.start', { runId: 'run-one', implementers: ['implementer-one'], ...(sliceDelivery ? { sliceDelivery } : {}),
     ...(rigor === 'light' ? { rigor: { value: 'light', authority: { ...human, instruction: 'Light for this one.' }, reason: 'Small change' } } : {}),
-    ...(autonomy ? { autonomy } : {}), ...(codeHealth ? {} : { codeHealth: CODE_HEALTH_OPT_OUT }) }, 'start');
+    ...(autonomy ? { autonomy } : {}), ...(report ? { report } : {}), ...(codeHealth ? {} : { codeHealth: CODE_HEALTH_OPT_OUT }) }, 'start');
   if (authorize && rigor === 'light') await authorizeBrief(f);
   else if (authorize) await authorizeFull(f);
   return f;
