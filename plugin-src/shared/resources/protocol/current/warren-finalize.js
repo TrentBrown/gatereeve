@@ -20,6 +20,7 @@ import { qualifyHistoricalWarrenReview } from './warren-review-host.js';
 import { executionEnvironment,environmentChanges } from './environment.js';
 import { recordLatestHostedSet } from './warren-hosted-sets.js';
 import { parkFollowUpAnswer,parkFollowUpContinuation,parkRetryContinuations } from './warren-park-answers.js';
+import { refreshRepinnedPlanningProof } from './warren-repin-planning.js';
 
 // The scoped marker may predate the current ledger handback (e.g. a
 // partial body patch before a continuation). Inspect the exact current PR
@@ -200,6 +201,13 @@ export async function recordHostRetryContinuations(core,lifecycle){
   for(const retry of parkRetryContinuations(lifecycle))
     await core.execute({operation:'run.continue',operationId:retry.operationId,input:{authority:retry.authority}});
 }
+// Everything host finalization records before its final Verification: the
+// answered Retry continuations, then a repinned workflow's planning proof
+// refresh (#277), which the implementation check needs.
+export async function recordHostPreVerification(core,lifecycle){
+  await recordHostRetryContinuations(core,lifecycle);
+  await refreshRepinnedPlanningProof(core,lifecycle);
+}
 // One host final checkpoint publication per prior generation (#260 review
 // codex/F1): a later park-answer batch under the same applicable hosted
 // Verification operation publishes from a new generation, so it needs its
@@ -278,7 +286,7 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
       const saved=await retainWarrenHostFinalCheckpoint({ledger,root:checkpointRoot,workflowId,operationId:hostPublicationOperation(id,prior),prior,proof,checkpoint});
       prior=saved.state.checkpoint.checkpointId;retainedCount=current.eventCount;
     };
-    await recordHostRetryContinuations(core,lifecycle);
+    await recordHostPreVerification(core,lifecycle);
     await flush(op+'-park-retry');
     const verification=await core.execute({operation:'gate.execute',operationId:op,input:{gates:['verification'],
       configuration:{checks,...(checks.length?{environment:{publicValues:{PATH:HOST_RECEIPT_PATH}}}:{}),validation:{kind:'ci',runs:observation.requests}}}});
