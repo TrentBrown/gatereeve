@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "plugin": "whiteboard-test",
+  "platform": "codex",
+  "version": "0.1.0-rc.47",
+  "sourceCommit": "fb07e4a069ae0043c768e89e1db868343ca7b299",
+  "sourceTag": "v0.1.0-rc.47"
+}

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "plugin": "agentic-development-workflow",
+  "platform": "claude",
+  "version": "0.1.0-rc.47",
+  "sourceCommit": "fb07e4a069ae0043c768e89e1db868343ca7b299",
+  "sourceTag": "v0.1.0-rc.47",
+  "protocolHash": "sha256:ca78090e4193476cc71ffea01f4c03e6a9a04c5c063738790b5cbfa0926fc8eb"
+}
