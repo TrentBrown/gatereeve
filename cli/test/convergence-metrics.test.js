@@ -682,3 +682,24 @@ test('#201: a labeled transient retry and repair keep their initial failure in t
   assert.deepEqual(cohort(rows, { until: at(1) }), rows);
   assert.deepEqual(cohort(rows, { since: at(2) }), []);
 });
+
+test('#201: a window cannot make an already passed instance eligible for a waiver', () => {
+  const first = pairRow('w1', 'slice', 1, 'PASS', 2);
+  const second = [counter('w1', 'slice', 2, 4), ...pairRow('w1', 'slice', 2, 'FAIL', 5)];
+  const rows = [...first, ...second, waiver('w1', 6)];
+  assert.deepEqual(roundsMeasure(rows).waivesAfterFailStreak, []);
+  const report = roundsMeasure(cohort(rows, { since: at(4) }));
+  assert.deepEqual(report.waivesAfterFailStreak, []);
+  assert.equal(report.scopes[0].status, 'open');
+});
+
+test('#201: a surviving adjudication prevents a waiver falling back to an older slice', () => {
+  const rows = [...pairRow('w1', 'slice', 1, 'FAIL', 2), counter('w1', 'feature-final', 1, 3),
+    row({ kind: 'event', check: 'REVIEW_ADJUDICATED', reviewScope: 'feature-final', round: 1, observedAt: at(5) }),
+    waiver('w1', 6)];
+  for (const selected of [rows, cohort(rows, { since: at(1) })]) {
+    const report = roundsMeasure(selected);
+    assert.deepEqual(report.waivesAfterFailStreak, []);
+    assert.deepEqual(report.scopes.map(item => item.status), ['passed', 'open']);
+  }
+});

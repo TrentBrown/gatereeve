@@ -262,7 +262,8 @@ workflow before using such a partial snapshot for a dated evaluation.
 A waiver applies only if its decision and target round both qualify. The
 latest reviewed round at decision time within the workflow determines the
 target, constrained by scope and round when recorded. Filtering out that
-round leaves other scopes unchanged. A retry that launched no reviewers
+round leaves other scopes unchanged. A pass or adjudication in the same
+scope instance still prevents a waiver even outside the window. A retry that launched no reviewers
 cannot become the latest review. Missing pair summaries or reviewer slots
 make coverage incomplete and cannot supply a passing pair.
 

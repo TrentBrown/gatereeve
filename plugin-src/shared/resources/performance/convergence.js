@@ -59,7 +59,13 @@ export function scopeInstances(rows) {
       current.rows.push(row);
     }
   }
-  for (const instance of instances) instance.rounds = roundOutcomes(instance.rows);
+  for (const instance of instances) {
+    instance.rounds = roundOutcomes(instance.rows);
+    const passes = [...instance.rounds].filter(([, round]) => round.outcome === 'PASS').map(([n]) => n);
+    const adjudications = instance.rows.filter(row => row.check === 'REVIEW_ADJUDICATED').map(row => row.round);
+    instance.passedRound = passes.length || adjudications.length ? Math.min(...passes, ...adjudications) : null;
+    instance.currentRound = Math.max(0, ...instance.rows.map(row => row.round));
+  }
   return instances;
 }
 const pairId = row => row.check === 'BOUNDARY_REVIEWED' ? row.id : row.id.replace(/:reviewer:\d+$/u, '');
@@ -121,8 +127,11 @@ const missingStatuses = rows => rows.filter(row => row.check === 'boundary-revie
 
 // A PASS or FAIL summary proves that a reviewer ran, even if the snapshot
 // lost that member. An UNAVAILABLE summary alone does not prove a launch.
-const reviewedEvent = row => row.check === 'BOUNDARY_REVIEWED' ? ['PASS', 'FAIL'].includes(row.outcome)
-  : row.check === 'boundary-reviewer' && row.reviewerStatus && row.reviewerStatus !== 'refused';
+function reviewedEvent(row) {
+  if (row.check === 'REVIEW_ADJUDICATED') return true;
+  if (row.check === 'BOUNDARY_REVIEWED') return ['PASS', 'FAIL'].includes(row.outcome);
+  return row.check === 'boundary-reviewer' && row.reviewerStatus && row.reviewerStatus !== 'refused';
+}
 
 // Resolve before applying dates so removing a round cannot redirect its waiver.
 function waiverTarget(instances, waiver) {
@@ -135,8 +144,9 @@ function waiverTarget(instances, waiver) {
     const launched = reviewed.findLast(reviewedEvent);
     if (!launched) continue;
     const round = launched.round;
-    const outcome = launched.check === 'BOUNDARY_REVIEWED' ? launched.outcome
-      : roundOutcomes(reviewed.filter(row => row.round === round && time(row) <= time(launched))).get(round).outcome;
+    const outcome = launched.check === 'boundary-reviewer'
+      ? roundOutcomes(reviewed.filter(row => row.round === round && time(row) <= time(launched))).get(round).outcome
+      : launched.outcome;
     if (!latest || time(launched) > time(latest.event)) latest = { instance, round, event: launched, outcome };
   }
   return latest;
@@ -156,12 +166,6 @@ export function roundsMeasure(rows) {
     + missingStatuses(rows);
   const uncountedPairs = pairs.filter(row => row.reviewScope != null && row.round == null).length;
   const instances = scopeInstances(rows);
-  for (const instance of instances) {
-    const passes = [...instance.rounds].filter(([, round]) => round.outcome === 'PASS').map(([n]) => n);
-    const adjudications = instance.rows.filter(row => row.check === 'REVIEW_ADJUDICATED').map(row => row.round);
-    instance.passedRound = passes.length || adjudications.length ? Math.min(...passes, ...adjudications) : null;
-    instance.currentRound = Math.max(0, ...instance.rows.map(row => row.round));
-  }
   // A review waiver closes the scope instance of the workflow's latest
   // reviewed round before it, and only when that instance never passed; it is
   // a waive after a FAIL streak when that round FAILed.
@@ -406,7 +410,8 @@ export function cohort(rows, { project, since, until } = {}, projectIdentity = n
     if (!inside(time(row))) return false;
     if (!waives(row)) return true;
     const target = waiverTarget(instances, row);
-    return !target || dates.get(target.event).some(inside);
+    // A window cannot erase an earlier pass to make a waiver eligible.
+    return !target || (target.instance.passedRound === null && dates.get(target.event).some(inside));
   });
 }
 
