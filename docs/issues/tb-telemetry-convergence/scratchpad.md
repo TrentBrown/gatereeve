@@ -39,3 +39,22 @@ Use recorded provider, workflow, source, project, scope, round and order for sup
 
 **Alternatives considered:**
 Change the projection and require a replay, or drop the rejected attempts.
+
+## [3] Use labeled attempts for retry chains
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Recompute the report with the unchanged observations.
+
+**Blast Radius:** Reporting against incomplete or restarted workflows
+
+Refine the earlier attribution decision. Use the final reference and only the bounded initial, transient retry and repair sequence that the provider recorded. A new initial attempt starts over. A refused member can link prior evidence without changing the date. Missing labels leave standalone observations on their own dates.
+
+**Triggered by:** A standalone failure could attach to a later slice with the same round number.
+
+**Alternatives considered:**
+Use an unbounded list of earlier failures or change the stored projection.

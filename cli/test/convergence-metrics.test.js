@@ -629,3 +629,53 @@ test('#201: incomplete pair evidence and absent references cannot supply a PASS 
   const missing = [pair, { ...left, reference: null }, { ...right, reference: undefined }, findingRow({ reference: null })];
   assert.deepEqual(secondOpinionMeasure(missing).providers.map(item => item.findings), [0, 0]);
 });
+
+test('#201: a standalone rejection cannot backdate a restarted slice with its own repair', () => {
+  const first = pairRow('w1', 'slice', 1, 'PASS', 1), second = pairRow('w1', 'slice', 1, 'PASS', 7);
+  const attempt = (minute, reference, kind, reviewerStatus) => row({ kind: 'artifact', check: 'review', reviewScope: 'slice',
+    round: 1, provider: 'codex', observedAt: at(minute), reference, attempt: kind, reviewerStatus });
+  const old = attempt(2, H(705), 'initial', 'verdict-rejected');
+  const rejected = attempt(3, H(706), 'initial', 'verdict-rejected');
+  const repaired = attempt(6, second[1].reference, 'repair', 'completed');
+  const later = [rejected, counter('w1', 'slice', 1, 4), repaired, ...second];
+  const rows = [...first, old, ...later];
+  assert.deepEqual(cohort(rows, { until: at(2) }), [...first, old]);
+  assert.deepEqual(cohort(rows, { since: at(3) }), later);
+});
+
+test('#201: a refused reference cannot anchor the only surviving round', () => {
+  const pair = pairRow('w1', 'slice', 1, 'UNAVAILABLE', 7);
+  pair[1].reviewerStatus = 'refused';
+  const old = row({ kind: 'artifact', check: 'review', observedAt: at(2), reference: pair[1].reference });
+  const rows = [old, counter('w1', 'slice', 1, 6), ...pair];
+  assert.deepEqual(cohort(rows, { since: at(6) }), rows);
+  assert.equal(roundsMeasure(cohort(rows, { until: at(2) })).denominator.scopes, 0);
+});
+
+test('#201: a recorded failure still targets its waiver when a member goes missing', () => {
+  const slice = pairRow('w1', 'slice', 1, 'FAIL', 2);
+  const [summary, , peer] = pairRow('w1', 'feature-final', 1, 'FAIL', 5);
+  for (const rest of [[], [{ ...peer, reviewerStatus: 'refused' }]]) {
+    const rows = [...slice, { ...summary, count: 2 }, ...rest, waiver('w1', 6)];
+    assert.deepEqual(roundsMeasure(rows).waivesAfterFailStreak.map(item => item.scope), ['feature-final']);
+    assert.deepEqual(roundsMeasure(cohort(rows, { until: at(6) })).scopes.map(item => item.status), ['waived', 'open']);
+  }
+});
+
+test('#201: a later complete pair cannot hide an earlier missing reviewer status', () => {
+  const earlier = pairRow('w1', 'slice', 1, 'UNAVAILABLE', 1);
+  delete earlier[2].reviewerStatus;
+  const later = pairRow('w1', 'slice', 1, 'PASS', 2);
+  const report = secondOpinionMeasure([...earlier, ...later, ...later.slice(1).map(item => findingRow({ reference: item.reference }))]);
+  assert.deepEqual([report.notRecorded, report.coverage, report.met], [1, 'incomplete', null]);
+});
+
+test('#201: a labeled transient retry and repair keep their initial failure in the window', () => {
+  const pair = pairRow('w1', 'slice', 1, 'PASS', 6);
+  const attempt = (minute, reference, kind, reviewerStatus) => row({ kind: 'artifact', check: 'review', reviewScope: 'slice',
+    round: 1, provider: 'codex', observedAt: at(minute), reference, attempt: kind, reviewerStatus });
+  const rows = [attempt(1, H(801), 'initial', 'provider-failed'), counter('w1', 'slice', 1, 2),
+    attempt(3, H(802), 'transient-retry', 'verdict-rejected'), attempt(5, pair[1].reference, 'repair', 'completed'), ...pair];
+  assert.deepEqual(cohort(rows, { until: at(1) }), rows);
+  assert.deepEqual(cohort(rows, { since: at(2) }), []);
+});

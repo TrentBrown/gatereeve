@@ -249,11 +249,11 @@ a result arrives at 09:59 and the pair finishes at 10:01, a report through
 10:00 includes both. A report starting at 10:00 excludes both. Avoid a
 shared endpoint when adding up adjacent windows. A retry can reuse a result
 without moving the later round back in time. Each report includes a shared
-result once. Earlier rejected or failed attempts use the next matching
-reviewer in the same workflow, scope and round unless that reviewer started
-a fresh initial attempt or launched no review. Older snapshots can lack
-attempt labels, so this attribution relies on recorded order. Unlinked
-observations use their own dates. A snapshot cannot
+result once. Match a repair or transient retry to its preceding rejected or
+failed attempt using the attempt labels, provider and recorded order in
+that workflow, scope and round. A fresh initial attempt starts a new
+sequence. Unlinked observations, including older attempts without enough
+labels, use their own dates. A snapshot cannot
 recover rows that were already missing when it was captured.
 
 A waiver applies only if its decision and target round both qualify. The

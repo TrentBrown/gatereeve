@@ -114,6 +114,14 @@ function roundOutcomes(rows) {
 // (every current review result has one); they are not recorded (AC11).
 const legacyResults = rows => rows.filter(row => row.kind === 'artifact' && row.check === 'review' && row.reviewerStatus == null).length;
 
+const missingStatuses = rows => rows.filter(row => row.check === 'boundary-reviewer'
+  && Number.isSafeInteger(row.round) && absent(row.reviewerStatus)).length;
+
+// A PASS or FAIL summary proves that a reviewer ran, even if the snapshot
+// lost that member. An UNAVAILABLE summary alone does not prove a launch.
+const reviewedEvent = row => row.check === 'BOUNDARY_REVIEWED' ? ['PASS', 'FAIL'].includes(row.outcome)
+  : row.check === 'boundary-reviewer' && row.reviewerStatus && row.reviewerStatus !== 'refused';
+
 // Resolve before applying dates so removing a round cannot redirect its waiver.
 function waiverTarget(instances, waiver) {
   const key = workflowKey(waiver);
@@ -122,11 +130,12 @@ function waiverTarget(instances, waiver) {
     if (instance.key !== key || (!absent(waiver.reviewScope) && waiver.reviewScope !== instance.scope)) continue;
     // A later retry must not hide the review that preceded the decision.
     const reviewed = instance.rows.filter(row => time(row) <= time(waiver) && (absent(waiver.round) || waiver.round === row.round));
-    const launched = reviewed.findLast(row => row.check === 'boundary-reviewer' && row.reviewerStatus && row.reviewerStatus !== 'refused');
+    const launched = reviewed.findLast(reviewedEvent);
     if (!launched) continue;
     const round = launched.round;
-    const value = roundOutcomes(reviewed.filter(row => row.round === round && time(row) <= time(launched))).get(round);
-    if (!latest || value.at > latest.value.at) latest = { instance, round, value };
+    const outcome = launched.check === 'BOUNDARY_REVIEWED' ? launched.outcome
+      : roundOutcomes(reviewed.filter(row => row.round === round && time(row) <= time(launched))).get(round).outcome;
+    if (!latest || time(launched) > time(latest.event)) latest = { instance, round, event: launched, outcome };
   }
   return latest;
 }
@@ -142,7 +151,7 @@ export function roundsMeasure(rows) {
   const notRecorded = [...pairs, ...counted].filter(row => row.reviewScope == null).length + adjudicated.filter(row => row.reviewScope == null || row.round == null).length
     + legacyResults(rows) + partialPairs(rows)
     // A counted reviewer outcome whose status was not recorded leaves the pair's outcome unknown.
-    + rows.filter(row => row.check === 'boundary-reviewer' && Number.isSafeInteger(row.round) && row.reviewerStatus == null).length;
+    + missingStatuses(rows);
   const uncountedPairs = pairs.filter(row => row.reviewScope != null && row.round == null).length;
   const instances = scopeInstances(rows);
   for (const instance of instances) {
@@ -159,7 +168,7 @@ export function roundsMeasure(rows) {
     const latest = waiverTarget(instances, waiver);
     if (!latest || latest.instance.passedRound != null) continue;
     waived.add(latest.instance);
-    if (latest.value.outcome === 'FAIL') {
+    if (latest.outcome === 'FAIL') {
       failed.add(latest.instance);
       afterFail.push({ workflow: waiver.workflow ?? null, scope: latest.instance.scope, instance: latest.instance.instance, round: latest.round, at: waiver.observedAt });
     }
@@ -240,7 +249,8 @@ export function escapedMeasure(rows) {
 // of one revision and retries share the round and count once).
 export function secondOpinionMeasure(rows) {
   const all = rows.filter(row => row.check === 'boundary-reviewer');
-  let notRecorded = rows.filter(row => row.check === 'BOUNDARY_REVIEWED' && row.reviewScope == null).length + legacyResults(rows) + partialPairs(rows);
+  const notRecorded = rows.filter(row => row.check === 'BOUNDARY_REVIEWED' && row.reviewScope == null).length
+    + legacyResults(rows) + partialPairs(rows) + missingStatuses(rows);
   const byResult = new Map();
   for (const row of reviewFindings(rows)) {
     if (!row.reference) continue;
@@ -255,7 +265,7 @@ export function secondOpinionMeasure(rows) {
     for (const row of finals) {
       // A final outcome without a recorded status is not recorded, never
       // counted as UNAVAILABLE or available.
-      if (row.reviewerStatus == null) { notRecorded++; continue; }
+      if (absent(row.reviewerStatus)) continue;
       const provider = row.provider ?? NOT_RECORDED;
       if (!providers.has(provider)) providers.set(provider, { provider, rounds: 0, unavailable: 0, findings: 0, peerUnmatchedClasses: 0, models: new Set() });
       const entry = providers.get(provider);
@@ -318,36 +328,36 @@ function boundaryRounds(instances) {
   return rounds.sort((a, b) => a.start - b.start);
 }
 
-// A pair row references the final attempt only. Earlier rejected or failed
-// attempts retain their round coordinates. Match those to the next reviewer
-// in the same scope and round, stopping at the first matching pair so a
-// later slice with a restarted round number cannot inherit the attempt.
+// A pair references its final result. Reconstruct only the protocol's
+// bounded attempt sequence (initial, optional transient retry, optional
+// repair). A fresh initial result replaces the previous sequence, even
+// when the previous result was a standalone rejection with no pair.
 const attemptKey = row => JSON.stringify([workflowKey(row), row.reviewScope, row.round, row.provider]);
 function earlierAttempts(rows) {
   const pending = new Map(), attempts = new Map();
-  const initial = new Set(rows.filter(row => row.check === 'review' && row.kind === 'artifact' && row.attempt === 'initial').map(resultKey));
-  const finalRefs = new Set(rows.filter(row => row.check === 'boundary-reviewer').map(resultKey));
-  const relevant = rows.filter(row => boundaryRow(row) && row.provider && (row.check === 'boundary-reviewer'
-    || (row.kind === 'artifact' && row.check === 'review' && row.reference && !finalRefs.has(resultKey(row))
-      && ['verdict-rejected', 'provider-failed'].includes(row.reviewerStatus))));
+  const relevant = rows.filter(row => boundaryRow(row) && row.provider && row.reference
+    && (row.check === 'boundary-reviewer' || (row.kind === 'artifact' && row.check === 'review')));
   for (const row of relevant.sort((a, b) => time(a) - time(b) || Number(a.check === 'boundary-reviewer') - Number(b.check === 'boundary-reviewer'))) {
     const key = attemptKey(row);
     if (row.check === 'boundary-reviewer') {
-      if (pending.has(key) && !initial.has(resultKey(row)) && row.reviewerStatus !== 'refused') attempts.set(row, pending.get(key));
       pending.delete(key);
-    } else {
-      if (!pending.has(key)) pending.set(key, []);
-      pending.get(key).push(resultKey(row));
+      continue;
     }
+    const previous = pending.get(key);
+    const retry = row.attempt === 'transient-retry' && previous?.reviewerStatus === 'provider-failed' && previous.attempt === 'initial';
+    const repair = row.attempt === 'repair' && previous?.reviewerStatus === 'verdict-rejected'
+      && ['initial', 'transient-retry'].includes(previous.attempt);
+    if (retry || repair) attempts.set(resultKey(row), [resultKey(previous), ...(attempts.get(resultKey(previous)) ?? [])]);
+    pending.set(key, row);
   }
   return attempts;
 }
 
 function attachEvidence(group, row, evidence, seen, attempts) {
-  for (const key of [resultKey(row), ...(attempts.get(row) ?? [])]) {
+  for (const key of [resultKey(row), ...(attempts.get(resultKey(row)) ?? [])]) {
     for (const linked of evidence.get(key) ?? []) {
       group.members.add(linked);
-      if (!seen.has(key)) group.start = Math.min(group.start, time(linked));
+      if (row.reviewerStatus !== 'refused' && !seen.has(key)) group.start = Math.min(group.start, time(linked));
     }
     seen.add(key);
   }
@@ -394,7 +404,7 @@ export function cohort(rows, { project, since, until } = {}, projectIdentity = n
     if (!inside(time(row))) return false;
     if (!waives(row)) return true;
     const target = waiverTarget(instances, row);
-    return !target || dates.get(target.value.finals[0]).some(inside);
+    return !target || dates.get(target.event).some(inside);
   });
 }
 

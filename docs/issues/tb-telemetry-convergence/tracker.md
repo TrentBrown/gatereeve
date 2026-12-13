@@ -17,3 +17,5 @@
 Against 55732720 the original suite passed 14 tests. The new cases exposed five failures, including one extension of the replay fixture. After repair, 18 convergence tests and 85 tests total across five affected suites passed. The journal retains the independent planning approvals and the current acceptance results. No live metrics store is required.
 
 The first review found missing cases for repairs, retries, incomplete pairs and conflicts hidden by a third dataset. These failed on the first reviewed code, as did the Desktop copy check. The revised code passes 109 tests across the six CLI suites and the Desktop metrics and IPC suites. The staged Desktop resources now match the canonical files. Plugin packaging and independent verification receipts are retained in the journal.
+
+Four additional failures from the second review reproduced on 0d2bdaea. The new cases cover a standalone rejection before a restarted slice, an older reused result without its original pair, waiver targeting with a missing reviewer and missing status masked by a later pair. An additional fixture covers the bounded transient retry and repair sequence.
