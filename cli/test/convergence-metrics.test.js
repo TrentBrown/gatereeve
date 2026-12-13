@@ -485,8 +485,10 @@ test('R12: metrics convergence over the local store and a dataset, filters, Mark
   assert.equal(JSON.parse(await run('--until', '2026-11-27T00:00:04Z')).convergence.secondOpinion.denominator.reviewerRounds, 2);
   assert.equal(JSON.parse(await run('--until', '2026-11-27T00:00:05Z')).convergence.secondOpinion.denominator.reviewerRounds, 4);
   const markdown = await run('--format', 'markdown');
-  // The feature-final scope was adjudicated after its FAIL, so both scopes passed (rounds 2 and 4).
-  for (const heading of ['## 1. Rounds to PASS: met', '## 2. Demoted findings: not measurable', '## 3. Escaped defects traced to demoted findings: 1', '## 4. Second opinion: not met', '## Reviewers']) assert.ok(markdown.includes(heading), heading);
+  // Both scopes passed, but the waiver after FAIL preceded the final adjudication.
+  assert.equal(local.convergence.rounds.denominator.passed, 2);
+  assert.equal(local.convergence.rounds.waivesAfterFailStreak.length, 1);
+  for (const heading of ['## 1. Rounds to PASS: not met', '## 2. Demoted findings: not measurable', '## 3. Escaped defects traced to demoted findings: 1', '## 4. Second opinion: not met', '## Reviewers']) assert.ok(markdown.includes(heading), heading);
   assert.equal(markdown, `${renderConvergenceMarkdown(local)}\n`);
   assert.notEqual((await cli(['metrics', 'convergence', '--format', 'html'], env)).code, 0);
   // A fixed dataset gives the same measures; the reevaluation carries them.
@@ -713,4 +715,23 @@ test('#201: a future pass cannot change an earlier waiver window', () => {
   assert.equal(roundsMeasure(later).scopes[0].status, 'passed');
   const adjudicated = [...earlier, row({ kind: 'event', check: 'REVIEW_ADJUDICATED', reviewScope: 'slice', round: 2, observedAt: at(5) })];
   assert.deepEqual(roundsMeasure(cohort(adjudicated, { until: at(3) })), before);
+});
+
+test('#201: later passage in the waived round preserves the original fail streak', () => {
+  const start = [counter('w1', 'slice', 1, 1), ...pairRow('w1', 'slice', 1, 'FAIL', 2), waiver('w1', 3)];
+  const later = [pairRow('w1', 'slice', 1, 'PASS', 5),
+    [row({ kind: 'event', check: 'REVIEW_ADJUDICATED', reviewScope: 'slice', round: 1, observedAt: at(5) })]];
+  const streak = roundsMeasure(start).waivesAfterFailStreak;
+  assert.equal(streak.length, 1);
+  for (const evidence of later) {
+    const rows = [...start, ...evidence];
+    for (const selected of [rows, cohort(rows, { until: at(3) })]) {
+      const report = roundsMeasure(selected);
+      assert.equal(report.scopes[0].status, 'passed');
+      assert.deepEqual(report.waivesAfterFailStreak, streak);
+      assert.equal(report.scopes[0].waivedAfterFailStreak, true);
+      assert.equal(report.met, false);
+    }
+    assert.equal(roundsMeasure(cohort(rows, { until: at(2) })).waivesAfterFailStreak.length, 0);
+  }
 });

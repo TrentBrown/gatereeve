@@ -176,12 +176,12 @@ export function roundsMeasure(rows) {
   const uncountedPairs = pairs.filter(row => row.reviewScope != null && row.round == null).length;
   const instances = scopeInstances(rows);
   // A review waiver closes the scope instance of the workflow's latest
-  // reviewed round before it, and only when that instance never passed; it is
+  // reviewed round before it, and only when that instance had not yet passed; it is
   // a waive after a FAIL streak when that round FAILed.
   const afterFail = [], waived = new Set(), failed = new Set();
   for (const waiver of rows.filter(waives)) {
     const latest = waiverTarget(instances, waiver);
-    if (!latest || latest.instance.passedRound != null) continue;
+    if (!latest || passedBy(latest.instance, waiver)) continue;
     waived.add(latest.instance);
     if (latest.outcome === 'FAIL') {
       failed.add(latest.instance);
