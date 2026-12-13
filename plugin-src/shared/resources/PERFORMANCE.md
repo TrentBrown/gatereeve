@@ -258,12 +258,16 @@ already missing when it was captured. If a restarted slice lacks its
 initial result, the retained repair can appear to follow an older
 standalone rejection with the same round and provider. Check the original
 workflow before using such a partial snapshot for a dated evaluation.
+A provider failure before the first counted review of a new slice can also
+share the previous slice’s round number. Without a recorded restart marker
+such an attempt can appear in the earlier instance.
 
 A waiver applies only if its decision and target round both qualify. The
 latest reviewed round at decision time within the workflow determines the
 target, constrained by scope and round when recorded. Filtering out that
-round leaves other scopes unchanged. A pass or adjudication in the same
-scope instance still prevents a waiver even outside the window. A retry that launched no reviewers
+round leaves other scopes unchanged. An earlier pass or adjudication in the
+same scope instance counts even if that pass predates the window.
+Later passage outside the window cannot change a historical waiver. A retry that launched no reviewers
 cannot become the latest review. Missing pair summaries or reviewer slots
 make coverage incomplete and cannot supply a passing pair.
 

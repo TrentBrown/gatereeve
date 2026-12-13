@@ -703,3 +703,14 @@ test('#201: a surviving adjudication prevents a waiver falling back to an older 
     assert.deepEqual(report.scopes.map(item => item.status), ['passed', 'open']);
   }
 });
+
+test('#201: a future pass cannot change an earlier waiver window', () => {
+  const earlier = [...pairRow('w1', 'slice', 1, 'FAIL', 2), waiver('w1', 3)];
+  const later = [...earlier, counter('w1', 'slice', 2, 4), ...pairRow('w1', 'slice', 2, 'PASS', 5)];
+  const before = roundsMeasure(cohort(earlier, { until: at(3) }));
+  assert.equal(before.waivesAfterFailStreak.length, 1);
+  assert.deepEqual(roundsMeasure(cohort(later, { until: at(3) })), before);
+  assert.equal(roundsMeasure(later).scopes[0].status, 'passed');
+  const adjudicated = [...earlier, row({ kind: 'event', check: 'REVIEW_ADJUDICATED', reviewScope: 'slice', round: 2, observedAt: at(5) })];
+  assert.deepEqual(roundsMeasure(cohort(adjudicated, { until: at(3) })), before);
+});

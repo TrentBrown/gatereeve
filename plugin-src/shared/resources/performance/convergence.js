@@ -152,6 +152,15 @@ function waiverTarget(instances, waiver) {
   return latest;
 }
 
+// Only earlier passage can make a waiver ineligible in a historical window.
+// Later passage is visible to roundsMeasure only if its round is selected.
+function passedBy(instance, decision) {
+  if (instance.passedRound === null) return false;
+  const prior = instance.rows.filter(row => time(row) <= time(decision));
+  return prior.some(row => row.check === 'REVIEW_ADJUDICATED')
+    || [...roundOutcomes(prior).values()].some(round => round.outcome === 'PASS');
+}
+
 // Measure 1 (AC6): rounds to PASS per workflow and boundary scope instance.
 export function roundsMeasure(rows) {
   const pairs = rows.filter(row => row.check === 'BOUNDARY_REVIEWED');
@@ -411,7 +420,7 @@ export function cohort(rows, { project, since, until } = {}, projectIdentity = n
     if (!waives(row)) return true;
     const target = waiverTarget(instances, row);
     // A window cannot erase an earlier pass to make a waiver eligible.
-    return !target || (target.instance.passedRound === null && dates.get(target.event).some(inside));
+    return !target || (!passedBy(target.instance, row) && dates.get(target.event).some(inside));
   });
 }
 
