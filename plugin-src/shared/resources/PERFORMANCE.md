@@ -249,13 +249,19 @@ a result arrives at 09:59 and the pair finishes at 10:01, a report through
 10:00 includes both. A report starting at 10:00 excludes both. Avoid a
 shared endpoint when adding up adjacent windows. A retry can reuse a result
 without moving the later round back in time. Each report includes a shared
-result once. Unlinked observations use their own dates. A snapshot cannot
+result once. Earlier rejected or failed attempts use the next matching
+reviewer in the same workflow, scope and round unless that reviewer started
+a fresh initial attempt or launched no review. Older snapshots can lack
+attempt labels, so this attribution relies on recorded order. Unlinked
+observations use their own dates. A snapshot cannot
 recover rows that were already missing when it was captured.
 
 A waiver applies only if its decision and target round both qualify. The
 latest reviewed round at decision time within the workflow determines the
 target, constrained by scope and round when recorded. Filtering out that
-round leaves other scopes unchanged.
+round leaves other scopes unchanged. A retry that launched no reviewers
+cannot become the latest review. Missing pair summaries or reviewer slots
+make coverage incomplete and cannot supply a passing pair.
 
 | Measure | Computed as | `met` |
 |---|---|---|

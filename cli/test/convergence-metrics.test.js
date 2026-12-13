@@ -583,4 +583,49 @@ test('#201: combined snapshots require a compatible replay and preserve more rec
   const newer = await save(later);
   assert.deepEqual(await combine([newer, after]), [later]);
   assert.deepEqual(await combine([after, newer]), [later]);
+  const superset = await save({ ...rich, gates: ['review'] });
+  for (const winner of [newer, superset]) {
+    for (const datasets of [[winner, after, disjoint], [disjoint, winner, after], [after, disjoint, winner]])
+      await assert.rejects(combine(datasets), /Conflicting overlapping snapshot observation/u);
+  }
+});
+
+test('#201: an earlier rejected attempt and its diagnostic belong with the repair', async t => {
+  const store = await metricsStore(t), events = journal().slice(0, 4);
+  const [start, count, job, pair] = events;
+  job.payload.results = [{ hash: H(20) }];
+  const repair = { ...job, hash: 'repair', payload: { jobId: 'repair', results: [{ hash: H(10) }, { hash: H(50) }] } };
+  const retained = objects();
+  retained.set(H(51), policy('slice', 1));
+  retained.get(H(22)).attempt = 'initial';
+  retained.get(H(52)).attempt = 'repair';
+  pair.payload.outcomes[1] = { provider: 'claude-code', status: 'completed', results: [{ hash: H(50) }],
+    attempts: [{ status: 'verdict-rejected', results: [{ hash: H(20) }] }, { status: 'completed', results: [{ hash: H(50) }] }] };
+  const sequence = [start, job, count, repair, pair].map((item, i) => ({ ...item, sequence: i + 1, recordedAt: at(i + 1) }));
+  await projectWorkflow(syntheticCore(sequence, '/runs/repair', retained), store);
+  const rows = await localRows(store), early = cohort(rows, { until: at(2) });
+  assert.equal(roundsMeasure(early).denominator.scopes, 1);
+  assert.deepEqual(reviewerTable(early).find(item => item.provider === 'claude-code').rejections, { 'schema-required': 1 });
+  assert.equal(cohort(rows, { since: at(3) }).some(item => item.reference === H(20) || item.check === 'boundary-reviewer'), false);
+  // A fresh initial attempt is not the repair of a preceding unrelated failure.
+  const fresh = rows.map(item => item.reference === H(50) ? { ...item, attempt: 'initial' } : item);
+  assert.equal(roundsMeasure(cohort(fresh, { until: at(2) })).denominator.scopes, 0);
+});
+
+test('#201: a refused-only retry cannot redirect a waiver', () => {
+  const prior = pairRow('w1', 'slice', 1, 'FAIL', 1), latest = pairRow('w1', 'feature-final', 1, 'FAIL', 2);
+  const [retry, ...members] = pairRow('w1', 'slice', 1, 'UNAVAILABLE', 3);
+  const rows = [...prior, ...latest, retry, ...members.map(item => ({ ...item, reviewerStatus: 'refused' })), waiver('w1', 4)];
+  assert.deepEqual(roundsMeasure(rows).scopes.map(scope => [scope.scope, scope.status]), [['feature-final', 'waived'], ['slice', 'open']]);
+});
+
+test('#201: incomplete pair evidence and absent references cannot supply a PASS or findings', () => {
+  const [pair, left, right] = pairRow('w1', 'slice', 1, 'PASS', 3);
+  for (const rows of [[{ ...pair, count: 2, outcome: 'FAIL' }, left], [{ ...pair, count: 2 }, right], [left, right]]) {
+    const report = convergence(rows);
+    assert.deepEqual([report.rounds.denominator.passed, report.rounds.coverage, report.rounds.met], [0, 'incomplete', null]);
+    assert.equal(report.secondOpinion.coverage, 'incomplete');
+  }
+  const missing = [pair, { ...left, reference: null }, { ...right, reference: undefined }, findingRow({ reference: null })];
+  assert.deepEqual(secondOpinionMeasure(missing).providers.map(item => item.findings), [0, 0]);
 });

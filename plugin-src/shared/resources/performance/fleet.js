@@ -333,21 +333,40 @@ export function renderReevaluation(value, format = 'json') {
 
 // A replay can fill missing fields. Compare the shared values too: field
 // counts alone cannot distinguish an upgrade from conflicting evidence.
-function combinedObservation(prior, item) {
-  if (!prior || Date.parse(item.observedAt) > Date.parse(prior.observedAt)) return item;
-  if (Date.parse(item.observedAt) < Date.parse(prior.observedAt) || JSON.stringify(prior) === JSON.stringify(item)) return prior;
-  const [older, richer] = replayFields(prior) < replayFields(item) ? [prior, item] : [item, prior];
-  check(replayVersion(older, richer) && replayFields(richer) > replayFields(older)
-    && Object.keys(older).every(key => older[key] === null || JSON.stringify(older[key]) === JSON.stringify(richer[key])),
-  'Conflicting overlapping snapshot observation');
-  return richer;
+function checkReplay(left, right) {
+  const [older, richer] = replayFields(left) < replayFields(right) ? [left, right] : [right, left];
+  const compatible = replayVersion(older, richer) && replayFields(richer) > replayFields(older)
+    && Object.keys(older).every(key => older[key] === null || JSON.stringify(older[key]) === JSON.stringify(richer[key]));
+  check(compatible, 'Conflicting overlapping snapshot observation');
 }
+
+// Check each distinct version at the same instant, even when a newer row
+// or a richer replay already won. Otherwise dataset order hides conflicts.
+function combinedObservation(versions) {
+  let winner;
+  const byTime = new Map();
+  for (const item of versions) {
+    const at = Date.parse(item.observedAt);
+    if (!byTime.has(at)) byTime.set(at, []);
+    const peers = byTime.get(at);
+    for (const peer of peers) if (stable(peer) !== stable(item)) checkReplay(peer, item);
+    peers.push(item);
+    if (!winner || at > Date.parse(winner.observedAt)
+      || (at === Date.parse(winner.observedAt) && replayFields(item) > replayFields(winner))) winner = item;
+  }
+  return winner;
+}
+
 export async function combineSnapshots({ datasets }, store) {
   check(Array.isArray(datasets) && datasets.length > 0 && datasets.length <= 100, 'Select 1–100 datasets');
-  const records = new Map(), sources = new Map();
+  const records = [], sources = new Map();
+  const db = await reportingDatabase(store, false);
+  check(db, 'Unknown report dataset');
   for (const dataset of datasets) {
-    const snapshot = await exportSnapshot({dataset},store);
-    for (const item of snapshot.sources) {
+    check(label(dataset), 'Select a known report dataset');
+    const snapshot = db.prepare('SELECT body FROM reporting_datasets WHERE id=?').get(dataset);
+    check(snapshot, 'Unknown report dataset');
+    for (const item of JSON.parse(snapshot.body).sources) {
       const prior = sources.get(item.id);
       if (!prior) { sources.set(item.id,item); continue; }
       const newest = Date.parse(item.capturedAt) > Date.parse(prior.capturedAt) ? item : prior;
@@ -357,12 +376,24 @@ export async function combineSnapshots({ datasets }, store) {
         collectorVersion: prior.collectorVersion === item.collectorVersion ? item.collectorVersion : 'mixed',
         limitations: [...new Set([...prior.limitations,...item.limitations])].sort(compare) });
     }
-    for (const item of snapshot.records) {
-      records.set(item.id, combinedObservation(records.get(item.id), item));
-      check(records.size <= 100000, 'Combined snapshot exceeds 100000 observations');
-    }
   }
-  return importSnapshot({ format: SNAPSHOT_FORMAT, sources:[...sources.values()], records:[...records.values()] },store);
+  // Stream distinct (id, version) memberships in identity order. Hold just
+  // one identity's history in memory in addition to the output snapshot.
+  const slots = datasets.map(() => '?').join(',');
+  const query = db.prepare(`SELECT o.id, o.body FROM reporting_observations o
+    JOIN (SELECT DISTINCT id, version FROM reporting_members WHERE dataset IN (${slots})) m
+    ON m.id=o.id AND m.version=o.version ORDER BY o.id`);
+  let versions = [];
+  for (const { id, body } of query.iterate(...datasets)) {
+    if (versions.length && versions[0].id !== id) {
+      records.push(combinedObservation(versions));
+      check(records.length < 100000, 'Combined snapshot exceeds 100000 observations');
+      versions = [];
+    }
+    versions.push(normalizedObservation(JSON.parse(body)));
+  }
+  if (versions.length) records.push(combinedObservation(versions));
+  return importSnapshot({ format: SNAPSHOT_FORMAT, sources:[...sources.values()], records },store);
 }
 export async function knownDatabases(input, store) {
   check(Object.keys(input).every(key=>key==='workflow'), 'Database inspection accepts only a known workflow identity');

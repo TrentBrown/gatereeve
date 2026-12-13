@@ -20,3 +20,22 @@ Select a recorded row only if it preserves the other row and adds replay evidenc
 
 **Alternatives considered:**
 Merge fields into a synthetic observation or select one by input order.
+
+## [2] Attribute superseded attempts using recorded round coordinates
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Regenerate reports. No dataset or source migration is needed.
+
+**Blast Radius:** Dated convergence reports
+
+Use recorded provider, workflow, source, project, scope, round and order for superseded failures. Exclude final references, fresh initial results and refused-only retries. Document the limit when old records lack attempt labels.
+
+**Triggered by:** The pair references the final result while rejected attempts have their own diagnostics.
+
+**Alternatives considered:**
+Change the projection and require a replay, or drop the rejected attempts.
