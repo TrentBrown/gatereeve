@@ -338,7 +338,7 @@ function combinedObservation(prior, item) {
   if (Date.parse(item.observedAt) < Date.parse(prior.observedAt) || JSON.stringify(prior) === JSON.stringify(item)) return prior;
   const [older, richer] = replayFields(prior) < replayFields(item) ? [prior, item] : [item, prior];
   check(replayVersion(older, richer) && replayFields(richer) > replayFields(older)
-    && Object.keys(older).every(key => older[key] == null || JSON.stringify(older[key]) === JSON.stringify(richer[key])),
+    && Object.keys(older).every(key => older[key] === null || JSON.stringify(older[key]) === JSON.stringify(richer[key])),
   'Conflicting overlapping snapshot observation');
   return richer;
 }

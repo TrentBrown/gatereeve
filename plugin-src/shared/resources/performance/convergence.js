@@ -28,6 +28,7 @@ export function median(values) {
 const coverage = notRecorded => notRecorded ? 'incomplete' : 'complete';
 const waives = row => row.kind === 'decision' && Array.isArray(row.gates) && row.gates.includes('review');
 
+const absent = value => value === null || value === undefined;
 const workflowKey = row => JSON.stringify([row.source, row.projectKey ?? row.project, row.workflow]);
 const resultKey = row => JSON.stringify([workflowKey(row), row.reference]);
 
@@ -94,12 +95,12 @@ function waiverTarget(instances, waiver) {
   const key = workflowKey(waiver);
   let latest = null;
   for (const instance of instances) {
-    if (instance.key !== key || (waiver.reviewScope != null && waiver.reviewScope !== instance.scope)) continue;
+    if (instance.key !== key || (!absent(waiver.reviewScope) && waiver.reviewScope !== instance.scope)) continue;
     // A later retry must not hide the review that preceded the decision.
     const reviewed = instance.rows.filter(row => row.check === 'boundary-reviewer' && time(row) <= time(waiver)
-      && (waiver.round == null || waiver.round === row.round));
+      && (absent(waiver.round) || waiver.round === row.round));
     const round = reviewed.at(-1)?.round;
-    if (round == null) continue;
+    if (round === undefined) continue;
     const value = roundOutcomes(reviewed.filter(row => row.round === round)).get(round);
     if (!latest || value.at > latest.value.at) latest = { instance, round, value };
   }
@@ -279,17 +280,8 @@ export function convergence(rows) {
     secondOpinion: secondOpinionMeasure(rows), reviewers: reviewerTable(rows), caveat: CONVERGENCE_CAVEAT };
 }
 
-// Group evidence by the exact result named by a pair member. A retry can
-// reuse a result. Its original timestamp anchors only the first round that
-// used it, but each selected round gets the evidence once.
-function roundDates(rows, instances) {
-  const evidence = new Map(), dates = new Map(), rounds = [];
-  for (const row of rows) {
-    if (!row.reference || !['review', 'verdict-normalization', 'verdict-rejection'].includes(row.check)) continue;
-    const key = resultKey(row);
-    if (!evidence.has(key)) evidence.set(key, []);
-    evidence.get(key).push(row);
-  }
+function boundaryRounds(instances) {
+  const rounds = [];
   for (const instance of instances) {
     const groups = new Map();
     for (const row of instance.rows) {
@@ -298,8 +290,22 @@ function roundDates(rows, instances) {
     }
     rounds.push(...groups.values());
   }
+  return rounds.sort((a, b) => a.start - b.start);
+}
+
+// Group evidence by the exact result named by a pair member. A retry can
+// reuse a result. Its original timestamp anchors only the first round that
+// used it, but each selected round gets the evidence once.
+function roundDates(rows, instances) {
+  const evidence = new Map(), dates = new Map();
+  for (const row of rows) {
+    if (!row.reference || !['review', 'verdict-normalization', 'verdict-rejection'].includes(row.check)) continue;
+    const key = resultKey(row);
+    if (!evidence.has(key)) evidence.set(key, []);
+    evidence.get(key).push(row);
+  }
   const seen = new Set();
-  for (const group of rounds.sort((a, b) => a.start - b.start)) {
+  for (const group of boundaryRounds(instances)) {
     for (const row of group.members) {
       if (row.check !== 'boundary-reviewer') continue;
       const key = resultKey(row);
@@ -325,7 +331,7 @@ export function cohort(rows, { project, since, until } = {}, projectIdentity = n
   const inProject = row => project == null || row.project === project || row.projectKey === project
     || (projectIdentity != null && typeof row.projectKey === 'string' && row.projectKey.endsWith(`:${projectIdentity}`));
   const selected = rows.filter(inProject);
-  if (since == null && until == null) return selected;
+  if (absent(since) && absent(until)) return selected;
   const instances = scopeInstances(selected);
   const dates = roundDates(selected, instances);
   const inside = at => at >= from && at <= to;
