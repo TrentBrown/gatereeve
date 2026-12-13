@@ -37,7 +37,9 @@ const resultKey = row => JSON.stringify([workflowKey(row), row.reference]);
 // counter restarts at round 1 (round-policy.js). Rows of one workflow and
 // scope are split at each `ROUND_COUNTED` of round 1.
 const boundaryRow = row => BOUNDARY_SCOPES.includes(row.reviewScope) && Number.isSafeInteger(row.round);
-const ORDER = { ROUND_COUNTED: 0, 'boundary-reviewer': 1, BOUNDARY_REVIEWED: 1, REVIEW_ADJUDICATED: 2 };
+// A pair and its members share a timestamp. Resolve the summary last so a
+// surviving PASS slot cannot hide a recorded FAIL during waiver attribution.
+const ORDER = { ROUND_COUNTED: 0, 'boundary-reviewer': 1, BOUNDARY_REVIEWED: 2, REVIEW_ADJUDICATED: 3 };
 export function scopeInstances(rows) {
   const groups = new Map();
   for (const row of rows.filter(row => ORDER[row.check] !== undefined && boundaryRow(row))) {

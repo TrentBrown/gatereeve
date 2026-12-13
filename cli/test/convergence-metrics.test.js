@@ -655,8 +655,11 @@ test('#201: a refused reference cannot anchor the only surviving round', () => {
 test('#201: a recorded failure still targets its waiver when a member goes missing', () => {
   const slice = pairRow('w1', 'slice', 1, 'FAIL', 2);
   const [summary, , peer] = pairRow('w1', 'feature-final', 1, 'FAIL', 5);
-  for (const rest of [[], [{ ...peer, reviewerStatus: 'refused' }]]) {
-    const rows = [...slice, { ...summary, count: 2 }, ...rest, waiver('w1', 6)];
+  const failed = { ...summary, count: 2 };
+  // Fixed snapshots sort by ID, putting the summary before its surviving
+  // passing peer. A live report can return them in the opposite order.
+  for (const partial of [[failed], [failed, { ...peer, reviewerStatus: 'refused' }], [failed, peer], [peer, failed]]) {
+    const rows = [...slice, ...partial, waiver('w1', 6)];
     assert.deepEqual(roundsMeasure(rows).waivesAfterFailStreak.map(item => item.scope), ['feature-final']);
     assert.deepEqual(roundsMeasure(cohort(rows, { until: at(6) })).scopes.map(item => item.status), ['waived', 'open']);
   }

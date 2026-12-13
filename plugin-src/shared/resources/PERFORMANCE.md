@@ -253,8 +253,11 @@ result once. Match a repair or transient retry to its preceding rejected or
 failed attempt using the attempt labels, provider and recorded order in
 that workflow, scope and round. A fresh initial attempt starts a new
 sequence. Unlinked observations, including older attempts without enough
-labels, use their own dates. A snapshot cannot
-recover rows that were already missing when it was captured.
+labels, use their own dates. A snapshot cannot recover rows that were
+already missing when it was captured. If a restarted slice lacks its
+initial result, the retained repair can appear to follow an older
+standalone rejection with the same round and provider. Check the original
+workflow before using such a partial snapshot for a dated evaluation.
 
 A waiver applies only if its decision and target round both qualify. The
 latest reviewed round at decision time within the workflow determines the
