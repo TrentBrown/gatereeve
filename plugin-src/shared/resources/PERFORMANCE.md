@@ -231,7 +231,10 @@ the new per-reviewer rows are added. A replayed version that differs from the
 earlier version only in convergence fields is an upgrade, not a conflict:
 `metrics capture` keeps it, and importing either snapshot beside the other
 keeps the replayed version as latest. Any other difference at the same
-observation time is still refused as a conflict.
+observation time is still refused as a conflict. When combining fixed datasets,
+an enriched row must preserve the other row’s recorded values. The richer
+row wins in either order. Conflicting or incomparable versions are rejected.
+The input snapshots stay unchanged.
 
 `gatereeve metrics convergence [--dataset <id>] [--project <label>] [--since <date>]
 [--until <date>] [--format json|markdown]` reads this store's latest rows, or a
@@ -239,6 +242,20 @@ fixed dataset. MCP `metrics_convergence`, `metrics reevaluate`
 (`measurement.convergence` and an HTML section) and the desktop metrics card
 ("Load convergence measures", scoped to the selected project) show the same
 report.
+
+Date bounds include both endpoints. Select a review round by its first
+recorded event, including its counter or a linked result. For example, if
+a result arrives at 09:59 and the pair finishes at 10:01, a report through
+10:00 includes both. A report starting at 10:00 excludes both. Avoid a
+shared endpoint when adding up adjacent windows. A retry can reuse a result
+without moving the later round back in time. Each report includes a shared
+result once. Unlinked observations use their own dates. A snapshot cannot
+recover rows that were already missing when it was captured.
+
+A waiver applies only if its decision and target round both qualify. The
+latest reviewed round at decision time within the workflow determines the
+target, constrained by scope and round when recorded. Filtering out that
+round leaves other scopes unchanged.
 
 | Measure | Computed as | `met` |
 |---|---|---|

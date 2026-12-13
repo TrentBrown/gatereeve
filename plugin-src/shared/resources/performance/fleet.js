@@ -331,6 +331,17 @@ export function renderReevaluation(value, format = 'json') {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>GateReeve workflow reevaluation</title><style>body{font:16px system-ui;max-width:1100px;margin:2rem auto;padding:1rem;color:#17322c;background:#f6f8f7}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.6rem;border-bottom:1px solid #ccd8d3}pre{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer}a{overflow-wrap:anywhere}details{margin:.5rem 0}.stats{font-size:1.2rem}</style><h1>Workflow reevaluation</h1><p>Fixed dataset ${escape(value.dataset)}</p><p class="stats">${value.totals.records} timed observations · ${value.totals.workerMs == null ? 'Unknown' : Math.round(value.totals.workerMs/1000)+'s'} recorded worker time · ${value.totals.observedElapsedMs == null ? 'Unknown across clocks' : Math.round(value.totals.observedElapsedMs/1000)+'s'} observed elapsed</p><p>${escape(value.interpretation)}</p><p>Unattributed recorded operation time: ${value.coverage.operationAttribution?.unattributedFraction==null?'Unknown':(100*value.coverage.operationAttribution.unattributedFraction).toFixed(1)+'%'}. This is not a percentage of all developer time.</p><p>${value.outcomes.findings} findings · ${value.outcomes.dispositions} dispositions · ${value.outcomes.friction} friction notes.</p><h2>Escaped defects</h2><p>${escape(value.measurement?.escapedDefects.statement ?? escapedDefectStatement(value.outcomes.escapedDefects, 0))}</p>${dials}${conv}${chart}${repeats}<h2>Sources and coverage</h2>${value.sources.map(row=>`<p><b>${escape(row.platform)}</b> · ${escape(row.status)} · captured ${escape(row.capturedAt)} · covered ${escape(row.since)} to ${escape(row.until)}<br>${row.limitations.map(escape).join(' ')}</p>`).join('')}<details><summary>Accounting limitations</summary><ul>${value.coverage.gaps.map(gap=>`<li>${escape(gap)}</li>`).join('')}</ul></details>${table('Projects',value.projects)}${table('Validator types',value.validators ?? [])}${table('Workflows',value.workflows)}${table('Checks and reviewers',value.checks)}${table('Models',value.models)}${table('Platforms',value.platforms)}${table('Strategies',value.strategies)}${table('Rigor',value.rigors ?? [])}${table('Autonomy',value.autonomies ?? [])}${table('Decision authority',value.authorities ?? [])}<h2>Evidence drill down</h2>${value.observations.map(row=>`<details id="record-${hash(row.id)}"><summary>${escape(row.project)} · ${escape(row.check ?? row.kind)} · ${escape(row.outcome ?? row.kind)}</summary><pre>${escape(JSON.stringify(row,null,2))}</pre></details>`).join('')}</html>`;
 }
 
+// A replay can fill missing fields. Compare the shared values too: field
+// counts alone cannot distinguish an upgrade from conflicting evidence.
+function combinedObservation(prior, item) {
+  if (!prior || Date.parse(item.observedAt) > Date.parse(prior.observedAt)) return item;
+  if (Date.parse(item.observedAt) < Date.parse(prior.observedAt) || JSON.stringify(prior) === JSON.stringify(item)) return prior;
+  const [older, richer] = replayFields(prior) < replayFields(item) ? [prior, item] : [item, prior];
+  check(replayVersion(older, richer) && replayFields(richer) > replayFields(older)
+    && Object.keys(older).every(key => older[key] == null || JSON.stringify(older[key]) === JSON.stringify(richer[key])),
+  'Conflicting overlapping snapshot observation');
+  return richer;
+}
 export async function combineSnapshots({ datasets }, store) {
   check(Array.isArray(datasets) && datasets.length > 0 && datasets.length <= 100, 'Select 1–100 datasets');
   const records = new Map(), sources = new Map();
@@ -347,9 +358,7 @@ export async function combineSnapshots({ datasets }, store) {
         limitations: [...new Set([...prior.limitations,...item.limitations])].sort(compare) });
     }
     for (const item of snapshot.records) {
-      const prior = records.get(item.id);
-      if (prior && prior.observedAt === item.observedAt) check(JSON.stringify(prior) === JSON.stringify(item), 'Conflicting overlapping snapshot observation');
-      if (!prior || Date.parse(item.observedAt) > Date.parse(prior.observedAt)) records.set(item.id,item);
+      records.set(item.id, combinedObservation(records.get(item.id), item));
       check(records.size <= 100000, 'Combined snapshot exceeds 100000 observations');
     }
   }
