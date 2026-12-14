@@ -31,7 +31,6 @@ resolver_keys = {
     "pdm": {"source", "dev-dependencies", "resolution"},
     "rye": {"sources", "dev-dependencies", "workspace"},
     "setuptools": {"dynamic", "install_requires", "extras_require", "dependency_links"},
-    "hatch": {"envs"},
     "hatch.metadata": {"hooks"},
     "pip": {"index-url", "extra-index-url", "find-links", "no-index"},
 }
@@ -45,6 +44,27 @@ def alternative(name, keys):
 if ("dynamic" in project or "optional-dependencies" in project or
     "dependency-groups" in doc or
     any(alternative(name, keys) for name, keys in resolver_keys.items())):
+    sys.exit(2)
+# Hatch test scripts and matrix labels are ordinary tool metadata.
+# Check dependency options on each environment and its override tables.
+source_vars = {prefix + key for prefix in ("PIP_", "UV_") for key in (
+    "INDEX", "DEFAULT_INDEX", "INDEX_URL", "EXTRA_INDEX_URL", "NO_INDEX", "FIND_LINKS",
+    "CONSTRAINT", "OVERRIDE", "REQUIREMENT", "CONFIG_FILE")}
+def hatch_dependencies(table):
+    if not isinstance(table, dict):
+        return True
+    if {"dependencies", "extra-dependencies", "features", "dependency-groups"}.intersection(table):
+        return True
+    variables = table.get("env-vars", {})
+    if not isinstance(variables, dict) or any(name.upper() in source_vars for name in variables):
+        return True
+    overrides = table.get("overrides", {})
+    if not isinstance(overrides, dict):
+        return True
+    return any(not isinstance(matrix, dict) or any(hatch_dependencies(options) for options in matrix.values())
+               for matrix in overrides.values())
+envs = tools.get("hatch", {}).get("envs", {})
+if not isinstance(envs, dict) or any(hatch_dependencies(env) for env in envs.values()):
     sys.exit(2)
 pins = project.get("dependencies")
 if not isinstance(pins, list) or not all(isinstance(pin, str) for pin in pins):

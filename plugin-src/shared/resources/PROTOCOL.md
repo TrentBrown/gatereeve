@@ -479,7 +479,9 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   Independent npm and Python observations remain visible.
 - **Python coverage.** A changed `pyproject.toml`, even a console-script edit,
   triggers a direct runtime audit. Install Python 3.11+ and pip-audit (tested
-  with 2.10.1) on the trusted host PATH outside the project. Isolated
+  with 2.10.1) on the trusted host PATH outside the project. Use pipx,
+  a virtual environment or a system install. The scanner isolates HOME
+  and disables user site-packages, so user-site installs can fail. Isolated
   `tomllib` reads regular Git blobs up to 256 KiB. Each present side must
   declare an explicit static `project.dependencies` array of up to 128
   unique package names pinned to numeric releases such as `example==2.1.0`

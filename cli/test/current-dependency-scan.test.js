@@ -1210,4 +1210,47 @@ test('a checkout error during a forced scan supersedes a prior PASS', async t =>
   assert.equal(observed.outcome, 'UNAVAILABLE');
   assert.equal(observed.result.hash, failed.ref.hash);
   assert.equal(observed.satisfied, false);
+  const report = { ref: failed.ref, result: failed.result, scan: compactDependencyScan(failed.result.dependencyScan) };
+  const section = withDependencyScan(SUMMARY_START + '\n' + SUMMARY_END, report);
+  assert.match(section, /UNAVAILABLE/u);
+  assert.ok(section.includes(failed.ref.hash));
+  assert.doesNotMatch(section, /(?:not run|none|PASS)/u);
+});
+
+auditTest('Hatch test scripts allow console edits and reuse without admitting alternate dependencies', async t => {
+  const script = '[tool.hatch.envs.default.env-vars]\nPIP_DISABLE_PIP_VERSION_CHECK="1"\n[tool.hatch.envs.default.scripts]\ntest = "python -m unittest"\n';
+  const pins = ['sample==2.0'];
+  const valid = projectFile(pins, 'second');
+  const { f, calls } = await pythonFixture(t, projectFile(pins) + script, valid + script);
+  const first = await scan(f, 'new-console');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  const next = await branchWith(f, 'topic-py', { [py]: valid + script + 'check = "python -m compileall src"\n' });
+  await candidate(f, 'SLICE', next, 'test-command');
+  const second = await scan(f, 'new-script');
+  assert.equal(second.result.outcome, 'PASS', second.result.summary);
+  assert.equal(second.result.dependencyScan.reusedFrom.result.hash, first.ref.hash);
+  assert.equal((await calls()).length, 1);
+  const variants = ['[tool.hatch.envs.default]\nextra-dependencies=["other"]',
+    '[tool.hatch.envs.test.overrides]\nplatform.linux.dependencies=["other"]',
+    '[tool.hatch.envs.test.env-vars]\nPIP_INDEX_URL="https://internal.example.test"'];
+  const plan = await diff(t, {}, Object.fromEntries(variants.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.unavailable.length, variants.length);
+});
+
+auditTest('unchanged npm observations still save quota alongside unsupported Python inputs', async t => {
+  const { f } = await dependencyChange(t);
+  const calls = stub(f);
+  const first = await scan(f, 'npm');
+  assert.equal(first.result.outcome, 'PASS');
+  const head = await branchWith(f, 'topic-deps', { [py]: projectFile(['unsupported>=1']) });
+  await candidate(f, 'SLICE', head, 'mixed');
+  const { result } = await scan(f, 'mixed-unsupported');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.unavailable[0].manifest, 'app/pyproject.toml');
+  assert.equal(scans(calls).length, 1);
+  assert.equal(result.dependencyScan.testsConsumed, 0);
+  assert.deepEqual(result.dependencyScan.reusedFrom.result, first.ref);
+  const forced = await scan(f, 'mixed-forced', { forceRescan: true });
+  assert.equal(forced.result.outcome, 'UNAVAILABLE');
+  assert.equal(forced.result.dependencyScan.testsConsumed, 2);
 });

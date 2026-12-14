@@ -532,7 +532,9 @@ export async function executeDependencyScan(core, state, candidate, { configurat
       for (const { pin, repository } of repositories) if (plan.manifests.some(item => item.repository === pin.alias))
         remotes[pin.alias] = await remoteUrl(repository);
       key = reuseKey(plan, versions, remotes);
-      if (!forceRescan && !failures.length && !plan.unavailable.length) {
+      // Input failures still decide this candidate as UNAVAILABLE. Reuse
+      // only the matching scannable inputs of a complete original scan.
+      if (!forceRescan && !failures.length) {
         const prior = await findReusableScan(core, state, key, now());
         if (prior) { reusedFrom = prior.reusedFrom; scannedAt = prior.scannedAt; scans.push(...prior.scans(plan)); return; }
       }
@@ -784,6 +786,7 @@ const finding = item => `${item.severity} \`${item.vulnId}\` in \`${item.package
 export function dependencyScanLines(report, escape = value => String(value ?? '')) {
   if (!report) return ['- **Outcome:** not run on this candidate head; acceptance requires a current dependency-scan result'];
   const { scan, ref } = report;
+  if (!scan) return ['- **Outcome:** UNAVAILABLE (execution interrupted before a scan record was produced)', `- **Result:** \`${ref.hash}\``];
   const applicability = scan.pythonSkipped?.length ? 'no runtime pins to audit' : APPLICABILITY[scan.applicability];
   const lines = [`- **Outcome:** ${scan.outcome}${scan.applicability ? ` (${applicability})` : ''}`, `- **Result:** \`${ref.hash}\``];
   for (const item of scan.pythonSkipped ?? []) lines.push(`- **Python skipped:** ${escape(item.manifest)} (${escape(item.rule)}). Build requirements and transitives excluded.`);

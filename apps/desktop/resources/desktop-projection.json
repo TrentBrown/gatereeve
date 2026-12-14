@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:04d96c12da028e1d0c328a2ef7cdde30e52b0666bd8e2c8688579b899ba3af14",
+  "protocolHash": "sha256:c49c07da357c0f3a95e6431d657ccf7bc53fbbebbd965a8d47071d443a5a33ac",
   "contract": "gatereeve/current/8",
   "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
   "files": [
@@ -117,8 +117,8 @@
     },
     {
       "path": "current/dependency-scan.js",
-      "size": 63962,
-      "sha256": "39fccd7717981b197e1697469f5912d6b8de65a60e4cbaa21719463ec01269b1"
+      "size": 64224,
+      "sha256": "966d9018e090ab4190745e75330c37e6574beb81a3ab9a5083ac619c4bfd4a25"
     },
     {
       "path": "current/diagnostics.js",
@@ -262,8 +262,8 @@
     },
     {
       "path": "current/python-pins.js",
-      "size": 7332,
-      "sha256": "b2e5c07a55e97fbb376a9ffeb7fa0eda474c0e8f2d85db433d293585502b2d93"
+      "size": 8448,
+      "sha256": "bcc5b21e2af79e231a1781c8327273b816c064b8fc2d181def9fc6d2d66dc2bf"
     },
     {
       "path": "current/report-ops.js",
