@@ -1,7 +1,6 @@
+import './helpers/private-scratch.js';
 import { spawnSync } from 'node:child_process';
 import { auditFindings, checkPythonProof, probePython } from '../../plugin-src/shared/resources/protocol/current/python-audit.js';
-import { qualifyDependencyScan } from '../../plugin-src/shared/resources/protocol/current/dependency-scan.js';
-import './helpers/private-scratch.js';
 // Dependency-scan gate (tb-dependency-scan-gate spec AC2-AC6, rubric R2-R6).
 // vulnicide is a `core.runtime.vulnicide` stub except in one test, which puts a
 // real shebang stub on PATH to prove the default stdin path. No Snyk call runs.
@@ -14,7 +13,7 @@ import { git, checkCandidate } from '../../plugin-src/shared/resources/protocol/
 import { treeEntries } from '../../plugin-src/shared/resources/protocol/current/git-source.js';
 import { gate } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import {
-  planDependencyScan, planApplicability, parseDeclaration, validateResponse, decide, buildRequest, reuseKey, supportedVersion,
+  qualifyDependencyScan, planDependencyScan, planApplicability, parseDeclaration, validateResponse, decide, buildRequest, reuseKey, supportedVersion,
   blockingFindings, stripUserinfo, ScanUnavailable, CHECK, REUSE_MS, MIN_VULNICIDE, DECLARATION_PATH, TARGET_UNAVAILABLE_REASONS,
   DEPENDENCY_SCAN_CONFIGURATION, compactDependencyScan, dependencyScanLines, nextSteps,
 } from '../../plugin-src/shared/resources/protocol/current/dependency-scan.js';

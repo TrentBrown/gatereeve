@@ -652,8 +652,7 @@ export async function findReusableScan(core, state, key, now) {
     try {
       await core.recordedResult(ref, state);
       const runner = await core.store.json(result.runner);
-      requireThat(runner.policy === DEPENDENCY_SCAN_POLICY && Array.isArray(runner.scans) && runner.receipts.length === record.manifests.filter(item => item.ecosystem !== 'python').length && runner.scans.length === record.manifests.length && runner.receipts.every(fresh), 'Prior dependency scan lacks retained receipts');
-      checkPythonProof(record.manifests, runner.python, runner.scans);
+      checkOriginalScan(record, runner);
       return { reusedFrom: { result: ref, scannedAt: record.scannedAt, reusedAt: new Date(now).toISOString() }, scannedAt: record.scannedAt,
         scans: plan => runner.scans.map(scan => {
           const manifest = [...plan.manifests, ...plan.python].find(item => item.manifest === scan.manifest);
@@ -664,6 +663,16 @@ export async function findReusableScan(core, state, key, now) {
   }
   return null;
 }
+function checkOriginalScan(record, runner) {
+  const npm = record.manifests.filter(item => item.ecosystem !== 'python');
+  requireThat(runner.policy === DEPENDENCY_SCAN_POLICY && Array.isArray(runner.scans)
+    && runner.receipts.length === npm.length && runner.receipts.every((row, i) => fresh(row) && row.repository === npm[i].repository)
+    && runner.scans.length === record.manifests.length
+    && runner.scans.every((row, i) => row.manifest === record.manifests[i].manifest),
+  'Prior dependency scan lacks matching retained receipts');
+  checkPythonProof(record.manifests, runner.python, runner.scans);
+}
+
 const fresh = receipt => receipt.outcome === 'PASS' && receipt.exitCode === 0 && receipt.command === CHECK.command && identity(receipt.args) === identity(CHECK.args);
 
 function checkPythonCandidate(record, runner, candidate) {
@@ -708,13 +717,14 @@ export async function qualifyDependencyScan(core, state, result, inputs, candida
       && original.scannedAt === record.scannedAt && record.reusedFrom.scannedAt === original.scannedAt
       && reusable(original.scannedAt, Date.parse(record.reusedFrom.reusedAt)), 'Reused dependency scan does not qualify');
     const priorRunner = await core.store.json(prior.runner);
+    checkOriginalScan(original, priorRunner);
     checkPythonProof(record.manifests, priorRunner.python, priorRunner.scans);
     requireThat(priorRunner.policy === record.policy && original.policy === record.policy && original.outcome === 'PASS' && original.python?.version === record.python?.version
       && priorRunner.receipts.length === npmCount && priorRunner.receipts.every(item => fresh(item) && aliases.has(item.repository)),
       'Reused dependency scan lacks successful receipts');
     return;
   }
-  checkPythonProof(record.manifests, runner.python, runner.scans);
+  checkOriginalScan(record, runner);
   requireThat(runner.receipts.length === npmCount && runner.receipts.every(item => fresh(item) && aliases.has(item.repository)),
     'Passing dependency-scan proof requires a successful vulnicide receipt per scanned manifest');
 }
