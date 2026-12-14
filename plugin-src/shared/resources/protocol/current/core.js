@@ -30,7 +30,7 @@ import { countRound, resetRounds, closeScope, recordRoundDecision, recordContinu
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
 import { parkGoal, readyRecord, everyRepositoryPublished, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { evaluateTripwires, describeHits, hitKey } from './tripwires.js';
-import { dependencyScope, qualifyDependencyScan, compactDependencyScan, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
+import { dependencyScope, qualifyDependencyScan, compactDependencyResult, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
 import { isDelegated, isAutonomous, isGoal, hasRunAuthority, requireProtection, guardDelegatedAction, reviewPlanning, delegatedPlanningAuthority, assertBriefScopeUnchanged, briefScopeChanged, briefScope, applyDelegation, delegationStatus, briefLines } from './delegation.js';
 
 import { sourcePreparation, ensurePins, releasePins, WARREN_SOURCE_BINDINGS } from './source-retention.js';
@@ -1310,7 +1310,7 @@ export class CurrentCore {
       const satisfied = accepted?.outcome === 'PASS' || waiver || adjudication;
       if (!satisfied && !definition.supplemental) missing.push(`${definition.id}: ${accepted?.outcome ?? error ?? 'missing evidence'}`);
       outcomes.push({ id: definition.id, required: !definition.supplemental, result: acceptedRef, ...(pair ? { reviews: pair.members.map(member => member.ref), reviewPair: pair.identity } : {}), ...(adjudication ? { adjudication } : {}), reason: accepted?.summary ?? error, outcome: accepted?.outcome ?? 'UNAVAILABLE', exception: waiver ?? null, satisfied: Boolean(satisfied), ...(definition.role === 'core' ? { administrative: accepted } : {}), ...(accepted?.provenance ? { provenance: accepted.provenance } : {}),
-        ...(definition.id === DEPENDENCY_SCAN_GATE && accepted?.dependencyScan ? { dependencyScan: compactDependencyScan(accepted.dependencyScan) } : {}) });
+        ...(definition.id === DEPENDENCY_SCAN_GATE && accepted ? { dependencyScan: compactDependencyResult(accepted) } : {}) });
     }
     // GitHub issue #145: the coverage and CI-scope checks below are verification
     // obligations. A current human waiver of verification covers them; each

@@ -1198,8 +1198,10 @@ auditTest('wheel sources and lint globs preserve runtime audit and reuse', async
 });
 
 test('a checkout error during a forced scan supersedes a prior PASS', async t => {
-  const { f } = await dependencyChange(t);
+  const { f, head } = await dependencyChange(t);
   stub(f);
+  await gates(f);
+  openPr(f, 'topic-deps', f.integration, head);
   assert.equal((await scan(f, 'clean')).result.outcome, 'PASS');
   stub(f, { respond: async () => { await writeFile(join(f.repo, '.snyk'), 'modified\n'); } });
   const failed = await scan(f, 'concurrent', { forceRescan: true });
@@ -1215,6 +1217,11 @@ test('a checkout error during a forced scan supersedes a prior PASS', async t =>
   assert.match(section, /UNAVAILABLE/u);
   assert.ok(section.includes(failed.ref.hash));
   assert.doesNotMatch(section, /(?:not run|none|PASS)/u);
+  await waive(f, 'interruption');
+  const published = await f.request('review.publish', { repository: 'app', number: 12 }, 'interrupted-explainer');
+  const explainer = await readFile(published.handoff.path, 'utf8');
+  assert.match(explainer, /UNAVAILABLE [(]execution interrupted/u);
+  assert.ok(explainer.includes(failed.ref.hash));
 });
 
 auditTest('Hatch test scripts allow console edits and reuse without admitting alternate dependencies', async t => {
@@ -1253,4 +1260,45 @@ auditTest('unchanged npm observations still save quota alongside unsupported Pyt
   const forced = await scan(f, 'mixed-forced', { forceRescan: true });
   assert.equal(forced.result.outcome, 'UNAVAILABLE');
   assert.equal(forced.result.dependencyScan.testsConsumed, 2);
+});
+
+auditTest('inline index variables cannot receive or reuse public Python proof', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const index = '"https://private:SECRET@example.test/simple"';
+  const inputs = ['[tool.tox.env_run_base.set_env]\nPIP_INDEX_URL=' + index,
+    '[tool.tox.env.test]\nset_env={UV_DEFAULT_INDEX=' + index + '}',
+    '[tool.tox]\nlegacy_tox_ini="setenv = PIP_EXTRA_INDEX_URL=https://SECRET.example.test"',
+    '[tool.pytest.ini_options]\nenv=["PIP_INDEX_URL=https://SECRET.example.test"]',
+    '[tool.hatch.envs.test.overrides]\nmatrix.python.env-vars=[{key="PIP_INDEX_URL",value=' + index + '}]',
+    '[tool.pytest_env]\nPIP_INDEX_URL=' + index, '[tool.tox.env.test]\ndeps=["--index-url https://SECRET.example.test"]',
+    '[tool.uv.pip]\nno-index=true', '[tool.tox.env_run_base]\ninstall_command=["pip","install","--index-url",' + index + ']'];
+  const plan = await diff(t, {}, Object.fromEntries(inputs.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, inputs.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const { f, calls } = await pythonFixture(t, null, valid);
+  assert.equal((await scan(f, 'public')).result.outcome, 'PASS');
+  const next = await branchWith(f, 'topic-py', { [py]: valid + inputs[0] });
+  await candidate(f, 'SLICE', next, 'tox-private');
+  const { result } = await scan(f, 'tox');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.reusedFrom, null);
+  assert.doesNotMatch(JSON.stringify(result), /SECRET/u);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('inactive options and Hatch override metadata preserve audit and reuse', async t => {
+  const valid = projectFile(['sample==2.0'], 'second');
+  const neutral = '[tool.uv]\nno-index=false\n[tool.hatch.envs.test]\ndependencies=[]\n';
+  const { f, calls } = await pythonFixture(t, projectFile(['sample==2.0']), valid + neutral);
+  const first = await scan(f, 'inactive');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  const extra = '[tool.hatch.envs.test.overrides]\nmatrix.python.env-vars="PYTHON_VERSION"\nplatform.linux.env-vars=["MODE=dev"]\n' +
+    '[tool.tox.env.check]\ncommands=[["python","-m","unittest","-f"]]\n[tool.tox.env_run_base.set_env]\nAPP_MODE="test"\n[tool.uv.pip]\nno-index=false\n';
+  const next = await branchWith(f, 'topic-py', { [py]: valid + neutral + extra });
+  await candidate(f, 'SLICE', next, 'inactive-edit');
+  const second = await scan(f, 'inactive-reuse');
+  assert.equal(second.result.outcome, 'PASS', second.result.summary);
+  assert.deepEqual(second.result.dependencyScan.reusedFrom.result, first.ref);
+  assert.equal((await calls()).length, 1);
 });

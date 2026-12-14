@@ -6,7 +6,7 @@ import { withScratch } from '../../storage/scratch.js';
 // Only tomllib ever sees repository bytes. Never hand pyproject.toml, a
 // user-supplied requirements line or an index option to the audit process.
 const PARSE = String.raw`
-import json, sys
+import json, re, sys
 try:
     import tomllib
 except ImportError:
@@ -34,29 +34,53 @@ resolver_keys = {
     "hatch.metadata": {"hooks"},
     "pip": {"index-url", "extra-index-url", "find-links", "no-index"},
 }
+def active(table, keys):
+    for key in keys.intersection(table):
+        value = table[key]
+        if (key == "no-index" and value is False) or value == [] or value == {}:
+            continue
+        return True
+    return False
 def alternative(name, keys):
     settings = tools
     for key in name.split("."):
         if not isinstance(settings, dict):
             return True
         settings = settings.get(key, {})
-    return not isinstance(settings, dict) or not keys.isdisjoint(settings)
+    return not isinstance(settings, dict) or active(settings, keys)
 if ("dynamic" in project or "optional-dependencies" in project or
     "dependency-groups" in doc or
     any(alternative(name, keys) for name, keys in resolver_keys.items())):
     sys.exit(2)
-# Hatch test scripts and matrix labels are ordinary tool metadata.
-# Check dependency options on each environment and its override tables.
+# Read only structured environment options, never run commands or
+# evaluate substitutions. Hatch overrides can use strings or arrays.
 source_vars = {prefix + key for prefix in ("PIP_", "UV_") for key in (
     "INDEX", "DEFAULT_INDEX", "INDEX_URL", "EXTRA_INDEX_URL", "NO_INDEX", "FIND_LINKS",
-    "CONSTRAINT", "OVERRIDE", "REQUIREMENT", "CONFIG_FILE")}
+    "CONSTRAINT", "BUILD_CONSTRAINT", "OVERRIDE", "REQUIREMENT", "CONFIG_FILE")}
+source_name = re.compile(r"\b(?:" + "|".join(source_vars) + r")\b", re.I)
+index_flag = re.compile(r"(?:^|\s)(?:--(?:index(?:-url)?|default-index|extra-index-url|find-links|no-index)\b|-[if](?:\s|$))")
+def configured_source(value, environment=False, installer=False):
+    if isinstance(value, list):
+        return any(configured_source(item, environment, installer) for item in value)
+    if isinstance(value, str):
+        return (environment and source_name.search(value)) or (installer and index_flag.search(value))
+    if not isinstance(value, dict):
+        return False
+    for key, item in value.items():
+        if environment and key.upper() in source_vars:
+            return True
+        option = key.lower().replace("-", "_")
+        variables = option in {"env_vars", "set_env", "setenv", "environment", "env", "pytest_env", "legacy_tox_ini"}
+        install = option in {"install_command", "legacy_tox_ini", "deps"}
+        if configured_source(item, environment or variables, installer or install):
+            return True
+    return False
+if configured_source(tools):
+    sys.exit(2)
 def hatch_dependencies(table):
     if not isinstance(table, dict):
         return True
-    if {"dependencies", "extra-dependencies", "features", "dependency-groups"}.intersection(table):
-        return True
-    variables = table.get("env-vars", {})
-    if not isinstance(variables, dict) or any(name.upper() in source_vars for name in variables):
+    if active(table, {"dependencies", "extra-dependencies", "features", "dependency-groups"}):
         return True
     overrides = table.get("overrides", {})
     if not isinstance(overrides, dict):

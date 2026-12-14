@@ -490,6 +490,9 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   extras, markers, URLs, ranges, optional dependencies, dependency groups
   and alternative dependency sources are unsupported. The parser checks known source and
   dependency settings in uv, Poetry, PDM, Rye, Pixi, pip, Hatch and setuptools.
+  It rejects inline package index variables in test environment settings,
+  including tox. Empty dependency lists and disabled no-index flags do
+  not change the source. It never interprets scripts or substitutions.
   Coverage assumes public PyPI and excludes external resolver configuration.
   Linter, test, wheel layout and package-discovery settings may coexist
   with the runtime pins.

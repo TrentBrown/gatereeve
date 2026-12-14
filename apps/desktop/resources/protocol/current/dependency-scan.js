@@ -760,6 +760,11 @@ export function compactDependencyScan(record) {
     unavailable: (record.unavailable ?? []).map(item => ({ reason: item.reason, detail: item.detail })),
     nextSteps: record.outcome === 'FAIL' || record.introduced?.length ? nextSteps(record.introduced) : [] };
 }
+// Preserve an interrupted attempt and its reference at every boundary.
+// Unknown coverage and quota must not turn into zero counts.
+export function compactDependencyResult(result) {
+  return compactDependencyScan(result.dependencyScan) ?? { outcome: result.outcome, interrupted: true };
+}
 // The latest dependency-scan result that qualifies for this candidate, as the
 // acceptance check selects it. A newer non-qualifying result never hides behind an older one.
 export async function currentDependencyScan(core, state, candidate, memo = new Map()) {
@@ -767,7 +772,7 @@ export async function currentDependencyScan(core, state, candidate, memo = new M
     let raw;
     try { raw = await core.store.json(ref); } catch { continue; }
     if (raw.gate !== DEPENDENCY_SCAN_GATE) continue;
-    try { const result = await core.currentResult(ref, candidate, state, new Set(), memo); return { ref, result, scan: compactDependencyScan(result.dependencyScan) }; }
+    try { const result = await core.currentResult(ref, candidate, state, new Set(), memo); return { ref, result, scan: compactDependencyResult(result) }; }
     catch { /* Not current for this candidate; an older result may be. */ }
   }
   return null;
@@ -786,7 +791,7 @@ const finding = item => `${item.severity} \`${item.vulnId}\` in \`${item.package
 export function dependencyScanLines(report, escape = value => String(value ?? '')) {
   if (!report) return ['- **Outcome:** not run on this candidate head; acceptance requires a current dependency-scan result'];
   const { scan, ref } = report;
-  if (!scan) return ['- **Outcome:** UNAVAILABLE (execution interrupted before a scan record was produced)', `- **Result:** \`${ref.hash}\``];
+  if (!scan || scan.interrupted) return ['- **Outcome:** UNAVAILABLE (execution interrupted before a scan record was produced)', `- **Result:** \`${ref.hash}\``];
   const applicability = scan.pythonSkipped?.length ? 'no runtime pins to audit' : APPLICABILITY[scan.applicability];
   const lines = [`- **Outcome:** ${scan.outcome}${scan.applicability ? ` (${applicability})` : ''}`, `- **Result:** \`${ref.hash}\``];
   for (const item of scan.pythonSkipped ?? []) lines.push(`- **Python skipped:** ${escape(item.manifest)} (${escape(item.rule)}). Build requirements and transitives excluded.`);
