@@ -14,6 +14,7 @@ import { git } from '../../plugin-src/shared/resources/protocol/current/evidence
 import { captureStanding, qualifyingDecisions, deliveryTarget } from '../../plugin-src/shared/resources/protocol/current/authorization.js';
 import { externalBlocker } from '../../plugin-src/shared/resources/protocol/current/actions.js';
 import { SUMMARY_START, SUMMARY_END, renderSummary, withSummary, publishedSection } from '../../plugin-src/shared/resources/protocol/current/publication.js';
+import { gateSummary } from '../../plugin-src/shared/resources/protocol/current/gate-summary.js';
 import { failureResult } from '../../plugin-src/shared/resources/protocol/result.js';
 import { sha256Digest } from '../../plugin-src/shared/resources/protocol/agent-workflow.js';
 import { CODE_HEALTH_OPT_OUT } from './helpers/lightweight-fixture.js';
@@ -398,6 +399,11 @@ test('review publication writes and replaces one section idempotently and refuse
   const body = f.gh.pr.body;
   assert.equal(body, `Intro text.\n\n${first.section}\n`);
   assert.equal(publishedSection(body), first.section);
+  assert.equal(body.split('<details>').length, 2);
+  assert.ok(body.indexOf('**Verdict:**') < body.indexOf('<details>'));
+  assert.ok(body.indexOf('<details>') < body.indexOf('**Reviewed head:**'));
+  assert.ok(body.includes('</details>\n' + SUMMARY_END));
+  assert.equal(withSummary('Author  \n\n ', first.section), 'Author  \n\n \n\n' + first.section + '\n');
   assert.equal(body.split(SUMMARY_START).length, 2); assert.equal(body.split(SUMMARY_END).length, 2);
   const again = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish-2');
   assert.equal(again.changed, false); assert.deepEqual(f.gh.calls, ['edit']);
@@ -516,6 +522,22 @@ const REWRITTEN = 'quotes "\\u0000", \\\\u0001, \\u001B and \\u0085; raw [\u0001
 
 test('the GitHub round-trip double reproduces the rewrites observed on a real PR', () => {
   for (const [written, read] of OBSERVED_ROUND_TRIPS) assert.equal(githubRoundTrip(written), read);
+});
+
+test('shared gate findings survive the same GitHub round trip as reviewer details', () => {
+  const pin = { alias: 'app', head: 'a'.repeat(40), files: [{ path: 'app.js' }] };
+  const members = ['first', 'second'].map(modelProvider => ({
+    reviewer: { modelProvider }, receipt: {}, result: { outcome: 'FAIL', findings: [{
+      id: 'shared', path: 'app/app.js', criterion: 'R1', severity: 'high', blocking: true,
+      classId: 'controls', classStatement: REWRITTEN, evidence: REWRITTEN,
+    }] },
+  }));
+  const { visible } = gateSummary([], { pin, members, ownerRepo: 'example/project' });
+  const pair = { members, outcome: 'FAIL', selection: { selection: {} } };
+  const section = renderSummary({ candidateRef: { hash: 'ref' }, candidate: { scope: 'FEATURE', criteria: ['R1'] },
+    pin, review: { pair }, visible });
+  assert.match(section.split('<details>')[0], /Both reviewers.*&#92;u0000/u);
+  assert.equal(githubRoundTrip(section), section);
 });
 
 test('text GitHub or gh rewrites is neutralized, so the published section reads back exactly', () => {

@@ -133,12 +133,12 @@ export async function consumedCodeHealth(store, verifications, aliases = []) {
 
 // Each repository's code-health verdict across the consumed Verifications; a
 // PASS for a repository is kept once seen.
-async function codeHealthByRepository(store, verifications) {
+export async function codeHealthByRepository(store, verifications) {
   const byRepository = new Map();
   for (const ref of verifications ?? []) {
     for (const receipt of await verificationReceipts(store, ref)) {
       if (receipt.purpose !== CODE_HEALTH) continue;
-      const verdict = { ...await receiptVerdict(store, receipt), receipt };
+      const verdict = { ...await receiptVerdict(store, receipt), receipt, ref };
       if (byRepository.get(receipt.repository)?.outcome !== 'PASS') byRepository.set(receipt.repository, verdict);
     }
   }

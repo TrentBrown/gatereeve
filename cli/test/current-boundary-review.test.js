@@ -249,6 +249,8 @@ for (const beforeInitial of [false, true]) test(`lost review output retains qual
     const context = reports.find(row => row.kind === 'historical-context');
     assert.equal(context.originalResultHash, original.event.payload.results[0].hash);
     assert.equal(context.input, undefined, 'Recovery context must not require missing original execution proof');
+    assert.deepEqual(context.findingProvenance, failed.findingProvenance);
+    if (!beforeInitial) assert.equal(member.knownOriginalIds.get(findingId), 'same-local-id');
     assert.equal(context.scope.provider, 'codex');
     assert.equal(context.scope.repositories[0].alias, 'app');
   }

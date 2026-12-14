@@ -699,7 +699,8 @@ export function dependencyScanLines(report, escape = value => String(value ?? ''
     lines.push('- **Introduced high/critical (blocking):**' + (scan.introduced.length ? '' : ' none'));
     for (const item of scan.introduced) lines.push(`  - ${escape(finding(item))}${item.title ? ` — ${escape(item.title)}` : ''}${item.suppressedOnBranch ? ` — **suppressed on this branch${escape(partialSuppression(item))}:** ${escape(item.suppressedOnBranch.reason ?? 'no reason given')} (still blocking; needs a human waiver naming \`${escape(item.id)}\`)` : ''}`);
     lines.push('- **Pre-existing high/critical (not blocking):**' + (scan.preExisting.length ? '' : ' none'));
-    for (const item of scan.preExisting) lines.push(`  - ${escape(finding(item))} — ${item.status === 'fixed' ? 'fixed by this branch' : 'still present'}`);
+    const absent = scan.reusedFrom ? 'absent in the reused scan' : 'fixed by this branch';
+    for (const item of scan.preExisting) lines.push(`  - ${escape(finding(item))} — ${item.status === 'fixed' ? absent : 'still present'}`);
   }
   if (scan.unsupported.length) lines.push(`- **Unsupported manifests:** ${scan.unsupported.map(item => `\`${escape(item.repository)}/${escape(item.path)}\` (${escape(item.ecosystem)})`).join(', ')}`);
   for (const item of scan.unavailable) lines.push(`- **Unavailable (${escape(item.reason)}):** ${escape(item.detail)}`);

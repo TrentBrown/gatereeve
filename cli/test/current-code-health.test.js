@@ -90,6 +90,7 @@ test('the core builds the wrapper command: agent arguments and ciCheck are ignor
   assert.equal(health.ciCheck, undefined);
   assert.equal(health.outcome, 'PASS', (await f.core.store.get(health.stdout)).toString());
   assert.equal(report.outcome, 'PASS');
+  assert.equal(report.gateRisk['code-health'].version, 1);
 });
 
 test('a round without a PASS code-health receipt is not qualifying, naming code-health', async t => {

@@ -7,6 +7,8 @@ import { isolatedTests } from './helpers/isolated-tests.js';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, realpath, chmod, lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, isAbsolute } from 'node:path';
+import { gateFindings } from '../../plugin-src/shared/resources/protocol/current/gate-findings.js';
+import { gateSummary } from '../../plugin-src/shared/resources/protocol/current/gate-summary.js';
 import { git, checkCandidate } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { treeEntries } from '../../plugin-src/shared/resources/protocol/current/git-source.js';
 import { gate } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
@@ -735,7 +737,7 @@ test('R7: summary lines cover applicability, declarations, reuse, quota, finding
     `reused scan \`sha256:${'b'.repeat(64)}\` from 2026-11-27T09:00:00.000Z (reused at 2026-11-27T10:00:00.000Z); vulnicide 1.3.0, snyk 1.1305.2`,
     '- **Tests consumed:** 0 (3 targets, 1 private, 1 unknown)', '- **Manifests:** `app/package.json`',
     'critical `SNYK-NEW` in `left@1.0.0` (`app/package.json`)', '**suppressed on this branch:** Not reachable (still blocking; needs a human waiver naming `dependency-scan:app/package.json:SNYK-NEW:left`)',
-    'high `SNYK-OLD` in `lodash@4.17.20` (`app/package.json`) — still present', 'critical `SNYK-GONE` in `minimist@0.0.8` (`app/package.json`) — fixed by this branch',
+    'high `SNYK-OLD` in `lodash@4.17.20` (`app/package.json`) — still present', 'critical `SNYK-GONE` in `minimist@0.0.8` (`app/package.json`) — absent in the reused scan',
     '- **Unsupported manifests:** `app/requirements.txt` (python)', '- **Unavailable (unsupported-manifest):** app/requirements.txt is a python manifest',
     'vulnicide deps build --target .']) assert.ok(section.includes(expected), `${expected}\n---\n${section}`);
   assert.doesNotMatch(section.slice(SUMMARY_START.length, -SUMMARY_END.length), /<!--|-->/u);
@@ -771,6 +773,19 @@ test('R7: review.publish, the explainer, the MILESTONE outcome row and a waiver 
   assert.equal(recorded.observed['dependency-scan'].outcome, 'FAIL');
   assert.deepEqual(recorded.observed['dependency-scan'].dependencyScan.introduced.map(item => item.vulnId), ['SNYK-IGN', 'SNYK-NEW']);
   const published = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish-waived');
+  const { gates: observations } = await f.core.store.json(published.review);
+  const entry = observations.find(row => row.gate === 'dependency-scan');
+  assert.equal(entry.risk.version, 1);
+  assert.equal(entry.legacyDescription, false);
+  assert.equal(entry.observed, 'FAIL');
+  assert.equal(entry.waiver.event, recorded.event);
+  assert.equal(entry.waiver.current, true);
+  const visible = published.section.split('<details>')[0];
+  assert.match(visible, /Gate findings/u);
+  assert.match(visible, /Dependency check waived/u);
+  assert.match(visible, /critical.*SNYK-NEW/u);
+  assert.doesNotMatch(visible, /SNYK-OLD|Tests consumed/u);
+  assert.equal((await f.request('review.publish', { repository: 'app', number: 12 }, 'repeat-waived')).changed, false);
   const explainer = await readFile(published.handoff.path, 'utf8');
   assert.match(explainer, /<section data-gate="dependency-scan"><h2>Dependency scan<\/h2>/u);
   for (const expected of ['<strong>Outcome:</strong> FAIL', '<code>SNYK-NEW</code>', '<strong>suppressed on this branch:</strong> Unreachable in our use',
@@ -895,4 +910,25 @@ test('R6: each reuse-key input alone forces a fresh scan within the window', asy
   await git(f.repo, ['config', `url.${bare}.insteadOf`, 'https://github.com/fixture/renamed.git', '--add']);
   await git(f.repo, ['config', 'remote.origin.url', 'https://github.com/fixture/renamed.git']);
   await fresh('remote-url', call => assert.equal(call.request.remoteRepoUrl, 'https://github.com/fixture/renamed.git'));
+});
+
+test('a waiver on equivalent content remains an earlier decision when acceptance applies it', async t => {
+  const { f } = await dependencyChange(t);
+  stub(f, { findings: failing });
+  await scan(f, 'fail-before-amend');
+  await waive(f, 'waive-before-amend', { findings: [NEW_FINDING] });
+  const before = (await f.core.state()).state.candidate;
+  await git(f.repo, ['commit', '--allow-empty', '-m', 'Same source tree']);
+  const head = (await git(f.repo, ['rev-parse', 'HEAD'])).trim();
+  await candidate(f, 'SLICE', head, 'equivalent-head');
+  const outcome = await outcomeOf(f, 'dependency-scan');
+  assert.equal(outcome.exception.subject, before.hash);
+  const { state } = await f.core.state();
+  const { repositories } = await f.core.store.json(state.candidate);
+  const rows = await gateFindings(f.core.store, state, repositories, [outcome]);
+  assert.equal(rows[0].waiver.current, false);
+  assert.equal(rows[0].waiver.appliedByAcceptance, true);
+  assert.equal(rows[0].waiver.subject, before.hash);
+  const { visible } = gateSummary(rows, { pin: repositories[0], ownerRepo: 'fixture/project' });
+  assert.match(visible.join(' '), /Acceptance applies an earlier waiver.*No new waiver/u);
 });

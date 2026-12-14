@@ -1,0 +1,11 @@
+{
+  "fixture": "Synthetic independent audit for the unsupported-manifest example",
+  "repository": "app",
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "tool": "pip-audit",
+  "exitCode": 0,
+  "dependencies": [
+    { "name": "example-runtime", "version": "1.0.0", "vulns": [] },
+    { "name": "example-helper", "version": "2.0.0", "vulns": [] }
+  ]
+}

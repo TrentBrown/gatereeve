@@ -1209,7 +1209,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
       // cannot become a dependency of fresh proof or be silently reconstructed.
       const context = { kind: 'historical-context', originalResultHash: ref.hash, evidenceUnavailable: true,
         scope: reviewScope(historic, (await core.store.json(report.input)).configuration) };
-      for (const key of ['gate', 'outcome', 'summary', 'findings', 'dispositions', 'coverage', 'criteria']) if (report[key] !== undefined) context[key] = report[key];
+      for (const key of ['gate', 'outcome', 'summary', 'findings', 'findingProvenance', 'dispositions', 'coverage', 'criteria']) if (report[key] !== undefined) context[key] = report[key];
       history.push({ reference: await core.store.putJson(context), reviewerResult: context });
     } else history.push({ reference: ref, reviewerResult: report });
   }
@@ -1533,7 +1533,10 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   const activity = capture && launched ? await capture.retain({ receipt: capture.receiptRef ?? null, output: capture.outputRef ?? null }) : null;
   const refs = [];
   for (const verdict of verdicts) refs.push(await core.store.putJson({ contract: CONTRACT, kind: 'result', featureId: state.featureId,
-    runId: state.runId, ...verdict, input: prepared, receipt, artifacts, ...(runner ? { runner } : {}), ...(activity ? { activity } : {}),
+    runId: state.runId, ...verdict,
+    ...(verdict.gate === 'verification' ? { gateRisk: { 'code-health': gate('code-health').risk } } : {}),
+    ...(verdict.gate === 'dependency-scan' ? { gateRisk: { 'dependency-scan': gate('dependency-scan').risk } } : {}),
+    input: prepared, receipt, artifacts, ...(runner ? { runner } : {}), ...(activity ? { activity } : {}),
     mode: input.prior ? 'delta' : 'full', prior: input.prior ?? null, priorCandidate }));
   if (capture) await capture.finish({ outcome: verdicts.length === 1 ? verdicts[0].outcome : verdicts.map(item => `${item.gate} ${item.outcome}`).join(', ') });
   // Announce outcome publication in the journal before the service cache.
