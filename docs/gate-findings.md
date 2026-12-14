@@ -13,13 +13,13 @@ After publication the reviewer sees the verdict, reviewer finding counts and cha
 Before the exception the independent reviews may pass while the required dependency check remains unavailable. For a synthetic project with a changed Python manifest, a human waiver on this candidate produces the following visible entry.
 
 **Gate findings**
-- **Dependency check waived.** Observed UNAVAILABLE. The npm scanner cannot assess Python. Check those dependencies separately.
+- **Dependency check waived.** Observed UNAVAILABLE for the gate. The npm scanner cannot assess Python. Check those dependencies separately.
 
-The author can record a separate check outside the generated section. In this example a separate pip-audit report covers two pinned runtime packages.
+The author can record a separate check outside the generated section. This [synthetic pip-audit fixture](../cli/test/fixtures/gate-findings-audit.json) records the example repository, exact head, two pinned versions and empty vulnerability lists. It illustrates a separate check without contacting a package service.
 
 > A separate pip-audit check found no known vulnerabilities in the two pinned packages.
 
-The publisher does not derive that statement from a waiver. On another head the earlier waiver no longer appears as current. Missing proof stays visible until current evidence is available.
+The publisher does not derive that statement from a waiver. On another head the earlier waiver no longer appears as a new decision. If acceptance applies that decision to equivalent content, the summary identifies its earlier subject. Missing proof stays visible until current evidence is available.
 
 ## Before and after a rerun
 

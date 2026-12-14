@@ -13,7 +13,7 @@ async function source(store, ref) {
 
 function waiverRecord(decision, candidate, id) {
   if (!decision) return null;
-  return { event: decision.event, subject: decision.subject, current: decision.subject === candidate.hash,
+  return { appliedByAcceptance: true, event: decision.event, subject: decision.subject, current: decision.subject === candidate.hash,
     observed: decision.observed?.[id]?.outcome ?? null, findings: decision.findings ?? null };
 }
 
@@ -24,7 +24,7 @@ function observation(state, pin, row, proof) {
     runId: state.runId, candidate: state.candidate.hash, repository: pin.alias, head: pin.head,
     gate: row.id, risk: risk ?? gate(row.id).risk, legacyDescription: !risk,
     source: proof ? { result: proof.ref.hash, candidate: proof.candidate.hash, head: origin?.head ?? null } : null,
-    observed: row.outcome, stale: Boolean(proof && (origin?.head !== pin.head || proof.candidate.hash !== state.candidate.hash)),
+    gateOutcome: row.outcome, observed: row.outcome, stale: Boolean(proof && (origin?.head !== pin.head || proof.candidate.hash !== state.candidate.hash)),
     waiver: waiverRecord(row.exception, state.candidate, row.id),
   };
 }
@@ -120,6 +120,18 @@ function dependencyFinding(item, category) {
 function coveredManifests(manifests, targets) {
   return manifests.every(item => targets.some(target => target.manifest === item.manifest && target.side === 'head' && target.status === 'ok'));
 }
+// Keep the aggregate verdict intact, but distinguish a different repository's
+// failure from a missing local check. Unscoped failures remain a coverage gap.
+function dependencyScope(scan, alias, manifests, declaration, covered) {
+  const belongs = item => item.repository === alias;
+  const missing = !declaration || !covered || scan.unavailable?.some(item => !item.repository || belongs(item))
+    || scan.unsupported?.some(belongs);
+  const failed = scan.introduced?.some(belongs);
+  const applicability = declaration?.scanner === 'none' ? 'declined-by-repository'
+    : missing || manifests.length || failed ? null : 'no-dependency-change';
+  return { observed: missing ? 'UNAVAILABLE' : failed ? 'FAIL' : 'PASS', applicability,
+    coverage: missing ? null : manifests.length };
+}
 function dependencyObservation(state, pin, row, proof) {
   const scan = proof?.result.dependencyScan ?? {};
   const local = items => (items ?? []).filter(item => item.repository === pin.alias);
@@ -129,8 +141,14 @@ function dependencyObservation(state, pin, row, proof) {
   const findings = [...local(scan.introduced).map(item => dependencyFinding(item, 'new')),
     ...local(scan.preExisting).map(item => dependencyFinding(item, 'preExisting'))];
   const covered = coveredManifests(manifests, local(scan.targets));
-  return { ...observation(state, pin, row, proof), applicability: scan.applicability ?? null,
-    coverage: declaration && covered ? manifests.length : null, unsupported,
+  const scope = dependencyScope(scan, pin.alias, manifests, declaration, covered);
+  // A legacy result may lack the breakdown needed to localize a failure.
+  if (row.outcome !== 'PASS' && !scan.introduced?.length && !scan.unavailable?.length && !scan.unsupported?.length) {
+    scope.observed = row.outcome;
+    scope.coverage = null;
+    scope.applicability = null;
+  }
+  return { ...observation(state, pin, row, proof), ...scope, unsupported,
     declined: declaration?.scanner === 'none', excludedDev: declaration?.devDependencies === false && manifests.length > 0,
     incompleteBase: manifests.some(item => item.baseUnscannable),
     reusedFrom: scan.reusedFrom?.result.hash ?? null, findings, fixes: [] };
@@ -151,7 +169,7 @@ async function confirmedDependencies(store, state, pin, proof) {
     const result = await store.json(ref);
     if (result.gate !== DEPENDENCY_SCAN_GATE || result.runId !== state.runId || result.outcome !== 'FAIL') continue;
     const prior = result.dependencyScan;
-    if (!prior?.scanner || prior.policy !== scan.policy || identity(prior.scanner) !== identity(scan.scanner ?? null)) continue;
+    if (!sameScanner(prior, scan)) continue;
     const original = await source(store, ref);
     const head = original.pins.find(item => item.alias === pin.alias)?.head;
     if (!sameRepository(original, pin, head)) continue;
@@ -161,6 +179,10 @@ async function confirmedDependencies(store, state, pin, proof) {
     }
   }
   return [...fixes.values()];
+}
+function sameScanner(prior, scan) {
+  return prior?.policy && prior.policy === scan.policy && prior.tool?.version && prior.scanner?.version
+    && identity([prior.tool, prior.scanner]) === identity([scan.tool ?? null, scan.scanner ?? null]);
 }
 function resolvedDependency(scan, prior, item, scans) {
   const manifest = scan.manifests.find(entry => entry.manifest === item.manifest);

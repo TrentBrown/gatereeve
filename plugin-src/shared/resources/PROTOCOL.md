@@ -1826,12 +1826,17 @@ vulnerability and package within the result. Scope these IDs by the source
 and attempt. Never join on prose. Legacy descriptions are marked as such.
 
 The observed verdict stays separate from a waiver event and its subject.
-A different candidate's waiver is historical. Reuse names the original scan.
+An earlier waiver applied by existing content-equivalence rules is marked
+as such, with the original subject. A new head receives no new decision.
+The aggregate gate outcome and repository observations remain distinct.
+Reuse names the original scan.
 A fix cites a comparable earlier observation and confirming current evidence.
 The same scan may compare its own base and head. Missing, stale and incomplete
 evidence remain visible. Review counts summarize both independent perspectives.
-Only gate evidence contributes individual gate risks to the visible list, so
-a reviewer's account of the same finding stays in the expandable record.
+The visible list groups shared blocking reviewer findings by original ID,
+class, criterion and repository path within this pair. A gate finding with
+the same explicit ID and path appears once. Both original reviews remain
+in the expandable record.
 The operation checks the edited body and exact head on readback. The merge
 path regenerates the same section. These disclosures do not alter qualification.
 

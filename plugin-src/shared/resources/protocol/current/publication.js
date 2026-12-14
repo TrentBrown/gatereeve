@@ -206,14 +206,14 @@ export function withCodeHealth(section, status) {
 // applicability or declaration, scan time and reuse, tests consumed, introduced
 // findings with branch suppressions, pre-existing findings and unsupported
 // manifests. Shown whenever the run requires the gate or a result exists.
-export function withDependencyScan(section, report, required = true) {
+export function withDependencyScan(section, report, required = true, aggregate = false) {
   if (!report && !required) return section;
   // Diagnostic text can contain raw tool output. Keep only the reason code
   // and the structured unsupported-manifest description on the PR.
   const safe = report && { ...report, scan: { ...report.scan, unavailable: report.scan.unavailable.map(item => ({
     reason: item.reason, detail: item.reason === 'unsupported-manifest' ? item.detail : 'See the retained scan evidence.',
   })) } };
-  const lines = ['', '**Dependency scan**', ...dependencyScanLines(safe, inline)];
+  const lines = ['', aggregate ? '**Dependency scan across the candidate repositories**' : '**Dependency scan**', ...dependencyScanLines(safe, inline)];
   return appendDetails(section, lines);
 }
 // Every follow-up of the run, accepted lows included (issue #148, spec AC8):
@@ -251,13 +251,13 @@ async function reviewTarget(core, input) {
   const found = await followUpRecords(core);
   const followUps = followUpSummary({ ...found, records: await redactedRecords(core, state, found.records, input.repository) });
   const health = codeHealthStatus(state);
-  const { visible, details } = gateSummary(review.gates, { pin, ownerRepo, optOut: health.optOut });
+  const { visible, details } = gateSummary(review.gates, { pin, ownerRepo, optOut: health.optOut, members: review.pair.members });
   let section = renderSummary({ candidateRef: state.candidate, candidate, pin, review, visible });
   section = appendDetails(section, details);
   section = withDecisions(section, decisions);
   section = withHumanAmendments(section, state);
   section = withCodeHealth(section, health);
-  section = withDependencyScan(section, dependencyScan, (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE));
+  section = withDependencyScan(section, dependencyScan, (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE), candidate.repositories.length > 1);
   return { state, candidate, pin, repository, ownerRepo, review, number: input.number, dependencyScan,
     section: withFollowUps(section, followUps) };
 }

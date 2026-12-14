@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import audit from './fixtures/gate-findings-audit.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { gate, identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { gateFindings } from '../../plugin-src/shared/resources/protocol/current/gate-findings.js';
@@ -22,7 +23,7 @@ function health(head, failed = false) {
 const dependency = { repository: 'app', manifest: 'app/package.json', vulnId: 'SNYK-123', package: 'example', severity: 'high',
   id: 'dependency-scan:app/package.json:SNYK-123:example' };
 function scan(failed = false) {
-  return { policy: 'dependency-scan/1', scanner: { name: 'snyk', version: '1' },
+  return { policy: 'dependency-scan/1', tool: { name: 'vulnicide', version: '1.3.0' }, scanner: { name: 'snyk', version: '1' },
     declarations: [{ repository: 'app', scanner: 'snyk' }], manifests: [{ repository: 'app', manifest: dependency.manifest, includeDev: true }],
     targets: [{ repository: 'app', manifest: dependency.manifest, side: 'head', testsConsumed: 1, status: 'ok' }],
     introduced: failed ? [dependency] : [], preExisting: [] };
@@ -117,16 +118,21 @@ test('unsupported Python waiver preserves the observed outcome, author evidence 
   assert.equal(rows[0].waiver.event, 'waiver');
   assert.match(visible(rows), /Dependency check waived.*UNAVAILABLE.*cannot assess Python/u);
   assert.doesNotMatch(visible(rows), /pip-audit|PASS/u);
-  const author = 'Separate pip-audit found no known vulnerabilities in two pinned packages.  ';
-  const render = (rows, target) => renderSummary({ pin: target, candidateRef: f.state.candidate, candidate: { scope: 'FEATURE', criteria: ['R1'] },
+  assert.equal(audit.repository, pin.alias);
+  assert.equal(audit.head, pin.head);
+  assert.equal(audit.exitCode, 0);
+  assert.equal(audit.dependencies.length, 2);
+  assert.ok(audit.dependencies.every(dep => dep.version && dep.vulns.length === 0));
+  const author = 'Separate ' + audit.tool + ' found no known vulnerabilities in ' + audit.dependencies.length + ' pinned packages.  ';
+  const render = (rows, target) => renderSummary({ pin: target, candidateRef: { hash: rows[0].candidate }, candidate: { scope: 'FEATURE', criteria: ['R1'] },
     review: { ref: { hash: 'review' }, receipt: {}, result: { outcome: 'PASS', summary: 'Stable.' } }, visible: visible(rows).split('\n') });
   const initial = withSummary(author, render(rows, pin));
   assert.equal(withSummary(initial, render(rows, pin)), initial);
   const next = fixture([previous]);
-  const refreshed = await next.project({ ...next.result('dependency-scan', 'UNAVAILABLE', scan()), exception });
+  const refreshed = await next.project(next.result('dependency-scan', 'UNAVAILABLE', { ...scan(), unavailable: [{ repository: 'app' }] }));
   const body = withSummary(initial, render(refreshed, previous));
   assert.ok(body.startsWith(author));
-  assert.match(publishedSection(body), /earlier exception does not cover/u);
+  assert.match(publishedSection(body), /Dependency check unavailable/u);
   assert.doesNotMatch(body, /waived|Python/u);
 });
 
@@ -143,6 +149,7 @@ test('introduced dependency fix needs a fresh comparable target. Reuse preserves
   assert.doesNotMatch(visible(await run({ ...scan(), targets: [] })), /confirmed/u);
   assert.doesNotMatch(visible(await run({ ...scan(), raw: [{ ...dependency, severity: 'low' }] })), /confirmed/u);
   assert.doesNotMatch(visible(await run({ ...scan(), scanner: { version: '2' } })), /confirmed/u);
+  assert.doesNotMatch(visible(await run({ ...scan(), tool: { name: 'vulnicide', version: '2' } })), /confirmed/u);
 });
 
 test('hostile gate paths, secret-shaped values and model markup cannot escape the record', async () => {
@@ -155,4 +162,49 @@ test('hostile gate paths, secret-shaped values and model markup cannot escape th
       findings: [{ id: 'id', evidence: 'token=private', path: '/tmp/key', criterion: 'R1' }] } } });
   assert.equal(section.split('</details>').length, 2);
   assert.doesNotMatch(JSON.stringify(gateSummary(rows, context)) + section, /ghp_|private|\/tmp\/key|\/home\/trent/u);
+});
+
+test('dependency scope distinguishes an unaffected repository from the aggregate failure', async () => {
+  const f = fixture([pin, peer]);
+  const record = scan(true);
+  record.declarations.push({ repository: 'peer', scanner: 'snyk' });
+  const rows = await f.project(f.result('dependency-scan', 'FAIL', record));
+  assert.deepEqual(rows.map(row => row.observed), ['FAIL', 'PASS']);
+  assert.equal(rows[1].gateOutcome, 'FAIL');
+  assert.equal(rows[1].applicability, 'no-dependency-change');
+  assert.equal(rows[1].findings.length, 0);
+  const other = gateSummary(rows, { ...context, pin: peer }).visible.join(' ');
+  assert.match(other, /Related repository/u);
+  assert.doesNotMatch(other, /Dependency check failed|SNYK-123/u);
+  const unavailable = await f.project(f.result('dependency-scan', 'UNAVAILABLE',
+    { ...record, introduced: [], unsupported: [{ repository: 'app', ecosystem: 'python' }] }));
+  assert.deepEqual(unavailable.map(row => row.observed), ['UNAVAILABLE', 'PASS']);
+});
+
+test('a shared explicit reviewer finding appears once, including when it overlaps an automated finding', async () => {
+  const f = fixture();
+  const rows = await f.project(f.result('dependency-scan', 'FAIL', scan(true)));
+  const report = (provider, originalId) => {
+    const id = provider + '/' + originalId;
+    return { ref: { hash: provider }, result: { findingProvenance: [{ id, originalId }], findings: [{
+      id, path: 'app/package.json', blocking: true, severity: 'high', classId: 'compatibility',
+      criterion: 'R3', classStatement: 'The upgrade breaks clients.' }] } };
+  };
+  const show = (a, b) => gateSummary(rows, { ...context, members: [report('first', a), report('second', b)] }).visible.join(' ');
+  assert.equal(show('upgrade', 'upgrade').split('breaks clients').length, 2);
+  assert.doesNotMatch(show('upgrade', 'other'), /Both reviewers/u);
+  const overlap = show(dependency.id, dependency.id);
+  assert.doesNotMatch(overlap, /Both reviewers/u);
+  assert.equal(overlap.split('SNYK-123').length, 2);
+});
+
+test('JSON credentials and unterminated Markdown fences stay out of the fold while ordinary prose survives', () => {
+  const render = summary => renderSummary({ pin, candidateRef: { hash: 'candidate' }, candidate: { scope: 'FEATURE', criteria: ['R1'] },
+    review: { ref: { hash: 'review' }, receipt: {}, result: { outcome: 'FAIL', summary } } });
+  for (const key of ['token', 'password', 'api_key', 'secret', 'access_token']) {
+    assert.doesNotMatch(render(JSON.stringify({ [key]: 'opaque-value' })), /opaque-value/u);
+  }
+  for (const fence of ['~~~', '```']) assert.ok(!render('Report\n' + fence + 'txt\nunfinished').includes(fence));
+  const ordinary = 'The prompt and token counts / stdout handling in risk-assessment-example remain unchanged.';
+  assert.ok(render(ordinary).includes(ordinary));
 });

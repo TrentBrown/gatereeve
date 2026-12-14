@@ -7,6 +7,8 @@ import { isolatedTests } from './helpers/isolated-tests.js';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, realpath, chmod, lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, isAbsolute } from 'node:path';
+import { gateFindings } from '../../plugin-src/shared/resources/protocol/current/gate-findings.js';
+import { gateSummary } from '../../plugin-src/shared/resources/protocol/current/gate-summary.js';
 import { git, checkCandidate } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { treeEntries } from '../../plugin-src/shared/resources/protocol/current/git-source.js';
 import { gate } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
@@ -908,4 +910,25 @@ test('R6: each reuse-key input alone forces a fresh scan within the window', asy
   await git(f.repo, ['config', `url.${bare}.insteadOf`, 'https://github.com/fixture/renamed.git', '--add']);
   await git(f.repo, ['config', 'remote.origin.url', 'https://github.com/fixture/renamed.git']);
   await fresh('remote-url', call => assert.equal(call.request.remoteRepoUrl, 'https://github.com/fixture/renamed.git'));
+});
+
+test('a waiver on equivalent content remains an earlier decision when acceptance applies it', async t => {
+  const { f } = await dependencyChange(t);
+  stub(f, { findings: failing });
+  await scan(f, 'fail-before-amend');
+  await waive(f, 'waive-before-amend', { findings: [NEW_FINDING] });
+  const before = (await f.core.state()).state.candidate;
+  await git(f.repo, ['commit', '--allow-empty', '-m', 'Same source tree']);
+  const head = (await git(f.repo, ['rev-parse', 'HEAD'])).trim();
+  await candidate(f, 'SLICE', head, 'equivalent-head');
+  const outcome = await outcomeOf(f, 'dependency-scan');
+  assert.equal(outcome.exception.subject, before.hash);
+  const { state } = await f.core.state();
+  const { repositories } = await f.core.store.json(state.candidate);
+  const rows = await gateFindings(f.core.store, state, repositories, [outcome]);
+  assert.equal(rows[0].waiver.current, false);
+  assert.equal(rows[0].waiver.appliedByAcceptance, true);
+  assert.equal(rows[0].waiver.subject, before.hash);
+  const { visible } = gateSummary(rows, { pin: repositories[0], ownerRepo: 'fixture/project' });
+  assert.match(visible.join(' '), /Acceptance applies an earlier waiver.*No new waiver/u);
 });

@@ -16,3 +16,5 @@
 Independent design review passed. The adapter validated the specification.
 
 Implementation authorized after independent specification review. The two new publication assertions failed against the original renderer. The focused replacement and waiver cases passed after integration. The GitHub control-escape test caught an overly broad path match. Narrowing it restored the original readback contract. Evidence fixtures cover attribution, absence, reuse, redaction and the #288 inventory. The adapter retains subsequent verification and paired assessments.
+
+Round 1 on 95f4a8d0 requested changes. Corrected repository attribution, waiver presentation, shared reviewer risks, scan adapter comparison, credential filtering and Markdown fence handling. Added the independent audit fixture and exercised the real equivalent-content acceptance path. Reproduced the follow-up placeholder regression and confirmed its fix. Widened verification to include affected callers, packaging and Desktop parity.
