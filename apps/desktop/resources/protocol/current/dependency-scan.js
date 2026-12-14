@@ -695,8 +695,12 @@ function checkPythonCandidate(record, runner, candidate) {
 // one successful receipt per scanned manifest with the fixed check identity.
 export async function qualifyDependencyScan(core, state, result, inputs, candidate) {
   const record = result.dependencyScan;
-  requireThat(record?.policy === DEPENDENCY_SCAN_POLICY && identity(inputs.configuration) === identity(DEPENDENCY_SCAN_CONFIGURATION),
-    'Dependency-scan proof needs the built-in configuration and its scan record');
+  requireThat(identity(inputs.configuration) === identity(DEPENDENCY_SCAN_CONFIGURATION),
+    'Dependency-scan proof needs the built-in configuration');
+  // A checkout or environment failure can abort execution before a verdict.
+  // Keep that attempt visible so an earlier PASS cannot hide the interruption.
+  if (!record && result.outcome === 'UNAVAILABLE') return;
+  requireThat(record?.policy === DEPENDENCY_SCAN_POLICY, 'Dependency-scan proof needs the built-in policy on its scan record');
   const runner = result.runner ? await core.store.json(result.runner) : null;
   requireThat(runner?.policy === DEPENDENCY_SCAN_POLICY && Array.isArray(runner.receipts), 'Dependency-scan proof lacks its current runner record');
   if (result.outcome !== 'PASS') return;

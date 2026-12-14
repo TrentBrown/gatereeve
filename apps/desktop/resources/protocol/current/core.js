@@ -1006,7 +1006,7 @@ export class CurrentCore {
     requireThat(contentIdentity(evaluated) === contentIdentity(candidate), 'Result is not applicable to current inputs');
     for (const dependency of inputs.consumed ?? []) await this.currentResult(dependency, candidate, state, new Set(seen), memo, requireCoverage);
     if (result.gate === DEPENDENCY_SCAN_GATE) {
-      requireThat(dependencyScope(evaluated) === dependencyScope(candidate), 'Dependency scan belongs to a different commit');
+      requireThat(dependencyScope(evaluated) === dependencyScope(candidate), 'A fresh exact-candidate dependency-scan is required because the commit changed');
       await qualifyDependencyScan(this, state, result, inputs, candidate);
     }
     else if (definition.role === 'runner' && result.outcome === 'PASS') {

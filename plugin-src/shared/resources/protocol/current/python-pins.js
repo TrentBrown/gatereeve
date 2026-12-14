@@ -19,16 +19,32 @@ project = doc.get("project")
 tools = doc.get("tool", {})
 if not isinstance(project, dict) or not isinstance(tools, dict):
     sys.exit(2)
-# Lint, test and package-discovery tables do not change runtime pins.
-def alternative(table):
-    if isinstance(table, list):
-        return any(alternative(value) for value in table)
-    return isinstance(table, dict) and any(
-        "dependencies" in key or key in {"requires", "sources", "dynamic", "install_requires", "extras_require"}
-        or alternative(value) for key, value in table.items()
-    )
+# Inspect package-management settings, never arbitrary file globs or
+# wheel layout keys. A private index cannot be audited against public PyPI.
+resolver_keys = {
+    "uv": {"index", "index-url", "extra-index-url", "find-links", "no-index",
+           "sources", "workspace", "constraint-dependencies", "override-dependencies",
+           "dev-dependencies", "dependency-metadata"},
+    "uv.pip": {"index", "index-url", "extra-index-url", "find-links", "no-index"},
+    "pixi": {"project", "workspace", "pypi-options", "dependencies", "pypi-dependencies", "feature", "target"},
+    "poetry": {"source", "dependencies", "dev-dependencies", "group", "extras"},
+    "pdm": {"source", "dev-dependencies", "resolution"},
+    "rye": {"sources", "dev-dependencies", "workspace"},
+    "setuptools": {"dynamic", "install_requires", "extras_require", "dependency_links"},
+    "hatch": {"envs"},
+    "hatch.metadata": {"hooks"},
+    "pip": {"index-url", "extra-index-url", "find-links", "no-index"},
+}
+def alternative(name, keys):
+    settings = tools
+    for key in name.split("."):
+        if not isinstance(settings, dict):
+            return True
+        settings = settings.get(key, {})
+    return not isinstance(settings, dict) or not keys.isdisjoint(settings)
 if ("dynamic" in project or "optional-dependencies" in project or
-    "dependency-groups" in doc or alternative(tools)):
+    "dependency-groups" in doc or
+    any(alternative(name, keys) for name, keys in resolver_keys.items())):
     sys.exit(2)
 pins = project.get("dependencies")
 if not isinstance(pins, list) or not all(isinstance(pin, str) for pin in pins):
@@ -39,7 +55,7 @@ const PIN = /^[ \t]*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)[ \t]*==[ \t]*(\
 const canonical = name => name.toLowerCase().replace(/[-_.]+/gu, '-');
 export const ok = result => result.outcome === 'PASS' && result.exitCode === 0 && !result.termination;
 export const bad = (reason, detail) => ({ reason, detail });
-const invalid = bad('unsupported-manifest', 'requires static project.dependencies with unique numeric == pins only');
+const invalid = bad('unsupported-manifest', 'requires static project.dependencies with unique numeric == pins and no alternate dependency sources');
 export const timedOut = bad('timeout', 'Python dependency check timed out');
 const parserMissing = bad('python-missing', 'Python 3.11+ with tomllib is required');
 

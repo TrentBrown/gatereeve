@@ -1159,3 +1159,55 @@ auditTest('oversized npm inputs cannot erase an independent Python finding', asy
   assert.deepEqual(result.findings.map(item => item.vulnerability.package), ['new']);
   assert.equal(result.dependencyScan.unavailable[0].manifest, 'app/package.json');
 });
+
+auditTest('private indexes and resolver declarations prevent public PyPI coverage and reuse', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const index = 'url="https://private:SECRET@example.test/simple"';
+  const sources = ['[[tool.uv.index]]\nname="internal"\ndefault=true\n' + index,
+    '[tool.uv]\nindex-' + index, '[tool.uv.pip]\nextra-index-' + index,
+    '[[tool.poetry.source]]\nname="internal"\n' + index, '[[tool.pdm.source]]\nname="private"\n' + index,
+    '[tool.uv]\noverride-dependencies=["sample==3"]', '[tool.hatch.envs.default]\ndependencies=["sample==3"]',
+    '[tool.poetry.group.dev.dependencies]\nextra="^3"', '[tool.pdm.resolution.overrides]\nsample="3"'];
+  const plan = await diff(t, {}, Object.fromEntries(sources.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, sources.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const { f, calls } = await pythonFixture(t, null, valid);
+  assert.equal((await scan(f, 'public')).result.outcome, 'PASS');
+  const next = await branchWith(f, 'topic-py', { [py]: valid + sources[0] });
+  await candidate(f, 'SLICE', next, 'private');
+  const { result } = await scan(f, 'private-index');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.reusedFrom, null);
+  assert.doesNotMatch(JSON.stringify(result), /SECRET/u);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('wheel sources and lint globs preserve runtime audit and reuse', async t => {
+  const lint = '[tool.ruff.lint.per-file-ignores]\n"app/dependencies.py"=["B008"]\n';
+  const valid = projectFile(['sample==2.0']);
+  const { f, calls } = await pythonFixture(t, valid, valid + lint);
+  const first = await scan(f, 'lint-only');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  const next = await branchWith(f, 'topic-py', { [py]: valid + lint + '[tool.hatch.build.targets.wheel]\nsources=["src"]\n' });
+  await candidate(f, 'SLICE', next, 'layout');
+  const second = await scan(f, 'wheel-layout');
+  assert.equal(second.result.outcome, 'PASS', second.result.summary);
+  assert.equal(second.result.dependencyScan.reusedFrom.result.hash, first.ref.hash);
+  assert.equal((await calls()).length, 1);
+});
+
+test('a checkout error during a forced scan supersedes a prior PASS', async t => {
+  const { f } = await dependencyChange(t);
+  stub(f);
+  assert.equal((await scan(f, 'clean')).result.outcome, 'PASS');
+  stub(f, { respond: async () => { await writeFile(join(f.repo, '.snyk'), 'modified\n'); } });
+  const failed = await scan(f, 'concurrent', { forceRescan: true });
+  await writeFile(join(f.repo, '.snyk'), BASE['.snyk']);
+  assert.equal(failed.result.outcome, 'UNAVAILABLE');
+  assert.equal(failed.result.dependencyScan, undefined);
+  const observed = await outcomeOf(f, 'dependency-scan');
+  assert.equal(observed.outcome, 'UNAVAILABLE');
+  assert.equal(observed.result.hash, failed.ref.hash);
+  assert.equal(observed.satisfied, false);
+});

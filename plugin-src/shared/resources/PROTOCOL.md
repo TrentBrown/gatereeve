@@ -486,8 +486,11 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   (zero-padded release segments normalize to integers). Build requirements and transitive packages
   are excluded. Deleted projects and empty pairs skip. Dynamic fields,
   extras, markers, URLs, ranges, optional dependencies, dependency groups
-  and alternative dependency sources are unsupported. Linter, test and
-  package-discovery settings may coexist with the runtime pins.
+  and alternative dependency sources are unsupported. The parser checks known source and
+  dependency settings in uv, Poetry, PDM, Rye, Pixi, pip, Hatch and setuptools.
+  Coverage assumes public PyPI and excludes external resolver configuration.
+  Linter, test, wheel layout and package-discovery settings may coexist
+  with the runtime pins.
   The base decline applies to both scanners. The dev option only affects npm.
 - **Python execution.** pip-audit receives generated pins in a private
   scratch directory with a fresh HOME and no inherited scanner credentials.
@@ -543,8 +546,8 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   A reused result names
   the scan it reused and that scan's time, and records `testsConsumed: 0`.
   `forceRescan: true` always scans again. An UNAVAILABLE scan is never reused.
-  The 24 hours applies only to reuse: a PASS stays current at acceptance for its
-  exact candidate content.
+  The 24-hour limit applies only to reuse. A PASS stays current at acceptance
+  for its exact candidate content and base and head commits.
 - **Quota record.** Every result records `testsConsumed` and each target's
   `isPrivate`. Metrics count tests consumed, targets and private targets per
   result.
