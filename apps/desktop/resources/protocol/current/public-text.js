@@ -1,3 +1,20 @@
+// Text that does not survive the write and read-back unchanged (#155).
+// Observed 2026-11-26 with gh 2.97.0: GitHub stores the description bytes
+// exactly, except that it drops a raw NUL. gh's control-character sanitizer
+// then rewrites what it reads, before `--json` sees it: a JSON-style escape
+// for most C0 and all C1 controls (backslash, `u00`, two hex digits), with
+// any number of backslashes before it, becomes caret notation (`^@`), and so
+// do most raw C0 and C1 control characters. All of C0, DEL and C1 (a small
+// superset) is neutralized in the rendered section, so the exact read-back
+// comparison still holds:
+// - the backslash before such an escape becomes the entity `&#92;`, which
+//   GitHub's Markdown renders as the same backslash (a code span shows the
+//   entity itself);
+// - a raw control character other than tab and line feed becomes U+FFFD.
+const ESCAPED_CONTROL = /\\(?=u00(?:[01][0-9a-fA-F]|7[fF]|[89][0-9a-fA-F]))/gu;
+const RAW_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu;
+const neutralize = text => text.replace(ESCAPED_CONTROL, '&#92;').replace(RAW_CONTROL, '\uFFFD');
+
 // Match credential assignments and payloads, not ordinary discussion of
 // diagnostic terms. Omit the whole field so a multiline value cannot leak.
 const assignment = /(?:api[-_ ]?key|pass(?:word|wd|phrase)|token|secret(?: (?:access )?key)?|access[-_ ]?key|private[-_ ]?key|database[-_ ]?url|connection[-_ ]?string|authorization|credentials?)[\w.-]*["']?\s*[:=]/iu;
@@ -6,15 +23,20 @@ const credential = /-----BEGIN .*KEY|[?&](?:sig|signature|x-amz-)|\/\/[^\s/?#]+@
 const diagnostic = /\b(?:raw logs?|traceback|stack trace|prompt|stdout|stderr)\b["']?[ \t]*[:=]|Traceback \(most recent call last\)|^\s+at .+:\d+:\d+\)?$/imu;
 const logHeader = /^(?:\[(?:warn(?:ing)?|info|debug|fatal|trace|error)\]|(?:warn(?:ing)?|info|debug|fatal|trace|error)(?:[:!]|\s+-)|\w*Error(?:\s+\[[\w.-]+\])?:|ERR_(?:PNPM|YARN)_|##\[error\]|\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d)/iu;
 const tool = /^(?:npm (?:err!|error|warn|notice|verbose|info|silly|timing)\s|yarn (?:error|warning)|error Couldn't|warning (?:[^ ]+\.json:|Resolution field)|node:internal\/|(?:error|warning) TS\d+:)/iu;
-const local = /(?:^|[\s("'=\x60\[])(?:[A-Za-z]:[\\/]|~?\/(?=\S)|\\\\(?!u00)|\.\.[\\/])|file:\/\/|:(?:\/(?!\/)\S|[A-Za-z]:[\\/])/u;
+// A path can follow punctuation, markup or a quotation mark. Exclude
+// separators within a repository path and the double slash of a URL.
+const local = /(?:^|[^\p{L}\p{N}_@./+%-])(?:[A-Za-z]:[\\/]|~?\/(?!\/)(?=\S)|\\\\(?!u00)|\.\.[\\/])|file:\/\//u;
 
 // Bare authentication schemes also occur in prose. Check the following
 // value's shape instead of maintaining a list of allowed English nouns.
 function authValue(text) {
   for (const [, scheme, value] of text.matchAll(/\b(basic|bearer)[ \t]+([a-z0-9_+/=.~-]+)/giu)) {
-    if (scheme.toLowerCase() === 'basic' && Buffer.from(value, 'base64').includes(58)) return true;
     const token = value.replace(/\.$/u, '');
-    if (token.length >= 20 || /[\d_+/=.~-]/u.test(token) || /[a-z][A-Z]/u.test(token)) return true;
+    if (scheme.toLowerCase() === 'basic') {
+      // A Basic value encodes user:password. Punctuation or mixed case in
+      // ordinary text such as 'basic GitHub checks' is not a credential.
+      if (/^[a-z0-9+/]+={0,2}$/iu.test(token) && Buffer.from(token, 'base64').includes(58)) return true;
+    } else if (token.length >= 20 || (token.length >= 8 && /[\d_+/=.~-]|[a-z][A-Z]/u.test(token))) return true;
   }
   return false;
 }
@@ -37,7 +59,7 @@ export function publicText(value) {
   if (privateContent(text)) return '[withheld]';
   // A Markdown reference definition inside details can redirect links
   // anywhere in the author's description. Neutralize its delimiter.
-  return text.replace(/\](?=:)/gu, '&#93;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;')
+  return neutralize(text).replace(/\](?=:)/gu, '&#93;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;')
     .replace(/&lt;(path|redacted)&gt;/gu, '<$1>')
     .replace(/\x60{3,}/gu, run => '&#96;'.repeat(run.length)).replace(/~{3,}/gu, run => '&#126;'.repeat(run.length));
 }

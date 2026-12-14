@@ -316,7 +316,7 @@ test('review prose about diagnostics survives while diagnostic payloads and reco
   }
   for (const text of ['Stack trace: opaque-value', 'System prompt: opaque-value', 'Raw log: opaque-value',
     'SECRET_KEY = "opaque-value"', 'STRIPE_SECRET_KEY=opaque-value', 'sk_live_opaque-value', 'rk_live_opaque-value',
-    'https://user:opaque-value@example.com', 'postgres://user:opaque-value@example.com/db', 'Authorization: Basic opaque-value']) {
+    'https://user:opaque-value@example.com', 'postgres://user:opaque-value@example.com/db', 'Authorization: Basic opaque-value', 'Bearer opaque-value']) {
     assert.doesNotMatch(render(text), /opaque-value/u);
   }
 });
@@ -386,5 +386,18 @@ test('Markdown labels, quoted tool headers and credential payloads are checked b
   for (const example of ['The client sends Bearer authorization before retrying.', 'The npm error message omits the cause.',
     'The Bearer prefix changed.', 'Basic authentication is optional.', 'The npm warning is actionable.']) {
     assert.ok(render(example).includes(example), example);
+  }
+});
+
+test('absolute workstation paths stay private inside punctuation and Markdown', () => {
+  const render = summary => renderSummary({ pin, candidateRef: { hash: 'candidate' }, candidate: { scope: 'FEATURE', criteria: ['R1'] },
+    review: { ref: { hash: 'review' }, receipt: {}, result: { outcome: 'PASS', summary } } });
+  for (const path of ['</home/private-user/repo>', '{/tmp/private-user}', '“/Users/private-user/work”',
+    '<C:\\Users\\private-user\\work>', '[file](file:///private-user/source)', '|/var/private-user/source|']) {
+    assert.doesNotMatch(render('Local check ' + path), /private-user/u);
+  }
+  for (const prose of ['Only basic GitHub readback is exercised.', 'A basic round-trip test covers basic e2e support.',
+    'Use basic read-only checks.', 'Basic UTF-8 authentication works.', 'See https://github.com/example/project and src/app.js.']) {
+    assert.ok(render(prose).includes(prose), prose);
   }
 });

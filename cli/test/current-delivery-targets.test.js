@@ -14,6 +14,7 @@ import { git } from '../../plugin-src/shared/resources/protocol/current/evidence
 import { captureStanding, qualifyingDecisions, deliveryTarget } from '../../plugin-src/shared/resources/protocol/current/authorization.js';
 import { externalBlocker } from '../../plugin-src/shared/resources/protocol/current/actions.js';
 import { SUMMARY_START, SUMMARY_END, renderSummary, withSummary, publishedSection } from '../../plugin-src/shared/resources/protocol/current/publication.js';
+import { gateSummary } from '../../plugin-src/shared/resources/protocol/current/gate-summary.js';
 import { failureResult } from '../../plugin-src/shared/resources/protocol/result.js';
 import { sha256Digest } from '../../plugin-src/shared/resources/protocol/agent-workflow.js';
 import { CODE_HEALTH_OPT_OUT } from './helpers/lightweight-fixture.js';
@@ -521,6 +522,22 @@ const REWRITTEN = 'quotes "\\u0000", \\\\u0001, \\u001B and \\u0085; raw [\u0001
 
 test('the GitHub round-trip double reproduces the rewrites observed on a real PR', () => {
   for (const [written, read] of OBSERVED_ROUND_TRIPS) assert.equal(githubRoundTrip(written), read);
+});
+
+test('shared gate findings survive the same GitHub round trip as reviewer details', () => {
+  const pin = { alias: 'app', head: 'a'.repeat(40), files: [{ path: 'app.js' }] };
+  const members = ['first', 'second'].map(modelProvider => ({
+    reviewer: { modelProvider }, receipt: {}, result: { outcome: 'FAIL', findings: [{
+      id: 'shared', path: 'app/app.js', criterion: 'R1', severity: 'high', blocking: true,
+      classId: 'controls', classStatement: REWRITTEN, evidence: REWRITTEN,
+    }] },
+  }));
+  const { visible } = gateSummary([], { pin, members, ownerRepo: 'example/project' });
+  const pair = { members, outcome: 'FAIL', selection: { selection: {} } };
+  const section = renderSummary({ candidateRef: { hash: 'ref' }, candidate: { scope: 'FEATURE', criteria: ['R1'] },
+    pin, review: { pair }, visible });
+  assert.match(section.split('<details>')[0], /Both reviewers.*&#92;u0000/u);
+  assert.equal(githubRoundTrip(section), section);
 });
 
 test('text GitHub or gh rewrites is neutralized, so the published section reads back exactly', () => {
