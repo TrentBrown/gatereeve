@@ -1,3 +1,4 @@
+import { auditPython, checkPythonProbe, checkPythonProof, planPython, probePython, pythonCoverage, pythonInputs, pythonRunner } from './python-audit.js';
 import { mkdir, open, realpath } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { identity, requireThat } from './contracts.js';
@@ -11,7 +12,7 @@ import { runnerDiagnostics } from './diagnostics.js';
 // vulnicide (`vulnicide deps gate --json`, schemaVersion 1) is the only part
 // that knows about Snyk. The pure functions below never run a process; the
 // executor at the end runs vulnicide through the injected runner.
-export const DEPENDENCY_SCAN_POLICY = 'dependency-scan/1';
+export const DEPENDENCY_SCAN_POLICY = 'dependency-scan/2';
 export const DEPENDENCY_SCAN_GATE = 'dependency-scan';
 // Read from the candidate's pinned BASE, like `.gatereeve/tripwires.json`, so a
 // branch cannot opt itself out or narrow its own scan.
@@ -39,7 +40,7 @@ export const DEPENDENCY_FIELDS = Object.freeze(['dependencies', 'devDependencies
 export const UNSUPPORTED_MANIFESTS = Object.freeze([
   ['maven', /^pom\.xml$/u],
   ['gradle', /^build\.gradle(?:\.kts)?$|^settings\.gradle(?:\.kts)?$|^gradle\.lockfile$/u],
-  ['python', /^requirements[^/]*\.txt$|^pyproject\.toml$|^poetry\.lock$|^Pipfile(?:\.lock)?$|^setup\.py$|^setup\.cfg$|^uv\.lock$/u],
+  ['python', /^requirements[^/]*\.txt$|^poetry\.lock$|^Pipfile(?:\.lock)?$|^setup\.py$|^setup\.cfg$|^uv\.lock$/u],
   ['go', /^go\.mod$|^go\.sum$/u],
   ['cargo', /^Cargo\.toml$|^Cargo\.lock$/u],
   ['ruby', /^Gemfile(?:\.lock)?$|^[^/]+\.gemspec$/u],
@@ -55,7 +56,7 @@ export const TARGET_UNAVAILABLE_REASONS = Object.freeze(['not-installed', 'not-a
 // Every handled Failure-model cause has its own code (spec AC5, Failure model).
 export const SCAN_UNAVAILABLE_REASONS = Object.freeze(['vulnicide-missing', 'vulnicide-outdated', 'malformed-request', 'vulnicide-failed',
   'timeout', 'unknown-schema', 'malformed-response', 'target-unavailable', 'malformed-declaration', 'missing-lockfile',
-  'unsupported-manifest', 'input-preparation', 'result-reading']);
+  'unsupported-manifest', 'python-missing', 'pip-audit-missing', 'pip-audit-failed', 'input-preparation', 'result-reading']);
 const PACKAGE_JSON_LIMIT = 8 * 1024 * 1024;
 const DECLARATION_LIMIT = 64 * 1024;
 
@@ -127,8 +128,8 @@ const parseJson = bytes => { try { const value = JSON.parse(bytes.toString('utf8
 // Returns the per-repository declaration, the npm manifests to scan, the skipped
 // manifests with the rule that skipped them, unsupported manifests and every
 // input-level unavailability (each with its reason).
-export async function planDependencyScan(context, candidate) {
-  const plan = { policy: DEPENDENCY_SCAN_POLICY, repositories: [], manifests: [], skipped: [], unsupported: [], unavailable: [] };
+export async function planDependencyScan(context, candidate, runPython) {
+  const plan = { policy: DEPENDENCY_SCAN_POLICY, repositories: [], manifests: [], python: [], skipped: [], unsupported: [], unavailable: [] };
   for (const repo of candidate.repositories) {
     const repository = context.repositories.find(item => item.alias === repo.alias);
     requireThat(repository, `Dependency-scan repository is not configured: ${repo.alias}`);
@@ -152,8 +153,18 @@ export async function planDependencyScan(context, candidate) {
       }
       if (record.declaration.scanner === 'none') return;
       for (const path of changed) {
+        if (posix.basename(path) === 'pyproject.toml') {
+          runPython ??= await pythonRunner(context.repositories, process.env, {}, (await import('./execution.js')).runCheckProcess);
+          await planPython(plan, reader, { repository: repo.alias, path, base: base.get(path), head: head.get(path) }, runPython);
+          continue;
+        }
         const ecosystem = unsupportedEcosystem(path);
-        if (ecosystem && head.has(path)) plan.unsupported.push({ repository: repo.alias, path, ecosystem });
+        if (ecosystem && head.has(path)) {
+          plan.unsupported.push({ repository: repo.alias, path, ecosystem });
+          plan.unavailable.push(unavailable('unsupported-manifest',
+            `${repo.alias}/${path} is an unsupported ${ecosystem} manifest; supported inputs are npm and pinned Python pyproject.toml`,
+            { repository: repo.alias, path }));
+        }
       }
       const npm = new Set(['package.json', ...LOCKFILES]);
       const dirs = [...new Set(changed.filter(path => npm.has(posix.basename(path))).map(path => {
@@ -200,13 +211,11 @@ export async function planDependencyScan(context, candidate) {
       }
     });
   }
-  for (const item of plan.unsupported) plan.unavailable.push(unavailable('unsupported-manifest',
-    `${item.repository}/${item.path} is a ${item.ecosystem} manifest; this version scans npm manifests only`, { repository: item.repository, path: item.path }));
   return plan;
 }
 // No manifest of any recognized ecosystem touched, and nothing unavailable.
 export function planApplicability(plan) {
-  if (plan.manifests.length || plan.unavailable.length) return null;
+  if (plan.manifests.length || plan.python.length || plan.unavailable.length) return null;
   const declined = plan.repositories.filter(item => item.declaration?.scanner === 'none');
   return declined.length && declined.length === plan.repositories.length ? 'declined-by-repository' : 'no-dependency-change';
 }
@@ -332,7 +341,7 @@ export function decide(plan, scans, failures = []) {
   const introduced = [], preExisting = [], unavailableItems = [...plan.unavailable, ...failures], targets = [];
   for (const scan of scans) {
     const { manifest } = scan;
-    for (const [side, target] of [['base', scan.base], ['head', scan.head]]) if (target) targets.push({ key: target.key, repository: manifest.repository, manifest: manifest.manifest, side,
+    for (const [side, target] of [['base', scan.base], ['head', scan.head]]) if (target && manifest.ecosystem !== 'python') targets.push({ key: target.key, repository: manifest.repository, manifest: manifest.manifest, side,
       status: target.status, testsConsumed: target.testsConsumed, isPrivate: target.isPrivate, unavailable: target.unavailable });
     const lost = [scan.base, scan.head].filter(target => target?.status === 'unavailable');
     for (const target of lost) unavailableItems.push(unavailable('target-unavailable', `${target.key}: ${target.unavailable.reason}${target.unavailable.detail ? ` (${target.unavailable.detail})` : ''}`,
@@ -340,7 +349,7 @@ export function decide(plan, scans, failures = []) {
     if (lost.length) continue; // Without both sides nothing can be called introduced or fixed.
     const head = grouped(scan.head.findings), base = grouped(scan.base?.findings ?? []);
     for (const [key, finding] of head) {
-      if (!BLOCKING_SEVERITIES.includes(finding.severity) || base.has(key)) continue;
+      if ((manifest.ecosystem !== 'python' && !BLOCKING_SEVERITIES.includes(finding.severity)) || base.has(key)) continue;
       introduced.push({ id: findingId(manifest.manifest, finding.vulnId, finding.package), repository: manifest.repository, manifest: manifest.manifest,
         vulnId: finding.vulnId, package: finding.package, versions: finding.versions, severity: finding.severity, title: finding.title,
         cvss: finding.cvss, fixedIn: finding.fixedIn, direct: finding.direct, dev: finding.dev,
@@ -348,7 +357,7 @@ export function decide(plan, scans, failures = []) {
         suppressedOnBranch: finding.branchIgnore ? { reason: finding.branchIgnore.reason, expires: finding.branchIgnore.expires, versions: finding.ignoredVersions } : null });
     }
     for (const [key, finding] of base) {
-      if (!BLOCKING_SEVERITIES.includes(finding.severity)) continue;
+      if ((manifest.ecosystem !== 'python' && !BLOCKING_SEVERITIES.includes(finding.severity))) continue;
       preExisting.push({ repository: manifest.repository, manifest: manifest.manifest, vulnId: finding.vulnId, package: finding.package,
         versions: finding.versions, severity: finding.severity, title: finding.title, status: head.has(key) ? 'present' : 'fixed' });
     }
@@ -376,13 +385,19 @@ export const manifestDir = item => posix.dirname(item.manifest.slice(item.reposi
 // What an agent does after a FAIL (spec AC7): build and explain the affected
 // manifest directory, remediate the matching packet, then rerun the gate.
 export function nextSteps(introduced) {
-  const dirs = [...new Map(introduced.map(item => [`${item.repository}\u0000${manifestDir(item)}`, item])).values()];
-  return dirs.map(item => `Next step for ${item.repository} (from its repository root): run \`vulnicide deps build --target ${manifestDir(item)}\` and \`vulnicide deps explain --target ${manifestDir(item)}\`, then use the remediate-vuln skill on the matching packet, then rerun \`gate.execute ["dependency-scan"]\`.`);
+  const python = introduced.filter(item => item.severity === 'unknown');
+  const dirs = [...new Map(introduced.filter(item => item.severity !== 'unknown').map(item => [`${item.repository}\u0000${manifestDir(item)}`, item])).values()];
+  const steps = dirs.map(item => `Next step for ${item.repository} (from its repository root): run \`vulnicide deps build --target ${manifestDir(item)}\` and \`vulnicide deps explain --target ${manifestDir(item)}\`, then use the remediate-vuln skill on the matching packet, then rerun \`gate.execute ["dependency-scan"]\`.`);
+  if (python.length) steps.push('Update the affected Python runtime pins to fixed versions and rerun dependency-scan.');
+  return steps;
 }
 export function summarize(record) {
+  if (record.applicability === 'no-dependency-change' && record.skipped?.some(item => item.ecosystem === 'python'))
+    return 'PASS: deleted or empty Python runtime dependencies, excluding build requirements and transitives. No audit ran';
   if (record.applicability === 'no-dependency-change') return 'PASS: no dependency manifest changed; vulnicide was not run';
   if (record.applicability === 'declined-by-repository') return `PASS: dependency scanning declined by the repository (${record.declarations.filter(item => item.scanner === 'none').map(item => `${item.repository}: ${item.reason}`).join('; ')})`;
-  const parts = [`${record.outcome}: ${record.introduced.length} introduced high/critical, ${record.preExisting.length} pre-existing`];
+  const parts = [`${record.outcome}: ${record.introduced.length} introduced ${record.python ? 'blocking advisories' : 'high/critical'}, ${record.preExisting.length} pre-existing`];
+  if (record.python) parts.push(pythonLabel(record.python));
   if (record.introduced.some(item => item.suppressedOnBranch)) parts.push(`${record.introduced.filter(item => item.suppressedOnBranch).length} suppressed on this branch`);
   if (record.unsupported.length) parts.push(`unsupported manifests: ${record.unsupported.map(item => `${item.repository}/${item.path}`).join(', ')}`);
   if (record.unavailable.length) parts.push(`unavailable: ${record.unavailable.map(item => `${item.reason}: ${item.detail}`).join('; ')}`);
@@ -399,6 +414,7 @@ export function summarize(record) {
 // current), the declaration, includeDev, the remote and both tool versions.
 export function reuseKey(plan, versions, remotes) {
   return identity({ policy: DEPENDENCY_SCAN_POLICY, tool: versions.tool, scanner: versions.scanner,
+    pipAudit: versions.pipAudit ?? null, python: plan.python.map(pythonInputs),
     declarations: plan.repositories.map(item => ({ repository: item.alias, oid: item.declarationOid, declaration: item.declaration })),
     remotes, manifests: plan.manifests.map(({ manifest, includeDev, base, head, basePolicy, headPolicy }) => ({ manifest, includeDev, base, head, basePolicy, headPolicy })) });
 }
@@ -457,6 +473,11 @@ export async function executeDependencyScan(core, state, candidate, { configurat
     heads[pin.alias] = (await git(repository.path, ['rev-parse', 'HEAD'], { gitExecutable: repository.gitExecutable })).trim();
   }
   const receipts = [], scans = [], failures = [];
+  let python = null, executePython;
+  const runPython = async (...args) => {
+    executePython ??= await pythonRunner(core.context.repositories, environment, configuration, runCheck);
+    return executePython(...args);
+  };
   let plan = null, probe = null, versions = null, key = null, reusedFrom = null, scannedAt = null, remotes = null;
   const call = async (args, { input, cwd, timeoutMs, repository, purpose, source }) => {
     const startedAt = new Date(now()).toISOString();
@@ -467,30 +488,38 @@ export async function executeDependencyScan(core, state, candidate, { configurat
       request: await core.store.putJson(JSON.parse(input)), stdout: await core.store.put(logs.stdout), stderr: await core.store.put(logs.stderr) } };
   };
   try {
-    try { plan = await planDependencyScan(core.context, candidate); }
+    try { plan = await planDependencyScan(core.context, candidate, runPython); }
     catch (error) { throw error instanceof ScanUnavailable ? error : new ScanUnavailable('input-preparation', `Preparing dependency-scan inputs failed: ${error.message}`); }
-    if (plan.manifests.length) await withScratch({ purpose: 'dependency-scan' }, async scratch => {
+    if (plan.python.length) {
+      python = { ...await probePython(runPython, now), receipts: [] };
+      if (python.error) for (const { repository, manifest } of plan.python)
+        failures.push(unavailable(python.error.reason, manifest + ': ' + python.error.detail, { repository, manifest }));
+    }
+    if (plan.manifests.length || python?.version) await withScratch({ purpose: 'dependency-scan' }, async scratch => {
       const root = await realpath(scratch.path);
-      // Version probe: a zero-target request answers tool and scanner versions without a Snyk test.
-      const probeRequest = buildRequest({ includeDev: true, policyPath: null, annotatePolicyPath: null, remoteRepoUrl: null, targets: [] });
-      const probed = await call(CHECK.args, { input: JSON.stringify(probeRequest), cwd: root, timeoutMs: PROBE_TIMEOUT_MS,
-        repository: plan.manifests[0].repository, purpose: 'Dependency-scan version probe', source: null });
-      probe = probed.receipt;
-      const probeFailure = callFailure(probed.result, 'Version probe');
-      if (probeFailure?.scanReason === 'vulnicide-failed' || probeFailure?.scanReason === 'malformed-request') {
-        // An older vulnicide has no `deps gate`; name its version when it reports one.
-        const version = await invoke(['--version'], { input: '', cwd: root, environment, timeoutMs: PROBE_TIMEOUT_MS }).catch(() => null);
-        const reported = version?.outcome === 'PASS' ? /\d+\.\d+\.\d+[^\s]*/u.exec(version.stdout)?.[0] : null;
-        if (reported && !supportedVersion(reported)) throw new ScanUnavailable('vulnicide-outdated', `vulnicide ${reported} is older than ${MIN_VULNICIDE}, which added \`deps gate\``);
+      versions = { tool: null, scanner: null, pipAudit: python?.version ?? null };
+      if (plan.manifests.length) {
+        // Version probe: a zero-target request answers tool and scanner versions without a Snyk test.
+        const probeRequest = buildRequest({ includeDev: true, policyPath: null, annotatePolicyPath: null, remoteRepoUrl: null, targets: [] });
+        const probed = await call(CHECK.args, { input: JSON.stringify(probeRequest), cwd: root, timeoutMs: PROBE_TIMEOUT_MS,
+          repository: plan.manifests[0].repository, purpose: 'Dependency-scan version probe', source: null });
+        probe = probed.receipt;
+        const probeFailure = callFailure(probed.result, 'Version probe');
+        if (probeFailure?.scanReason === 'vulnicide-failed' || probeFailure?.scanReason === 'malformed-request') {
+          // An older vulnicide has no `deps gate`; name its version when it reports one.
+          const version = await invoke(['--version'], { input: '', cwd: root, environment, timeoutMs: PROBE_TIMEOUT_MS }).catch(() => null);
+          const reported = version?.outcome === 'PASS' ? /\d+\.\d+\.\d+[^\s]*/u.exec(version.stdout)?.[0] : null;
+          if (reported && !supportedVersion(reported)) throw new ScanUnavailable('vulnicide-outdated', `vulnicide ${reported} is older than ${MIN_VULNICIDE}, which added \`deps gate\``);
+        }
+        if (probeFailure) throw probeFailure;
+        const probeResponse = validateResponse(parseOutput(probed.result.stdout, 'Version probe'), probeRequest);
+        if (!supportedVersion(probeResponse.tool.version)) throw new ScanUnavailable('vulnicide-outdated', `vulnicide ${probeResponse.tool.version} is older than ${MIN_VULNICIDE}`);
+        versions.tool = probeResponse.tool; versions.scanner = probeResponse.scanner;
       }
-      if (probeFailure) throw probeFailure;
-      const probeResponse = validateResponse(parseOutput(probed.result.stdout, 'Version probe'), probeRequest);
-      if (!supportedVersion(probeResponse.tool.version)) throw new ScanUnavailable('vulnicide-outdated', `vulnicide ${probeResponse.tool.version} is older than ${MIN_VULNICIDE}`);
-      versions = { tool: probeResponse.tool, scanner: probeResponse.scanner };
       remotes = {};
       for (const { pin, repository } of repositories) remotes[pin.alias] = await remoteUrl(repository);
       key = reuseKey(plan, versions, remotes);
-      if (!forceRescan) {
+      if (!forceRescan && !failures.length && !plan.unavailable.length) {
         const prior = await findReusableScan(core, state, key, now());
         if (prior) { reusedFrom = prior.reusedFrom; scannedAt = prior.scannedAt; scans.push(...prior.scans(plan)); return; }
       }
@@ -527,6 +556,11 @@ export async function executeDependencyScan(core, state, candidate, { configurat
     if (!(error instanceof ScanUnavailable)) failures.push(unavailable(plan ? 'result-reading' : 'input-preparation', `Dependency scan failed unexpectedly: ${error?.message ?? error}`));
     else failures.push(unavailable(error.scanReason, error.message));
   }
+  // Run the independent scanner even when the npm probe or setup failed.
+  if (python?.version && !reusedFrom) {
+    scannedAt ??= new Date(now()).toISOString();
+    await auditPython(plan, runPython, now, python, { scans, failures });
+  }
   // The checkout must be exactly as it was (design: inputs come from git objects).
   for (const { pin, repository } of repositories) {
     requireThat((await git(repository.path, ['rev-parse', 'HEAD'], { gitExecutable: repository.gitExecutable })).trim() === heads[pin.alias], 'Runner source changed during execution');
@@ -540,15 +574,21 @@ export async function executeDependencyScan(core, state, candidate, { configurat
     declarations: (plan?.repositories ?? []).map(item => ({ repository: item.alias, path: DECLARATION_PATH, commit: item.base, oid: item.declarationOid,
       scanner: item.declaration?.scanner ?? null, devDependencies: item.declaration?.devDependencies ?? null, reason: item.declaration?.reason ?? null,
       branchDeclarationChanged: item.branchDeclarationChanged })),
-    manifests: (plan?.manifests ?? []).map(item => ({ repository: item.repository, manifest: item.manifest, newOnBranch: !item.base && !item.baseUnscannable,
+    manifests: [...(plan?.manifests ?? []).map(item => ({ repository: item.repository, manifest: item.manifest, newOnBranch: !item.base && !item.baseUnscannable,
       baseUnscannable: item.baseUnscannable ?? null, includeDev: item.includeDev,
-      baseLockfile: item.base?.lockfile ?? null, headLockfile: item.head.lockfile })),
+      baseLockfile: item.base?.lockfile ?? null, headLockfile: item.head.lockfile })), ...(plan?.python ?? []).map(item => {
+      const pin = candidate.repositories.find(repo => repo.alias === item.repository);
+      return { ...pythonCoverage(item), baseCommit: pin.base, headCommit: pin.head };
+    })],
+    python: python ? {
+      scanner: 'pip-audit', version: python?.version ?? null, coverage: 'direct runtime pins',
+      excludes: ['build-system.requires', 'transitive'] } : null,
     skipped: plan?.skipped ?? [], unsupported: plan?.unsupported ?? [],
     tool: versions?.tool ?? null, scanner: versions?.scanner ?? null, reuseKey: key, forceRescan: Boolean(forceRescan),
     scannedAt, reusedFrom, testsConsumed: reusedFrom ? 0 : decided.testsConsumed,
     targets: decided.targets.map(target => reusedFrom ? { ...target, testsConsumed: 0 } : target),
     introduced: decided.introduced, preExisting: decided.preExisting, unavailable: decided.unavailable };
-  const runner = { policy: DEPENDENCY_SCAN_POLICY, probe, receipts,
+  const runner = { policy: DEPENDENCY_SCAN_POLICY, probe, receipts, python,
     // Retained validated responses: a later reuse re-decides from these, never from a summary.
     scans: reusedFrom ? [] : scans.map(scan => ({ manifest: scan.manifest.manifest, base: scan.base, head: scan.head })) };
   const verdict = { gate: DEPENDENCY_SCAN_GATE, outcome: record.outcome, summary: summarize(record), findings: blockingFindings(record.introduced), dispositions: [],
@@ -592,15 +632,16 @@ export async function findReusableScan(core, state, key, now) {
     let result;
     try { result = await core.store.json(ref); } catch { continue; }
     const record = result.gate === DEPENDENCY_SCAN_GATE ? result.dependencyScan : null;
-    if (!record || record.reusedFrom || record.reuseKey !== key || !reusable(record.scannedAt, now)) continue;
+    if (!record || record.policy !== DEPENDENCY_SCAN_POLICY || record.reusedFrom || record.reuseKey !== key || !reusable(record.scannedAt, now)) continue;
     if (!['PASS', 'FAIL'].includes(record.outcome) || record.unavailable.length) continue;
     try {
       await core.recordedResult(ref, state);
       const runner = await core.store.json(result.runner);
-      requireThat(Array.isArray(runner.scans) && runner.receipts.length === runner.scans.length && runner.receipts.every(fresh), 'Prior dependency scan lacks retained receipts');
+      requireThat(Array.isArray(runner.scans) && runner.receipts.length === record.manifests.filter(item => item.ecosystem !== 'python').length && runner.scans.length === record.manifests.length && runner.receipts.every(fresh), 'Prior dependency scan lacks retained receipts');
+      checkPythonProof(record.manifests, runner.python, runner.scans);
       return { reusedFrom: { result: ref, scannedAt: record.scannedAt, reusedAt: new Date(now).toISOString() }, scannedAt: record.scannedAt,
         scans: plan => runner.scans.map(scan => {
-          const manifest = plan.manifests.find(item => item.manifest === scan.manifest);
+          const manifest = [...plan.manifests, ...plan.python].find(item => item.manifest === scan.manifest);
           requireThat(manifest, 'Prior dependency scan does not match this plan');
           return { manifest, base: scan.base, head: scan.head };
         }) };
@@ -609,6 +650,20 @@ export async function findReusableScan(core, state, key, now) {
   return null;
 }
 const fresh = receipt => receipt.outcome === 'PASS' && receipt.exitCode === 0 && receipt.command === CHECK.command && identity(receipt.args) === identity(CHECK.args);
+
+function checkPythonCandidate(record, runner, candidate) {
+  const python = record.manifests.filter(item => item.ecosystem === 'python');
+  if (python.length) {
+    checkPythonProbe(runner.python);
+    requireThat(record.python?.version && record.python.version === runner.python?.version && !record.applicability, 'Missing Python scan evidence');
+    for (const item of python) {
+      const repo = candidate.repositories.find(pin => pin.alias === item.repository);
+      const path = item.manifest.slice(item.repository.length + 1);
+      requireThat(repo && repo.base === item.baseCommit && repo.head === item.headCommit && repo.files.find(entry => entry.path === path)?.oid === item.headOid
+        && (repo.baseFiles.find(entry => entry.path === path)?.oid ?? null) === item.baseOid, 'Python proof does not match candidate blobs');
+    }
+  }
+}
 
 // Qualification of a dependency-scan PASS (core.qualifyResult). A no-change or
 // declined PASS has zero receipts; a reused PASS cites a recorded fresh scan
@@ -620,6 +675,8 @@ export async function qualifyDependencyScan(core, state, result, inputs, candida
     'Dependency-scan proof needs the built-in configuration and its scan record');
   const runner = result.runner ? await core.store.json(result.runner) : null;
   requireThat(runner && Array.isArray(runner.receipts), 'Dependency-scan proof lacks its runner record');
+  const npmCount = record.manifests.filter(item => item.ecosystem !== 'python').length;
+  checkPythonCandidate(record, runner, candidate);
   if (record.applicability) {
     requireThat(['no-dependency-change', 'declined-by-repository'].includes(record.applicability) && runner.receipts.length === 0
       && record.introduced.length === 0 && record.unavailable.length === 0, 'Dependency-scan applicability proof is inconsistent');
@@ -628,18 +685,21 @@ export async function qualifyDependencyScan(core, state, result, inputs, candida
   requireThat(record.introduced.length === 0 && record.unavailable.length === 0 && record.manifests.length > 0, 'Dependency-scan PASS must scan every touched manifest');
   const aliases = new Set(candidate.repositories.map(item => item.alias));
   if (record.reusedFrom) {
-    requireThat(runner.receipts.length === 0 && record.testsConsumed === 0, 'A reused dependency scan runs no new scan');
+    requireThat(runner.receipts.length === 0 && !runner.python?.receipts.length && record.testsConsumed === 0, 'A reused dependency scan runs no new scan');
     const { result: prior } = await core.recordedResult(record.reusedFrom.result, state);
     const original = prior.dependencyScan;
     requireThat(prior.gate === DEPENDENCY_SCAN_GATE && original && !original.reusedFrom && original.reuseKey === record.reuseKey
       && original.scannedAt === record.scannedAt && record.reusedFrom.scannedAt === original.scannedAt
       && reusable(original.scannedAt, Date.parse(record.reusedFrom.reusedAt)), 'Reused dependency scan does not qualify');
     const priorRunner = await core.store.json(prior.runner);
-    requireThat(priorRunner.receipts.length === record.manifests.length && priorRunner.receipts.every(item => fresh(item) && aliases.has(item.repository)),
+    checkPythonProof(record.manifests, priorRunner.python, priorRunner.scans);
+    requireThat(original.policy === record.policy && original.outcome === 'PASS' && original.python?.version === record.python?.version
+      && priorRunner.receipts.length === npmCount && priorRunner.receipts.every(item => fresh(item) && aliases.has(item.repository)),
       'Reused dependency scan lacks successful receipts');
     return;
   }
-  requireThat(runner.receipts.length === record.manifests.length && runner.receipts.every(item => fresh(item) && aliases.has(item.repository)),
+  checkPythonProof(record.manifests, runner.python, runner.scans);
+  requireThat(runner.receipts.length === npmCount && runner.receipts.every(item => fresh(item) && aliases.has(item.repository)),
     'Passing dependency-scan proof requires a successful vulnicide receipt per scanned manifest');
 }
 
@@ -654,7 +714,7 @@ export function compactDependencyScan(record) {
       .map(item => ({ repository: item.repository, scanner: item.scanner, devDependencies: item.devDependencies, reason: item.reason, branchDeclarationChanged: Boolean(item.branchDeclarationChanged) })),
     manifests: (record.manifests ?? []).map(item => item.manifest),
     unscannableBases: (record.manifests ?? []).filter(item => item.baseUnscannable).map(item => ({ manifest: item.manifest, reason: item.baseUnscannable })),
-    scannedAt: record.scannedAt ?? null,
+    python: record.python ?? null, scannedAt: record.scannedAt ?? null,
     reusedFrom: record.reusedFrom ? { result: record.reusedFrom.result.hash, scannedAt: record.reusedFrom.scannedAt, reusedAt: record.reusedFrom.reusedAt } : null,
     tool: record.tool?.version ?? null, scanner: record.scanner ? `${record.scanner.name} ${record.scanner.version ?? '(version unknown)'}` : null,
     testsConsumed: record.testsConsumed ?? 0,
@@ -679,6 +739,13 @@ export async function currentDependencyScan(core, state, candidate, memo = new M
   }
   return null;
 }
+const pythonLabel = python => `pip-audit ${python.version ?? '(unavailable)'} for ${python.coverage}, excluding ${python.excludes.join(', ')}`;
+function scannerLabel(scan, escape) {
+  const tools = [];
+  if (scan.python) tools.push(escape(pythonLabel(scan.python)));
+  if (scan.tool || !scan.python) tools.push(`vulnicide ${escape(scan.tool ?? 'unknown')}, ${escape(scan.scanner ?? 'scanner unknown')}`);
+  return tools.join(', ');
+}
 const APPLICABILITY = { 'no-dependency-change': 'no dependency manifest changed; vulnicide was not run', 'declined-by-repository': 'declined by the repository' };
 const finding = item => `${item.severity} \`${item.vulnId}\` in \`${item.package}@${item.versions.join(', ')}\` (\`${item.manifest}\`)`;
 // Plain lines for a summary; `escape` sanitizes every value vulnicide or a
@@ -691,14 +758,14 @@ export function dependencyScanLines(report, escape = value => String(value ?? ''
     ? `- **Declaration (${escape(item.repository)}):** changed on this branch only; the base declaration applies`
     : `- **Declaration (${escape(item.repository)}):** scanner ${escape(item.scanner)}, devDependencies ${item.devDependencies} — ${escape(item.reason)}${item.branchDeclarationChanged ? ' (a branch change to it has no effect)' : ''}`);
   if (!scan.applicability) {
-    lines.push(`- **Scanned:** ${scan.reusedFrom ? `reused scan \`${scan.reusedFrom.result}\` from ${scan.reusedFrom.scannedAt} (reused at ${scan.reusedFrom.reusedAt})` : scan.scannedAt ?? 'not scanned'}; vulnicide ${escape(scan.tool ?? 'unknown')}, ${escape(scan.scanner ?? 'scanner unknown')}`,
+    lines.push(`- **Scanned:** ${scan.reusedFrom ? `reused scan \`${scan.reusedFrom.result}\` from ${scan.reusedFrom.scannedAt} (reused at ${scan.reusedFrom.reusedAt})` : scan.scannedAt ?? 'not scanned'}; ${scannerLabel(scan, escape)}`,
       `- **Tests consumed:** ${scan.testsConsumed} (${scan.targets} target${scan.targets === 1 ? '' : 's'}, ${scan.privateTargets} private${scan.unknownPrivacyTargets ? `, ${scan.unknownPrivacyTargets} unknown` : ''})`);
     if (scan.manifests.length) lines.push(`- **Manifests:** ${scan.manifests.map(item => `\`${escape(item)}\``).join(', ')}`);
     for (const item of scan.unscannableBases ?? []) lines.push(`- **Base not scanned (\`${escape(item.manifest)}\`):** ${item.reason === 'no-lockfile'
       ? 'base had no lockfile' : 'base manifest or lockfile is not a regular file'}; head findings compared with an empty base`);
-    lines.push('- **Introduced high/critical (blocking):**' + (scan.introduced.length ? '' : ' none'));
+    lines.push((scan.python ? '- **Introduced advisories (blocking):**' : '- **Introduced high/critical (blocking):**') + (scan.introduced.length ? '' : ' none'));
     for (const item of scan.introduced) lines.push(`  - ${escape(finding(item))}${item.title ? ` — ${escape(item.title)}` : ''}${item.suppressedOnBranch ? ` — **suppressed on this branch${escape(partialSuppression(item))}:** ${escape(item.suppressedOnBranch.reason ?? 'no reason given')} (still blocking; needs a human waiver naming \`${escape(item.id)}\`)` : ''}`);
-    lines.push('- **Pre-existing high/critical (not blocking):**' + (scan.preExisting.length ? '' : ' none'));
+    lines.push((scan.python ? '- **Pre-existing advisories (not blocking):**' : '- **Pre-existing high/critical (not blocking):**') + (scan.preExisting.length ? '' : ' none'));
     for (const item of scan.preExisting) lines.push(`  - ${escape(finding(item))} — ${item.status === 'fixed' ? 'fixed by this branch' : 'still present'}`);
   }
   if (scan.unsupported.length) lines.push(`- **Unsupported manifests:** ${scan.unsupported.map(item => `\`${escape(item.repository)}/${escape(item.path)}\` (${escape(item.ecosystem)})`).join(', ')}`);

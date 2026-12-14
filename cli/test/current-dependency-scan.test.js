@@ -1,3 +1,6 @@
+import { spawnSync } from 'node:child_process';
+import { auditFindings, checkPythonProof, probePython } from '../../plugin-src/shared/resources/protocol/current/python-audit.js';
+import { qualifyDependencyScan } from '../../plugin-src/shared/resources/protocol/current/dependency-scan.js';
 import './helpers/private-scratch.js';
 // Dependency-scan gate (tb-dependency-scan-gate spec AC2-AC6, rubric R2-R6).
 // vulnicide is a `core.runtime.vulnicide` stub except in one test, which puts a
@@ -84,7 +87,7 @@ test('R2/R5: non-npm manifests and a dependency package.json without a lockfile 
   assert.equal(planApplicability(python), null);
   assert.deepEqual(reasons(python), ['unsupported-manifest', 'unsupported-manifest']);
   assert.deepEqual(python.unsupported.map(item => item.ecosystem).sort(), ['go', 'python']);
-  assert.match(python.unavailable[0].detail, /npm manifests only/u);
+  assert.match(python.unavailable[0].detail, /npm and pinned Python/u);
   const unlocked = await diff(t, {}, { 'web/package.json': pkg({ lodash: '^4.0.0' }) });
   assert.deepEqual(reasons(unlocked), ['missing-lockfile']);
   assert.match(unlocked.unavailable[0].detail, /web\/package\.json declares dependencies but has no lockfile/u);
@@ -895,4 +898,210 @@ test('R6: each reuse-key input alone forces a fresh scan within the window', asy
   await git(f.repo, ['config', `url.${bare}.insteadOf`, 'https://github.com/fixture/renamed.git', '--add']);
   await git(f.repo, ['config', 'remote.origin.url', 'https://github.com/fixture/renamed.git']);
   await fresh('remote-url', call => assert.equal(call.request.remoteRepoUrl, 'https://github.com/fixture/renamed.git'));
+});
+
+// Python coverage uses a real subprocess and generated synthetic pins. No
+// network service, pip installation or project code is needed.
+const py = 'pyproject.toml';
+// Ubuntu 22.04 still ships Python 3.10. Exercise unavailable tooling there.
+const tomllib = spawnSync('python3', ['-I', '-S', '-B', '-c', 'import tomllib']).status === 0;
+const auditTest = (name, fn) => test('Python: ' + name, { skip: !tomllib && 'requires Python 3.11+' }, fn);
+const projectFile = (pins, script = 'first') => [
+  '[build-system]', 'requires = ["setuptools>=70"]', 'build-backend = "local_backend"',
+  '[project]', 'name = "sample"', 'version = "0.1"', 'dependencies = ' + JSON.stringify(pins),
+  '[project.scripts]', script + ' = "local_backend:main"', '[tool.setuptools.package-data]', 'sample = ["*.sql"]', '',
+].join('\n');
+
+async function pythonFixture(t, before, after, extra = {}) {
+  const f = await fixture(t, { files: { ...(before ? { [py]: before } : {}), ...extra.base } });
+  const head = await branchWith(f, 'topic-py', { [py]: after, ...extra.head });
+  await candidate(f, 'SLICE', head);
+  const bin = await realpath(await mkdtemp(join(tmpdir(), 'audit-bin-')));
+  const old = process.env.PATH;
+  process.env.PATH = bin + ':' + old;
+  t.after(async () => { process.env.PATH = old; await rm(bin, { recursive: true, force: true }); });
+  const log = join(bin, 'audits');
+  const install = async (version = '2.10.1') => {
+    await writeFile(join(bin, 'pip-audit'), '#!' + process.execPath + '\n' + [
+      'const fs = require("node:fs"), args = process.argv.slice(2);',
+      'if (args[0] === "--version") { console.log("pip-audit " + ' + JSON.stringify(version) + '); process.exit(0); }',
+      'const pins = fs.readFileSync(args[args.indexOf("-r")+1], "utf8").trim().split("\\n");',
+      'const call = {args, pins, cwd: process.cwd(), env: Object.keys(process.env)};',
+      'fs.appendFileSync(' + JSON.stringify(log) + ', JSON.stringify(call)+"\\n");',
+      'const dependencies = pins.map(pin => { const [name, version] = pin.split("==");',
+      'const vulns = version === "1.0" ? [{id:"PYSEC-2025-42",fix_versions:["2.0"]}] : []; return {name,version,vulns}; });',
+      'console.error("PRIVATE-STDERR"); console.log(JSON.stringify({dependencies, fixes:[]}));',
+      'process.exitCode = dependencies.some(dep=>dep.vulns.length) ? 1 : 0;',
+    ].join('\n'), { mode: 0o755 });
+  };
+  await install();
+  return { f, bin, install, calls: async () => (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line)) };
+}
+
+auditTest('console-only changes audit pinned runtime inputs in isolation and qualify', async t => {
+  const pins = ['Some_Pkg == 2.0', 'other==3.0'];
+  const { f, calls } = await pythonFixture(t, projectFile(pins), projectFile(pins, 'second') + '# PRIVATE-TOML\n',
+    { head: { 'local_backend.py': 'raise SystemExit(99)', 'tomllib.py': 'raise SystemExit(99)' } });
+  const old = process.env.SNYK_TOKEN;
+  process.env.SNYK_TOKEN = 'PRIVATE-TOKEN';
+  t.after(() => { if (old === undefined) delete process.env.SNYK_TOKEN; else process.env.SNYK_TOKEN = old; });
+  const { ref, result } = await scan(f, 'python-script');
+  assert.equal(result.outcome, 'PASS', result.summary);
+  const [call] = await calls();
+  assert.deepEqual(call.pins, ['other==3.0', 'some-pkg==2.0']);
+  assert.ok(!call.cwd.startsWith(f.repo));
+  for (const flag of ['--strict', '--disable-pip', '--no-deps', '--format', 'json']) assert.ok(call.args.includes(flag));
+  for (const key of ['SNYK_TOKEN', 'PYTHONPATH', 'PIP_INDEX_URL']) assert.ok(!call.env.includes(key));
+  const runner = await f.core.store.json(result.runner);
+  assert.doesNotMatch(JSON.stringify({ runner, result }), /PRIVATE-/u);
+  assert.equal(result.dependencyScan.manifests[0].headCommit, (await git(f.repo, ['rev-parse', 'HEAD'])).trim());
+  assert.equal(result.dependencyScan.manifests[0].baseCommit, f.base);
+  assert.equal(runner.python.receipts.length, 1);
+  const rows = result.dependencyScan.manifests;
+  assert.throws(() => checkPythonProof(rows, { ...runner.python, receipts: [] }, runner.scans), /does not match/u);
+  const changed = structuredClone(runner.python);
+  changed.receipts[0].args = ['--fix'];
+  assert.throws(() => checkPythonProof(rows, changed, runner.scans), /does not match/u);
+  await assert.rejects(qualifyDependencyScan(f.core, {}, { dependencyScan: { policy: 'dependency-scan/1', applicability: 'no-dependency-change' } },
+    { configuration: DEPENDENCY_SCAN_CONFIGURATION }, {}), /built-in/u);
+  assert.deepEqual(result.dependencyScan.python.excludes, ['build-system.requires', 'transitive']);
+  assert.equal(result.dependencyScan.testsConsumed, 0);
+  assert.equal((await qualifies(f, ref)).outcome, 'PASS');
+});
+
+auditTest('changed pins separate introduced, fixed and present findings alongside npm', async t => {
+  const { f, calls } = await pythonFixture(t, projectFile(['same==1.0', 'fixed==1.0']), projectFile(['same==1.0', 'new==1.0']), {
+    base: BASE, head: { 'package-lock.json': lock('5.0.0') } });
+  stub(f, { findings: failing });
+  const { result } = await scan(f, 'mixed');
+  assert.equal(result.outcome, 'FAIL', result.summary);
+  assert.deepEqual((await calls()).map(call => call.pins), [['new==1.0', 'same==1.0'], ['fixed==1.0', 'same==1.0']]);
+  assert.deepEqual(result.findings.map(item => item.id).sort(), [NEW_FINDING, 'dependency-scan:app/pyproject.toml:PYSEC-2025-42:new']);
+  assert.deepEqual(result.dependencyScan.preExisting.map(item => [item.package, item.status]), [['fixed', 'fixed'], ['same', 'present']]);
+  assert.equal(result.dependencyScan.testsConsumed, 2);
+  assert.equal(result.dependencyScan.introduced.find(item => item.package === 'new').severity, 'unknown');
+  assert.match(result.summary, /pip-audit/u);
+  stub(f, { respond: () => ({ exitCode: null, outcome: 'UNAVAILABLE', termination: { code: 'ENOENT' }, stdout: '', stderr: '' }) });
+  const partial = (await scan(f, 'npm-unavailable')).result;
+  assert.equal(partial.outcome, 'UNAVAILABLE');
+  assert.deepEqual(partial.findings.map(item => item.vulnerability.package), ['new']);
+});
+
+auditTest('an original audit can follow a console edit but a findings waiver cannot', async t => {
+  const { f, calls } = await pythonFixture(t, null, projectFile(['new==1.0']));
+  const first = await scan(f, 'first');
+  assert.equal(first.result.outcome, 'FAIL');
+  await waive(f, 'waiver', { findings: first.result.findings.map(item => item.id) });
+  assert.equal((await outcomeOf(f, 'dependency-scan')).satisfied, true);
+  const next = await branchWith(f, 'topic-py', { [py]: projectFile(['New == 1.0'], 'edited') });
+  await candidate(f, 'SLICE', next, 'edited');
+  const second = await scan(f, 'second');
+  assert.equal(second.result.outcome, 'FAIL', second.result.summary);
+  assert.equal(second.result.dependencyScan.reusedFrom.result.hash, first.ref.hash);
+  assert.notEqual(second.result.dependencyScan.manifests[0].headOid, first.result.dependencyScan.manifests[0].headOid);
+  assert.equal((await calls()).length, 1);
+  assert.equal((await outcomeOf(f, 'dependency-scan')).satisfied, false);
+});
+
+auditTest('reuse requires the original complete proof, same pins, version, declaration and age', async t => {
+  const { f, calls, install } = await pythonFixture(t, projectFile(['old==1.0']), projectFile(['new==2.0']));
+  let clock = Date.now();
+  f.core.runtime.dependencyScanClock = () => clock;
+  const first = await scan(f, 'first');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  assert.equal(first.result.dependencyScan.preExisting[0].status, 'fixed');
+  const second = await scan(f, 'second');
+  assert.equal(second.result.dependencyScan.reusedFrom.result.hash, first.ref.hash);
+  assert.equal((await qualifies(f, second.ref)).outcome, 'PASS');
+  assert.equal((await calls()).length, 2);
+  const fresh = async (name, options) => {
+    const { result } = await scan(f, name, options);
+    assert.equal(result.outcome, 'PASS', result.summary);
+    assert.equal(result.dependencyScan.reusedFrom, null);
+  };
+  clock += REUSE_MS;
+  await fresh('expired');
+  await fresh('forced', { forceRescan: true });
+  await install('2.10.2');
+  await fresh('tool');
+  const next = await branchWith(f, 'topic-py', { [py]: projectFile(['new==3.0']) });
+  await candidate(f, 'SLICE', next, 'new-pin');
+  await fresh('new-pin-audit');
+  assert.equal((await calls()).length, 10);
+  const plan = await diff(t, {}, { [py]: projectFile(['new==3.0']) });
+  const key = () => reuseKey(plan, { ...VERSIONS, pipAudit: '2.10.2' }, {});
+  const original = key();
+  plan.repositories[0].declarationOid = 'a'.repeat(40);
+  assert.notEqual(key(), original);
+});
+
+auditTest('unsupported base or head and malformed or excessive inputs stay unavailable', async t => {
+  const valid = projectFile(['real==2.0']);
+  const bad = ['[project]\n', '[project]\ndependencies = [', projectFile(['a==1', 'A==2']),
+    ...['a>=1', 'a==1.*', 'a[extra]==1', 'a==1; os_name=="nt"', 'git+https://private:SECRET@example.test/a',
+      'a @ file:///tmp/pkg', 'a==1\n--index-url=SECRET', '-e .'].map(pin => projectFile([pin])),
+    '[project]\ndynamic=["dependencies"]\ndependencies=[]', valid + '[project.optional-dependencies]\ndev=["b==2"]',
+    valid + '[dependency-groups]\ndev=["b==2"]', valid + '[tool.uv.sources]\na={path="."}',
+    projectFile(Array.from({ length: 129 }, (_, i) => 'a' + i + '==2')), '#' + 'a'.repeat(256 * 1024)];
+  const plan = await diff(t, { ['bad-base/' + py]: bad[0] }, { ['bad-base/' + py]: valid,
+    ...Object.fromEntries(bad.map((body, i) => [i + '/' + py, body])) });
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, bad.length + 1);
+  assert.equal(plan.unavailable.filter(item => item.side === 'base').length, 1);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const skipped = await diff(t, { [py]: valid }, { [py]: null, ['empty/' + py]: projectFile([]) });
+  assert.deepEqual(skipped.skipped.map(item => item.rule).sort(), ['deleted', 'dependency-free']);
+  const declined = await diff(t, { [DECLARATION_PATH]: JSON.stringify({ scanner: 'none', reason: 'upstream' }) }, { [py]: bad[1] });
+  assert.equal(planApplicability(declined), 'declined-by-repository');
+});
+
+test('Python: unsupported runtime input preserves npm findings and cannot pass', async t => {
+  const { f } = await dependencyChange(t, { [py]: projectFile(['broken>=1']) });
+  stub(f, { findings: failing });
+  const { result } = await scan(f, 'unsupported');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.unavailable[0].manifest, 'app/pyproject.toml');
+  assert.deepEqual(result.findings.map(item => item.id), [NEW_FINDING]);
+  assert.equal(result.dependencyScan.testsConsumed, 2);
+});
+
+test('Python: missing tools, process errors and malformed evidence cannot be clean', async () => {
+  const pins = ['a==2.0'], row = { name: 'a', version: '2.0', vulns: [] };
+  const response = dependencies => ({ outcome: 'PASS', exitCode: 0, termination: null, stdout: JSON.stringify({ dependencies, fixes: [] }) });
+  const missing = { outcome: 'UNAVAILABLE', exitCode: null, termination: { code: 'ENOENT' } };
+  assert.equal((await probePython(async () => missing, Date.now)).error.reason, 'pip-audit-missing');
+  assert.equal(auditFindings(missing, pins).reason, 'pip-audit-missing');
+  assert.equal(auditFindings({ termination: { kind: 'timeout' } }, pins).reason, 'timeout');
+  assert.equal(auditFindings({ ...response([row]), exitCode: 2 }, pins).reason, 'pip-audit-failed');
+  const advisory = { id: 'PYSEC-2025-1', fix_versions: [] };
+  for (const rows of [[], [row, row], [null], [{ ...row, name: 'b' }], [{ ...row, version: '3' }], [{ ...row, skip_reason: 'SECRET' }],
+    [{ ...row, vulns: null }], [{ ...row, vulns: [advisory] }], [{ ...row, vulns: [{}] }]]) {
+    assert.equal(auditFindings(response(rows), pins).reason, 'malformed-response');
+  }
+  for (const stdout of ['{"dependencies":[]}', 'SECRET', '{}', 'null']) {
+    assert.equal(auditFindings({ ...response([]), stdout }, pins).reason, 'malformed-response');
+  }
+  const nonzero = { ...response([row]), outcome: 'FAIL', exitCode: 1, termination: { kind: 'exit', reason: 'Process exited with code 1' } };
+  assert.equal(auditFindings(nonzero, pins).reason, 'malformed-response');
+});
+
+auditTest('a malformed pip-audit process preserves npm evidence and cannot seed reuse', async t => {
+  const { f, bin, install } = await pythonFixture(t, null, projectFile(['a==2.0']), {
+    base: BASE, head: { 'package-lock.json': lock('5.0.0') } });
+  await writeFile(join(bin, 'pip-audit'), '#!' + process.execPath + '\n' +
+    'console.log(process.argv[2] === "--version" ? "pip-audit 2.10.1" : "PRIVATE-SCANNER-ERROR");');
+  stub(f, { findings: failing });
+  const { result } = await scan(f, 'malformed');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.unavailable[0].reason, 'malformed-response');
+  assert.deepEqual(result.findings.map(item => item.id), [NEW_FINDING]);
+  assert.doesNotMatch(JSON.stringify([result, await f.core.store.json(result.runner)]), /PRIVATE-SCANNER/u);
+  await install();
+  stub(f);
+  const retry = await scan(f, 'retry-python');
+  assert.equal(retry.result.dependencyScan.reusedFrom, null);
+  assert.equal((await qualifies(f, retry.ref)).outcome, 'PASS');
+  const reuse = await scan(f, 'reuse-mixed');
+  assert.equal(reuse.result.dependencyScan.reusedFrom.result.hash, retry.ref.hash);
+  assert.equal((await qualifies(f, reuse.ref)).outcome, 'PASS');
 });

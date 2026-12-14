@@ -446,12 +446,12 @@ boundary. Ordinary implementer self-review is not another mandatory gate.
 ### Dependency scan
 
 `dependency-scan` is a required, waivable runner gate at acceptance (full and
-light). It blocks only **high or critical vulnerabilities the branch
-introduced** in npm dependencies. Run it on the prepared candidate, alone in its
+light). It blocks introduced high or critical npm vulnerabilities and
+introduced Python advisories of unknown severity. Run it on the prepared candidate, alone in its
 call: `gate.execute ["dependency-scan"]`. Run it after verification and before
 `packet`, and again after any change to the candidate.
 
-- **Scanner.** GateReeve calls `vulnicide deps gate --json` (vulnicide 1.3.0 or
+- **npm scanner.** GateReeve calls `vulnicide deps gate --json` (vulnicide 1.3.0 or
   later) and never runs `snyk` itself. vulnicide and an authenticated Snyk CLI
   (`snyk auth`, or `SNYK_TOKEN` in the environment, which is inherited only when
   set) must be installed on the host. The check identity is fixed:
@@ -474,9 +474,32 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   manifests are not scanned. With nothing touched the gate is PASS with
   `applicability: "no-dependency-change"`, and vulnicide is not run. A touched
   `package.json` that declares dependencies but has no lockfile at head is
-  UNAVAILABLE, and so is any touched recognized non-npm manifest (`pom.xml`,
-  `build.gradle*`, `requirements*.txt`, `pyproject.toml`, `go.mod`,
-  `Cargo.toml`, `Gemfile*` and similar). The npm manifests are still scanned.
+  UNAVAILABLE. Changed unsupported manifests such as `requirements*.txt`,
+  `uv.lock`, `pom.xml` and `go.mod` also make the gate UNAVAILABLE.
+  Independent npm and Python observations remain visible.
+- **Python coverage.** A changed `pyproject.toml`, even a console-script edit,
+  triggers a direct runtime audit. Install Python 3.11+ and pip-audit (tested
+  with 2.10.1) on the trusted host PATH outside the project. Isolated
+  `tomllib` reads regular Git blobs up to 256 KiB. Each present side must
+  declare an explicit static `project.dependencies` array of up to 128
+  unique package names pinned to numeric releases such as `example==2.1.0`
+  (256 characters per entry). Build requirements and transitive packages
+  are excluded. Deleted projects and empty pairs skip. Dynamic fields,
+  extras, markers, URLs, ranges, optional dependencies, dependency groups
+  and tool tables other than setuptools package data are unsupported.
+  The base decline applies to both scanners. The dev option only affects npm.
+- **Python execution.** pip-audit receives generated pins in a private
+  scratch directory with a fresh HOME and no inherited scanner credentials.
+  It queries the PyPI vulnerability service with package names and versions,
+  using strict JSON mode, `--disable-pip` and `--no-deps`. No project code
+  runs and no packages are installed. Equal inputs share one observation.
+  Every requested pin needs a matching result. Missing tools, timeouts,
+  malformed output, skipped packages and incomplete comparisons mean
+  UNAVAILABLE. New advisory IDs per normalized package and manifest block
+  regardless of severity. Existing IDs are marked present or fixed.
+  Update affected pins and rerun the gate. Python receipts live in
+  `runner.python` with normalized findings and input digests, without
+  raw logs. They consume no Snyk tests.
 - **Base and head.** For each touched manifest, one vulnicide call scans the
   pinned base and the exact head. A manifest new on the branch has a head
   target only. Inputs are written from git objects into run-owned scratch
@@ -511,7 +534,12 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   of these are byte-identical: each manifest's `package.json` and lockfile at
   base and head, the base and head `.snyk`, the declaration, `includeDev`, the
   remote URL, and the vulnicide and Snyk versions. The versions come from a
-  zero-target probe request, which consumes no Snyk test. A reused result names
+  zero-target probe request, which consumes no Snyk test. Policy
+  `dependency-scan/2` also binds the pip-audit version, Python manifest
+  paths, base presence and normalized pins on each side. A metadata edit
+  can reuse those observations. The current result keeps its own commits
+  and blob IDs and recomputes the verdict. Waivers stay candidate-specific.
+  A reused result names
   the scan it reused and that scan's time, and records `testsConsumed: 0`.
   `forceRescan: true` always scans again. An UNAVAILABLE scan is never reused.
   The 24 hours applies only to reuse: a PASS stays current at acceptance for its
@@ -528,7 +556,7 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   - pre-existing findings (present or fixed);
   - unsupported manifests and unavailable reasons.
 
-  A FAIL names the next step: in the affected manifest directory, run
+  An npm FAIL names the next step: in the affected manifest directory, run
   `vulnicide deps build --target <dir>` and
   `vulnicide deps explain --target <dir>`, then use the remediate-vuln skill on
   the matching packet, then rerun `gate.execute ["dependency-scan"]`.
