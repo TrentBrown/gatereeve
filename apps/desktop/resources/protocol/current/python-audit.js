@@ -1,4 +1,8 @@
+import { realpath, writeFile } from 'node:fs/promises';
+import { delimiter, isAbsolute, join, sep } from 'node:path';
 import { identity, requireThat } from './contracts.js';
+import { withScratch } from '../../storage/scratch.js';
+
 import { bad, ok, timedOut } from './python-pins.js';
 
 const FLAGS = ['--strict', '--disable-pip', '--no-deps', '--format', 'json', '--desc', 'off', '--aliases', 'off',
@@ -123,4 +127,27 @@ function checkReceipt(row, item, side, findings, version) {
 export function checkPythonProbe(evidence) {
   requireThat(evidence?.version && evidence.probe?.command === 'pip-audit' && ok(evidence.probe)
     && identity(evidence.probe.args) === identity(['--version']), 'Missing pip-audit version probe');
+}
+
+// Keep host tool directories, excluding relative paths, checkout-local
+// commands and links back into a checkout. Use a fresh HOME for each process.
+export async function pythonRunner(repositories, environment, configuration, runCheck) {
+  const roots = await Promise.all(repositories.map(repo => realpath(repo.path)));
+  const outside = path => !roots.some(root => path === root || path.startsWith(root + sep));
+  const paths = [];
+  for (const dir of environment.PATH.split(delimiter).filter(isAbsolute)) {
+    const resolved = await realpath(dir).catch(() => null);
+    if (!resolved || !outside(resolved) || !outside(dir)) continue;
+    const tools = await Promise.all(['python3', 'pip-audit'].map(tool => realpath(join(dir, tool)).catch(() => null)));
+    if (tools.every(tool => !tool || outside(tool))) paths.push(resolved);
+  }
+  return (command, args, input) => withScratch({ purpose: 'python-audit' }, async scratch => {
+    const cwd = await realpath(scratch.path);
+    requireThat(outside(cwd), 'Python audit scratch must be outside the checkout');
+    const env = { PATH: paths.join(delimiter), HOME: cwd, PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONSAFEPATH: '1' };
+    const audit = command === 'pip-audit' && input !== undefined;
+    if (audit) await writeFile(join(cwd, 'pins.txt'), input.join('\n') + '\n', { flag: 'wx', mode: 0o600 });
+    return runCheck({ command, args, timeoutMs: audit ? 120000 : 15000 }, configuration, cwd, env,
+      command === 'python3' ? { input } : {});
+  });
 }

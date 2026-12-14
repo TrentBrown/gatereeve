@@ -1,5 +1,5 @@
-import { auditPython, checkPythonProbe, checkPythonProof, probePython } from './python-audit.js';
-import { planPython, pythonCoverage, pythonInputs, pythonRunner } from './python-pins.js';
+import { auditPython, checkPythonProbe, checkPythonProof, probePython, pythonRunner } from './python-audit.js';
+import { planPython, pythonCoverage, pythonInputs } from './python-pins.js';
 import { mkdir, open, realpath } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { identity, requireThat } from './contracts.js';
