@@ -26,3 +26,11 @@
 **Options:** Change gate policy or explain missing coverage.
 **Decision:** Explain what npm cannot assess. Show separately evidenced pip-audit in the example as an author-supplied observation. No Python execution or policy changes.
 **Reversibility:** Later work can add a scanner independently.
+
+## D7 • Clarify equivalent-content waiver reporting
+**Question:** How should publication handle an earlier subject accepted by policy?
+**Answer:** An integration test showed that existing acceptance may apply an earlier waiver on an identical hosted tree. Issue #289 requires unchanged acceptance and merge rules.
+**Answered by:** agent
+**Options:** Alter gate policy, conceal the applied exception, or distinguish the original approval and later application.
+**Decision:** Preserve both original scope and current application. A waiver never becomes a new decision or transfers in the report. When the existing core applies an earlier waiver to equivalent content, disclose the earlier subject and lack of fresh approval. Changed content without a qualified exception remains unwaived.
+**Reversibility:** Re-render the same evidence without changing policy.

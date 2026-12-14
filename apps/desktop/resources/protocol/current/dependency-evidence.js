@@ -47,8 +47,12 @@ export function dependencyObservation(pin, row, proof) {
 function freshTarget(scan, manifest, side) {
   return scan.targets?.some(target => target.manifest === manifest && target.side === side && target.status === 'ok' && target.testsConsumed === 1);
 }
-export function confirmedBase(scan, pin) {
-  return scan.preExisting.filter(item => item.repository === pin.alias && item.status === 'fixed'
+function absentAtHead(scans, item) {
+  const target = scans?.find(entry => entry.manifest === item.manifest)?.head;
+  return target?.status === 'ok' && target.findings?.every(entry => entry.vulnId !== item.vulnId || entry.package !== item.package);
+}
+export function confirmedBase(scan, pin, scans) {
+  return scan.preExisting.filter(item => item.repository === pin.alias && item.status === 'fixed' && absentAtHead(scans, item)
     && freshTarget(scan, item.manifest, 'base') && freshTarget(scan, item.manifest, 'head'))
     .map(item => ({ ...dependencyFinding(item, 'preExisting'), prior: { head: pin.base, side: 'base' } }));
 }
@@ -59,8 +63,6 @@ export function sameScanner(prior, scan) {
 export function resolvedDependency(scan, prior, item, scans) {
   const manifest = scan.manifests.find(entry => entry.manifest === item.manifest);
   const previous = prior.manifests.find(entry => entry.manifest === item.manifest);
-  const target = scans?.find(entry => entry.manifest === item.manifest)?.head;
-  return target?.status === 'ok' && target.findings?.every(entry => entry.vulnId !== item.vulnId || entry.package !== item.package)
-    && manifest && previous && manifest.includeDev === previous.includeDev && freshTarget(scan, item.manifest, 'head')
+  return absentAtHead(scans, item) && manifest && previous && manifest.includeDev === previous.includeDev && freshTarget(scan, item.manifest, 'head')
     && !scan.preExisting.some(entry => entry.manifest === item.manifest && entry.vulnId === item.vulnId && entry.package === item.package);
 }

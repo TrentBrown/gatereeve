@@ -75,7 +75,7 @@ test('one actionable line per regression group, with pinned evidence and no raw 
   assert.equal(rows[0].source.candidate, f.state.candidate.hash);
   assert.equal(rows[0].findings.filter(item => item.category === 'new').length, 2);
   assert.equal(summary.split('high-complexity').length, 2);
-  assert.match(summary, /enforced high-complexity regression.*github.com\/example\/project\/blob\/a{40}\/app.js#L24.*rerun Habit Hooks/u);
+  assert.match(summary, /enforced high-complexity regression.*github.com\/example\/project\/blob\/a{40}\/app.js#L17.*rerun Habit Hooks/u);
   assert.doesNotMatch(JSON.stringify(rows), /private sensor output/u);
   assert.ok(summary.length < 400);
 });
@@ -207,4 +207,63 @@ test('JSON credentials and unterminated Markdown fences stay out of the fold whi
   for (const fence of ['~~~', '```']) assert.ok(!render('Report\n' + fence + 'txt\nunfinished').includes(fence));
   const ordinary = 'The prompt and token counts / stdout handling in risk-assessment-example remain unchanged.';
   assert.ok(render(ordinary).includes(ordinary));
+});
+
+test('review overlap uses the displayed examples and preserves disagreement, source and overflow', async () => {
+  const f = fixture();
+  const introduced = Array.from({ length: 5 }, (_, i) => ({ ...dependency, id: dependency.id + i, package: 'example' + i }));
+  const rows = await f.project(f.result('dependency-scan', 'FAIL', { ...scan(), introduced }));
+  const reports = ['medium', 'high'].map((severity, index) => {
+    const findings = [...introduced, { id: 'extra1' }, { id: 'extra2' }].map(({ id }) => ({
+      id: index + '/' + id, path: 'app/package.json', classId: 'risk', criterion: 'R3',
+      blocking: true, severity, classStatement: 'Impact of ' + id,
+    }));
+    const findingProvenance = findings.map(({ id }) => ({ id, originalId: id.slice(2) }));
+    return { ref: { hash: 'report' + index }, result: { findings, findingProvenance } };
+  });
+  const text = gateSummary(rows, { ...context, members: reports }).visible.join('\n');
+  assert.match(text, /and 2 more/u);
+  assert.doesNotMatch(text, /Impact of .*example[012]/u);
+  assert.match(text, /medium.*high.*Impact of .*example3.*github.com\/example\/project\/blob\/a{40}\/package.json/u);
+  assert.match(text, /1 more shared risk/u);
+  assert.equal(text.split('Impact of ').length, 4);
+});
+
+test('a managed review cannot define an author link or publish conventional credential assignments', () => {
+  const render = summary => renderSummary({ pin, candidateRef: { hash: 'candidate' }, candidate: { scope: 'FEATURE', criteria: ['R1'] },
+    review: { ref: { hash: 'review' }, receipt: {}, result: { outcome: 'PASS', summary } } });
+  for (const key of ['AWS_SECRET_ACCESS_KEY', 'AWS_ACCESS_KEY_ID', 'CLIENT_SECRET', 'PRIVATE_KEY', 'DATABASE_URL', 'AUTH_TOKEN']) {
+    assert.doesNotMatch(render(key + '=opaque-value'), /opaque-value/u);
+  }
+  const author = '\n[release]\n\n[release]: https://example.com/author';
+  const body = withSummary(render('Old') + author, render('Notes\n\n[release]: https://example.com/other'));
+  assert.ok(body.endsWith(author));
+  assert.equal(body.split('[release]:').length, 2);
+});
+
+test('Habit Hooks overlap requires the selected receipt, finding ID and repository path', async () => {
+  const f = fixture();
+  const rows = await f.project(f.result('code-health', 'FAIL', { app: health(pin.head, true) }));
+  const original = rows[0].receipt + '/new/0';
+  function show(id, path) {
+    const members = ['first', 'second'].map(provider => ({ ref: { hash: provider }, result: {
+      findings: [{ id: provider + '/' + id, path, blocking: true, severity: 'high', classId: 'complexity',
+        criterion: 'R3', classStatement: 'This branch adds too many paths.' }],
+      findingProvenance: [{ id: provider + '/' + id, originalId: id }],
+    } }));
+    return gateSummary(rows, { ...context, members }).visible.join(' ');
+  }
+  assert.doesNotMatch(show(original, 'app/app.js'), /Both reviewers/u);
+  assert.match(show('new/0', 'app/app.js'), /Both reviewers/u);
+  assert.match(show(original, 'app/package.json'), /Both reviewers/u);
+});
+
+test('a base comparison needs the raw head target and a matching fresh base and head', async () => {
+  const f = fixture();
+  const cleared = { ...scan(), preExisting: [{ ...dependency, status: 'fixed' }] };
+  cleared.targets.push({ ...cleared.targets[0], side: 'base' });
+  const run = data => f.project(f.result('dependency-scan', 'PASS', data));
+  assert.match(visible(await run(cleared)), /confirmed the fix/u);
+  assert.equal(visible(await run({ ...cleared, raw: [{ ...dependency, severity: 'medium' }] })), '');
+  assert.equal(visible(await run({ ...cleared, targets: cleared.targets.slice(0, 1) })), '');
 });

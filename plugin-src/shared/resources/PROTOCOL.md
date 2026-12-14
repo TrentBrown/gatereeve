@@ -1834,8 +1834,13 @@ A fix cites a comparable earlier observation and confirming current evidence.
 The same scan may compare its own base and head. Missing, stale and incomplete
 evidence remain visible. Review counts summarize both independent perspectives.
 The visible list groups shared blocking reviewer findings by original ID,
-class, criterion and repository path within this pair. A gate finding with
-the same explicit ID and path appears once. Both original reviews remain
+class, criterion and repository path within this pair. The same path and original ID must identify a displayed gate finding
+to suppress a repeated example. Dependency findings use the full manifest,
+vulnerability and package ID. Habit Hooks uses its receipt hash followed by
+a slash and category/index. Show three examples per gate, one confirmed fix
+per gate and three additional shared reviewer findings in retained order.
+Count further items and keep them identifiable inside the fold. Show both
+ratings when they differ. Both original reviews remain
 in the expandable record.
 The operation checks the edited body and exact head on readback. The merge
 path regenerates the same section. These disclosures do not alter qualification.

@@ -116,7 +116,7 @@ function canConfirm(entry) {
 async function confirmedDependencies(store, state, pin, proof) {
   const scan = proof.result.dependencyScan;
   const { scans } = await store.json(proof.result.runner);
-  const fixes = new Map(confirmedBase(scan, pin).map(item => [item.id, item]));
+  const fixes = new Map(confirmedBase(scan, pin, scans).map(item => [item.id, item]));
   for (const ref of preceding(state, proof.ref)) {
     const result = await store.json(ref);
     if (result.gate !== DEPENDENCY_SCAN_GATE || result.runId !== state.runId || result.outcome !== 'FAIL') continue;

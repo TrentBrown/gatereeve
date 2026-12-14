@@ -2,12 +2,14 @@
 // diagnostic, sensor message, coaching, prompt, waiver reason or submitted URL.
 import { CODE_HEALTH } from './code-health.js';
 
-const secret = /(?:\b(?:raw log|system prompt|user prompt|traceback|stack trace)\b|github_pat_|gh[pousr]_|\bsk-(?:proj-)?[\w-]{12}|AKIA[A-Z0-9]{16}|(?:api[-_ ]?key|password|token|secret|authorization|prompt|stdout|stderr)["']?\s*[:=]|\bbearer\s+[\w.-]+|-----BEGIN .*KEY|[?&](?:sig|signature|x-amz-))/iu;
+const secret = /(?:\b(?:raw log|system prompt|user prompt|traceback|stack trace)\b|github_pat_|gh[pousr]_|\bsk-(?:proj-)?[\w-]{12}|AKIA[A-Z0-9]{16}|(?:api[-_ ]?key|pass(?:word|wd|phrase)|token|secret(?:[-_ ]?access[-_ ]?key)?|access[-_ ]?key(?:[-_ ]?id)?|private[-_ ]?key|database[-_ ]?url|connection[-_ ]?string|authorization|credentials?|prompt|stdout|stderr)["']?\s*[:=]|\bbearer\s+[\w.-]+|-----BEGIN .*KEY|[?&](?:sig|signature|x-amz-))/iu;
 const local = /(?:^|[\s("'=\x60])(?:[A-Za-z]:[\\/]|~?\/(?=\S)|\\\\(?!u00)|\.\.[\\/])|file:\/\//u;
 export function publicText(value) {
   const text = String(value ?? '');
   if (secret.test(text) || local.test(text)) return '[withheld]';
-  return text.replace(/</gu, '&lt;').replace(/>/gu, '&gt;')
+  // A Markdown reference definition inside details can redirect links
+  // anywhere in the author's description. Neutralize its delimiter.
+  return text.replace(/\](?=:)/gu, '&#93;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;')
     .replace(/&lt;(path|redacted)&gt;/gu, '<$1>')
     .replace(/\x60{3,}/gu, run => '&#96;'.repeat(run.length)).replace(/~{3,}/gu, run => '&#126;'.repeat(run.length));
 }
@@ -48,17 +50,25 @@ function headline(row, notes) {
   if (row.observed !== 'PASS' || row.coverage === null) return name(row) + ' unavailable.';
   return notes.length ? name(row) + ' coverage limited.' : name(row) + ' findings.';
 }
+const EXAMPLES = 3;
+function regressions(row) {
+  const groups = new Map();
+  for (const item of row.findings) {
+    const key = item.group ?? item.id;
+    if (item.category === 'new' && !groups.has(key)) groups.set(key, item);
+  }
+  return [...groups.values()];
+}
 function material(row, context) {
   const notes = limits(row);
-  const current = [...new Map(row.findings.filter(item => item.category === 'new')
-    .map(item => [item.group ?? item.id, item])).values()];
+  const current = regressions(row);
   const heading = headline(row, notes);
   if (row.waiver?.current && !current.length && !notes.length) notes.push('Review the accepted risk before merging.');
   if (row.waiver?.current) notes.unshift('Observed ' + row.gateOutcome + ' for the gate.');
   if (current.length) {
     const action = row.gate === CODE_HEALTH ? 'Correct the regression and rerun Habit Hooks.' : 'Update the affected dependency and rescan.';
-    notes.push(current.slice(0, 3).map(item => risk(item) + location(item, context)).join(', ')
-      + (current.length > 3 ? ' and ' + (current.length - 3) + ' more' : '') + '. ' + action);
+    notes.push(current.slice(0, EXAMPLES).map(item => risk(item) + location(item, context)).join(', ')
+      + (current.length > EXAMPLES ? ' and ' + (current.length - EXAMPLES) + ' more' : '') + '. ' + action);
   }
   if (!notes.length && row.observed !== 'PASS') notes.push('Review the retained result and rerun the check.');
   if (row.fixes.length) notes.push('Rerun confirmed the fix for ' + risk(row.fixes[0]) + location(row.fixes[0], context)
@@ -71,7 +81,9 @@ function inventory(row) {
     const key = item.category + ' · ' + label(item.rule);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return [...counts].map(([key, count]) => '- ' + key + ' × ' + count);
+  const lines = [...counts].map(([key, count]) => '- ' + key + ' × ' + count);
+  for (const item of regressions(row)) lines.push('- ' + risk(item) + ' in `' + label(item.path) + '` · ' + item.id);
+  return lines;
 }
 function details(row) {
   const lines = ['', '**' + name(row) + ' evidence**', row.risk.description,
@@ -93,16 +105,35 @@ function blockingFindings(member, pin) {
     return { item, id, key: JSON.stringify([id, item.path, item.classId, item.criterion]) };
   });
 }
-function sharedRisks(own, { members, pin }) {
+function displayedKeys(own, pin) {
+  const covered = new Set();
+  for (const row of own) {
+    if (!row.source || row.stale) continue;
+    for (const item of regressions(row).slice(0, EXAMPLES)) {
+      const id = row.gate === CODE_HEALTH ? row.receipt + '/' + item.id : item.id;
+      covered.add(JSON.stringify([id, pin.alias + '/' + item.path]));
+    }
+  }
+  return covered;
+}
+function sharedLine(first, second, context) {
+  const ratings = [...new Set([first.severity, second.severity].map(label))].join(' and ');
+  const statement = publicText(first.classStatement).replace(/\s+/gu, ' ').replace(/[\[\]\x60]/gu, '').slice(0, 180);
+  const path = first.path.slice(context.pin.alias.length + 1);
+  return '- **Both reviewers flag this risk (' + ratings + ').** ' + statement
+    + location({ path }, context) + ' Resolve it before merging.';
+}
+function sharedRisks(own, context) {
+  const { members, pin } = context;
   if (members?.length !== 2) return [];
-  const second = new Set(blockingFindings(members[1], pin).map(item => item.key));
-  const covered = new Set(own.flatMap(row => row.findings.filter(item => item.category === 'new')
-    .map(item => JSON.stringify([item.id, pin.alias + '/' + item.path]))));
+  const second = new Map(blockingFindings(members[1], pin).map(({ key, item }) => [key, item]));
+  const covered = displayedKeys(own, pin);
   const shared = blockingFindings(members[0], pin).filter(({ key, id, item }) => second.has(key)
     && !covered.has(JSON.stringify([id, item.path])));
-  return shared.slice(0, 3).map(({ item }) => '- **Both reviewers flag a ' + label(item.severity)
-    + ' risk.** ' + publicText(item.classStatement).replace(/\s+/gu, ' ').replace(/[\[\]\x60]/gu, '').slice(0, 180) + ' Resolve it before merging.')
-    .concat(shared.length > 3 ? ['- ' + (shared.length - 3) + ' more shared risks in the review record.'] : []);
+  const lines = shared.slice(0, EXAMPLES).map(({ key, item }) => sharedLine(item, second.get(key), context));
+  const extra = shared.length - lines.length;
+  if (extra) lines.push('- ' + extra + ' more shared risk' + (extra === 1 ? '' : 's') + ' in the review record.');
+  return lines;
 }
 
 export function gateSummary(rows, context) {
