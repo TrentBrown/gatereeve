@@ -57,14 +57,21 @@ source_vars = {prefix + key for prefix in ("PIP_", "UV_") for key in (
     "INDEX", "DEFAULT_INDEX", "INDEX_URL", "EXTRA_INDEX_URL", "NO_INDEX", "FIND_LINKS",
     "CONSTRAINT", "BUILD_CONSTRAINT", "OVERRIDE", "REQUIREMENT", "CONFIG_FILE")}
 source_name = re.compile(r"\b(?:" + "|".join(source_vars) + r")\b", re.I)
-# Variable names and installer arguments have different grammars. Do not
-# interpret dictionary keys inside an environment as tox options.
+disabled = re.compile(r"\b(?:PIP|UV)_NO_INDEX\s*=\s*(?:0|false|off|no)(?=\s|$)", re.I)
+def inactive(key, value):
+    return key.upper() in {"PIP_NO_INDEX", "UV_NO_INDEX"} and str(value).casefold() in {"0", "false", "off", "no"}
+
 def source_variable(value):
     if isinstance(value, list):
         return any(source_variable(item) for item in value)
     if isinstance(value, dict):
-        return any(key.upper() in source_vars or source_variable(item) for key, item in value.items())
-    return isinstance(value, str) and source_name.search(value)
+        for key, item in value.items():
+            if key == "key" and isinstance(item, str) and inactive(item, value.get("value")):
+                continue
+            if (key.upper() in source_vars and not inactive(key, item)) or source_variable(item):
+                return True
+        return False
+    return isinstance(value, str) and source_name.search(disabled.sub("", value))
 
 def tox_options(table):
     if not isinstance(table, dict):
@@ -101,14 +108,25 @@ def check_tox(settings):
             tox_options(item)
 check_tox(tools.get("tox", {}))
 
-# A destination, interpreter or certificate path does not name a package.
+# Accept known non-source pip options only. A proxy or build argument can
+# contain a URL or path. Positional requirements and unknown flags fail closed.
 # Preserve array elements exactly. Only the string form needs tokenization.
-path_options = {"--cache-dir", "--log", "--log-file", "--local-log", "--report",
+value_options = {"--cache-dir", "--log", "--log-file", "--local-log", "--report",
     "--cert", "--client-cert", "--python", "--target", "--prefix", "--root",
     "--src", "--source", "--source-dir", "--source-directory", "--wheel-dir",
-    "--dest", "--destination-dir", "--destination-directory", "-d", "-t", "-w"}
-index_flag = re.compile(r"^(?:--(?:index(?:-url)?|pypi-url|default-index|extra-index-url|find-links|no-index|requirement|(?:build-)?constraint|editable|group)\b|-[ifrec])")
-location = re.compile(r"://|file:|[/\\]|\.(?:whl|zip|tar\.gz)\b", re.I)
+    "--dest", "--destination-dir", "--destination-directory", "-d", "-t", "-w",
+    "--proxy", "--config-settings", "-C", "--global-option", "--build-option",
+    "--platform", "--python-version", "--implementation", "--abi", "--upgrade-strategy",
+    "--no-binary", "--only-binary", "--progress-bar", "--root-user-action",
+    "--keyring-provider", "--retries", "--timeout", "--default-timeout", "--exists-action",
+    "--trusted-host", "--use-feature", "--use-deprecated", "--resume-retries"}
+switches = {"--break-system-packages", "--check-build-dependencies", "--compile", "--debug",
+    "--disable-pip-version-check", "--dry-run", "--force-reinstall", "--help", "--ignore-installed",
+    "--ignore-requires-python", "--isolated", "--no-build-isolation", "--no-cache-dir", "--no-clean",
+    "--no-color", "--no-compile", "--no-dependencies", "--no-deps", "--no-input", "--no-user",
+    "--no-python-version-warning", "--no-use-pep517", "--no-verify", "--no-warn-conflicts",
+    "--no-warn-script-location", "--pre", "--prefer-binary", "--quiet", "--require-hashes",
+    "--require-venv", "--require-virtualenv", "--upgrade", "--use-pep517", "--user", "--verbose", "--version"}
 def installer_source(value):
     if isinstance(value, str):
         try:
@@ -119,48 +137,43 @@ def installer_source(value):
         return True
     args = iter(value)
     for arg in args:
-        key, equals, path = arg.partition("=")
-        if key in path_options:
+        key, equals, parameter = arg.partition("=")
+        if key in value_options:
             if not equals:
-                path = next(args, "")
-            if not path or path.startswith("-"):
+                parameter = next(args, "")
+                if parameter.startswith("-") and parameter != "-":
+                    return True
+            if not parameter:
                 return True
-        elif arg[:2] in {"-d", "-t", "-w"}:
+        elif arg[:2] in {"-C", "-d", "-t", "-w"}:
             continue
-        elif source_name.search(arg) or index_flag.search(arg) or location.search(arg):
+        elif arg not in switches and not re.fullmatch(r"-[IUVhqv]+", arg):
             return True
     return False
 
-def configured_source(value):
-    if isinstance(value, list):
-        return any(configured_source(item) for item in value)
-    if not isinstance(value, dict):
-        return False
-    for key, item in value.items():
-        option = key.lower().replace("-", "_")
-        # Environment names and script names are user-defined, not options.
-        if option in {"scripts", "tasks", "commands"}:
-            continue
-        if option == "envs" and isinstance(item, dict):
-            if any(configured_source(settings) for settings in item.values()):
-                return True
-        elif option in {"env_vars", "set_env", "setenv", "environment", "pytest_env", "env"}:
-            if source_variable(item):
-                return True
-        elif option in {"install_command", "pip_args"}:
-            if installer_source(item):
-                return True
-        elif configured_source(item):
-            return True
-    return False
+for name in ("pip", "pip-tools", "pip-tools.compile", "pip-tools.sync", "uv.pip"):
+    settings = tools
+    for part in name.split("."):
+        settings = settings.get(part, {})
+    for key, value in settings.items():
+        if key.replace("_", "-") in {"pip-args", "install-command"} and installer_source(value):
+            sys.exit(2)
+
+def configured_source(table):
+    if not isinstance(table, dict):
+        return True
+    options = {"env_vars", "set_env_vars", "set_env", "setenv", "environment", "env"}
+    return any(key.replace("-", "_") in options and source_variable(item) for key, item in table.items())
+
 # Matrix and environment names are arbitrary. Inspect each option table
 # only after descending through those names, even if one is "scripts".
 def hatch_dependencies(table):
     if not isinstance(table, dict):
         return True
-    if active(table, {"dependencies", "extra-dependencies", "features", "dependency-groups"}):
+    fields = {"dependencies", "extra-dependencies", "features", "dependency-groups"}
+    if active(table, fields | {"set-" + key for key in fields}):
         return True
-    if configured_source({key: item for key, item in table.items() if key != "overrides"}):
+    if configured_source(table):
         sys.exit(2)
     overrides = table.get("overrides", {})
     if not isinstance(overrides, dict):
@@ -168,9 +181,10 @@ def hatch_dependencies(table):
     return any(not isinstance(matrix, dict) or any(hatch_dependencies(options) for options in matrix.values())
                for matrix in overrides.values())
 hatch = tools.get("hatch", {})
-if configured_source({key: item for key, item in tools.items() if key not in {"tox", "hatch"}}):
+if configured_source(hatch) or any(source_variable(tools.get(key)) for key in ("pytest_env", "pytest-env")):
     sys.exit(2)
-if configured_source({key: item for key, item in hatch.items() if key != "envs"}):
+pytest = tools.get("pytest", {})
+if not isinstance(pytest, dict) or configured_source(pytest) or configured_source(pytest.get("ini_options", {})):
     sys.exit(2)
 envs = hatch.get("envs", {})
 if not isinstance(envs, dict) or any(hatch_dependencies(env) for env in envs.values()):

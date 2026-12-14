@@ -1517,3 +1517,67 @@ auditTest('Hatch matrix dimension names cannot hide private index overrides or r
   assert.equal(result.dependencyScan.reusedFrom, null);
   assert.equal((await calls()).length, 1);
 });
+
+auditTest('pip proxy and build settings are not package sources and cannot mask one', async t => {
+  const valid = projectFile(['sample==2.0'], 'second');
+  const options = args => '[tool.pip-tools.compile]\npip-args=' + JSON.stringify(args) + '\n';
+  const proxy = 'http://user:SECRET@proxy.example.test:3128';
+  const { f, calls } = await pythonFixture(t, projectFile(['sample==2.0']), valid + options('--proxy=' + proxy));
+  const first = await scan(f, 'proxy');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  assert.doesNotMatch(JSON.stringify([first.result, await f.core.store.json(first.result.runner)]), /SECRET/u);
+  const neutral = [['--proxy', proxy, '--config-settings', 'setup-args=-Dblas=/usr/lib'],
+    '-Cbuild-dir=build/cache --build-option=--path=/src --global-option=--prefix=/dist',
+    '--log=-build/log --report=-', ['--report', '-', '--log', 'build logs/test.log']];
+  for (const [i, args] of neutral.entries()) {
+    const head = await branchWith(f, 'topic-py', { [py]: valid + options(args) });
+    await candidate(f, 'SLICE', head, 'transport-' + i);
+    const { result } = await scan(f, 'transport-scan-' + i);
+    assert.equal(result.outcome, 'PASS', result.summary);
+    assert.deepEqual(result.dependencyScan.reusedFrom.result, first.ref);
+    assert.doesNotMatch(JSON.stringify(result), /SECRET/u);
+  }
+  const unsafe = [['--proxy', proxy, '--index-url', 'private'], '--proxy --extra-index-url private',
+    '--report=- --find-links ../wheelhouse', ['-C', 'config=/dir', '../private.whl'],
+    '--quiet --unrecognized-option', '--no-deps another==2.0', '-vvi private'];
+  const plan = await diff(t, {}, Object.fromEntries(unsafe.map((args, i) => [i + '/' + py, valid + options(args)])));
+  assert.equal(plan.unavailable.length, unsafe.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('inactive no-index variables and package-data names preserve public pin coverage', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const extra = 'pip_args=["templates/*.html"]\ninstall_command=["data/*.csv"]\n';
+  const neutral = [extra, '[tool.tox.env_run_base.set_env]\nPIP_NO_INDEX="0"',
+    '[tool.hatch.envs.test.env-vars]\nPIP_NO_INDEX="false"',
+    '[tool.pytest.ini_options]\nenv=["PIP_NO_INDEX=off"]',
+    '[tool.hatch.envs.test.overrides]\nmatrix.python.set-env-vars=[{key="PIP_NO_INDEX",value="0"}]'];
+  const plan = await diff(t, {}, Object.fromEntries(neutral.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.python.length, neutral.length);
+  const active = ['[tool.tox.env.test.set_env]\nPIP_NO_INDEX="1"',
+    '[tool.hatch.envs.test.env-vars]\nPIP_NO_INDEX="true"',
+    '[tool.pytest.ini_options]\nenv=["PIP_NO_INDEX=0","PIP_INDEX_URL=https://SECRET.example.test"]'];
+  const unsafe = await diff(t, {}, Object.fromEntries(active.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(unsafe.unavailable.length, active.length);
+  assert.doesNotMatch(JSON.stringify(unsafe), /SECRET/u);
+});
+
+auditTest('Hatch set overrides cannot hide dependency or private index changes', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const overrides = ['set-env-vars=["PIP_INDEX_URL=https://SECRET.example.test"]',
+    'set-dependencies=["extra==1"]', 'set-extra-dependencies=["test"]', 'set-features=["test"]',
+    'set-dependency-groups=["test"]', 'dependencies=["other"]\nmatrix.python.set-dependencies=[]'];
+  const inputs = overrides.map(option => valid + '[tool.hatch.envs.test.overrides]\nmatrix.python.' + option);
+  const plan = await diff(t, {}, Object.fromEntries(inputs.map((body, i) => [i + '/' + py, body])));
+  assert.equal(plan.unavailable.length, inputs.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const { f, calls } = await pythonFixture(t, null, valid);
+  assert.equal((await scan(f, 'no-override')).result.outcome, 'PASS');
+  const next = await branchWith(f, 'topic-py', { [py]: inputs[0] });
+  await candidate(f, 'SLICE', next, 'set-override');
+  const { result } = await scan(f, 'override-scan');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.reusedFrom, null);
+  assert.equal((await calls()).length, 1);
+});

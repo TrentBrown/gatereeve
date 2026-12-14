@@ -497,12 +497,14 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   pip-tools index options and installer arguments that select sources.
   Hatch environment dependencies, extra dependencies, features and
   groups are also unsupported, including test tools and matrix overrides.
-  Cache, log and certificate paths in pip arguments, test scripts,
+  For pip arguments the parser accepts known non-source options, including
+  proxies, build settings and output paths. Unknown options and positional
+  requirements make coverage unavailable. Package data, test scripts,
   environment names and forwarded variable names alone do not select
-  an index. Hatch matrix overrides receive the same checks as their
-  parent environment.
-  Empty dependency lists and disabled no-index flags do
-  not change the source. It never interprets scripts or substitutions.
+  an index. Hatch overrides including `set-` replacements receive the same
+  checks as their parent environment. Empty dependency lists and disabled
+  no-index settings such as `PIP_NO_INDEX=0` do not change the source.
+  The scanner never interprets scripts or substitutions.
   Coverage assumes public PyPI and excludes external resolver configuration.
   Linter, test, wheel layout and package-discovery settings may coexist
   with the runtime pins.
