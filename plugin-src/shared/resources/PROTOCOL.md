@@ -491,9 +491,12 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   and alternative dependency sources are unsupported. The parser checks known source and
   dependency settings in uv, Poetry, PDM, Rye, Pixi, pip, pip-tools, Hatch and setuptools.
   It rejects inline package index variables in test environment settings,
-  including tox. Tox dependency groups, pip-tools index options and index
-  flags in installer arguments are unsupported. Tox test commands and
-  forwarded variable names alone do not select an index.
+  including tox. Any nonempty tox `deps` or `constraints` declaration,
+  even `deps = pytest`, makes the comparison unavailable. The scanner
+  also refuses tox `indexserver`, custom `install_command` settings,
+  pip-tools index options and installer arguments that select sources.
+  Tox test commands, environment names and forwarded variable names
+  alone do not select an index.
   Empty dependency lists and disabled no-index flags do
   not change the source. It never interprets scripts or substitutions.
   Coverage assumes public PyPI and excludes external resolver configuration.

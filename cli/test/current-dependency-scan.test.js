@@ -1347,3 +1347,77 @@ auditTest('legacy tox commands and forwarded variable names preserve console aud
   assert.deepEqual(second.result.dependencyScan.reusedFrom.result, first.ref);
   assert.equal((await calls()).length, 1);
 });
+
+auditTest('setuptools dependency fields in either spelling prevent public audit and reuse', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const fields = ['install_requires=["sample==3"]', 'extras_require={dev=["sample==3"]}',
+    'dependency_links=["https://private:SECRET@example.test/simple"]'];
+  const inputs = fields.flatMap(field => [field, field.replaceAll('_', '-')]).map(field => '[tool.setuptools]\n' + field);
+  const plan = await diff(t, {}, Object.fromEntries(inputs.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, inputs.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const { f, calls } = await pythonFixture(t, null, valid);
+  const first = await scan(f, 'setuptools-clean');
+  assert.equal(first.result.outcome, 'PASS');
+  const next = await branchWith(f, 'topic-py', { [py]: valid + inputs[0] });
+  await candidate(f, 'SLICE', next, 'conflicting-setuptools');
+  const { result } = await scan(f, 'setuptools-conflict');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.reusedFrom, null);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('private tox installer values and legacy indexes prevent public audit and reuse', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const url = 'https://private:SECRET@example.test/simple';
+  const legacy = text => '[tool.tox]\nlegacy_tox_ini=' + JSON.stringify(text);
+  const inputs = [legacy('[testenv]\ninstall_command=env PIP_INDEX_URL=' + url + ' pip install {packages}'),
+    legacy('[tox]\nindexserver=\n    default = ' + url),
+    legacy('[testenv]\ninstall_command=pip install ' + url + '/sample.whl {packages}'),
+    '[tool.tox.env.test]\ninstall_command=["env","UV_DEFAULT_INDEX=' + url + '","pip","install","{packages}"]',
+    '[tool.tox.env_run_base]\ninstall_command=["pip","install","' + url + '/sample.whl","{packages}"]',
+    '[tool.tox.env_pkg_base]\ninstall_command=["pip","install","../sample.whl"]',
+    '[tool.tox.env.deps.set_env]\nPIP_INDEX_URL="' + url + '"',
+    '[tool.pip-tools.compile]\npip-args="' + url + '/sample.whl"'];
+  const plan = await diff(t, { ['base/' + py]: valid + inputs[0] }, { ['base/' + py]: valid,
+    ...Object.fromEntries(inputs.map((body, i) => [i + '/' + py, valid + body])) });
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, inputs.length + 1);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const { f, calls } = await pythonFixture(t, null, valid);
+  assert.equal((await scan(f, 'without-installer')).result.outcome, 'PASS');
+  const next = await branchWith(f, 'topic-py', { [py]: valid + inputs[0] });
+  await candidate(f, 'SLICE', next, 'tox-installer');
+  const { result } = await scan(f, 'with-installer');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.reusedFrom, null);
+  assert.doesNotMatch(JSON.stringify(result), /SECRET/u);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('tox option names are inert as environment names and variable names', async t => {
+  const valid = projectFile(['sample==2.0'], 'second');
+  const env = '[tool.tox.env.deps]\ncommands=[["python","-m","unittest"]]\n';
+  const { f, calls } = await pythonFixture(t, projectFile(['sample==2.0']), valid + env);
+  const first = await scan(f, 'env-name');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  const vars = '[tool.tox.env_run_base.set_env]\nDEPS="test"\nCONSTRAINTS="local"\nINSTALL_COMMAND="test"\n';
+  const extra = '[tool.tox.env.constraints]\ncommands=[["pytest"]]\n[tool.tox.env.install_command]\ncommands=[["pytest"]]\n';
+  const next = await branchWith(f, 'topic-py', { [py]: valid + env + vars + extra });
+  await candidate(f, 'SLICE', next, 'env-var-names');
+  const second = await scan(f, 'var-names');
+  assert.equal(second.result.outcome, 'PASS', second.result.summary);
+  assert.deepEqual(second.result.dependencyScan.reusedFrom.result, first.ref);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('nonempty tox dependencies including plain test tools explain the exclusion', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const inputs = ['[tool.tox.env.test]\ndeps=["pytest"]', '[tool.tox]\nlegacy_tox_ini="[testenv]\\ndeps=pytest"',
+    '[tool.tox.env_run_base]\nconstraints=["sample==3"]'];
+  const plan = await diff(t, {}, Object.fromEntries(inputs.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, inputs.length);
+  for (const item of plan.unavailable) assert.match(item.detail, /tox deps or constraints/u);
+});

@@ -286,6 +286,7 @@
       "current/publication.js",
       "current/python-audit.js",
       "current/python-pins.js",
+      "current/python-project.js",
       "current/runner-profile.js",
       "current/environment.js",
       "current/evidence.js",
