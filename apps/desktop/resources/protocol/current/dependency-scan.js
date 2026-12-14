@@ -14,6 +14,10 @@ import { runnerDiagnostics } from './diagnostics.js';
 // that knows about Snyk. The pure functions below never run a process; the
 // executor at the end runs vulnicide through the injected runner.
 export const DEPENDENCY_SCAN_POLICY = 'dependency-scan/2';
+// Content-equivalent commits may reuse observations, but the result and
+// waiver belong to this exact repository revision and scanner policy.
+export const dependencyScope = candidate => identity({ policy: DEPENDENCY_SCAN_POLICY,
+  revisions: candidate.repositories.map(({ alias, base, head }) => ({ alias, base, head })) });
 export const DEPENDENCY_SCAN_GATE = 'dependency-scan';
 // Read from the candidate's pinned BASE, like `.gatereeve/tripwires.json`, so a
 // branch cannot opt itself out or narrow its own scan.
@@ -183,10 +187,17 @@ export async function planDependencyScan(context, candidate, runPython) {
           plan.unavailable.push(unavailable('input-preparation', `${manifest}: a manifest, lockfile or .snyk is a ${special.entryKind}, not a regular file`, { repository: repo.alias, manifest }));
           continue;
         }
-        const headJson = parseJson(await readBlob(reader, headPackage.oid, PACKAGE_JSON_LIMIT, manifest));
+        let headJson, baseJson = null;
+        try {
+          headJson = parseJson(await readBlob(reader, headPackage.oid, PACKAGE_JSON_LIMIT, manifest));
+          if (basePackage && !basePackage.entryKind) baseJson = parseJson(await readBlob(reader, basePackage.oid, PACKAGE_JSON_LIMIT, manifest));
+        } catch (error) {
+          if (!(error instanceof ScanUnavailable)) throw error;
+          plan.unavailable.push(unavailable(error.scanReason, error.message, { repository: repo.alias, manifest }));
+          continue;
+        }
         if (!headJson) { plan.unavailable.push(unavailable('input-preparation', `${manifest} is not a valid JSON object at head`, { repository: repo.alias, manifest })); continue; }
         // An unreadable base reads as unknown: it never lets a rule skip the scan.
-        const baseJson = basePackage && !basePackage.entryKind ? parseJson(await readBlob(reader, basePackage.oid, PACKAGE_JSON_LIMIT, manifest)) : null;
         const headFields = dependencyFields(headJson), baseFields = baseJson ? dependencyFields(baseJson) : null;
         const lockChanged = LOCKFILES.some(name => identity(base.get(within(dir, name)) ?? null) !== identity(head.get(within(dir, name)) ?? null));
         // Not a dependency manifest: no lockfile on either side and no dependency
@@ -417,7 +428,7 @@ export function reuseKey(plan, versions, remotes) {
   return identity({ policy: DEPENDENCY_SCAN_POLICY, tool: versions.tool, scanner: versions.scanner,
     pipAudit: versions.pipAudit ?? null, python: plan.python.map(pythonInputs),
     declarations: plan.repositories.map(item => ({ repository: item.alias, oid: item.declarationOid, declaration: item.declaration })),
-    remotes, manifests: plan.manifests.map(({ manifest, includeDev, base, head, basePolicy, headPolicy }) => ({ manifest, includeDev, base, head, basePolicy, headPolicy })) });
+    remotes: plan.manifests.length ? remotes : {}, manifests: plan.manifests.map(({ manifest, includeDev, base, head, basePolicy, headPolicy }) => ({ manifest, includeDev, base, head, basePolicy, headPolicy })) });
 }
 export const reusable = (scannedAt, now = Date.now()) => Number.isFinite(Date.parse(scannedAt)) && now - Date.parse(scannedAt) >= 0 && now - Date.parse(scannedAt) < REUSE_MS;
 
@@ -518,7 +529,8 @@ export async function executeDependencyScan(core, state, candidate, { configurat
         versions.tool = probeResponse.tool; versions.scanner = probeResponse.scanner;
       }
       remotes = {};
-      for (const { pin, repository } of repositories) remotes[pin.alias] = await remoteUrl(repository);
+      for (const { pin, repository } of repositories) if (plan.manifests.some(item => item.repository === pin.alias))
+        remotes[pin.alias] = await remoteUrl(repository);
       key = reuseKey(plan, versions, remotes);
       if (!forceRescan && !failures.length && !plan.unavailable.length) {
         const prior = await findReusableScan(core, state, key, now());
@@ -555,7 +567,9 @@ export async function executeDependencyScan(core, state, candidate, { configurat
     // Anything unexpected once inputs were planned is a result-reading error:
     // UNAVAILABLE with the error named, never PASS. Checkout checks run outside.
     if (!(error instanceof ScanUnavailable)) failures.push(unavailable(plan ? 'result-reading' : 'input-preparation', `Dependency scan failed unexpectedly: ${error?.message ?? error}`));
-    else failures.push(unavailable(error.scanReason, error.message));
+    else if (plan?.manifests.length) {
+      for (const { repository, manifest } of plan.manifests) failures.push(unavailable(error.scanReason, error.message, { repository, manifest }));
+    } else failures.push(unavailable(error.scanReason, error.message));
   }
   // Run the independent scanner even when the npm probe or setup failed.
   if (python?.version && !reusedFrom) {
@@ -638,7 +652,7 @@ export async function findReusableScan(core, state, key, now) {
     try {
       await core.recordedResult(ref, state);
       const runner = await core.store.json(result.runner);
-      requireThat(Array.isArray(runner.scans) && runner.receipts.length === record.manifests.filter(item => item.ecosystem !== 'python').length && runner.scans.length === record.manifests.length && runner.receipts.every(fresh), 'Prior dependency scan lacks retained receipts');
+      requireThat(runner.policy === DEPENDENCY_SCAN_POLICY && Array.isArray(runner.scans) && runner.receipts.length === record.manifests.filter(item => item.ecosystem !== 'python').length && runner.scans.length === record.manifests.length && runner.receipts.every(fresh), 'Prior dependency scan lacks retained receipts');
       checkPythonProof(record.manifests, runner.python, runner.scans);
       return { reusedFrom: { result: ref, scannedAt: record.scannedAt, reusedAt: new Date(now).toISOString() }, scannedAt: record.scannedAt,
         scans: plan => runner.scans.map(scan => {
@@ -675,7 +689,8 @@ export async function qualifyDependencyScan(core, state, result, inputs, candida
   requireThat(record?.policy === DEPENDENCY_SCAN_POLICY && identity(inputs.configuration) === identity(DEPENDENCY_SCAN_CONFIGURATION),
     'Dependency-scan proof needs the built-in configuration and its scan record');
   const runner = result.runner ? await core.store.json(result.runner) : null;
-  requireThat(runner && Array.isArray(runner.receipts), 'Dependency-scan proof lacks its runner record');
+  requireThat(runner?.policy === DEPENDENCY_SCAN_POLICY && Array.isArray(runner.receipts), 'Dependency-scan proof lacks its current runner record');
+  if (result.outcome !== 'PASS') return;
   const npmCount = record.manifests.filter(item => item.ecosystem !== 'python').length;
   checkPythonCandidate(record, runner, candidate);
   if (record.applicability) {
@@ -694,7 +709,7 @@ export async function qualifyDependencyScan(core, state, result, inputs, candida
       && reusable(original.scannedAt, Date.parse(record.reusedFrom.reusedAt)), 'Reused dependency scan does not qualify');
     const priorRunner = await core.store.json(prior.runner);
     checkPythonProof(record.manifests, priorRunner.python, priorRunner.scans);
-    requireThat(original.policy === record.policy && original.outcome === 'PASS' && original.python?.version === record.python?.version
+    requireThat(priorRunner.policy === record.policy && original.policy === record.policy && original.outcome === 'PASS' && original.python?.version === record.python?.version
       && priorRunner.receipts.length === npmCount && priorRunner.receipts.every(item => fresh(item) && aliases.has(item.repository)),
       'Reused dependency scan lacks successful receipts');
     return;
@@ -715,6 +730,7 @@ export function compactDependencyScan(record) {
       .map(item => ({ repository: item.repository, scanner: item.scanner, devDependencies: item.devDependencies, reason: item.reason, branchDeclarationChanged: Boolean(item.branchDeclarationChanged) })),
     manifests: (record.manifests ?? []).map(item => item.manifest),
     unscannableBases: (record.manifests ?? []).filter(item => item.baseUnscannable).map(item => ({ manifest: item.manifest, reason: item.baseUnscannable })),
+    pythonSkipped: (record.skipped ?? []).filter(item => item.ecosystem === 'python').map(({ manifest, rule }) => ({ manifest, rule })),
     python: record.python ?? null, scannedAt: record.scannedAt ?? null,
     reusedFrom: record.reusedFrom ? { result: record.reusedFrom.result.hash, scannedAt: record.reusedFrom.scannedAt, reusedAt: record.reusedFrom.reusedAt } : null,
     tool: record.tool?.version ?? null, scanner: record.scanner ? `${record.scanner.name} ${record.scanner.version ?? '(version unknown)'}` : null,
@@ -754,7 +770,9 @@ const finding = item => `${item.severity} \`${item.vulnId}\` in \`${item.package
 export function dependencyScanLines(report, escape = value => String(value ?? '')) {
   if (!report) return ['- **Outcome:** not run on this candidate head; acceptance requires a current dependency-scan result'];
   const { scan, ref } = report;
-  const lines = [`- **Outcome:** ${scan.outcome}${scan.applicability ? ` (${APPLICABILITY[scan.applicability]})` : ''}`, `- **Result:** \`${ref.hash}\``];
+  const applicability = scan.pythonSkipped?.length ? 'no runtime pins to audit' : APPLICABILITY[scan.applicability];
+  const lines = [`- **Outcome:** ${scan.outcome}${scan.applicability ? ` (${applicability})` : ''}`, `- **Result:** \`${ref.hash}\``];
+  for (const item of scan.pythonSkipped ?? []) lines.push(`- **Python skipped:** ${escape(item.manifest)} (${escape(item.rule)}). Build requirements and transitives excluded.`);
   for (const item of scan.declarations) lines.push(item.branchDeclarationChanged && item.scanner === 'snyk' && item.devDependencies !== false
     ? `- **Declaration (${escape(item.repository)}):** changed on this branch only; the base declaration applies`
     : `- **Declaration (${escape(item.repository)}):** scanner ${escape(item.scanner)}, devDependencies ${item.devDependencies} — ${escape(item.reason)}${item.branchDeclarationChanged ? ' (a branch change to it has no effect)' : ''}`);

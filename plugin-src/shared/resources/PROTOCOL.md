@@ -483,10 +483,11 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   `tomllib` reads regular Git blobs up to 256 KiB. Each present side must
   declare an explicit static `project.dependencies` array of up to 128
   unique package names pinned to numeric releases such as `example==2.1.0`
-  (256 characters per entry). Build requirements and transitive packages
+  (zero-padded release segments normalize to integers). Build requirements and transitive packages
   are excluded. Deleted projects and empty pairs skip. Dynamic fields,
   extras, markers, URLs, ranges, optional dependencies, dependency groups
-  and tool tables other than setuptools package data are unsupported.
+  and alternative dependency sources are unsupported. Linter, test and
+  package-discovery settings may coexist with the runtime pins.
   The base decline applies to both scanners. The dev option only affects npm.
 - **Python execution.** pip-audit receives generated pins in a private
   scratch directory with a fresh HOME and no inherited scanner credentials.

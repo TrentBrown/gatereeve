@@ -30,7 +30,7 @@ import { countRound, resetRounds, closeScope, recordRoundDecision, recordContinu
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
 import { parkGoal, readyRecord, everyRepositoryPublished, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { evaluateTripwires, describeHits, hitKey } from './tripwires.js';
-import { qualifyDependencyScan, compactDependencyScan, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
+import { dependencyScope, qualifyDependencyScan, compactDependencyScan, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
 import { isDelegated, isAutonomous, isGoal, hasRunAuthority, requireProtection, guardDelegatedAction, reviewPlanning, delegatedPlanningAuthority, assertBriefScopeUnchanged, briefScopeChanged, briefScope, applyDelegation, delegationStatus, briefLines } from './delegation.js';
 
 import { sourcePreparation, ensurePins, releasePins, WARREN_SOURCE_BINDINGS } from './source-retention.js';
@@ -1005,7 +1005,10 @@ export class CurrentCore {
     }
     requireThat(contentIdentity(evaluated) === contentIdentity(candidate), 'Result is not applicable to current inputs');
     for (const dependency of inputs.consumed ?? []) await this.currentResult(dependency, candidate, state, new Set(seen), memo, requireCoverage);
-    if (result.gate === DEPENDENCY_SCAN_GATE && result.outcome === 'PASS') await qualifyDependencyScan(this, state, result, inputs, candidate);
+    if (result.gate === DEPENDENCY_SCAN_GATE) {
+      requireThat(dependencyScope(evaluated) === dependencyScope(candidate), 'Dependency scan belongs to a different commit');
+      await qualifyDependencyScan(this, state, result, inputs, candidate);
+    }
     else if (definition.role === 'runner' && result.outcome === 'PASS') {
       const runner = result.runner ? await this.store.json(result.runner) : null;
       requireThat(Array.isArray(inputs.configuration.checks) && (inputs.configuration.checks.length > 0 || runner?.validation?.kind === 'ci')
@@ -1100,7 +1103,8 @@ export class CurrentCore {
       await this.store.closure(reference); await this.recordedResult(reference, state);
       reviews.push({ reference, execution: await scope(id, await this.store.json(report.input)), findings: report.findings ?? [] });
     }
-    return identity({ findings, execution: await scope(id, inputs), ...(id === 'review' ? { selection: state.reviewerSelection?.event ?? null, reviews } : {}) });
+    return identity({ findings, execution: await scope(id, inputs),
+      ...(id === DEPENDENCY_SCAN_GATE ? { dependencyScope: dependencyScope(candidate) } : {}), ...(id === 'review' ? { selection: state.reviewerSelection?.event ?? null, reviews } : {}) });
   }
   frozenWarrenRunner(ref,inputs){
     const final=this.runtime[WARREN_FINAL_SOURCE];

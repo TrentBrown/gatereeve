@@ -11,19 +11,31 @@ try:
     import tomllib
 except ImportError:
     sys.exit(3)
-doc = tomllib.load(sys.stdin.buffer)
+try:
+    doc = tomllib.load(sys.stdin.buffer)
+except (ValueError, RecursionError):
+    sys.exit(2)
 project = doc.get("project")
 tools = doc.get("tool", {})
 if not isinstance(project, dict) or not isinstance(tools, dict):
     sys.exit(2)
+# Lint, test and package-discovery tables do not change runtime pins.
+def alternative(table):
+    if isinstance(table, list):
+        return any(alternative(value) for value in table)
+    return isinstance(table, dict) and any(
+        "dependencies" in key or key in {"requires", "sources", "dynamic", "install_requires", "extras_require"}
+        or alternative(value) for key, value in table.items()
+    )
 if ("dynamic" in project or "optional-dependencies" in project or
-    "dependency-groups" in doc or set(tools) - {"setuptools"} or
-    not isinstance(tools.get("setuptools", {}), dict) or
-    set(tools.get("setuptools", {})) - {"package-data"}):
+    "dependency-groups" in doc or alternative(tools)):
     sys.exit(2)
-print(json.dumps(project["dependencies"]))
+pins = project.get("dependencies")
+if not isinstance(pins, list) or not all(isinstance(pin, str) for pin in pins):
+    sys.exit(2)
+print(json.dumps(pins))
 `;
-const PIN = /^[ \t]*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)[ \t]*==[ \t]*((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*))*)[ \t]*$/u;
+const PIN = /^[ \t]*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)[ \t]*==[ \t]*(\d+(?:\.\d+)*)[ \t]*$/u;
 const canonical = name => name.toLowerCase().replace(/[-_.]+/gu, '-');
 export const ok = result => result.outcome === 'PASS' && result.exitCode === 0 && !result.termination;
 export const bad = (reason, detail) => ({ reason, detail });
@@ -37,9 +49,9 @@ function pinsFrom(output) {
   if (!Array.isArray(rows) || rows.length > 128) return invalid;
   const pins = new Map();
   for (const row of rows) {
-    const match = typeof row === 'string' && row.length <= 256 && PIN.exec(row);
+    const match = typeof row === 'string' && PIN.exec(row);
     if (!match || pins.has(canonical(match[1]))) return invalid;
-    pins.set(canonical(match[1]), match[2]);
+    pins.set(canonical(match[1]), match[2].replace(/\b0+(?=\d)/gu, ''));
   }
   return { pins: [...pins].map(([name, version]) => name + '==' + version).sort() };
 }
@@ -80,7 +92,8 @@ async function readPins(reader, entry, run) {
   const parsed = await run('python3', ['-I', '-S', '-B', '-c', PARSE], Buffer.concat(chunks));
   if (parsed.termination?.kind === 'timeout') return timedOut;
   if (parsed.termination?.code === 'ENOENT' || parsed.exitCode === 3) return parserMissing;
-  if (!ok(parsed)) return invalid;
+  if (parsed.exitCode === 2) return invalid;
+  if (!ok(parsed)) return bad('input-preparation', 'isolated Python parser failed');
   return { oid: entry.oid, ...pinsFrom(parsed.stdout) };
 }
 

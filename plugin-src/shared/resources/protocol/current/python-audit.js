@@ -61,7 +61,7 @@ function parseAudit(stdout) {
 export function auditFindings(result, pins) {
   if (result.termination?.kind === 'timeout') return timedOut;
   if (result.termination?.code === 'ENOENT') return missing;
-  if (!ok(result) && !findingsExit(result)) return failed;
+  if (!ok(result) && (!findingsExit(result) || !result.stdout?.trim())) return failed;
   const dependencies = parseAudit(result.stdout);
   const pending = new Set(pins), findings = [];
   if (!dependencies?.every(dep => collect(dep, pending, findings)) || pending.size

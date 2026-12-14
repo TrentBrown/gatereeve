@@ -984,6 +984,7 @@ auditTest('changed pins separate introduced, fixed and present findings alongsid
   stub(f, { respond: () => ({ exitCode: null, outcome: 'UNAVAILABLE', termination: { code: 'ENOENT' }, stdout: '', stderr: '' }) });
   const partial = (await scan(f, 'npm-unavailable')).result;
   assert.equal(partial.outcome, 'UNAVAILABLE');
+  assert.equal(partial.dependencyScan.unavailable[0].manifest, 'app/package.json');
   assert.deepEqual(partial.findings.map(item => item.vulnerability.package), ['new']);
 });
 
@@ -1031,6 +1032,7 @@ auditTest('reuse requires the original complete proof, same pins, version, decla
   const plan = await diff(t, {}, { [py]: projectFile(['new==3.0']) });
   const key = () => reuseKey(plan, { ...VERSIONS, pipAudit: '2.10.2' }, {});
   const original = key();
+  assert.equal(reuseKey(plan, { ...VERSIONS, pipAudit: '2.10.2' }, { app: 'https://example.test/other' }), original);
   plan.repositories[0].declarationOid = 'a'.repeat(40);
   assert.notEqual(key(), original);
 });
@@ -1042,6 +1044,7 @@ auditTest('unsupported base or head and malformed or excessive inputs stay unava
       'a @ file:///tmp/pkg', 'a==1\n--index-url=SECRET', '-e .'].map(pin => projectFile([pin])),
     '[project]\ndynamic=["dependencies"]\ndependencies=[]', valid + '[project.optional-dependencies]\ndev=["b==2"]',
     valid + '[dependency-groups]\ndev=["b==2"]', valid + '[tool.uv.sources]\na={path="."}',
+    valid + '[tool.poetry.dependencies]\na="^1"\n', valid + '[tool.setuptools.dynamic]\ndependencies={file="pins.txt"}\n',
     projectFile(Array.from({ length: 129 }, (_, i) => 'a' + i + '==2')), '#' + 'a'.repeat(256 * 1024)];
   const plan = await diff(t, { ['bad-base/' + py]: bad[0] }, { ['bad-base/' + py]: valid,
     ...Object.fromEntries(bad.map((body, i) => [i + '/' + py, body])) });
@@ -1051,6 +1054,11 @@ auditTest('unsupported base or head and malformed or excessive inputs stay unava
   assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
   const skipped = await diff(t, { [py]: valid }, { [py]: null, ['empty/' + py]: projectFile([]) });
   assert.deepEqual(skipped.skipped.map(item => item.rule).sort(), ['deleted', 'dependency-free']);
+  const lines = dependencyScanLines({ ref: { hash: 'record' }, scan: compactDependencyScan({ ...skipped, outcome: 'PASS',
+    applicability: planApplicability(skipped), introduced: [], preExisting: [] }) }).join('\n');
+  assert.match(lines, /pyproject.toml .*deleted/u);
+  assert.match(lines, /dependency-free/u);
+  assert.doesNotMatch(lines, /no dependency manifest changed/u);
   const declined = await diff(t, { [DECLARATION_PATH]: JSON.stringify({ scanner: 'none', reason: 'upstream' }) }, { [py]: bad[1] });
   assert.equal(planApplicability(declined), 'declined-by-repository');
 });
@@ -1083,6 +1091,9 @@ test('Python: missing tools, process errors and malformed evidence cannot be cle
   }
   const nonzero = { ...response([row]), outcome: 'FAIL', exitCode: 1, termination: { kind: 'exit', reason: 'Process exited with code 1' } };
   assert.equal(auditFindings(nonzero, pins).reason, 'malformed-response');
+  assert.equal(auditFindings({ ...nonzero, stdout: '' }, pins).reason, 'pip-audit-failed');
+  const duplicate = '{"dependencies":[{"name":"a","version":"2.0","vulns":[{}],"vulns":[]}],"fixes":[]}';
+  assert.equal(auditFindings({ ...response([row]), stdout: duplicate }, pins).reason, 'malformed-response');
 });
 
 auditTest('a malformed pip-audit process preserves npm evidence and cannot seed reuse', async t => {
@@ -1104,4 +1115,48 @@ auditTest('a malformed pip-audit process preserves npm evidence and cannot seed 
   const reuse = await scan(f, 'reuse-mixed');
   assert.equal(reuse.result.dependencyScan.reusedFrom.result.hash, retry.ref.hash);
   assert.equal((await qualifies(f, reuse.ref)).outcome, 'PASS');
+});
+
+test('Python: a same-tree FEATURE commit requires its own result and waiver', async t => {
+  const f = await fixture(t, { integration: 'main', files: BASE });
+  const head = await branchWith(f, 'topic-equivalent', { 'package-lock.json': lock('5.0.0') });
+  await candidate(f, 'FEATURE', head);
+  stub(f, { findings: failing });
+  const first = await scan(f, 'equivalent-original');
+  const oldPolicy = { ...first.result.dependencyScan, policy: 'dependency-scan/1' };
+  for (const outcome of ['FAIL', 'UNAVAILABLE']) {
+    await assert.rejects(qualifyDependencyScan(f.core, {}, { ...first.result, outcome, dependencyScan: oldPolicy },
+      { configuration: DEPENDENCY_SCAN_CONFIGURATION }, {}), /built-in/u);
+  }
+  const oldRunner = { ...await f.core.store.json(first.result.runner), policy: 'dependency-scan/1' };
+  await assert.rejects(qualifyDependencyScan(f.core, {}, { ...first.result, runner: await f.core.store.putJson(oldRunner) },
+    { configuration: DEPENDENCY_SCAN_CONFIGURATION }, {}), /current runner/u);
+  await waive(f, 'first-only');
+  assert.equal((await outcomeOf(f, 'dependency-scan')).satisfied, true);
+  await git(f.repo, ['commit', '--allow-empty', '-m', 'new commit, identical tree']);
+  await candidate(f, 'FEATURE', (await git(f.repo, ['rev-parse', 'HEAD'])).trim(), 'candidate-equivalent');
+  const before = await outcomeOf(f, 'dependency-scan');
+  const next = await scan(f, 'equivalent-rerun');
+  assert.equal(next.result.dependencyScan.reusedFrom.result.hash, first.ref.hash);
+  assert.equal((await outcomeOf(f, 'dependency-scan')).satisfied, false);
+  assert.equal(before.satisfied, false);
+  assert.equal(before.result, null);
+});
+
+auditTest('lint, package discovery and calendar releases keep normalized runtime coverage', async t => {
+  const metadata = '\n[tool.ruff]\nline-length=80\n[tool.pytest.ini_options]\naddopts="-q"\n[tool.mypy]\nstrict=true\n[tool.setuptools.packages.find]\nwhere=["src"]\n';
+  const first = projectFile(['sample==2026.1']) + metadata;
+  const second = projectFile(['Sample' + ' '.repeat(300) + '==2026.01'], 'new') + metadata;
+  const { f, calls } = await pythonFixture(t, first, second);
+  const { result } = await scan(f, 'metadata');
+  assert.equal(result.outcome, 'PASS', result.summary);
+  assert.deepEqual((await calls()).map(call => call.pins), [['sample==2026.1']]);
+});
+
+auditTest('oversized npm inputs cannot erase an independent Python finding', async t => {
+  const { f } = await pythonFixture(t, null, projectFile(['new==1.0']), { head: { 'package.json': ' '.repeat(8388609) } });
+  const { result } = await scan(f, 'oversize');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.deepEqual(result.findings.map(item => item.vulnerability.package), ['new']);
+  assert.equal(result.dependencyScan.unavailable[0].manifest, 'app/package.json');
 });
