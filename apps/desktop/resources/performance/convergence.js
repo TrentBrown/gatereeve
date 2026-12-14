@@ -28,34 +28,71 @@ export function median(values) {
 const coverage = notRecorded => notRecorded ? 'incomplete' : 'complete';
 const waives = row => row.kind === 'decision' && Array.isArray(row.gates) && row.gates.includes('review');
 
+const absent = value => value === null || value === undefined;
+const workflowKey = row => JSON.stringify([row.source, row.projectKey ?? row.project, row.workflow]);
+const resultKey = row => JSON.stringify([workflowKey(row), row.reference]);
+
 // Review-scope instances (AC6). A scope name is reused: the next slice PR, a
 // split part or the rounds after an amendment start a new instance whose
 // counter restarts at round 1 (round-policy.js). Rows of one workflow and
 // scope are split at each `ROUND_COUNTED` of round 1.
 const boundaryRow = row => BOUNDARY_SCOPES.includes(row.reviewScope) && Number.isSafeInteger(row.round);
-const ORDER = { ROUND_COUNTED: 0, 'boundary-reviewer': 1, BOUNDARY_REVIEWED: 1, REVIEW_ADJUDICATED: 2 };
+// A pair and its members share a timestamp. Resolve the summary last so a
+// surviving PASS slot cannot hide a recorded FAIL during waiver attribution.
+const ORDER = { ROUND_COUNTED: 0, 'boundary-reviewer': 1, BOUNDARY_REVIEWED: 2, REVIEW_ADJUDICATED: 3 };
 export function scopeInstances(rows) {
   const groups = new Map();
   for (const row of rows.filter(row => ORDER[row.check] !== undefined && boundaryRow(row))) {
-    const key = `${row.workflow ?? ''}\u0000${row.reviewScope}`;
+    const key = `${workflowKey(row)}:${row.reviewScope}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(row);
   }
   const instances = [];
   for (const group of groups.values()) {
     group.sort((a, b) => time(a) - time(b) || ORDER[a.check] - ORDER[b.check]);
-    let current = null;
+    let current = null, number = 0;
     for (const row of group) {
       if (!current || (row.check === 'ROUND_COUNTED' && row.round === 1 && current.rows.length)) {
-        current = { workflow: row.workflow ?? null, issue: row.issue ?? null, scope: row.reviewScope, instance: instances.filter(item => item.workflow === (row.workflow ?? null) && item.scope === row.reviewScope).length + 1, rows: [] };
+        current = { key: workflowKey(row), workflow: row.workflow ?? null, issue: row.issue ?? null, scope: row.reviewScope, instance: ++number, rows: [] };
         instances.push(current);
       }
       current.rows.push(row);
     }
   }
-  for (const instance of instances) instance.rounds = roundOutcomes(instance.rows);
+  for (const instance of instances) {
+    instance.rounds = roundOutcomes(instance.rows);
+    const passes = [...instance.rounds].filter(([, round]) => round.outcome === 'PASS').map(([n]) => n);
+    const adjudications = instance.rows.filter(row => row.check === 'REVIEW_ADJUDICATED').map(row => row.round);
+    instance.passedRound = passes.length || adjudications.length ? Math.min(...passes, ...adjudications) : null;
+    instance.currentRound = Math.max(0, ...instance.rows.map(row => row.round));
+  }
   return instances;
 }
+const pairId = row => row.check === 'BOUNDARY_REVIEWED' ? row.id : row.id.replace(/:reviewer:\d+$/u, '');
+
+// The pair summary is independent evidence. A partial export may retain
+// only the passing reviewer of a failed pair, or lose the summary itself.
+function recordedPairs(rows) {
+  const pairs = new Map();
+  for (const row of rows) {
+    if (!boundaryRow(row) || !['BOUNDARY_REVIEWED', 'boundary-reviewer'].includes(row.check)) continue;
+    const key = JSON.stringify([workflowKey(row), row.reviewScope, row.round, pairId(row)]);
+    if (!pairs.has(key)) pairs.set(key, { members: [] });
+    const pair = pairs.get(key);
+    if (row.check === 'BOUNDARY_REVIEWED') pair.summary = row;
+    else pair.members.push(row);
+  }
+  return [...pairs.values()];
+}
+
+function completePair({ summary, members }) {
+  if (!summary || members.length !== (summary.count ?? 2) || members.length < 2) return false;
+  const slots = new Set(members.map(row => row.id));
+  return members.every((_, index) => slots.has(`${summary.id}:reviewer:${index}`));
+}
+
+const partialPairs = rows => recordedPairs(rows).filter(pair => !completePair(pair)).length;
+
 // Each provider's final reviewer row per round: the latest attempt that
 // launched a reviewer (a reused or refused attempt never hides one that ran),
 // as boundary-review.js chooses an outcome row; re-reviews of one revision
@@ -71,12 +108,11 @@ function roundOutcomes(rows) {
   // with PASS: completed reviewers of separate pair events (for example a
   // reused result beside a later retry) never combine into a PASS no pair
   // recorded (AC6).
-  const pairOf = row => row.id.replace(/:reviewer:\d+$/u, '');
+  const passed = new Set(recordedPairs(rows).filter(pair => completePair(pair) && pair.summary.outcome === 'PASS'
+    && pair.members.every(row => row.reviewerStatus === 'completed' && row.outcome === 'PASS')).map(pair => pair.summary.round));
   return new Map([...rounds].map(([round, providers]) => {
     const finals = [...providers.values()], completed = finals.filter(row => row.reviewerStatus === 'completed');
-    const members = new Map();
-    for (const row of rows.filter(item => item.check === 'boundary-reviewer' && item.round === round)) members.set(pairOf(row), [...(members.get(pairOf(row)) ?? []), row]);
-    const passingPair = [...members.values()].some(pair => pair.every(row => row.reviewerStatus === 'completed' && row.outcome === 'PASS'));
+    const passingPair = passed.has(round);
     const outcome = passingPair ? 'PASS' : completed.some(row => row.outcome === 'FAIL') ? 'FAIL' : 'UNAVAILABLE';
     return [round, { outcome, finals, at: Math.max(...rows.filter(row => row.round === round && row.check === 'boundary-reviewer').map(time)) }];
   }));
@@ -85,6 +121,45 @@ function roundOutcomes(rows) {
 // Review results projected before these fields carry no reviewer status
 // (every current review result has one); they are not recorded (AC11).
 const legacyResults = rows => rows.filter(row => row.kind === 'artifact' && row.check === 'review' && row.reviewerStatus == null).length;
+
+const missingStatuses = rows => rows.filter(row => row.check === 'boundary-reviewer'
+  && Number.isSafeInteger(row.round) && absent(row.reviewerStatus)).length;
+
+// A PASS or FAIL summary proves that a reviewer ran, even if the snapshot
+// lost that member. An UNAVAILABLE summary alone does not prove a launch.
+function reviewedEvent(row) {
+  if (row.check === 'REVIEW_ADJUDICATED') return true;
+  if (row.check === 'BOUNDARY_REVIEWED') return ['PASS', 'FAIL'].includes(row.outcome);
+  return row.check === 'boundary-reviewer' && row.reviewerStatus && row.reviewerStatus !== 'refused';
+}
+
+// Resolve before applying dates so removing a round cannot redirect its waiver.
+function waiverTarget(instances, waiver) {
+  const key = workflowKey(waiver);
+  let latest = null;
+  for (const instance of instances) {
+    if (instance.key !== key || (!absent(waiver.reviewScope) && waiver.reviewScope !== instance.scope)) continue;
+    // A later retry must not hide the review that preceded the decision.
+    const reviewed = instance.rows.filter(row => time(row) <= time(waiver) && (absent(waiver.round) || waiver.round === row.round));
+    const launched = reviewed.findLast(reviewedEvent);
+    if (!launched) continue;
+    const round = launched.round;
+    const outcome = launched.check === 'boundary-reviewer'
+      ? roundOutcomes(reviewed.filter(row => row.round === round && time(row) <= time(launched))).get(round).outcome
+      : launched.outcome;
+    if (!latest || time(launched) > time(latest.event)) latest = { instance, round, event: launched, outcome };
+  }
+  return latest;
+}
+
+// Only earlier passage can make a waiver ineligible in a historical window.
+// Later passage is visible to roundsMeasure only if its round is selected.
+function passedBy(instance, decision) {
+  if (instance.passedRound === null) return false;
+  const prior = instance.rows.filter(row => time(row) <= time(decision));
+  return prior.some(row => row.check === 'REVIEW_ADJUDICATED')
+    || [...roundOutcomes(prior).values()].some(round => round.outcome === 'PASS');
+}
 
 // Measure 1 (AC6): rounds to PASS per workflow and boundary scope instance.
 export function roundsMeasure(rows) {
@@ -95,32 +170,27 @@ export function roundsMeasure(rows) {
   // revision, so it is not a round (round-policy.js); rows without the scope
   // were projected before these fields.
   const notRecorded = [...pairs, ...counted].filter(row => row.reviewScope == null).length + adjudicated.filter(row => row.reviewScope == null || row.round == null).length
-    + legacyResults(rows)
+    + legacyResults(rows) + partialPairs(rows)
     // A counted reviewer outcome whose status was not recorded leaves the pair's outcome unknown.
-    + rows.filter(row => row.check === 'boundary-reviewer' && Number.isSafeInteger(row.round) && row.reviewerStatus == null).length;
+    + missingStatuses(rows);
   const uncountedPairs = pairs.filter(row => row.reviewScope != null && row.round == null).length;
   const instances = scopeInstances(rows);
-  for (const instance of instances) {
-    const passes = [...instance.rounds].filter(([, round]) => round.outcome === 'PASS').map(([n]) => n);
-    const adjudications = instance.rows.filter(row => row.check === 'REVIEW_ADJUDICATED').map(row => row.round);
-    instance.passedRound = passes.length || adjudications.length ? Math.min(...passes, ...adjudications) : null;
-    instance.currentRound = Math.max(0, ...instance.rows.map(row => row.round));
-  }
   // A review waiver closes the scope instance of the workflow's latest
-  // reviewed round before it, and only when that instance never passed; it is
+  // reviewed round before it, and only when that instance had not yet passed; it is
   // a waive after a FAIL streak when that round FAILed.
-  const afterFail = [], waived = new Set();
+  const afterFail = [], waived = new Set(), failed = new Set();
   for (const waiver of rows.filter(waives)) {
-    let latest = null;
-    for (const instance of instances.filter(item => item.workflow === (waiver.workflow ?? null)))
-      for (const [round, value] of instance.rounds) if (value.at <= time(waiver) && (!latest || value.at > latest.value.at)) latest = { instance, round, value };
-    if (!latest || latest.instance.passedRound != null) continue;
+    const latest = waiverTarget(instances, waiver);
+    if (!latest || passedBy(latest.instance, waiver)) continue;
     waived.add(latest.instance);
-    if (latest.value.outcome === 'FAIL') afterFail.push({ workflow: waiver.workflow ?? null, scope: latest.instance.scope, instance: latest.instance.instance, round: latest.round, at: waiver.observedAt });
+    if (latest.outcome === 'FAIL') {
+      failed.add(latest.instance);
+      afterFail.push({ workflow: waiver.workflow ?? null, scope: latest.instance.scope, instance: latest.instance.instance, round: latest.round, at: waiver.observedAt });
+    }
   }
   const list = instances.map(instance => ({ workflow: instance.workflow, issue: instance.issue, scope: instance.scope, instance: instance.instance,
     status: instance.passedRound != null ? 'passed' : waived.has(instance) ? 'waived' : 'open', roundsToPass: instance.passedRound, currentRound: instance.currentRound,
-    reviewedRounds: instance.rounds.size, waivedAfterFailStreak: afterFail.some(row => row.workflow === instance.workflow && row.scope === instance.scope && row.instance === instance.instance) }))
+    reviewedRounds: instance.rounds.size, waivedAfterFailStreak: failed.has(instance) }))
     .sort((a, b) => compare(`${a.workflow}${a.scope}${a.instance}`, `${b.workflow}${b.scope}${b.instance}`));
   const passed = list.filter(row => row.status === 'passed'), open = list.filter(row => row.status === 'open'), closed = list.filter(row => row.status === 'waived');
   // Open scopes count their current round as a lower bound; they can only raise the median.
@@ -194,17 +264,23 @@ export function escapedMeasure(rows) {
 // of one revision and retries share the round and count once).
 export function secondOpinionMeasure(rows) {
   const all = rows.filter(row => row.check === 'boundary-reviewer');
-  let notRecorded = rows.filter(row => row.check === 'BOUNDARY_REVIEWED' && row.reviewScope == null).length + legacyResults(rows);
+  const notRecorded = rows.filter(row => row.check === 'BOUNDARY_REVIEWED' && row.reviewScope == null).length
+    + legacyResults(rows) + partialPairs(rows) + missingStatuses(rows);
   const byResult = new Map();
-  for (const row of reviewFindings(rows)) byResult.set(row.reference, [...(byResult.get(row.reference) ?? []), row]);
+  for (const row of reviewFindings(rows)) {
+    if (!row.reference) continue;
+    const key = resultKey(row);
+    if (!byResult.has(key)) byResult.set(key, []);
+    byResult.get(key).push(row);
+  }
   const providers = new Map();
   let reviewerRounds = 0;
   for (const instance of scopeInstances(rows)) for (const { finals } of instance.rounds.values()) {
-    const own = row => row.reviewerStatus === 'completed' ? byResult.get(row.reference) ?? [] : [];
+    const own = row => row.reviewerStatus === 'completed' ? byResult.get(resultKey(row)) ?? [] : [];
     for (const row of finals) {
       // A final outcome without a recorded status is not recorded, never
       // counted as UNAVAILABLE or available.
-      if (row.reviewerStatus == null) { notRecorded++; continue; }
+      if (absent(row.reviewerStatus)) continue;
       const provider = row.provider ?? NOT_RECORDED;
       if (!providers.has(provider)) providers.set(provider, { provider, rounds: 0, unavailable: 0, findings: 0, peerUnmatchedClasses: 0, models: new Set() });
       const entry = providers.get(provider);
@@ -234,8 +310,8 @@ export function reviewerTable(rows) {
   const results = rows.filter(row => row.kind === 'artifact' && row.check === 'review');
   // Rule counts of review results only; a spec or verification result's rules
   // carry the same provider and model but are not reviewer outcomes.
-  const reviewResults = new Set(results.map(row => row.reference));
-  const rules = rows.filter(row => ['verdict-normalization', 'verdict-rejection'].includes(row.check) && reviewResults.has(row.reference));
+  const reviewResults = new Set(results.filter(row => row.reference).map(resultKey));
+  const rules = rows.filter(row => ['verdict-normalization', 'verdict-rejection'].includes(row.check) && reviewResults.has(resultKey(row)));
   const findings = reviewFindings(rows);
   const key = row => `${row.provider ?? NOT_RECORDED}\u0000${row.model ?? NOT_RECORDED}`;
   const keys = [...new Set([...results, ...rules, ...findings].map(key))].sort(compare);
@@ -254,6 +330,78 @@ export function convergence(rows) {
     secondOpinion: secondOpinionMeasure(rows), reviewers: reviewerTable(rows), caveat: CONVERGENCE_CAVEAT };
 }
 
+function boundaryRounds(instances) {
+  const rounds = [];
+  for (const instance of instances) {
+    const groups = new Map();
+    for (const row of instance.rows) {
+      if (!groups.has(row.round)) groups.set(row.round, { start: time(row), members: new Set() });
+      groups.get(row.round).members.add(row);
+    }
+    rounds.push(...groups.values());
+  }
+  return rounds.sort((a, b) => a.start - b.start);
+}
+
+// A pair references its final result. Reconstruct only the protocol's
+// bounded attempt sequence (initial, optional transient retry, optional
+// repair). A fresh initial result replaces the previous sequence, even
+// when the previous result was a standalone rejection with no pair.
+const attemptKey = row => JSON.stringify([workflowKey(row), row.reviewScope, row.round, row.provider]);
+function earlierAttempts(rows) {
+  const pending = new Map(), attempts = new Map();
+  const relevant = rows.filter(row => boundaryRow(row) && row.provider && row.reference
+    && (row.check === 'boundary-reviewer' || (row.kind === 'artifact' && row.check === 'review')));
+  for (const row of relevant.sort((a, b) => time(a) - time(b) || Number(a.check === 'boundary-reviewer') - Number(b.check === 'boundary-reviewer'))) {
+    const key = attemptKey(row);
+    if (row.check === 'boundary-reviewer') {
+      pending.delete(key);
+      continue;
+    }
+    const previous = pending.get(key);
+    const retry = row.attempt === 'transient-retry' && previous?.reviewerStatus === 'provider-failed' && previous.attempt === 'initial';
+    const repair = row.attempt === 'repair' && previous?.reviewerStatus === 'verdict-rejected'
+      && ['initial', 'transient-retry'].includes(previous.attempt);
+    if (retry || repair) attempts.set(resultKey(row), [resultKey(previous), ...(attempts.get(resultKey(previous)) ?? [])]);
+    pending.set(key, row);
+  }
+  return attempts;
+}
+
+function attachEvidence(group, row, evidence, seen, attempts) {
+  for (const key of [resultKey(row), ...(attempts.get(resultKey(row)) ?? [])]) {
+    for (const linked of evidence.get(key) ?? []) {
+      group.members.add(linked);
+      if (row.reviewerStatus !== 'refused' && !seen.has(key)) group.start = Math.min(group.start, time(linked));
+    }
+    seen.add(key);
+  }
+}
+
+// Group evidence by the exact result named by a pair member. A retry can
+// reuse a result. Its original timestamp anchors only the first round that
+// used it, but each selected round gets the evidence once.
+function roundDates(rows, instances) {
+  const evidence = new Map(), dates = new Map();
+  for (const row of rows) {
+    if (!row.reference || !['review', 'verdict-normalization', 'verdict-rejection'].includes(row.check)) continue;
+    const key = resultKey(row);
+    if (!evidence.has(key)) evidence.set(key, []);
+    evidence.get(key).push(row);
+  }
+  const seen = new Set(), attempts = earlierAttempts(rows);
+  for (const group of boundaryRounds(instances)) {
+    for (const row of group.members) {
+      if (row.check === 'boundary-reviewer') attachEvidence(group, row, evidence, seen, attempts);
+    }
+    for (const row of group.members) {
+      if (!dates.has(row)) dates.set(row, []);
+      dates.get(row).push(group.start);
+    }
+  }
+  return dates;
+}
+
 // Cohort filters (AC12): project label, key or (for a workspace path) its
 // keyed identity, and an observation time window.
 export function cohort(rows, { project, since, until } = {}, projectIdentity = null) {
@@ -261,7 +409,19 @@ export function cohort(rows, { project, since, until } = {}, projectIdentity = n
   if (!Number.isFinite(from) && since != null || !Number.isFinite(to) && until != null) throw new Error('Invalid convergence date filter');
   const inProject = row => project == null || row.project === project || row.projectKey === project
     || (projectIdentity != null && typeof row.projectKey === 'string' && row.projectKey.endsWith(`:${projectIdentity}`));
-  return rows.filter(row => inProject(row) && time(row) >= from && time(row) <= to);
+  const selected = rows.filter(inProject);
+  if (absent(since) && absent(until)) return selected;
+  const instances = scopeInstances(selected);
+  const dates = roundDates(selected, instances);
+  const inside = at => at >= from && at <= to;
+  return selected.filter(row => {
+    if (dates.has(row)) return dates.get(row).some(inside);
+    if (!inside(time(row))) return false;
+    if (!waives(row)) return true;
+    const target = waiverTarget(instances, row);
+    // A window cannot erase an earlier pass to make a waiver eligible.
+    return !target || (!passedBy(target.instance, row) && dates.get(target.event).some(inside));
+  });
 }
 
 const met = value => value === true ? 'met' : value === false ? 'not met' : 'not measurable';

@@ -231,7 +231,10 @@ the new per-reviewer rows are added. A replayed version that differs from the
 earlier version only in convergence fields is an upgrade, not a conflict:
 `metrics capture` keeps it, and importing either snapshot beside the other
 keeps the replayed version as latest. Any other difference at the same
-observation time is still refused as a conflict.
+observation time is still refused as a conflict. When combining fixed datasets,
+an enriched row must preserve the other row’s recorded values. The richer
+row wins in either order. Conflicting or incomparable versions are rejected.
+The input snapshots stay unchanged.
 
 `gatereeve metrics convergence [--dataset <id>] [--project <label>] [--since <date>]
 [--until <date>] [--format json|markdown]` reads this store's latest rows, or a
@@ -240,9 +243,37 @@ fixed dataset. MCP `metrics_convergence`, `metrics reevaluate`
 ("Load convergence measures", scoped to the selected project) show the same
 report.
 
+Date bounds include both endpoints. Select a review round by its first
+recorded event, including its counter or a linked result. For example, if
+a result arrives at 09:59 and the pair finishes at 10:01, a report through
+10:00 includes both. A report starting at 10:00 excludes both. Avoid a
+shared endpoint when adding up adjacent windows. A retry can reuse a result
+without moving the later round back in time. Each report includes a shared
+result once. Match a repair or transient retry to its preceding rejected or
+failed attempt using the attempt labels, provider and recorded order in
+that workflow, scope and round. A fresh initial attempt starts a new
+sequence. Unlinked observations, including older attempts without enough
+labels, use their own dates. A snapshot cannot recover rows that were
+already missing when it was captured. If a restarted slice lacks its
+initial result, the retained repair can appear to follow an older
+standalone rejection with the same round and provider. Check the original
+workflow before using such a partial snapshot for a dated evaluation.
+A provider failure before the first counted review of a new slice can also
+share the previous slice’s round number. Without a recorded restart marker
+such an attempt can appear in the earlier instance.
+
+A waiver applies only if its decision and target round both qualify. The
+latest reviewed round at decision time within the workflow determines the
+target, constrained by scope and round when recorded. Filtering out that
+round leaves other scopes unchanged. An earlier pass or adjudication in the
+same scope instance counts even if that pass predates the window.
+Later passage outside the window cannot change a historical waiver. A retry that launched no reviewers
+cannot become the latest review. Missing pair summaries or reviewer slots
+make coverage incomplete and cannot supply a passing pair.
+
 | Measure | Computed as | `met` |
 |---|---|---|
-| 1. Rounds to PASS | Per workflow and boundary scope instance (`slice`, `feature-final`; a new instance starts at each round-1 count: the next slice PR, a split part, the rounds after an amendment): the first round with a recorded pair whose every reviewer completed with PASS (reviewers of separate pair events never combine), or an adjudicated round. Open scopes count their current round as a lower bound in the median; a `review` waiver closes only the scope instance of the workflow's latest reviewed round before it, when that instance never passed | false when the median exceeds 3 or a waive followed a FAIL; null while a scope is open or none passed; else true |
+| 1. Rounds to PASS | Per workflow and boundary scope instance (`slice`, `feature-final`; a new instance starts at each round-1 count: the next slice PR, a split part, the rounds after an amendment): the first round with a recorded pair whose every reviewer completed with PASS (reviewers of separate pair events never combine), or an adjudicated round. Open scopes count their current round as a lower bound in the median; a `review` waiver closes only the scope instance of the workflow's latest reviewed round before it, when that instance had not passed at decision time. A subsequent pass updates the scope status while retaining the earlier waiver after a failure | false when the median exceeds 3 or a waive followed a FAIL; null while a scope is open or none passed; else true |
 | 2. Demoted findings | `recorded`: demoted findings by severity, and how many have a rated severity and a failure scenario. `decided`: `follow-up` rows by `followUp`, withdrawn rows excluded (a cohort without a tracking run reports "not recorded by this version"; a demoted finding row from a run that did not track follow-ups makes `decided` incomplete) | null while either part is null; `decided` is true when no follow-up is `undecided`; else both parts |
 | 3. Escaped defects traced to demoted findings | Confirmed escaped defects whose links include `finding:<result-hash>:<finding-id>` naming a demoted finding, the distinct linked demoted findings, and how many of them have a follow-up record | always null: counted, with no threshold |
 | 4. Second opinion | Per provider and reviewed round, its final outcome: the latest attempt that launched a reviewer (retries and re-reviews of one revision share the round and count once; a reused retained result is `refused` and never hides an attempt that ran). Rounds, rounds not completed (UNAVAILABLE), rate, and findings from completed final results. `peerUnmatchedClasses` is a class-ID proxy only | true when every provider is below 10% UNAVAILABLE and reported a finding; null without rows |

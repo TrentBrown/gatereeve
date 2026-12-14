@@ -13,7 +13,7 @@ import { spawn } from 'node:child_process';
 import { MetricsStore } from '../../plugin-src/shared/resources/performance/store.js';
 import { metricsRequest, renderReevaluation, renderConvergenceMarkdown } from '../../plugin-src/shared/resources/performance/service.js';
 import { projectWorkflow, PROJECTION_VERSION } from '../../plugin-src/shared/resources/performance/workflow-projection.js';
-import { observation, reportingDatabase, NOT_RECORDED, captureSnapshot, exportSnapshot, importSnapshot, SNAPSHOT_FORMAT } from '../../plugin-src/shared/resources/performance/fleet.js';
+import { observation, reportingDatabase, NOT_RECORDED, captureSnapshot, combineSnapshots, exportSnapshot, importSnapshot, SNAPSHOT_FORMAT } from '../../plugin-src/shared/resources/performance/fleet.js';
 import { convergence, roundsMeasure, demotedMeasure, escapedMeasure, secondOpinionMeasure, reviewerTable, cohort } from '../../plugin-src/shared/resources/performance/convergence.js';
 import { createSession } from '../../plugin-src/shared/resources/performance/mcp.js';
 
@@ -250,7 +250,12 @@ test('R5: an earlier-version workflow is replayed with the new fields; earlier r
   assert.equal(dataset.records.find(row => row.id === `${source}:${H(10)}`).reviewerStatus, 'completed');
   // The earlier snapshot still imports beside the replayed one; the replayed version stays latest.
   const earlier = { format: SNAPSHOT_FORMAT, sources: dataset.sources, records: [JSON.parse(db.prepare('SELECT body FROM reporting_observations WHERE id=? AND body NOT LIKE ?').get(`${source}:${H(10)}:finding:H1`, '%demoted%').body)] };
-  await importSnapshot(earlier, store);
+  const old = await importSnapshot(earlier, store);
+  for (const datasets of [[old.dataset, captured.dataset], [captured.dataset, old.dataset]]) {
+    const combined = await combineSnapshots({ datasets }, store);
+    assert.deepEqual((await exportSnapshot(combined, store)).records, dataset.records);
+    assert.deepEqual((await exportSnapshot(old, store)).records, earlier.records);
+  }
   assert.equal(latest(`${source}:${H(10)}:finding:H1`).demoted, false);
   // A same-time version that changes a stored field is still a conflict.
   await assert.rejects(importSnapshot({ ...earlier, records: [{ ...earlier.records[0], outcome: 'PASS' }] }, store), /Conflicting values for the same observation time/u);
@@ -472,11 +477,18 @@ test('R12: metrics convergence over the local store and a dataset, filters, Mark
   // Each filter excludes rows outside the cohort.
   assert.equal(JSON.parse(await run('--project', 'other')).cohort.observations, 0);
   assert.equal(JSON.parse(await run('--project', 'gatereeve')).cohort.observations, local.cohort.observations);
-  assert.ok(JSON.parse(await run('--since', '2026-11-27T00:00:09Z')).convergence.rounds.denominator.scopes === 1, 'since drops the slice scope rows');
-  assert.equal(JSON.parse(await run('--until', '2026-11-27T00:00:05Z')).convergence.secondOpinion.denominator.reviewerRounds, 2);
+  // The final round starts at second 8, its results arrive at 9 and its pair at 10.
+  const fromFinal = JSON.parse(await run('--since', '2026-11-27T00:00:08Z')).convergence;
+  assert.deepEqual(fromFinal.rounds.scopes.map(scope => scope.scope), ['feature-final']);
+  assert.equal(JSON.parse(await run('--since', '2026-11-27T00:00:09Z')).convergence.rounds.denominator.scopes, 0);
+  // The second slice round starts at second 5. Include both reviewers exactly at the bound.
+  assert.equal(JSON.parse(await run('--until', '2026-11-27T00:00:04Z')).convergence.secondOpinion.denominator.reviewerRounds, 2);
+  assert.equal(JSON.parse(await run('--until', '2026-11-27T00:00:05Z')).convergence.secondOpinion.denominator.reviewerRounds, 4);
   const markdown = await run('--format', 'markdown');
-  // The feature-final scope was adjudicated after its FAIL, so both scopes passed (rounds 2 and 4).
-  for (const heading of ['## 1. Rounds to PASS: met', '## 2. Demoted findings: not measurable', '## 3. Escaped defects traced to demoted findings: 1', '## 4. Second opinion: not met', '## Reviewers']) assert.ok(markdown.includes(heading), heading);
+  // Both scopes passed, but the waiver after FAIL preceded the final adjudication.
+  assert.equal(local.convergence.rounds.denominator.passed, 2);
+  assert.equal(local.convergence.rounds.waivesAfterFailStreak.length, 1);
+  for (const heading of ['## 1. Rounds to PASS: not met', '## 2. Demoted findings: not measurable', '## 3. Escaped defects traced to demoted findings: 1', '## 4. Second opinion: not met', '## Reviewers']) assert.ok(markdown.includes(heading), heading);
   assert.equal(markdown, `${renderConvergenceMarkdown(local)}\n`);
   assert.notEqual((await cli(['metrics', 'convergence', '--format', 'html'], env)).code, 0);
   // A fixed dataset gives the same measures; the reevaluation carries them.
@@ -504,4 +516,222 @@ test('R12: metrics convergence over the local store and a dataset, filters, Mark
   await assert.rejects(metricsRequest('convergence', { workflow: 'x' }, store), /Convergence accepts/u);
   await assert.rejects(metricsRequest('convergence', { since: 'not a date' }, store), /Invalid convergence date filter/u);
   assert.deepEqual(cohort([row({ observedAt: at(1) })], { until: at(0) }), []);
+});
+
+test('#201: an inclusive cohort keeps a whole round, its findings, diagnostics and adjudication', () => {
+  const pair = pairRow('w1', 'slice', 1, 'FAIL', 5);
+  const result = row({ kind: 'artifact', check: 'review', reference: pair[1].reference, reviewerStatus: 'completed', observedAt: at(2) });
+  const finding = row({ ...result, id: 'finding', kind: 'finding', severity: 'high', classId: 'missing' });
+  const rule = row({ ...result, id: 'rule', kind: 'event', check: 'verdict-normalization', rule: 'unknown-property', count: 1 });
+  const round = [counter('w1', 'slice', 1, 3), ...pair, result, finding, rule,
+    row({ ...pair[0], id: 'adjudication', check: 'REVIEW_ADJUDICATED', observedAt: at(6) })];
+  const unrelated = row({ kind: 'event', check: 'STARTED', observedAt: at(4) });
+  const other = row({ ...finding, id: 'other', projectKey: 's:other', observedAt: at(4) });
+  const rows = [...round, unrelated, other];
+  assert.deepEqual(cohort(rows), rows);
+  assert.deepEqual(cohort(rows, { since: at(3) }), [unrelated, other]);
+  const selected = cohort(rows, { since: at(2), until: at(2) });
+  assert.deepEqual(selected, round);
+  assert.equal(secondOpinionMeasure(selected).providers.find(item => item.provider === 'codex').findings, 1);
+  assert.deepEqual(cohort(rows, { project: 's:p', until: at(1) }), []);
+  assert.throws(() => cohort(rows, { since: 'bad' }), /Invalid convergence date filter/u);
+});
+
+test('#201: a reused result stays available once and does not backdate a restarted slice', () => {
+  const first = pairRow('w1', 'slice', 1, 'FAIL', 3), second = pairRow('w1', 'slice', 1, 'FAIL', 7);
+  const result = row({ kind: 'artifact', check: 'review', reference: first[1].reference, observedAt: at(2) });
+  second[1].reference = result.reference;
+  second[1].reviewerStatus = 'refused';
+  const started = counter('w1', 'slice', 1, 6);
+  const rows = [counter('w1', 'slice', 1, 1), result, ...first, started, ...second];
+  assert.deepEqual(cohort(rows, { since: at(6) }), [result, started, ...second]);
+  assert.equal(cohort(rows, { until: at(7) }).filter(item => item === result).length, 1);
+  assert.equal(convergence(cohort(rows, { since: at(6) })).rounds.coverage, 'incomplete');
+});
+
+test('#201: waivers keep their original target across filters, scopes and sources', () => {
+  const slice = pairRow('w1', 'slice', 1, 'FAIL', 3);
+  const final = pairRow('w1', 'feature-final', 1, 'FAIL', 4);
+  const decision = waiver('w1', 6);
+  const named = { ...decision, reviewScope: 'slice', round: 1 };
+  const status = rows => roundsMeasure(rows).scopes.map(scope => [scope.scope, scope.status]);
+  assert.deepEqual(status([...slice, ...final, named]), [['feature-final', 'open'], ['slice', 'waived']]);
+  assert.deepEqual(status(cohort([...slice, ...final, named], { since: at(4) })), [['feature-final', 'open']]);
+  const early = counter('w1', 'feature-final', 1, 1);
+  assert.deepEqual(status(cohort([early, ...slice, ...final, decision], { since: at(2) })), [['slice', 'open']]);
+  assert.deepEqual(status(cohort([...slice, decision], { until: at(5) })), [['slice', 'open']]);
+  assert.deepEqual(status([...slice, { ...decision, source: 'other' }]), [['slice', 'open']]);
+  const retry = pairRow('w1', 'feature-final', 1, 'FAIL', 7);
+  assert.deepEqual(status([...slice, ...final, decision, ...retry]), [['feature-final', 'waived'], ['slice', 'open']]);
+  const other = slice.map(item => ({ ...item, source: 'other' }));
+  assert.deepEqual(status([...slice, ...other, decision]), [['slice', 'waived'], ['slice', 'open']]);
+});
+
+test('#201: combined snapshots require a compatible replay and preserve more recent versions', async t => {
+  const store = await metricsStore(t);
+  const sources = [{ id: 's', platform: 'host', capturedAt: at(5), status: 'available', limitations: [] }];
+  const save = async item => (await importSnapshot({ format: SNAPSHOT_FORMAT, sources, records: [item] }, store)).dataset;
+  const pair = row({ kind: 'event', check: 'BOUNDARY_REVIEWED', observedAt: at(1) });
+  const rich = { ...pair, reviewScope: 'slice', round: 1, count: 2, outcome: 'PASS' };
+  const before = await save(pair), after = await save(rich);
+  const combine = async datasets => (await exportSnapshot(await combineSnapshots({ datasets }, store), store)).records;
+  assert.deepEqual(await combine([before, after]), [rich]);
+  assert.deepEqual(await combine([after, before]), [rich]);
+  const conflict = await save({ ...rich, outcome: 'FAIL' });
+  const disjoint = await save({ ...pair, gates: ['review'] });
+  for (const datasets of [[after, conflict], [disjoint, after], [after, disjoint]])
+    await assert.rejects(combine(datasets), /Conflicting overlapping snapshot observation/u);
+  const later = { ...rich, observedAt: at(3), outcome: 'FAIL' };
+  const newer = await save(later);
+  assert.deepEqual(await combine([newer, after]), [later]);
+  assert.deepEqual(await combine([after, newer]), [later]);
+  const superset = await save({ ...rich, gates: ['review'] });
+  for (const winner of [newer, superset]) {
+    for (const datasets of [[winner, after, disjoint], [disjoint, winner, after], [after, disjoint, winner]])
+      await assert.rejects(combine(datasets), /Conflicting overlapping snapshot observation/u);
+  }
+});
+
+test('#201: an earlier rejected attempt and its diagnostic belong with the repair', async t => {
+  const store = await metricsStore(t), events = journal().slice(0, 4);
+  const [start, count, job, pair] = events;
+  job.payload.results = [{ hash: H(20) }];
+  const repair = { ...job, hash: 'repair', payload: { jobId: 'repair', results: [{ hash: H(10) }, { hash: H(50) }] } };
+  const retained = objects();
+  retained.set(H(51), policy('slice', 1));
+  retained.get(H(22)).attempt = 'initial';
+  retained.get(H(52)).attempt = 'repair';
+  pair.payload.outcomes[1] = { provider: 'claude-code', status: 'completed', results: [{ hash: H(50) }],
+    attempts: [{ status: 'verdict-rejected', results: [{ hash: H(20) }] }, { status: 'completed', results: [{ hash: H(50) }] }] };
+  const sequence = [start, job, count, repair, pair].map((item, i) => ({ ...item, sequence: i + 1, recordedAt: at(i + 1) }));
+  await projectWorkflow(syntheticCore(sequence, '/runs/repair', retained), store);
+  const rows = await localRows(store), early = cohort(rows, { until: at(2) });
+  assert.equal(roundsMeasure(early).denominator.scopes, 1);
+  assert.deepEqual(reviewerTable(early).find(item => item.provider === 'claude-code').rejections, { 'schema-required': 1 });
+  assert.equal(cohort(rows, { since: at(3) }).some(item => item.reference === H(20) || item.check === 'boundary-reviewer'), false);
+  // A fresh initial attempt is not the repair of a preceding unrelated failure.
+  const fresh = rows.map(item => item.reference === H(50) ? { ...item, attempt: 'initial' } : item);
+  assert.equal(roundsMeasure(cohort(fresh, { until: at(2) })).denominator.scopes, 0);
+});
+
+test('#201: a refused-only retry cannot redirect a waiver', () => {
+  const prior = pairRow('w1', 'slice', 1, 'FAIL', 1), latest = pairRow('w1', 'feature-final', 1, 'FAIL', 2);
+  const [retry, ...members] = pairRow('w1', 'slice', 1, 'UNAVAILABLE', 3);
+  const rows = [...prior, ...latest, retry, ...members.map(item => ({ ...item, reviewerStatus: 'refused' })), waiver('w1', 4)];
+  assert.deepEqual(roundsMeasure(rows).scopes.map(scope => [scope.scope, scope.status]), [['feature-final', 'waived'], ['slice', 'open']]);
+});
+
+test('#201: incomplete pair evidence and absent references cannot supply a PASS or findings', () => {
+  const [pair, left, right] = pairRow('w1', 'slice', 1, 'PASS', 3);
+  for (const rows of [[{ ...pair, count: 2, outcome: 'FAIL' }, left], [{ ...pair, count: 2 }, right], [left, right]]) {
+    const report = convergence(rows);
+    assert.deepEqual([report.rounds.denominator.passed, report.rounds.coverage, report.rounds.met], [0, 'incomplete', null]);
+    assert.equal(report.secondOpinion.coverage, 'incomplete');
+  }
+  const missing = [pair, { ...left, reference: null }, { ...right, reference: undefined }, findingRow({ reference: null })];
+  assert.deepEqual(secondOpinionMeasure(missing).providers.map(item => item.findings), [0, 0]);
+});
+
+test('#201: a standalone rejection cannot backdate a restarted slice with its own repair', () => {
+  const first = pairRow('w1', 'slice', 1, 'PASS', 1), second = pairRow('w1', 'slice', 1, 'PASS', 7);
+  const attempt = (minute, reference, kind, reviewerStatus) => row({ kind: 'artifact', check: 'review', reviewScope: 'slice',
+    round: 1, provider: 'codex', observedAt: at(minute), reference, attempt: kind, reviewerStatus });
+  const old = attempt(2, H(705), 'initial', 'verdict-rejected');
+  const rejected = attempt(3, H(706), 'initial', 'verdict-rejected');
+  const repaired = attempt(6, second[1].reference, 'repair', 'completed');
+  const later = [rejected, counter('w1', 'slice', 1, 4), repaired, ...second];
+  const rows = [...first, old, ...later];
+  assert.deepEqual(cohort(rows, { until: at(2) }), [...first, old]);
+  assert.deepEqual(cohort(rows, { since: at(3) }), later);
+});
+
+test('#201: a refused reference cannot anchor the only surviving round', () => {
+  const pair = pairRow('w1', 'slice', 1, 'UNAVAILABLE', 7);
+  pair[1].reviewerStatus = 'refused';
+  const old = row({ kind: 'artifact', check: 'review', observedAt: at(2), reference: pair[1].reference });
+  const rows = [old, counter('w1', 'slice', 1, 6), ...pair];
+  assert.deepEqual(cohort(rows, { since: at(6) }), rows);
+  assert.equal(roundsMeasure(cohort(rows, { until: at(2) })).denominator.scopes, 0);
+});
+
+test('#201: a recorded failure still targets its waiver when a member goes missing', () => {
+  const slice = pairRow('w1', 'slice', 1, 'FAIL', 2);
+  const [summary, , peer] = pairRow('w1', 'feature-final', 1, 'FAIL', 5);
+  const failed = { ...summary, count: 2 };
+  // Fixed snapshots sort by ID, putting the summary before its surviving
+  // passing peer. A live report can return them in the opposite order.
+  for (const partial of [[failed], [failed, { ...peer, reviewerStatus: 'refused' }], [failed, peer], [peer, failed]]) {
+    const rows = [...slice, ...partial, waiver('w1', 6)];
+    assert.deepEqual(roundsMeasure(rows).waivesAfterFailStreak.map(item => item.scope), ['feature-final']);
+    assert.deepEqual(roundsMeasure(cohort(rows, { until: at(6) })).scopes.map(item => item.status), ['waived', 'open']);
+  }
+});
+
+test('#201: a later complete pair cannot hide an earlier missing reviewer status', () => {
+  const earlier = pairRow('w1', 'slice', 1, 'UNAVAILABLE', 1);
+  delete earlier[2].reviewerStatus;
+  const later = pairRow('w1', 'slice', 1, 'PASS', 2);
+  const report = secondOpinionMeasure([...earlier, ...later, ...later.slice(1).map(item => findingRow({ reference: item.reference }))]);
+  assert.deepEqual([report.notRecorded, report.coverage, report.met], [1, 'incomplete', null]);
+});
+
+test('#201: a labeled transient retry and repair keep their initial failure in the window', () => {
+  const pair = pairRow('w1', 'slice', 1, 'PASS', 6);
+  const attempt = (minute, reference, kind, reviewerStatus) => row({ kind: 'artifact', check: 'review', reviewScope: 'slice',
+    round: 1, provider: 'codex', observedAt: at(minute), reference, attempt: kind, reviewerStatus });
+  const rows = [attempt(1, H(801), 'initial', 'provider-failed'), counter('w1', 'slice', 1, 2),
+    attempt(3, H(802), 'transient-retry', 'verdict-rejected'), attempt(5, pair[1].reference, 'repair', 'completed'), ...pair];
+  assert.deepEqual(cohort(rows, { until: at(1) }), rows);
+  assert.deepEqual(cohort(rows, { since: at(2) }), []);
+});
+
+test('#201: a window cannot make an already passed instance eligible for a waiver', () => {
+  const first = pairRow('w1', 'slice', 1, 'PASS', 2);
+  const second = [counter('w1', 'slice', 2, 4), ...pairRow('w1', 'slice', 2, 'FAIL', 5)];
+  const rows = [...first, ...second, waiver('w1', 6)];
+  assert.deepEqual(roundsMeasure(rows).waivesAfterFailStreak, []);
+  const report = roundsMeasure(cohort(rows, { since: at(4) }));
+  assert.deepEqual(report.waivesAfterFailStreak, []);
+  assert.equal(report.scopes[0].status, 'open');
+});
+
+test('#201: a surviving adjudication prevents a waiver falling back to an older slice', () => {
+  const rows = [...pairRow('w1', 'slice', 1, 'FAIL', 2), counter('w1', 'feature-final', 1, 3),
+    row({ kind: 'event', check: 'REVIEW_ADJUDICATED', reviewScope: 'feature-final', round: 1, observedAt: at(5) }),
+    waiver('w1', 6)];
+  for (const selected of [rows, cohort(rows, { since: at(1) })]) {
+    const report = roundsMeasure(selected);
+    assert.deepEqual(report.waivesAfterFailStreak, []);
+    assert.deepEqual(report.scopes.map(item => item.status), ['passed', 'open']);
+  }
+});
+
+test('#201: a future pass cannot change an earlier waiver window', () => {
+  const earlier = [...pairRow('w1', 'slice', 1, 'FAIL', 2), waiver('w1', 3)];
+  const later = [...earlier, counter('w1', 'slice', 2, 4), ...pairRow('w1', 'slice', 2, 'PASS', 5)];
+  const before = roundsMeasure(cohort(earlier, { until: at(3) }));
+  assert.equal(before.waivesAfterFailStreak.length, 1);
+  assert.deepEqual(roundsMeasure(cohort(later, { until: at(3) })), before);
+  assert.equal(roundsMeasure(later).scopes[0].status, 'passed');
+  const adjudicated = [...earlier, row({ kind: 'event', check: 'REVIEW_ADJUDICATED', reviewScope: 'slice', round: 2, observedAt: at(5) })];
+  assert.deepEqual(roundsMeasure(cohort(adjudicated, { until: at(3) })), before);
+});
+
+test('#201: later passage in the waived round preserves the original fail streak', () => {
+  const start = [counter('w1', 'slice', 1, 1), ...pairRow('w1', 'slice', 1, 'FAIL', 2), waiver('w1', 3)];
+  const later = [pairRow('w1', 'slice', 1, 'PASS', 5),
+    [row({ kind: 'event', check: 'REVIEW_ADJUDICATED', reviewScope: 'slice', round: 1, observedAt: at(5) })]];
+  const streak = roundsMeasure(start).waivesAfterFailStreak;
+  assert.equal(streak.length, 1);
+  for (const evidence of later) {
+    const rows = [...start, ...evidence];
+    for (const selected of [rows, cohort(rows, { until: at(3) })]) {
+      const report = roundsMeasure(selected);
+      assert.equal(report.scopes[0].status, 'passed');
+      assert.deepEqual(report.waivesAfterFailStreak, streak);
+      assert.equal(report.scopes[0].waivedAfterFailStreak, true);
+      assert.equal(report.met, false);
+    }
+    assert.equal(roundsMeasure(cohort(rows, { until: at(2) })).waivesAfterFailStreak.length, 0);
+  }
 });
