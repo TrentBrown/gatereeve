@@ -284,6 +284,8 @@
       "current/planning-lint.js",
       "current/planning.js",
       "current/publication.js",
+      "current/python-audit.js",
+      "current/python-pins.js",
       "current/runner-profile.js",
       "current/environment.js",
       "current/evidence.js",

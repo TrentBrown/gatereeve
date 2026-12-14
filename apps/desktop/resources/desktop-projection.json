@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:2e1b05eeea86a22123dc45dbc27937a2c24ce2c19372df39545bd9903684f16e",
+  "protocolHash": "sha256:552faab6cd0d09d52cf5d453a281a654515118d66257620e9bb064b776777cd3",
   "contract": "gatereeve/current/8",
   "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
   "files": [
@@ -117,8 +117,8 @@
     },
     {
       "path": "current/dependency-scan.js",
-      "size": 61887,
-      "sha256": "999477d5ad69f937530a6f0a296effbf742ba72c164b53ae62c917bc008e5cc0"
+      "size": 61922,
+      "sha256": "950e0bd64cf7826f242b8c1bee3be366c10e4e226a3754902e8ea2fb15724b64"
     },
     {
       "path": "current/diagnostics.js",
@@ -257,8 +257,13 @@
     },
     {
       "path": "current/python-audit.js",
-      "size": 12670,
-      "sha256": "c8b2d8945c99f0847a4ac4ac4dcf0bf6ce7a5ed1d3e304feee90fe4053ccffc8"
+      "size": 6940,
+      "sha256": "dfd91e1bc1e797882ccaf3b1818322443f746605a8ab62c3a38d16e4e6922b3e"
+    },
+    {
+      "path": "current/python-pins.js",
+      "size": 5862,
+      "sha256": "4aa23c822e3e86cff79d389c8848036b84f2de346c240bf326ab53b10ef2911c"
     },
     {
       "path": "current/report-ops.js",
