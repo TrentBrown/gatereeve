@@ -1,3 +1,4 @@
+import './helpers/private-scratch.js';
 import { test } from 'node:test';
 import audit from './fixtures/gate-findings-audit.json' with { type: 'json' };
 import assert from 'node:assert/strict';
