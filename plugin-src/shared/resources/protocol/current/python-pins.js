@@ -38,6 +38,7 @@ async function readPins(reader, entry, run) {
   if (parsed.exitCode === 2) return invalid;
   if (parsed.exitCode === 4) return bad('unsupported-manifest', 'nonempty tox deps or constraints are unsupported, including test tools');
   if (parsed.exitCode === 5) return bad('unsupported-manifest', 'tox index settings and custom install commands are unsupported');
+  if (parsed.exitCode === 6) return bad('unsupported-manifest', 'Hatch environment dependencies, groups and features are unsupported, including test tools');
   if (!ok(parsed)) return bad('input-preparation', 'isolated Python parser failed');
   return { oid: entry.oid, ...pinsFrom(parsed.stdout) };
 }

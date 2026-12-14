@@ -1,7 +1,7 @@
 // Only the isolated parser sees repository bytes. Never hand pyproject.toml, a
 // user-supplied requirements line or an index option to the audit process.
 export const PARSE = String.raw`
-import configparser, json, re, sys
+import configparser, json, re, shlex, sys
 try:
     import tomllib
 except ImportError:
@@ -101,13 +101,29 @@ def check_tox(settings):
             tox_options(item)
 check_tox(tools.get("tox", {}))
 
-# A pip argument may name a different source or supply another requirement.
-index_flag = re.compile(r"""(?:^|[\s'"])(?:--(?:index(?:-url)?|default-index|extra-index-url|find-links|no-index|requirement|constraint|editable)\b|-[ifrec])""")
-location = re.compile(r"""://|file:|[/\\]|\.(?:whl|zip|tar\.gz)\b""", re.I)
+# Never run installer arguments. Only consume a destination as the value
+# of its own option, then resume checking the remaining tokens.
+destinations = {"--cache-dir", "--log", "--report", "--target", "--prefix", "--root", "--src"}
+index_flag = re.compile(r"^(?:--(?:index(?:-url)?|default-index|extra-index-url|find-links|no-index|requirement|constraint|editable)\b|-[ifrec])")
+location = re.compile(r"://|file:|[/\\]|\.(?:whl|zip|tar\.gz)\b", re.I)
 def installer_source(value):
-    if isinstance(value, list):
-        return any(installer_source(item) for item in value)
-    return not isinstance(value, str) or source_name.search(value) or index_flag.search(value) or location.search(value)
+    parts = value if isinstance(value, list) else [value]
+    if not all(isinstance(part, str) for part in parts):
+        return True
+    try:
+        args = iter([token for part in parts for token in shlex.split(part)])
+    except ValueError:
+        return True
+    for arg in args:
+        key, equals, path = arg.partition("=")
+        if key in destinations:
+            if not equals:
+                path = next(args, "")
+            if not path or path.startswith("-"):
+                return True
+        elif source_name.search(arg) or index_flag.search(arg) or location.search(arg):
+            return True
+    return False
 
 def configured_source(value):
     if isinstance(value, list):
@@ -116,7 +132,13 @@ def configured_source(value):
         return False
     for key, item in value.items():
         option = key.lower().replace("-", "_")
-        if option in {"env_vars", "set_env", "setenv", "environment", "pytest_env", "env"}:
+        # Environment names and script names are user-defined, not options.
+        if option in {"scripts", "tasks", "commands"}:
+            continue
+        if option == "envs" and isinstance(item, dict):
+            if any(configured_source(settings) for settings in item.values()):
+                return True
+        elif option in {"env_vars", "set_env", "setenv", "environment", "pytest_env", "env"}:
             if source_variable(item):
                 return True
         elif option in {"install_command", "pip_args"}:
@@ -139,7 +161,7 @@ def hatch_dependencies(table):
                for matrix in overrides.values())
 envs = tools.get("hatch", {}).get("envs", {})
 if not isinstance(envs, dict) or any(hatch_dependencies(env) for env in envs.values()):
-    sys.exit(2)
+    sys.exit(6)
 pins = project.get("dependencies")
 if not isinstance(pins, list) or not all(isinstance(pin, str) for pin in pins):
     sys.exit(2)

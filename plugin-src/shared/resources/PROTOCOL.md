@@ -495,8 +495,10 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   even `deps = pytest`, makes the comparison unavailable. The scanner
   also refuses tox `indexserver`, custom `install_command` settings,
   pip-tools index options and installer arguments that select sources.
-  Tox test commands, environment names and forwarded variable names
-  alone do not select an index.
+  Hatch environment dependencies, extra dependencies, features and
+  groups are also unsupported, including test tools and matrix overrides.
+  Cache and log destinations in pip arguments, test scripts, environment
+  names and forwarded variable names alone do not select an index.
   Empty dependency lists and disabled no-index flags do
   not change the source. It never interprets scripts or substitutions.
   Coverage assumes public PyPI and excludes external resolver configuration.

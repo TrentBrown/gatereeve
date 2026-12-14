@@ -1421,3 +1421,54 @@ auditTest('nonempty tox dependencies including plain test tools explain the excl
   assert.equal(plan.unavailable.length, inputs.length);
   for (const item of plan.unavailable) assert.match(item.detail, /tox deps or constraints/u);
 });
+
+auditTest('pip-tools output destinations preserve audit and reuse without masking alternate sources', async t => {
+  const valid = projectFile(['sample==2.0'], 'second');
+  const options = args => '[tool.pip-tools.compile]\npip-args=' + JSON.stringify(args) + '\n';
+  const cache = options('--cache-dir=/var/cache/pip');
+  const { f, calls } = await pythonFixture(t, projectFile(['sample==2.0']), valid + cache);
+  const first = await scan(f, 'cache-only');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  for (const [i, args] of ['--log logs/pip.log', '--quiet --cache-dir "cache files/pip" --log=logs/pip.log',
+    ['--cache-dir', './cache', '--log', '/tmp/pip.log']].entries()) {
+    const next = await branchWith(f, 'topic-py', { [py]: valid + options(args) });
+    await candidate(f, 'SLICE', next, 'destination-' + i);
+    const second = await scan(f, 'destination-scan-' + i);
+    assert.equal(second.result.outcome, 'PASS', second.result.summary);
+    assert.deepEqual(second.result.dependencyScan.reusedFrom.result, first.ref);
+  }
+  const url = 'https://private:SECRET@example.test/simple';
+  const sources = ['--log logs/pip.log --index-url=' + url, '--cache-dir=/tmp/cache ../sample.whl',
+    '--find-links local --log=logs/pip.log', '--cache-dir --extra-index-url ' + url,
+    ['--log', './log', '-i', url], '--log "unfinished'];
+  const plan = await diff(t, {}, Object.fromEntries(sources.map((args, i) => [i + '/' + py, valid + options(args)])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, sources.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('Hatch task names and commands are independent of installation settings', async t => {
+  const valid = projectFile(['sample==2.0'], 'second');
+  const scripts = '[tool.hatch.envs.test.scripts]\ninstall-command="python scripts/test.py"\npip-args="pip install -e ."\n';
+  const { f, calls } = await pythonFixture(t, projectFile(['sample==2.0']), valid + scripts);
+  const first = await scan(f, 'hatch-commands');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  const next = await branchWith(f, 'topic-py', { [py]: valid + scripts + 'env="echo PIP_INDEX_URL"\n' });
+  await candidate(f, 'SLICE', next, 'hatch-edit');
+  const second = await scan(f, 'hatch-reuse');
+  assert.equal(second.result.outcome, 'PASS', second.result.summary);
+  assert.deepEqual(second.result.dependencyScan.reusedFrom.result, first.ref);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('Hatch test dependencies and matrix overrides explain the exclusion', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const inputs = ['[tool.hatch.envs.test]\ndependencies=["pytest"]',
+    '[tool.hatch.envs.test]\nextra-dependencies=["pytest"]',
+    '[tool.hatch.envs.test.overrides]\nplatform.linux.dependencies=["pytest"]'];
+  const plan = await diff(t, {}, Object.fromEntries(inputs.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, inputs.length);
+  for (const item of plan.unavailable) assert.match(item.detail, /Hatch environment/u);
+});
