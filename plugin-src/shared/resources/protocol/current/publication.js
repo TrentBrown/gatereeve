@@ -7,7 +7,7 @@ import { currentAdjudication } from './autonomous.js';
 import { finalHandoff, requireFinalHandoff } from './final-handoff.js';
 import { agentDecisions } from './goal.js';
 import { gateFindings } from './gate-findings.js';
-import { gateSummary, publicText } from './gate-summary.js';
+import { gateSummary, publicText, reviewerFindings } from './gate-summary.js';
 import { codeHealthStatus } from './code-health.js';
 import { currentDependencyScan, dependencyScanLines, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
 import { followUpRecords, followUpSummary, followUpLines, redactedRecords } from './follow-ups.js';
@@ -99,7 +99,7 @@ export function renderSummary({ candidateRef, candidate, pin, review, visible = 
     const lines = [SUMMARY_START, '### GateReeve independent reviews', '',
       ...atAGlance({ pin, outcome: pair.outcome,
         verdicts: pair.members.map(member => `${inline(member.reviewer.modelProvider)} ${member.result.outcome}`),
-        findings: pair.members.flatMap(member => member.result.findings ?? []), adjudicated: Boolean(adjudication) }), ...fold,
+        findings: pair.members.flatMap(member => reviewerFindings(member)), adjudicated: Boolean(adjudication) }), ...fold,
       `- **Outcome:** ${pair.outcome}${adjudication ? ' — autonomous adjudication accepts the documented residual risk; original reviewer verdicts are preserved' : ''}`,
       `- **Reviewed head:** \`${pin.alias}\` \`${pin.head}\` (base \`${pin.base}\`, target \`${pin.target}\`)`,
       `- **Candidate:** \`${candidateRef.hash}\` (${candidate.scope}; ${briefBased(candidate) ? 'light rigor, brief basis' : 'full rigor, rubric basis'})`,
@@ -116,7 +116,7 @@ export function renderSummary({ candidateRef, candidate, pin, review, visible = 
       for (const dimension of member.result.dimensions ?? []) lines.push(`- ${inline(dimension.name)}: ${inline(dimension.outcome)} — ${inline(dimension.evidence)}`);
       for (const criterion of member.result.criteria ?? []) lines.push(`- ${inline(criterion.id)}: ${inline(criterion.outcome)} — ${inline(criterion.evidence)}`);
       if (member.result.mandateAssessment) lines.push(`- **Mandate assessment:** ${inline(member.result.mandateAssessment.outcome)} — ${inline(member.result.mandateAssessment.evidence)}`);
-      for (const finding of member.result.findings ?? []) lines.push(`- ${finding.blocking ? 'Blocking' : 'Nonblocking'} \`${inline(finding.id)}\` (${inline(finding.severity ?? 'unrated')}, ${inline(finding.criterion)}, \`${inline(finding.path)}\`): ${inline(finding.evidence)}`);
+      for (const finding of reviewerFindings(member, true)) lines.push(`- ${finding.blocking ? 'Blocking' : 'Nonblocking'} \`${inline(finding.id)}\` (${inline(finding.severity ?? 'unrated')}, ${inline(finding.criterion)}, \`${inline(finding.path)}\`): ${inline(finding.evidence)}`);
       for (const disposition of member.result.dispositions ?? []) lines.push(`- Finding \`${inline(disposition.id)}\`: ${inline(disposition.status)} — ${inline(disposition.evidence)}`);
       if (member.unreconciledFindings?.length) lines.push(`- **Unreconciled prior findings:** ${member.unreconciledFindings.map(inline).join(', ')}`);
       if (member.incompleteDelta) lines.push('- **Incomplete delta:** changed-path or interaction coverage is missing.');

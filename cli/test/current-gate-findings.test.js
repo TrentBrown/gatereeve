@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import audit from './fixtures/gate-findings-audit.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { gate, identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
+import { findingObligations } from '../../plugin-src/shared/resources/protocol/current/review-findings.js';
 import { gateFindings } from '../../plugin-src/shared/resources/protocol/current/gate-findings.js';
 import { gateSummary } from '../../plugin-src/shared/resources/protocol/current/gate-summary.js';
 import { renderSummary, withSummary, publishedSection } from '../../plugin-src/shared/resources/protocol/current/publication.js';
@@ -317,5 +318,56 @@ test('review prose about diagnostics survives while diagnostic payloads and reco
     'SECRET_KEY = "opaque-value"', 'STRIPE_SECRET_KEY=opaque-value', 'sk_live_opaque-value', 'rk_live_opaque-value',
     'https://user:opaque-value@example.com', 'postgres://user:opaque-value@example.com/db', 'Authorization: Basic opaque-value']) {
     assert.doesNotMatch(render(text), /opaque-value/u);
+  }
+});
+
+test('a pair retaining a prior risk counts each present report and displays one shared risk', async () => {
+  const members = await Promise.all(['first', 'second'].map(async modelProvider => {
+    const id = modelProvider + '/retained';
+    const finding = { id, path: 'app/app.js', classId: 'compatibility', criterion: 'R3',
+      severity: 'high', blocking: true, classStatement: 'Old clients fail.', evidence: 'The caller still requires it.' };
+    const history = { kind: 'historical-context', gate: 'review', findings: [finding],
+      findingProvenance: [{ id, originalId: 'retained' }] };
+    const ref = { hash: identity(history) };
+    const result = { outcome: 'FAIL', findings: [], dispositions: [{ id, status: 'present', evidence: finding.evidence }] };
+    const obligations = await findingObligations({ store: { json: async () => history } }, { reviewRounds: [], results: [ref] },
+      { repositories: [pin], criteria: ['R3'] }, { history: [ref] }, result);
+    return { reviewer: { modelProvider }, receipt: {}, result, ...obligations };
+  }));
+  const pair = { outcome: 'FAIL', selection: { selection: {} }, members };
+  const render = () => renderSummary({ pin, candidateRef: { hash: 'candidate' }, candidate: { scope: 'FEATURE', criteria: ['R3'] },
+    review: { pair }, visible: gateSummary([], { ...context, members }).visible });
+  assert.match(render(), /2 blocking, 0 nonblocking/u);
+  assert.equal(render().split('Old clients fail.').length, 2);
+  assert.match(render(), /Blocking .*first\/retained.*high.*app\/app.js/u);
+  members[0].result.findings = members[0].materialFindings;
+  assert.match(render(), /2 blocking, 0 nonblocking/u);
+  members[1].materialFindings = [];
+  members[1].result.dispositions[0].status = 'resolved';
+  assert.doesNotMatch(render(), /Both reviewers/u);
+});
+
+test('same-file repairs retain individual source identities in the expanded record', async () => {
+  const f = fixture();
+  const prior = health(previous.head, true);
+  prior.groups = ['eslint:max-lines', 'line-count'].map(source => ({ ...group, smell: 'oversized-file', source }));
+  prior.findings.new = prior.groups.map(entry => ({ ...item, ...entry }));
+  f.result('code-health', 'FAIL', { app: prior }, [previous]);
+  const rows = await f.project(f.result('code-health', 'PASS', { app: health(pin.head) }));
+  assert.match(visible(rows), /and 1 more/u);
+  const { details } = gateSummary(rows, context);
+  assert.ok(details.some(line => line.includes('eslint:max-lines')));
+  assert.ok(details.some(line => line.includes('line-count')));
+});
+
+test('ordinary multiline reviewer text survives while service tokens and diagnostic lines stay private', () => {
+  const render = summary => renderSummary({ pin, candidateRef: { hash: 'candidate' }, candidate: { scope: 'FEATURE', criteria: ['R1'] },
+    review: { ref: { hash: 'review' }, receipt: {}, result: { outcome: 'PASS', summary } } });
+  for (const prose of ['Bearer authentication fails for older clients.', 'The command writes JSON to stdout\nand warnings to stderr.',
+    'A new system prompt\nwould need testing.', 'The stack trace\nshowed the caller.']) assert.ok(render(prose).includes(prose));
+  for (const prefix of ['npm_', 'xoxb-', 'xoxp-', 'glpat-', 'AIza', 'curl -u user:', 'eyJabc.def.', 'Bearer ',
+    'npm ERR! code ERESOLVE\nnpm ERR! ', 'npm error ', 'npm warn ', 'Traceback (most recent call last):\n', 'Error: ']) {
+    const value = prefix + 'opaqueValue12345678901234567890123456';
+    assert.ok(!render('Observed failure\n' + value).includes('opaqueValue'), prefix);
   }
 });

@@ -5,12 +5,14 @@ import { CODE_HEALTH } from './code-health.js';
 // Match credential assignments and payloads, not ordinary discussion of
 // diagnostic terms. Omit the whole field so a multiline value cannot leak.
 const assignment = /(?:api[-_ ]?key|pass(?:word|wd|phrase)|token|secret(?: (?:access )?key)?|access[-_ ]?key|private[-_ ]?key|database[-_ ]?url|connection[-_ ]?string|authorization|credentials?)[\w.-]*["']?\s*[:=]/iu;
-const credential = /github_pat_|gh[pousr]_|\b(?:sk-|[sr]k_(?:live|test)_)[\w-]+|\b(?:AKIA|ASIA)[A-Z0-9]{16}|\bbearer\s+[\w.-]+|-----BEGIN .*KEY|[?&](?:sig|signature|x-amz-)|\/\/[^\s/?#]+@/iu;
-const diagnostic = /\b(?:raw logs?|traceback|stack trace|prompt|stdout|stderr)\b["']?\s*(?:[:=]|\n)|Traceback \(most recent call last\)|^\s+at .+:\d+:\d+\)?$/imu;
+const providerKey = /github_pat_|gh[pousr]_|npm_[a-z0-9]{12}|glpat-|xox[a-z]-|AIza[\w-]{20}|eyJ[\w-]+\.[\w-]+\.|\b(?:sk-|[sr]k_(?:live|test)_)[\w-]+|\b(?:AKIA|ASIA)[A-Z0-9]{16}/iu;
+const credential = /\bbearer[ \t]+(?!(?:authentication|auth|tokens?|scheme|credentials?|headers?)(?:\s|[.,:;!?](?:\s|$)|$))[\w.+/=-]+|-----BEGIN .*KEY|[?&](?:sig|signature|x-amz-)|\/\/[^\s/?#]+@|(?:^|\s)(?:-u|--user)(?:=|\s+)["']?\S+:/iu;
+const diagnostic = /\b(?:raw logs?|traceback|stack trace|prompt|stdout|stderr)\b["']?[ \t]*[:=]|Traceback \(most recent call last\)|^\s+at .+:\d+:\d+\)?$/imu;
+const output = /\bnpm (?:err!|error|warn|notice|verbose|info)\s|^[ \t]*(?:\[?(?:warn(?:ing)?|info|debug|fatal|trace|error)\]?(?:[:!]|\s+-)|\w*Error:|ERR_(?:PNPM|YARN)_|##\[error\]|\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d)/imu;
 const local = /(?:^|[\s("'=\x60\[])(?:[A-Za-z]:[\\/]|~?\/(?=\S)|\\\\(?!u00)|\.\.[\\/])|file:\/\/|:(?:\/(?!\/)\S|[A-Za-z]:[\\/])/u;
 export function publicText(value) {
   const text = String(value ?? '');
-  if ([assignment, credential, diagnostic, local].some(pattern => pattern.test(text))) return '[withheld]';
+  if ([assignment, providerKey, credential, diagnostic, output, local].some(pattern => pattern.test(text))) return '[withheld]';
   // A Markdown reference definition inside details can redirect links
   // anywhere in the author's description. Neutralize its delimiter.
   return text.replace(/\](?=:)/gu, '&#93;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;')
@@ -32,10 +34,14 @@ function location(item, { pin, ownerRepo }) {
   const line = Number.isSafeInteger(item.line) && item.line > 0 ? '#L' + item.line : '';
   return ' [source](https://github.com/' + ownerRepo + '/blob/' + pin.head + '/' + path.split('/').map(encodeURIComponent).join('/') + line + ')';
 }
+function sensor(item) {
+  return item.sensor && /^[\w@:./+-]+$/u.test(item.sensor) && publicText(item.sensor) === item.sensor
+    ? ' (' + item.sensor + ')' : '';
+}
 function risk(item) {
   const rule = label(item.rule);
   return item.package ? label(item.severity) + ' vulnerability ' + rule + ' in ' + label(item.package)
-    : 'enforced ' + rule + ' regression';
+    : 'enforced ' + rule + ' regression' + sensor(item);
 }
 function limits(row) {
   const notes = [];
@@ -108,12 +114,23 @@ function details(row) {
 // Display shared reviewer risks once without changing either original finding.
 // A match needs both providers' original identifier, repository path, class
 // and criterion in this exact pair. Prose similarity alone never links rows.
+export function reviewerFindings(member, original = false) {
+  const raised = member.result.findings ?? [];
+  if (!member.materialFindings) return raised;
+  const material = new Map(member.materialFindings.map(item => [item.id, item]));
+  const others = raised.filter(item => !material.has(item.id));
+  return [...material.values(), ...others.map(item => original ? item : { ...item, blocking: false })];
+}
 function blockingFindings(member, pin) {
-  const { findings = [], findingProvenance = [] } = member.result;
-  return findings.filter(item => item.blocking && item.path.startsWith(pin.alias + '/')).map(item => {
-    const id = findingProvenance.find(entry => entry.id === item.id)?.originalId ?? item.id;
-    return { item, id, key: JSON.stringify([id, item.path, item.classId, item.criterion]) };
-  });
+  const { findingProvenance = [] } = member.result;
+  const entries = new Map();
+  for (const item of reviewerFindings(member)) {
+    if (!item.blocking || !item.path.startsWith(pin.alias + '/')) continue;
+    const id = member.knownOriginalIds?.get(item.id) ?? findingProvenance.find(entry => entry.id === item.id)?.originalId ?? item.id;
+    const key = JSON.stringify([id, item.path, item.classId, item.criterion]);
+    if (!entries.has(key)) entries.set(key, { item, id, key });
+  }
+  return [...entries.values()];
 }
 function displayedKeys(own, pin) {
   const covered = new Set();

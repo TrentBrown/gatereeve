@@ -40,7 +40,7 @@ function healthInventory(record) {
     || !['new', 'preExisting', 'advisory'].every(key => Array.isArray(inventory?.[key]) && inventory[key].every(validFinding))) return null;
   return ['new', 'preExisting', 'advisory'].flatMap(category => inventory[category].map((item, index) => ({
     id: category + '/' + index, category, severity: item.severity, path: item.file, line: item.line ?? null,
-    rule: item.smell, group: groupId(item),
+    rule: item.smell, sensor: item.source ?? null, group: groupId(item),
   })));
 }
 
@@ -95,7 +95,7 @@ async function confirmedHealth(store, state, pin, proof, record) {
     if (!sameRepository(original, pin, prior.record.head) || !healthInventory(prior.record)) continue;
     for (const group of resolvedGroups(prior.record, record)) {
       const id = groupId(group);
-      if (!fixes.has(id)) fixes.set(id, { id, path: group.file, rule: group.smell, severity: 'enforced',
+      if (!fixes.has(id)) fixes.set(id, { id, path: group.file, rule: group.smell, sensor: group.source ?? null, severity: 'enforced',
         prior: { result: ref.hash, receipt: prior.receipt.stdout.hash, candidate: original.candidate.hash, head: prior.record.head } });
     }
   }

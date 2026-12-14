@@ -20,11 +20,17 @@ export async function retainedReviewScope(core, report) {
   return reviewScope(await core.store.json(input.candidate), input.configuration);
 }
 
+// Keep explicit raising IDs available to the publisher for later 'present'
+// dispositions. Never infer an original ID by stripping provider prefixes.
+function retainOriginalId(known, report, id) {
+  if (!known.has(id)) known.set(id, report.findingProvenance?.find(entry => entry.id === id)?.originalId ?? id);
+}
+
 // `blocks(finding, prior)` applies the round schedule (round-policy.js); prior
 // is true for findings already disclosed in supplied history. The default is
 // the reviewer's blocking flag, where low never blocks (legacy and rounds 1-3).
 export async function findingObligations(core, state, candidate, inputs, result, blocks = severityBlocks) {
-  const known = new Map(), provided = new Set();
+  const known = new Map(), provided = new Set(), knownOriginalIds = new Map();
   const withheld = state.reviewRounds.find(round => round.event === inputs.reviewRound)?.withheld ?? [];
   const history = await Promise.all([...new Map([...withheld, ...(inputs.history ?? [])].map(ref => [ref.hash, ref])).values()]
     .map(async reference => ({ reference, report: await core.store.json(reference) })));
@@ -79,6 +85,7 @@ export async function findingObligations(core, state, candidate, inputs, result,
     try { origin = report.input ? (await core.store.json(report.input)).candidate?.hash ?? null : null; } catch { /* Lost input: no regression evidence. */ }
     for (const finding of report.findings ?? []) if ((candidate.criteria.includes(finding.criterion) || finding.criterion === 'gate:review')
       && (candidate.repositories.some(repo => finding.path.startsWith(`${repo.alias}/`)) || /^(requirements|planning)\//u.test(finding.path))) {
+      retainOriginalId(knownOriginalIds, report, finding.id);
       // The first review that raised an ID keeps its origin (regression status).
       const first = known.get(finding.id)?.resolved ? origin : known.get(finding.id)?.origin ?? origin;
       known.set(finding.id, { finding, origin: first, open: blocks(finding, true, first) });
@@ -108,6 +115,6 @@ export async function findingObligations(core, state, candidate, inputs, result,
     requireThat(original, 'A present finding needs retained identity in the supplied reviewer history');
     if (blocks(original, historical(disposition.id) || !known.has(disposition.id), known.get(disposition.id)?.origin ?? null)) material.set(disposition.id, { ...original, evidence: disposition.evidence });
   }
-  return { materialFindings: [...material.values()], unreconciledFindings: unreconciled,
+  return { knownOriginalIds, materialFindings: [...material.values()], unreconciledFindings: unreconciled,
     knownFindings: new Map([...known].map(([id, row]) => [id, row.finding])) };
 }
