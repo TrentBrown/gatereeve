@@ -371,3 +371,20 @@ test('ordinary multiline reviewer text survives while service tokens and diagnos
     assert.ok(!render('Observed failure\n' + value).includes('opaqueValue'), prefix);
   }
 });
+
+test('Markdown labels, quoted tool headers and credential payloads are checked before escaping', () => {
+  const render = summary => renderSummary({ pin, candidateRef: { hash: 'candidate' }, candidate: { scope: 'FEATURE', criteria: ['R1'] },
+    review: { ref: { hash: 'review' }, receipt: {}, result: { outcome: 'PASS', summary } } });
+  for (const example of ['**Authorization**: Basic dXNlcjpwYXNz', 'Basic dXNlcjpwYXNz',
+    '__API_KEY__ = hidden-value', '`password`: hidden-value', '**system prompt**: hidden-value',
+    'Error [ERR_MODULE_NOT_FOUND]: Cannot find hidden-value', '> TypeError [ERR_INVALID_ARG_TYPE]: hidden-value',
+    'error Couldn\'t find package hidden-value', 'warning package.json: hidden-value',
+    'npm error code ERESOLVE\nnpm error hidden-value', 'The tool printed `npm error hidden-value`.',
+    'The tool printed Error [ERR_MODULE_NOT_FOUND]: hidden-value', 'The plugin shows npm ERR! hidden-value', '    at hidden-value (app.js:24:9)']) {
+    assert.doesNotMatch(render(example), /hidden-value|dXNlcjpwYXNz/u);
+  }
+  for (const example of ['The client sends Bearer authorization before retrying.', 'The npm error message omits the cause.',
+    'The Bearer prefix changed.', 'Basic authentication is optional.', 'The npm warning is actionable.']) {
+    assert.ok(render(example).includes(example), example);
+  }
+});

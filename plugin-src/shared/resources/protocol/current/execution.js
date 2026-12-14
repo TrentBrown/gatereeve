@@ -1209,7 +1209,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
       // cannot become a dependency of fresh proof or be silently reconstructed.
       const context = { kind: 'historical-context', originalResultHash: ref.hash, evidenceUnavailable: true,
         scope: reviewScope(historic, (await core.store.json(report.input)).configuration) };
-      for (const key of ['gate', 'outcome', 'summary', 'findings', 'dispositions', 'coverage', 'criteria']) if (report[key] !== undefined) context[key] = report[key];
+      for (const key of ['gate', 'outcome', 'summary', 'findings', 'findingProvenance', 'dispositions', 'coverage', 'criteria']) if (report[key] !== undefined) context[key] = report[key];
       history.push({ reference: await core.store.putJson(context), reviewerResult: context });
     } else history.push({ reference: ref, reviewerResult: report });
   }

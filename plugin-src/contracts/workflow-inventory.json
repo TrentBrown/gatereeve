@@ -287,6 +287,7 @@
       "current/dependency-evidence.js",
       "current/gate-findings.js",
       "current/gate-summary.js",
+      "current/public-text.js",
       "current/runner-profile.js",
       "current/environment.js",
       "current/evidence.js",
