@@ -1302,3 +1302,48 @@ auditTest('inactive options and Hatch override metadata preserve audit and reuse
   assert.deepEqual(second.result.dependencyScan.reusedFrom.result, first.ref);
   assert.equal((await calls()).length, 1);
 });
+
+auditTest('pip-tools and tox source declarations prevent a public audit and reuse', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const url = 'https://private:SECRET@example.test/simple';
+  const legacy = settings => '[tool.tox]\nlegacy_tox_ini=' + JSON.stringify('[testenv]\n' + settings);
+  const inputs = ['[tool.pip-tools]\nindex-url="' + url + '"',
+    '[tool.pip-tools.compile]\nextra-index-url=["' + url + '"]',
+    '[tool.pip-tools.sync]\npip-args="--index-url=' + url + '"',
+    '[tool.pip-tools]\npip-args=["-i' + url + '"]',
+    '[tool.pip-tools.compile]\nfind-links=["../private"]',
+    '[tool.tox.env.test]\ndeps=["sample @ ' + url + '/sample.whl"]',
+    legacy('deps=--index-url ' + url), legacy('deps =\n    --extra-index-url ' + url),
+    legacy('install_command=pip install -i' + url + ' {packages}'),
+    legacy('setenv=\n    PIP_INDEX_URL=' + url), legacy('deps=-r private.txt')];
+  const plan = await diff(t, {}, Object.fromEntries(inputs.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, inputs.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const { f, calls } = await pythonFixture(t, null, valid);
+  assert.equal((await scan(f, 'public')).result.outcome, 'PASS');
+  for (const [i, setting] of [inputs[0], inputs[6]].entries()) {
+    const next = await branchWith(f, 'topic-py', { [py]: valid + setting });
+    await candidate(f, 'SLICE', next, 'source-' + i);
+    const { result } = await scan(f, 'refuse-' + i);
+    assert.equal(result.outcome, 'UNAVAILABLE');
+    assert.equal(result.dependencyScan.reusedFrom, null);
+    assert.doesNotMatch(JSON.stringify(result), /SECRET/u);
+  }
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('legacy tox commands and forwarded variable names preserve console audit and reuse', async t => {
+  const valid = projectFile(['sample==2.0'], 'second');
+  const commands = '[tool.tox]\nlegacy_tox_ini=' + JSON.stringify('[testenv]\ncommands = python -m unittest -f\n    sphinx-apidoc -i src\npassenv = PIP_INDEX_URL') + '\n';
+  const { f, calls } = await pythonFixture(t, projectFile(['sample==2.0']), valid + commands);
+  const first = await scan(f, 'legacy');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  const extra = '[tool.tox.env.test]\npass_env=["PIP_INDEX_URL"]\n[tool.pip-tools.compile]\npip-args="--quiet"\nno-index=false\n';
+  const next = await branchWith(f, 'topic-py', { [py]: valid + commands + extra });
+  await candidate(f, 'SLICE', next, 'pass-env');
+  const second = await scan(f, 'pass-env-reuse');
+  assert.equal(second.result.outcome, 'PASS', second.result.summary);
+  assert.deepEqual(second.result.dependencyScan.reusedFrom.result, first.ref);
+  assert.equal((await calls()).length, 1);
+});

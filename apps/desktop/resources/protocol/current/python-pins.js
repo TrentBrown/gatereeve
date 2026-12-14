@@ -6,7 +6,7 @@ import { withScratch } from '../../storage/scratch.js';
 // Only tomllib ever sees repository bytes. Never hand pyproject.toml, a
 // user-supplied requirements line or an index option to the audit process.
 const PARSE = String.raw`
-import json, re, sys
+import configparser, json, re, sys
 try:
     import tomllib
 except ImportError:
@@ -33,10 +33,14 @@ resolver_keys = {
     "setuptools": {"dynamic", "install_requires", "extras_require", "dependency_links"},
     "hatch.metadata": {"hooks"},
     "pip": {"index-url", "extra-index-url", "find-links", "no-index"},
+    **{name: {"index-url", "extra-index-url", "find-links", "no-index", "constraint", "constraints"}
+       for name in ("pip-tools", "pip-tools.compile", "pip-tools.sync")},
 }
 def active(table, keys):
-    for key in keys.intersection(table):
-        value = table[key]
+    for name, value in table.items():
+        key = name.replace("_", "-")
+        if key not in keys:
+            continue
         if (key == "no-index" and value is False) or value == [] or value == {}:
             continue
         return True
@@ -58,10 +62,19 @@ source_vars = {prefix + key for prefix in ("PIP_", "UV_") for key in (
     "INDEX", "DEFAULT_INDEX", "INDEX_URL", "EXTRA_INDEX_URL", "NO_INDEX", "FIND_LINKS",
     "CONSTRAINT", "BUILD_CONSTRAINT", "OVERRIDE", "REQUIREMENT", "CONFIG_FILE")}
 source_name = re.compile(r"\b(?:" + "|".join(source_vars) + r")\b", re.I)
-index_flag = re.compile(r"(?:^|\s)(?:--(?:index(?:-url)?|default-index|extra-index-url|find-links|no-index)\b|-[if](?:\s|$))")
-def configured_source(value, environment=False, installer=False):
+index_flag = re.compile(r"""(?:^|[\s'"])(?:--(?:index(?:-url)?|default-index|extra-index-url|find-links|no-index|requirement|constraint|editable)\b|-[ifrec])""")
+def legacy_source(text):
+    if not isinstance(text, str):
+        return True
+    ini = configparser.ConfigParser(interpolation=None)
+    try:
+        ini.read_string("[DEFAULT]\n" + text)
+    except configparser.Error:
+        return True
+    return any(configured_source(dict(ini[section]), tox=True) for section in ini)
+def configured_source(value, environment=False, installer=False, tox=False):
     if isinstance(value, list):
-        return any(configured_source(item, environment, installer) for item in value)
+        return any(configured_source(item, environment, installer, tox) for item in value)
     if isinstance(value, str):
         return (environment and source_name.search(value)) or (installer and index_flag.search(value))
     if not isinstance(value, dict):
@@ -70,9 +83,15 @@ def configured_source(value, environment=False, installer=False):
         if environment and key.upper() in source_vars:
             return True
         option = key.lower().replace("-", "_")
-        variables = option in {"env_vars", "set_env", "setenv", "environment", "env", "pytest_env", "legacy_tox_ini"}
-        install = option in {"install_command", "legacy_tox_ini", "deps"}
-        if configured_source(item, environment or variables, installer or install):
+        if option == "legacy_tox_ini":
+            if legacy_source(item):
+                return True
+            continue
+        if tox and option in {"deps", "constraints"} and item:
+            return True
+        variables = option in {"env_vars", "set_env", "setenv", "environment", "pytest_env"} or (option == "env" and not tox)
+        install = option in {"install_command", "pip_args"}
+        if configured_source(item, environment or variables, installer or install, tox or option == "tox"):
             return True
     return False
 if configured_source(tools):
