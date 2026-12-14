@@ -101,26 +101,32 @@ def check_tox(settings):
             tox_options(item)
 check_tox(tools.get("tox", {}))
 
-# Never run installer arguments. Only consume a destination as the value
-# of its own option, then resume checking the remaining tokens.
-destinations = {"--cache-dir", "--log", "--report", "--target", "--prefix", "--root", "--src"}
-index_flag = re.compile(r"^(?:--(?:index(?:-url)?|default-index|extra-index-url|find-links|no-index|requirement|constraint|editable)\b|-[ifrec])")
+# A destination, interpreter or certificate path does not name a package.
+# Preserve array elements exactly. Only the string form needs tokenization.
+path_options = {"--cache-dir", "--log", "--log-file", "--local-log", "--report",
+    "--cert", "--client-cert", "--python", "--target", "--prefix", "--root",
+    "--src", "--source", "--source-dir", "--source-directory", "--wheel-dir",
+    "--dest", "--destination-dir", "--destination-directory", "-d", "-t", "-w"}
+index_flag = re.compile(r"^(?:--(?:index(?:-url)?|pypi-url|default-index|extra-index-url|find-links|no-index|requirement|(?:build-)?constraint|editable|group)\b|-[ifrec])")
 location = re.compile(r"://|file:|[/\\]|\.(?:whl|zip|tar\.gz)\b", re.I)
 def installer_source(value):
-    parts = value if isinstance(value, list) else [value]
-    if not all(isinstance(part, str) for part in parts):
+    if isinstance(value, str):
+        try:
+            value = shlex.split(value)
+        except ValueError:
+            return True
+    if not isinstance(value, list) or not all(isinstance(arg, str) for arg in value):
         return True
-    try:
-        args = iter([token for part in parts for token in shlex.split(part)])
-    except ValueError:
-        return True
+    args = iter(value)
     for arg in args:
         key, equals, path = arg.partition("=")
-        if key in destinations:
+        if key in path_options:
             if not equals:
                 path = next(args, "")
             if not path or path.startswith("-"):
                 return True
+        elif arg[:2] in {"-d", "-t", "-w"}:
+            continue
         elif source_name.search(arg) or index_flag.search(arg) or location.search(arg):
             return True
     return False
@@ -147,19 +153,26 @@ def configured_source(value):
         elif configured_source(item):
             return True
     return False
-if configured_source({name: config for name, config in tools.items() if name != "tox"}):
-    sys.exit(2)
+# Matrix and environment names are arbitrary. Inspect each option table
+# only after descending through those names, even if one is "scripts".
 def hatch_dependencies(table):
     if not isinstance(table, dict):
         return True
     if active(table, {"dependencies", "extra-dependencies", "features", "dependency-groups"}):
         return True
+    if configured_source({key: item for key, item in table.items() if key != "overrides"}):
+        sys.exit(2)
     overrides = table.get("overrides", {})
     if not isinstance(overrides, dict):
         return True
     return any(not isinstance(matrix, dict) or any(hatch_dependencies(options) for options in matrix.values())
                for matrix in overrides.values())
-envs = tools.get("hatch", {}).get("envs", {})
+hatch = tools.get("hatch", {})
+if configured_source({key: item for key, item in tools.items() if key not in {"tox", "hatch"}}):
+    sys.exit(2)
+if configured_source({key: item for key, item in hatch.items() if key != "envs"}):
+    sys.exit(2)
+envs = hatch.get("envs", {})
 if not isinstance(envs, dict) or any(hatch_dependencies(env) for env in envs.values()):
     sys.exit(6)
 pins = project.get("dependencies")

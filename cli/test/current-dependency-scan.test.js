@@ -1472,3 +1472,48 @@ auditTest('Hatch test dependencies and matrix overrides explain the exclusion', 
   assert.equal(plan.unavailable.length, inputs.length);
   for (const item of plan.unavailable) assert.match(item.detail, /Hatch environment/u);
 });
+
+auditTest('pip certificate and output options preserve argument boundaries and later source checks', async t => {
+  const valid = projectFile(['sample==2.0'], 'second');
+  const options = args => '[tool.pip-tools.compile]\npip-args=' + JSON.stringify(args) + '\n';
+  const { f, calls } = await pythonFixture(t, projectFile(['sample==2.0']), valid + options('--cert /etc/ssl/certs/ca.pem'));
+  const first = await scan(f, 'cert');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  const neutral = ['--cert=./certs/ca.pem --client-cert keys/client.pem', '-t build/deps --log-file=logs/pip.log',
+    ['--log', 'build logs/pip.log', '--cache-dir', 'cache dir/pip', '--cert', './a path/ca.pem'],
+    '--local-log "build logs/pip.log" --source-dir=build/src', '-tbuild/deps --report=logs/results.json'];
+  for (const [i, args] of neutral.entries()) {
+    const next = await branchWith(f, 'topic-py', { [py]: valid + options(args) });
+    await candidate(f, 'SLICE', next, 'option-path-' + i);
+    const reused = await scan(f, 'argument-scan-' + i);
+    assert.equal(reused.result.outcome, 'PASS', reused.result.summary);
+    assert.deepEqual(reused.result.dependencyScan.reusedFrom.result, first.ref);
+  }
+  const sources = ['--cert ./ca.pem --extra-index-url=https://SECRET.example.test', '--client-cert --index-url=private',
+    ['--log', 'build logs/pip.log', '--find-links', './private'], '--log-file=logs/log.txt -r pins.txt',
+    '-tbuild/deps --pypi-url private', '--cert=certs/ca.pem --group private'];
+  const plan = await diff(t, {}, Object.fromEntries(sources.map((args, i) => [i + '/' + py, valid + options(args)])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, sources.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('Hatch matrix dimension names cannot hide private index overrides or reuse public evidence', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const matrix = name => '[tool.hatch.envs.test.overrides]\nmatrix.' + name +
+    '.env-vars=[{key="PIP_INDEX_URL",value="https://SECRET.example.test"}]\n';
+  const names = ['scripts', 'commands', 'tasks', 'pip-args', 'envs', 'python'];
+  const plan = await diff(t, {}, Object.fromEntries(names.map(name => [name + '/' + py, valid + matrix(name)])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, names.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const { f, calls } = await pythonFixture(t, null, valid);
+  assert.equal((await scan(f, 'public')).result.outcome, 'PASS');
+  const next = await branchWith(f, 'topic-py', { [py]: valid + matrix('scripts') });
+  await candidate(f, 'SLICE', next, 'private-override');
+  const { result } = await scan(f, 'private-matrix');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.reusedFrom, null);
+  assert.equal((await calls()).length, 1);
+});
