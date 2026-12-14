@@ -1,0 +1,158 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { gate, identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
+import { gateFindings } from '../../plugin-src/shared/resources/protocol/current/gate-findings.js';
+import { gateSummary } from '../../plugin-src/shared/resources/protocol/current/gate-summary.js';
+import { renderSummary, withSummary, publishedSection } from '../../plugin-src/shared/resources/protocol/current/publication.js';
+
+const pin = { alias: 'app', identity: 'fixture', head: 'a'.repeat(40), target: 'b'.repeat(40), base: 'b'.repeat(40),
+  files: [{ path: 'app.js' }, { path: 'package.json' }] };
+const previous = { ...pin, head: 'c'.repeat(40) };
+const peer = { ...pin, alias: 'peer', identity: 'companion' };
+const context = { pin, ownerRepo: 'example/project' };
+const visible = rows => gateSummary(rows, context).visible.join('\n');
+const group = { file: 'app.js', smell: 'high-complexity', source: 'eslint', base: 1, head: 2 };
+const item = { ...group, severity: 'enforced', line: 17, message: 'private sensor output' };
+function health(head, failed = false) {
+  return { head, verdict: failed ? 'FAIL' : 'PASS', scope: { files: [{ head: 'app.js', base: 'app.js' }] },
+    policy: 'code-health/1', mergeBase: pin.base, tools: { version: 1 }, governed: { hashes: {} },
+    groups: failed ? [group] : [], findings: { new: failed ? [item, { ...item, line: 24 }] : [],
+      preExisting: Array(62).fill(item), advisory: Array(130).fill({ ...item, severity: 'suggested' }) } };
+}
+const dependency = { repository: 'app', manifest: 'app/package.json', vulnId: 'SNYK-123', package: 'example', severity: 'high',
+  id: 'dependency-scan:app/package.json:SNYK-123:example' };
+function scan(failed = false) {
+  return { policy: 'dependency-scan/1', scanner: { name: 'snyk', version: '1' },
+    declarations: [{ repository: 'app', scanner: 'snyk' }], manifests: [{ repository: 'app', manifest: dependency.manifest, includeDev: true }],
+    targets: [{ repository: 'app', manifest: dependency.manifest, side: 'head', testsConsumed: 1, status: 'ok' }],
+    introduced: failed ? [dependency] : [], preExisting: [] };
+}
+function fixture(pins = [pin]) {
+  const saved = new Map();
+  const put = value => { const hash = identity(value); saved.set(hash, value); return { hash }; };
+  const store = { json: async ref => saved.get(ref.hash), get: async ref => Buffer.from(JSON.stringify(saved.get(ref.hash))) };
+  const state = { runId: 'run', candidate: put({ repositories: pins }), results: [] };
+  function result(id, outcome, data, repositories = pins) {
+    const candidate = put({ repositories });
+    const report = { runId: state.runId, gate: id === 'code-health' ? 'verification' : id, outcome,
+      input: put({ candidate }), gateRisk: { [id]: gate(id).risk } };
+    if (id === 'code-health') report.runner = put({ receipts: Object.entries(data).map(([repository, record]) =>
+      ({ repository, outcome: record.verdict, args: ['resources/code-health/cli.js', 'run'], purpose: id, stdout: put(record) })) });
+    else {
+      report.dependencyScan = data;
+      report.runner = put({ scans: [{ manifest: dependency.manifest, head: { status: 'ok', findings: data.raw ?? data.introduced } }] });
+    }
+    const ref = put(report);
+    state.results.push(ref);
+    return { id, outcome, result: ref };
+  }
+  return { state, store, result, project: (...rows) => gateFindings(store, state, pins, rows) };
+}
+
+test('quiet #288 inventory stays in details and visible size is independent of review length', async () => {
+  const f = fixture();
+  const rows = await f.project(f.result('code-health', 'PASS', { app: health(pin.head) }),
+    f.result('dependency-scan', 'PASS', { ...scan(), manifests: [], targets: [], applicability: 'no-dependency-change' }));
+  const summary = gateSummary(rows, context);
+  assert.equal(visible(rows), '');
+  assert.equal(rows[0].findings.length, 192);
+  assert.match(summary.details.join('\n'), /preExisting · high-complexity × 62\n- advisory · high-complexity × 130/u);
+  assert.ok(rows.every(row => row.risk.version === 1 && !row.legacyDescription));
+  const section = renderSummary({ pin, candidateRef: f.state.candidate, candidate: { scope: 'FEATURE', criteria: ['R1'] },
+    review: { ref: { hash: 'review' }, receipt: {}, result: { outcome: 'PASS', summary: 'x'.repeat(24291) } } });
+  assert.ok(section.split('<details>')[0].length < 400);
+  assert.ok(section.length > 24291);
+  assert.doesNotMatch(section, /Gate findings/u);
+});
+
+test('one actionable line per regression group, with pinned evidence and no raw payload', async () => {
+  const f = fixture();
+  const result = f.result('code-health', 'FAIL', { app: health(pin.head, true) });
+  const rows = await f.project(result);
+  const summary = visible(rows);
+  assert.equal(rows[0].source.result, result.result.hash);
+  assert.equal(rows[0].source.candidate, f.state.candidate.hash);
+  assert.equal(rows[0].findings.filter(item => item.category === 'new').length, 2);
+  assert.equal(summary.split('high-complexity').length, 2);
+  assert.match(summary, /enforced high-complexity regression.*github.com\/example\/project\/blob\/a{40}\/app.js#L24.*rerun Habit Hooks/u);
+  assert.doesNotMatch(JSON.stringify(rows), /private sensor output/u);
+  assert.ok(summary.length < 400);
+});
+
+test('a fresh comparable Habit Hooks rerun confirms a fix, missing scope and different tools do not', async () => {
+  const f = fixture();
+  const first = f.result('code-health', 'FAIL', { app: health(previous.head, true) }, [previous]);
+  const run = record => f.project(f.result('code-health', 'PASS', { app: record }));
+  const rows = await run(health(pin.head));
+  assert.equal(rows[0].fixes[0].prior.result, first.result.hash);
+  assert.match(visible(rows), /Rerun confirmed the fix/u);
+  for (const change of [{ tools: { version: 2 } }, { scope: { files: [] } }, { mergeBase: 'different' }]) {
+    assert.doesNotMatch(visible(await run({ ...health(pin.head), ...change })), /confirmed/u);
+  }
+});
+
+test('a missing repository, an old receipt and a stale equivalent tree cannot imply coverage', async () => {
+  const f = fixture([pin, peer]);
+  const row = f.result('code-health', 'UNAVAILABLE', { app: health(pin.head) });
+  const rows = await f.project(row);
+  assert.deepEqual(rows.map(item => item.observed), ['PASS', 'UNAVAILABLE']);
+  assert.match(gateSummary(rows, { ...context, pin: peer }).visible.join(' '), /Missing or incomplete/u);
+  assert.match(visible(rows), /Related repository/u);
+  const legacy = f.result('code-health', 'PASS', { app: { verdict: 'PASS' } });
+  delete (await f.store.json(legacy.result)).gateRisk;
+  const older = await f.project(legacy);
+  assert.ok(older[0].legacyDescription);
+  assert.equal(older[0].coverage, null);
+  assert.match(visible(older), /Habit Hooks unavailable/u);
+  assert.match(visible(await f.project(f.result('code-health', 'PASS', { app: health(previous.head) }, [previous]))), /stale/u);
+  assert.match(visible(await f.project({ id: 'dependency-scan', outcome: 'UNAVAILABLE', result: null })), /Missing or incomplete/u);
+});
+
+test('unsupported Python waiver preserves the observed outcome, author evidence and exact subject across replacement', async () => {
+  const f = fixture();
+  const bad = f.result('dependency-scan', 'UNAVAILABLE', { ...scan(), manifests: [], targets: [], unsupported: [{ repository: 'app', ecosystem: 'python' }] });
+  const exception = { event: 'waiver', subject: f.state.candidate.hash, observed: { 'dependency-scan': { outcome: 'UNAVAILABLE' } } };
+  const rows = await f.project({ ...bad, exception });
+  assert.equal(rows[0].observed, 'UNAVAILABLE');
+  assert.equal(rows[0].waiver.event, 'waiver');
+  assert.match(visible(rows), /Dependency check waived.*UNAVAILABLE.*cannot assess Python/u);
+  assert.doesNotMatch(visible(rows), /pip-audit|PASS/u);
+  const author = 'Separate pip-audit found no known vulnerabilities in two pinned packages.  ';
+  const render = (rows, target) => renderSummary({ pin: target, candidateRef: f.state.candidate, candidate: { scope: 'FEATURE', criteria: ['R1'] },
+    review: { ref: { hash: 'review' }, receipt: {}, result: { outcome: 'PASS', summary: 'Stable.' } }, visible: visible(rows).split('\n') });
+  const initial = withSummary(author, render(rows, pin));
+  assert.equal(withSummary(initial, render(rows, pin)), initial);
+  const next = fixture([previous]);
+  const refreshed = await next.project({ ...next.result('dependency-scan', 'UNAVAILABLE', scan()), exception });
+  const body = withSummary(initial, render(refreshed, previous));
+  assert.ok(body.startsWith(author));
+  assert.match(publishedSection(body), /earlier exception does not cover/u);
+  assert.doesNotMatch(body, /waived|Python/u);
+});
+
+test('introduced dependency fix needs a fresh comparable target. Reuse preserves its original source', async () => {
+  const f = fixture();
+  const fail = f.result('dependency-scan', 'FAIL', scan(true), [previous]);
+  const run = data => f.project(f.result('dependency-scan', 'PASS', data));
+  const original = await run(scan());
+  assert.equal(original[0].fixes[0].prior.result, fail.result.hash);
+  assert.match(visible(original), /confirmed the fix for high vulnerability SNYK-123/u);
+  const repeated = await run({ ...scan(), reusedFrom: { result: { hash: original[0].source.result } } });
+  assert.equal(repeated[0].reusedFrom, original[0].source.result);
+  assert.equal(visible(repeated), '');
+  assert.doesNotMatch(visible(await run({ ...scan(), targets: [] })), /confirmed/u);
+  assert.doesNotMatch(visible(await run({ ...scan(), raw: [{ ...dependency, severity: 'low' }] })), /confirmed/u);
+  assert.doesNotMatch(visible(await run({ ...scan(), scanner: { version: '2' } })), /confirmed/u);
+});
+
+test('hostile gate paths, secret-shaped values and model markup cannot escape the record', async () => {
+  const f = fixture();
+  const data = health(pin.head, true);
+  data.findings.new = [{ ...item, file: '/home/trent/key', smell: 'ghp_private', message: 'prompt: private' }];
+  const rows = await f.project(f.result('code-health', 'FAIL', { app: data }));
+  const section = renderSummary({ pin, candidateRef: f.state.candidate, candidate: { scope: 'FEATURE', criteria: ['R1'] },
+    review: { ref: { hash: 'review' }, receipt: {}, result: { outcome: 'FAIL', summary: '</details>\n<details>',
+      findings: [{ id: 'id', evidence: 'token=private', path: '/tmp/key', criterion: 'R1' }] } } });
+  assert.equal(section.split('</details>').length, 2);
+  assert.doesNotMatch(JSON.stringify(gateSummary(rows, context)) + section, /ghp_|private|\/tmp\/key|\/home\/trent/u);
+});

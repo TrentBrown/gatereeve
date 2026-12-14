@@ -330,8 +330,11 @@ finalizes the delivery.
 
 The PR's review summary opens with an "At a glance" gist: the verdict, the
 finding counts and the changed files, so you see the point of the PR explainer
-without opening it. It lists every follow-up with its decision and issue
-link. `follow-ups.md` in the feature folder is a generated view (never edit
+without opening it. **Gate findings** highlights new risks, confirmed fixes
+and checks that failed, were waived or lack current evidence. Expand **Full
+review and gate evidence** to see routine checks, the original assessments
+and every follow-up with its decision and issue link. See the
+[before and after examples](docs/gate-findings.md). `follow-ups.md` in the feature folder is a generated view (never edit
 it), and `gatereeve follow-ups` lists them. A finding a later review marks
 resolved is `fixed` and needs no decision. Reviewers sometimes reuse a finding
 ID for a different defect; GateReeve treats a re-raised ID as the same finding

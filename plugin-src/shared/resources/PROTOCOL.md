@@ -1803,13 +1803,37 @@ between `<!-- gatereeve:review-summary:start -->` and
 earlier section and keeping all other text. The section opens with an "At a
 glance" gist of the explainer (the outcome with each reviewer's verdict, the
 blocking and nonblocking finding counts, and the changed-file count with the
-first five paths). It then names the outcome,
+first five paths). One **Gate findings** list follows when Habit Hooks or the
+dependency scan has material findings, confirmed fixes, missing coverage or
+exceptions. The independent verdict is distinct from those gate outcomes.
+Routine passes and unchanged manifests add no list. The expandable record
+inside the markers names the outcome,
 reviewed head, candidate, result identity, evaluator and basis (rubric or brief),
 then the summary, criteria, dimensions and findings. For an accepted candidate,
 the operation also retains the exact-head HTML explainer and any advisory mutation
 report. Human `authorize-merge`, standing merge application and `merge.execute`
 require the retained handoff and the current hosted summary. Publication needs an
 open PR (draft or ready); closed-PR delivery is retired.
+
+**Gate evidence.** New results pin the registry risk version and description in
+`gateRisk`, keyed by `code-health` on Verification and `dependency-scan` on
+the scanner result. Publication reads the acceptance selection, including
+retained verification receipts. It uses no archive. The retained
+`boundary-review-summary.gates` rows identify the run, candidate, repository,
+head, gate and source result. A Habit Hooks finding ID indexes its category
+inside the referenced stdout receipt. A dependency ID identifies the manifest,
+vulnerability and package within the result. Scope these IDs by the source
+and attempt. Never join on prose. Legacy descriptions are marked as such.
+
+The observed verdict stays separate from a waiver event and its subject.
+A different candidate's waiver is historical. Reuse names the original scan.
+A fix cites a comparable earlier observation and confirming current evidence.
+The same scan may compare its own base and head. Missing, stale and incomplete
+evidence remain visible. Review counts summarize both independent perspectives.
+Only gate evidence contributes individual gate risks to the visible list, so
+a reviewer's account of the same finding stays in the expandable record.
+The operation checks the edited body and exact head on readback. The merge
+path regenerates the same section. These disclosures do not alter qualification.
 
 **External blockers.** When GitHub refuses an authorized merge because of a hosting
 rule (for example a required approving review the author cannot give, or a base

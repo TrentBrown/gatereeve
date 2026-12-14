@@ -771,6 +771,19 @@ test('R7: review.publish, the explainer, the MILESTONE outcome row and a waiver 
   assert.equal(recorded.observed['dependency-scan'].outcome, 'FAIL');
   assert.deepEqual(recorded.observed['dependency-scan'].dependencyScan.introduced.map(item => item.vulnId), ['SNYK-IGN', 'SNYK-NEW']);
   const published = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish-waived');
+  const { gates: observations } = await f.core.store.json(published.review);
+  const entry = observations.find(row => row.gate === 'dependency-scan');
+  assert.equal(entry.risk.version, 1);
+  assert.equal(entry.legacyDescription, false);
+  assert.equal(entry.observed, 'FAIL');
+  assert.equal(entry.waiver.event, recorded.event);
+  assert.equal(entry.waiver.current, true);
+  const visible = published.section.split('<details>')[0];
+  assert.match(visible, /Gate findings/u);
+  assert.match(visible, /Dependency check waived/u);
+  assert.match(visible, /critical.*SNYK-NEW/u);
+  assert.doesNotMatch(visible, /SNYK-OLD|Tests consumed/u);
+  assert.equal((await f.request('review.publish', { repository: 'app', number: 12 }, 'repeat-waived')).changed, false);
   const explainer = await readFile(published.handoff.path, 'utf8');
   assert.match(explainer, /<section data-gate="dependency-scan"><h2>Dependency scan<\/h2>/u);
   for (const expected of ['<strong>Outcome:</strong> FAIL', '<code>SNYK-NEW</code>', '<strong>suppressed on this branch:</strong> Unreachable in our use',

@@ -284,6 +284,8 @@
       "current/planning-lint.js",
       "current/planning.js",
       "current/publication.js",
+      "current/gate-findings.js",
+      "current/gate-summary.js",
       "current/runner-profile.js",
       "current/environment.js",
       "current/evidence.js",

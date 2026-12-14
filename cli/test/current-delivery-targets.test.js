@@ -398,6 +398,11 @@ test('review publication writes and replaces one section idempotently and refuse
   const body = f.gh.pr.body;
   assert.equal(body, `Intro text.\n\n${first.section}\n`);
   assert.equal(publishedSection(body), first.section);
+  assert.equal(body.split('<details>').length, 2);
+  assert.ok(body.indexOf('**Verdict:**') < body.indexOf('<details>'));
+  assert.ok(body.indexOf('<details>') < body.indexOf('**Reviewed head:**'));
+  assert.ok(body.includes('</details>\n' + SUMMARY_END));
+  assert.equal(withSummary('Author  \n\n ', first.section), 'Author  \n\n \n\n' + first.section + '\n');
   assert.equal(body.split(SUMMARY_START).length, 2); assert.equal(body.split(SUMMARY_END).length, 2);
   const again = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish-2');
   assert.equal(again.changed, false); assert.deepEqual(f.gh.calls, ['edit']);

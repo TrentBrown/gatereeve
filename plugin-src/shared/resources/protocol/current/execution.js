@@ -1533,7 +1533,10 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   const activity = capture && launched ? await capture.retain({ receipt: capture.receiptRef ?? null, output: capture.outputRef ?? null }) : null;
   const refs = [];
   for (const verdict of verdicts) refs.push(await core.store.putJson({ contract: CONTRACT, kind: 'result', featureId: state.featureId,
-    runId: state.runId, ...verdict, input: prepared, receipt, artifacts, ...(runner ? { runner } : {}), ...(activity ? { activity } : {}),
+    runId: state.runId, ...verdict,
+    ...(verdict.gate === 'verification' ? { gateRisk: { 'code-health': gate('code-health').risk } } : {}),
+    ...(verdict.gate === 'dependency-scan' ? { gateRisk: { 'dependency-scan': gate('dependency-scan').risk } } : {}),
+    input: prepared, receipt, artifacts, ...(runner ? { runner } : {}), ...(activity ? { activity } : {}),
     mode: input.prior ? 'delta' : 'full', prior: input.prior ?? null, priorCandidate }));
   if (capture) await capture.finish({ outcome: verdicts.length === 1 ? verdicts[0].outcome : verdicts.map(item => `${item.gate} ${item.outcome}`).join(', ') });
   // Announce outcome publication in the journal before the service cache.
