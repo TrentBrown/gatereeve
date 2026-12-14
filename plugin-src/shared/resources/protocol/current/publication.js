@@ -116,7 +116,7 @@ export function renderSummary({ candidateRef, candidate, pin, review, visible = 
       for (const dimension of member.result.dimensions ?? []) lines.push(`- ${inline(dimension.name)}: ${inline(dimension.outcome)} — ${inline(dimension.evidence)}`);
       for (const criterion of member.result.criteria ?? []) lines.push(`- ${inline(criterion.id)}: ${inline(criterion.outcome)} — ${inline(criterion.evidence)}`);
       if (member.result.mandateAssessment) lines.push(`- **Mandate assessment:** ${inline(member.result.mandateAssessment.outcome)} — ${inline(member.result.mandateAssessment.evidence)}`);
-      for (const finding of member.result.findings ?? []) lines.push(`- ${finding.blocking ? 'Blocking' : 'Nonblocking'} \`${inline(finding.id)}\` (${inline(finding.criterion)}, \`${inline(finding.path)}\`): ${inline(finding.evidence)}`);
+      for (const finding of member.result.findings ?? []) lines.push(`- ${finding.blocking ? 'Blocking' : 'Nonblocking'} \`${inline(finding.id)}\` (${inline(finding.severity ?? 'unrated')}, ${inline(finding.criterion)}, \`${inline(finding.path)}\`): ${inline(finding.evidence)}`);
       for (const disposition of member.result.dispositions ?? []) lines.push(`- Finding \`${inline(disposition.id)}\`: ${inline(disposition.status)} — ${inline(disposition.evidence)}`);
       if (member.unreconciledFindings?.length) lines.push(`- **Unreconciled prior findings:** ${member.unreconciledFindings.map(inline).join(', ')}`);
       if (member.incompleteDelta) lines.push('- **Incomplete delta:** changed-path or interaction coverage is missing.');
@@ -161,7 +161,7 @@ export function renderSummary({ candidateRef, candidate, pin, review, visible = 
   }
   lines.push('', '**Findings**');
   if (!result.findings?.length) lines.push('- None reported.');
-  for (const finding of result.findings ?? []) lines.push(`- ${finding.blocking ? 'Blocking' : 'Nonblocking'} \`${inline(finding.id)}\` (${inline(finding.criterion)}, \`${inline(finding.path)}\`): ${inline(finding.evidence)}`);
+  for (const finding of result.findings ?? []) lines.push(`- ${finding.blocking ? 'Blocking' : 'Nonblocking'} \`${inline(finding.id)}\` (${inline(finding.severity ?? 'unrated')}, ${inline(finding.criterion)}, \`${inline(finding.path)}\`): ${inline(finding.evidence)}`);
   lines.push('', '_Published by GateReeve from the retained review result; edits inside this section are replaced._', '', FOLD_END);
   return lines.join('\n');
 }

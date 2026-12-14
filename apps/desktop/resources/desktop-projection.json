@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:55355afdb592b3ae00e5a4b57ed3baa875e7110df1956c4d6a16d55f6596bcf6",
+  "protocolHash": "sha256:04fb7d01365133bc84d663bbaa9c503cdc9707683f4aae3d72555d2b8e6ccaf7",
   "contract": "gatereeve/current/8",
   "contractSha256": "ed5b29f94ea26b330d531784a27cba1bd0e1f1eae09d4cdcd679605c6a1b7f07",
   "files": [
@@ -122,8 +122,8 @@
     },
     {
       "path": "current/dependency-scan.js",
-      "size": 57022,
-      "sha256": "d1c95f3fdd3ba2dc6f2d9f626ac059c5287ec7e3615e877a5fd4365f22056f8e"
+      "size": 57097,
+      "sha256": "0014371986256971f790c0148e195469c4a0ffc86ad9a1a0142033a24e188256"
     },
     {
       "path": "current/diagnostics.js",
@@ -172,8 +172,8 @@
     },
     {
       "path": "current/gate-summary.js",
-      "size": 8989,
-      "sha256": "606aecaf412834cdde077d9756a3c4d212e13535e4d3fd4cf6937fc0709f8cc3"
+      "size": 9576,
+      "sha256": "fbd305e72b1ee6e2bbb96400b68861ef9020beb2e0f99d2900caa28c7c13b04b"
     },
     {
       "path": "current/generated-inputs.js",
@@ -267,8 +267,8 @@
     },
     {
       "path": "current/publication.js",
-      "size": 25917,
-      "sha256": "921f397e103825c12a999798b70976096b1fb7e98e87cf17bd19c256c9b2c70c"
+      "size": 26001,
+      "sha256": "28f98dc72a0e84bd30438fa0dde4625eb9e75d448783246f9d8a33e13014b325"
     },
     {
       "path": "current/report-ops.js",

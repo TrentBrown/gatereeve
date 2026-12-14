@@ -267,3 +267,54 @@ test('a base comparison needs the raw head target and a matching fresh base and 
   assert.equal(visible(await run({ ...cleared, raw: [{ ...dependency, severity: 'medium' }] })), '');
   assert.equal(visible(await run({ ...cleared, targets: cleared.targets.slice(0, 1) })), '');
 });
+
+test('confirmed fixes with the same rule identify each repaired file in details', async () => {
+  const f = fixture();
+  const prior = health(previous.head, true);
+  const after = health(pin.head);
+  const file = 'other.js';
+  prior.groups.push({ ...group, file });
+  prior.findings.new.push({ ...item, file });
+  prior.scope.files.push({ head: file, base: file });
+  after.scope = prior.scope;
+  f.result('code-health', 'FAIL', { app: prior }, [previous]);
+  const rows = await f.project(f.result('code-health', 'PASS', { app: after }));
+  assert.match(visible(rows), /and 1 more/u);
+  const details = gateSummary(rows, context).details.join('\n');
+  for (const path of ['app.js', file]) assert.ok(details.includes(path));
+});
+
+test('pinned links support long paths and reviewer ratings survive automated overlap', async () => {
+  const f = fixture();
+  const path = 'apps/desktop/resources/plugins/whiteboard-test/resources/whiteboard-test/schemas/challenges.schema.json';
+  const rows = await f.project(f.result('dependency-scan', 'FAIL', scan(true)));
+  const members = ['medium', 'high'].map(severity => ({
+    reviewer: { modelProvider: severity, model: 'model' }, receipt: {}, result: { outcome: 'FAIL', findings: [
+      { id: dependency.id, criterion: 'R3', severity, blocking: true, path: 'app/package.json', evidence: 'Affected' },
+      { id: 'schema', criterion: 'R1', severity, blocking: true, path: 'app/' + path, classStatement: 'Schema risk' },
+    ] },
+  }));
+  const updated = { ...pin, files: [...pin.files, { path }] };
+  const { visible } = gateSummary(rows, { ...context, pin: updated, members });
+  assert.ok(visible.join(' ').includes('/blob/' + pin.head + '/' + path));
+  const pair = { outcome: 'FAIL', selection: { selection: {} }, members };
+  const rendered = renderSummary({ pin: updated, candidateRef: f.state.candidate, candidate: { scope: 'FEATURE', criteria: ['R3'] },
+    review: { pair }, visible });
+  const findings = rendered.split('<details>')[1].split('\n').filter(line => line.includes(dependency.id));
+  assert.equal(findings.length, 2);
+  assert.match(findings[0], /medium/u);
+  assert.match(findings[1], /high/u);
+});
+
+test('review prose about diagnostics survives while diagnostic payloads and recognizable credentials stay private', () => {
+  const render = summary => renderSummary({ pin, candidateRef: { hash: 'candidate' }, candidate: { scope: 'FEATURE', criteria: ['R1'] },
+    review: { ref: { hash: 'review' }, receipt: {}, result: { outcome: 'PASS', summary } } });
+  for (const text of ['The stack trace identifies the failing step.', 'The system prompt was updated.', 'Avoid raw log output.']) {
+    assert.ok(render(text).includes(text));
+  }
+  for (const text of ['Stack trace: opaque-value', 'System prompt: opaque-value', 'Raw log: opaque-value',
+    'SECRET_KEY = "opaque-value"', 'STRIPE_SECRET_KEY=opaque-value', 'sk_live_opaque-value', 'rk_live_opaque-value',
+    'https://user:opaque-value@example.com', 'postgres://user:opaque-value@example.com/db', 'Authorization: Basic opaque-value']) {
+    assert.doesNotMatch(render(text), /opaque-value/u);
+  }
+});

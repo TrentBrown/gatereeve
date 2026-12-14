@@ -2,11 +2,15 @@
 // diagnostic, sensor message, coaching, prompt, waiver reason or submitted URL.
 import { CODE_HEALTH } from './code-health.js';
 
-const secret = /(?:\b(?:raw log|system prompt|user prompt|traceback|stack trace)\b|github_pat_|gh[pousr]_|\bsk-(?:proj-)?[\w-]{12}|AKIA[A-Z0-9]{16}|(?:api[-_ ]?key|pass(?:word|wd|phrase)|token|secret(?:[-_ ]?access[-_ ]?key)?|access[-_ ]?key(?:[-_ ]?id)?|private[-_ ]?key|database[-_ ]?url|connection[-_ ]?string|authorization|credentials?|prompt|stdout|stderr)["']?\s*[:=]|\bbearer\s+[\w.-]+|-----BEGIN .*KEY|[?&](?:sig|signature|x-amz-))/iu;
-const local = /(?:^|[\s("'=\x60])(?:[A-Za-z]:[\\/]|~?\/(?=\S)|\\\\(?!u00)|\.\.[\\/])|file:\/\//u;
+// Match credential assignments and payloads, not ordinary discussion of
+// diagnostic terms. Omit the whole field so a multiline value cannot leak.
+const assignment = /(?:api[-_ ]?key|pass(?:word|wd|phrase)|token|secret(?: (?:access )?key)?|access[-_ ]?key|private[-_ ]?key|database[-_ ]?url|connection[-_ ]?string|authorization|credentials?)[\w.-]*["']?\s*[:=]/iu;
+const credential = /github_pat_|gh[pousr]_|\b(?:sk-|[sr]k_(?:live|test)_)[\w-]+|\b(?:AKIA|ASIA)[A-Z0-9]{16}|\bbearer\s+[\w.-]+|-----BEGIN .*KEY|[?&](?:sig|signature|x-amz-)|\/\/[^\s/?#]+@/iu;
+const diagnostic = /\b(?:raw logs?|traceback|stack trace|prompt|stdout|stderr)\b["']?\s*(?:[:=]|\n)|Traceback \(most recent call last\)|^\s+at .+:\d+:\d+\)?$/imu;
+const local = /(?:^|[\s("'=\x60\[])(?:[A-Za-z]:[\\/]|~?\/(?=\S)|\\\\(?!u00)|\.\.[\\/])|file:\/\/|:(?:\/(?!\/)\S|[A-Za-z]:[\\/])/u;
 export function publicText(value) {
   const text = String(value ?? '');
-  if (secret.test(text) || local.test(text)) return '[withheld]';
+  if ([assignment, credential, diagnostic, local].some(pattern => pattern.test(text))) return '[withheld]';
   // A Markdown reference definition inside details can redirect links
   // anywhere in the author's description. Neutralize its delimiter.
   return text.replace(/\](?=:)/gu, '&#93;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;')
@@ -16,10 +20,15 @@ export function publicText(value) {
 function label(value) {
   return /^[\w@./+-]{1,100}$/u.test(value ?? '') && publicText(value) === value ? value : 'withheld';
 }
+const displayPath = path => safePath(path) ? path : 'withheld';
 const name = row => row.gate === CODE_HEALTH ? 'Habit Hooks' : 'Dependency check';
+function safePath(path) {
+  return typeof path === 'string' && /^[\p{L}\p{N}_@./+ -]+$/u.test(path) && publicText(path) === path
+    && path.split('/').every(part => part && part !== '..' && part !== '.');
+}
 function location(item, { pin, ownerRepo }) {
   const path = item.path;
-  if (!pin.files.some(file => file.path === path) || label(path) === 'withheld' || path.split('/').some(part => !part || part === '..' || part === '.')) return '';
+  if (!pin.files.some(file => file.path === path) || !safePath(path)) return '';
   const line = Number.isSafeInteger(item.line) && item.line > 0 ? '#L' + item.line : '';
   return ' [source](https://github.com/' + ownerRepo + '/blob/' + pin.head + '/' + path.split('/').map(encodeURIComponent).join('/') + line + ')';
 }
@@ -82,7 +91,7 @@ function inventory(row) {
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   const lines = [...counts].map(([key, count]) => '- ' + key + ' × ' + count);
-  for (const item of regressions(row)) lines.push('- ' + risk(item) + ' in `' + label(item.path) + '` · ' + item.id);
+  for (const item of regressions(row)) lines.push('- ' + risk(item) + ' in `' + displayPath(item.path) + '` · ' + item.id);
   return lines;
 }
 function details(row) {
@@ -91,7 +100,8 @@ function details(row) {
   if (row.source) lines.push('- Result `' + row.source.result + '`' + (row.receipt ? ' · receipt `' + row.receipt + '`' : ''));
   if (row.waiver) lines.push('- Waiver `' + row.waiver.event + '` for candidate `' + row.waiver.subject + '`');
   if (row.gate === CODE_HEALTH) lines.push(...inventory(row));
-  for (const fix of row.fixes) lines.push('- Confirmed fix for ' + risk(fix) + ' · prior `' + (fix.prior.result ?? fix.prior.head) + '`');
+  for (const fix of row.fixes) lines.push('- Confirmed fix for ' + risk(fix)
+    + ' in `' + displayPath(fix.path) + '` · prior `' + (fix.prior.result ?? fix.prior.head) + '`');
   return lines;
 }
 

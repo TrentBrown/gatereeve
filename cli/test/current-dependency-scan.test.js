@@ -737,7 +737,7 @@ test('R7: summary lines cover applicability, declarations, reuse, quota, finding
     `reused scan \`sha256:${'b'.repeat(64)}\` from 2026-11-27T09:00:00.000Z (reused at 2026-11-27T10:00:00.000Z); vulnicide 1.3.0, snyk 1.1305.2`,
     '- **Tests consumed:** 0 (3 targets, 1 private, 1 unknown)', '- **Manifests:** `app/package.json`',
     'critical `SNYK-NEW` in `left@1.0.0` (`app/package.json`)', '**suppressed on this branch:** Not reachable (still blocking; needs a human waiver naming `dependency-scan:app/package.json:SNYK-NEW:left`)',
-    'high `SNYK-OLD` in `lodash@4.17.20` (`app/package.json`) — still present', 'critical `SNYK-GONE` in `minimist@0.0.8` (`app/package.json`) — fixed by this branch',
+    'high `SNYK-OLD` in `lodash@4.17.20` (`app/package.json`) — still present', 'critical `SNYK-GONE` in `minimist@0.0.8` (`app/package.json`) — absent in the reused scan',
     '- **Unsupported manifests:** `app/requirements.txt` (python)', '- **Unavailable (unsupported-manifest):** app/requirements.txt is a python manifest',
     'vulnicide deps build --target .']) assert.ok(section.includes(expected), `${expected}\n---\n${section}`);
   assert.doesNotMatch(section.slice(SUMMARY_START.length, -SUMMARY_END.length), /<!--|-->/u);
