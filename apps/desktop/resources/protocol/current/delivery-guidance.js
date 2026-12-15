@@ -148,12 +148,17 @@ export async function deliveryStatus(core, data, options = {}) {
   const next = (data.park || data.closure ? null : steerStep(data, { entry, cwd })) ?? result.next;
   return { ...result, report, next: reportStep(report, next, { entry, cwd }) };
 }
+function needsPlanningDecision(row) {
+  if (row.pending || !row.prompt) return false;
+  return row.continuation?.outcome === 'hand-back' && row.continuation.round > row.round;
+}
 function pendingPlanningStop(data) {
   if (!['DESIGNING', 'SPECIFYING', 'PLANNING'].includes(data.phase)) return null;
   const artifact = data.dials?.rigor?.value === 'light' ? 'brief' : data.phase === 'DESIGNING' ? 'design' : 'spec';
   const row = data.rounds?.scopes.find(item => item.scope === `planning:${artifact}`);
   if (!row) return null;
-  if (row.handBack && !row.exhausted) return row;
+  if (heldReview(row) && !row.exhausted && row.planningOutcome !== 'PASS') return row;
+  if (needsPlanningDecision(row)) return row;
   if (!row.exhausted || row.planningOutcome === 'PASS' && row.attempts.next < row.attempts.limit) return null;
   return row;
 }

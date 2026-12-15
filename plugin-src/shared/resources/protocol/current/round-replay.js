@@ -1,3 +1,4 @@
+import { contentIdentity } from './evidence.js';
 import { latestImplementation } from './contracts.js';
 import { boundaryScope, planningScope, recordAttempt, recordContinuation, scheduledRound, scopeEpoch } from './round-policy.js';
 import { countedMerge, deliveryMerged, outsideMerges } from './outside-merge.js';
@@ -7,22 +8,30 @@ import { countedMerge, deliveryMerged, outsideMerges } from './outside-merge.js'
 async function retained(store, ref) {
   try { return await store.json(ref); } catch { return null; }
 }
-async function failedPlanning(store, hash) {
+async function failedPlanning(store, hash, reason) {
   try {
     const bytes = await store.localBytes(`.gatereeve-current/objects/${hash.slice(7)}`);
     const report = await store.json({ hash, bytes: bytes.length, format: 'json' });
     if (report.kind === 'planning-review' && report.failedAttempt && !report.reserved && report.attempt !== 'repair')
       return { scope: planningScope(report.artifact), revision: report.subject };
-  } catch { /* Unreadable observations cannot establish an attempt. */ }
+  } catch {
+    const artifact = /^Planning review (?:repair )?attempt \((design|brief|spec)\) ended without a review record/u.exec(reason)?.[1];
+    if (artifact) return { missing: [planningScope(artifact)] };
+  }
   return null;
 }
-async function aliases(store, ref) {
-  return (await retained(store, ref))?.repositories?.map(repo => repo.alias) ?? [];
+async function delivery(store, ref) {
+  const pinned = await retained(store, ref);
+  return { scope: pinned?.scope, repositories: pinned?.repositories?.map(repo => repo.alias) ?? [] };
 }
 async function legacyJob(store, value, candidate) {
   const input = await retained(store, value.input);
-  if (input) return input.roundPolicy;
-  const pinned = await retained(store, candidate);
+  if (input?.roundPolicy) return input.roundPolicy;
+  const pinned = await retained(store, input?.candidate ?? candidate);
+  if (input && pinned?.scope) {
+    try { return { scope: boundaryScope(pinned), revision: contentIdentity(pinned) }; }
+    catch { /* An incomplete candidate cannot safely identify the slot. */ }
+  }
   return { missing: pinned?.scope ? [boundaryScope(pinned)] : ['slice', 'feature-final'] };
 }
 
@@ -49,7 +58,7 @@ async function planningFacts(store, events, facts) {
   const failures = new Map();
   for (const { type, payload, hash } of events) {
     if (type === 'OBSERVATION' && payload.kind === 'artifact' && payload.outcome === 'UNAVAILABLE') {
-      const link = payload.links?.[0], slot = await failedPlanning(store, link);
+      const link = payload.links?.[0], slot = await failedPlanning(store, link, payload.reason);
       if (!slot) continue;
       failures.set(link, hash);
       facts.set(hash, slot);
@@ -68,8 +77,8 @@ export async function retainedRounds(store, events) {
     if (type === 'CANDIDATE') candidate = payload;
     if (type === 'JOB_STARTED' && !payload.slot && payload.gates.includes('review'))
       facts.set(hash, await legacyJob(store, payload, candidate));
-    if (type === 'INTEGRATED' && !payload.repositories)
-      facts.set(hash, await aliases(store, payload.candidate));
+    if (type === 'INTEGRATED' && !payload.scope)
+      facts.set(hash, await delivery(store, payload.candidate));
   }
   return facts;
 }
@@ -84,6 +93,9 @@ export function noteAmendment(state, value) {
     && previous && previous.subject !== value.subject;
   if (value.kind !== 'amend' && !changedBrief) return;
   for (const scope of Object.keys(state.reviewScopes)) {
+    const entry = state.reviewScopes[scope];
+    if (entry.amendedAt === entry.round) continue;
+    entry.amendedAt = entry.round;
     const shifts = state.amendmentEpochs ??= {};
     shifts[scope] = (shifts[scope] ?? 0) + 1;
   }
@@ -104,13 +116,22 @@ export function legacySlot(state, slot) {
   const { scope, revision } = slot;
   return { scope, revision, epoch: scopeEpoch(state, scope), round: scheduledRound(state, scope, revision) ?? 1 };
 }
+export function projectGap(state, gaps) {
+  for (const scope of gaps) {
+    (state.reviewAttempts ??= {})[scope] ??= {};
+    (state.unplacedReviews ??= {})[scope] = true;
+  }
+}
+export function projectPlanningFailure(state, slot) {
+  if (slot?.missing) projectGap(state, slot.missing);
+  else if (slot) recordAttempt(state, legacySlot(state, slot));
+}
 export function projectStart(state, event, retainedSlot) {
   const value = event.payload;
   const gaps = retainedSlot?.missing;
   if (gaps) {
-    for (const scope of gaps) (state.reviewAttempts ??= {})[scope] ??= {};
+    projectGap(state, gaps);
     const epochs = Object.fromEntries(gaps.map(scope => [scope, scopeEpoch(state, scope)]));
-    state.unplacedReviews = { ...state.unplacedReviews, ...Object.fromEntries(gaps.map(scope => [scope, true])) };
     state.jobs[value.jobId] = { ...value, gaps: epochs, sequence: event.sequence, finished: false };
     return;
   }
@@ -118,7 +139,9 @@ export function projectStart(state, event, retainedSlot) {
   if (slot) recordAttempt(state, slot);
   state.jobs[value.jobId] = { ...value, ...(slot ? { slot } : {}), sequence: event.sequence, finished: false };
 }
-export function sliceIntegrated(state, repositories) {
+export function sliceIntegrated(state, delivery) {
+  if (delivery?.scope !== 'SLICE') return false;
+  const { repositories } = delivery;
   if (outsideMerges(state).length) return deliveryMerged(state);
   return repositories?.length && repositories.every(alias => countedMerge(state, alias));
 }

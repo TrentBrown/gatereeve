@@ -95,8 +95,7 @@ export function roundStatus(state, { light = false, goal = false } = {}) {
 }
 
 function outstandingRisk(row, latest) {
-  if (row.attempts.next >= row.attempts.limit)
-    return 'The next revision exhausted its attempts without a verdict. Its outstanding blocking count is unknown.';
+  if (row.attempts.next) return 'The next revision has no verdict. Its outstanding blocking count is unknown.';
   return latest?.complete ? `${latest.blocking} open blocking findings. Check the retained gate outcomes.`
     : 'Incomplete evidence. The outstanding blocking count is unknown.';
 }
@@ -104,7 +103,7 @@ function outstandingRisk(row, latest) {
 async function planningOutcome(core, state, row) {
   const current = state.reviewScopes[row.scope]?.revisions.at(-1);
   const cited = state.planningReviews.find(item => item.event === current?.event);
-  if (!cited || !row.recent.at(-1)?.complete) return 'UNAVAILABLE';
+  if (row.attempts.next || !cited || !row.recent.at(-1)?.complete) return 'UNAVAILABLE';
   try { return (await planningSchedule(core, state, cited.artifact, cited, await core.store.json(cited.result))).outcome; }
   catch { return 'UNAVAILABLE'; }
 }

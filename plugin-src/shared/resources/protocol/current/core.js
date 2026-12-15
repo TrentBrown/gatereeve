@@ -27,7 +27,7 @@ import { publishReview, requirePublishedReview } from './publication.js';
 import { selectReviewers, executeBoundaryReviews, boundaryReviews, pairWaiverReport } from './boundary-review.js';
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
 import { countRound, closeScope, recordRoundDecision, recordAttempt, planningScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
-import { interruptedCounts, noteAmendment, projectContinuation, retainedRounds, projectStart, legacySlot, sliceIntegrated } from './round-replay.js';
+import { projectPlanningFailure, interruptedCounts, noteAmendment, projectContinuation, retainedRounds, projectStart, legacySlot, sliceIntegrated } from './round-replay.js';
 import { bindRoundDecision, reviewBudget } from './round-status.js';
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
 import { parkGoal, readyRecord, everyRepositoryPublished, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
@@ -152,7 +152,7 @@ export function project(events, retained = interruptedCounts(events)) {
         // returned a contract-valid verdict (#135); earlier events keep their rule.
         if (value.roundPolicy && (value.roundCharge === ROUND_CHARGE ? value.outcomes?.some(row => SUBSTANTIVE_ROWS.includes(row.status))
           : !(value.outcomes?.length && value.outcomes.every(row => row.status === 'refused'))))
-          countRound(state, value.roundPolicy.scope, value.roundPolicy.revision, { candidate: value.candidate, event: event.hash, at: event.recordedAt });
+          countRound(state, value.roundPolicy.scope, value.roundPolicy.revision, { reserved: Boolean(value.reserved), candidate: value.candidate, event: event.hash, at: event.recordedAt });
         break;
       case 'REVIEW_ADJUDICATED': state.adjudications.push({ ...value, event: event.hash, at: event.recordedAt }); break;
       case 'SOURCE_PREPARING': state.sourcePreparations.push(value); state.sourcePreparationStatus[value.id] = { status: 'preparing', reason: 'Preparation has not published a candidate; owned references are retained for retry.' }; break;
@@ -167,7 +167,7 @@ export function project(events, retained = interruptedCounts(events)) {
         if (value.roundPolicy) {
           const scope = planningScope(value.artifact);
           if (!value.slot) recordAttempt(state, legacySlot(state, { scope, revision: value.subject }));
-          countRound(state, scope, value.subject, { event: event.hash, at: event.recordedAt });
+          countRound(state, scope, value.subject, { reserved: Boolean(value.slot), event: event.hash, at: event.recordedAt });
           // A round counted at review start points at the completed review.
           const row = state.reviewScopes[scope]?.revisions.at(-1);
           if (row?.revision === value.subject) row.event = event.hash;
@@ -178,7 +178,7 @@ export function project(events, retained = interruptedCounts(events)) {
       case 'ROUND_CONTINUATION': projectContinuation(state, value, event.hash); break;
       case 'ROUND_COUNTED':
         if (retained.has(event.hash)) recordAttempt(state, legacySlot(state, retained.get(event.hash)));
-        countRound(state, value.roundPolicy.scope, value.roundPolicy.revision, { ...(value.candidate ? { candidate: value.candidate } : {}), ...(value.documents ? { documents: value.documents } : {}), event: event.hash, at: event.recordedAt }); break;
+        countRound(state, value.roundPolicy.scope, value.roundPolicy.revision, { reserved: Boolean(value.reserved), ...(value.candidate ? { candidate: value.candidate } : {}), ...(value.documents ? { documents: value.documents } : {}), event: event.hash, at: event.recordedAt }); break;
       case 'READY': state.ready = true; break;
       case 'TRANSITION_RECORDED': state.transition = value; break;
       case 'ACTION_CLAIMED': state.actions[value.id] = { ...value, running: true }; break;
@@ -193,11 +193,11 @@ export function project(events, retained = interruptedCounts(events)) {
         if (value.name === 'completion') { state.phase = 'COMPLETE'; state.sourceCleanup = { status: 'pending', errors: [{ reason: 'Completion recorded; owned source reference release has not been reconciled.' }] }; }
         break;
       case 'INTEGRATED': state.integrated = value; state.integrations[value.repository] = value; state.externalBlocker = null; state.phase = 'INTEGRATED';
-        if (sliceIntegrated(state, value.repositories ?? retained.get(event.hash))) closeScope(state, 'slice', 'integrated', event.hash);
+        if (sliceIntegrated(state, value.scope ? value : retained.get(event.hash))) closeScope(state, 'slice', 'integrated', event.hash);
         closeOnOutsideMerge(state, event); break; // The next slice PR is a new review scope.
       // Issue #199: a PR merged outside GateReeve, recorded as ungoverned; it may close the run.
       // Once the whole slice is merged its review scope ends; the next slice is a new scope.
-      case OUTSIDE_MERGE: recordOutsideMerge(state, value, event); if (deliveryMerged(state)) closeScope(state, 'slice', 'integrated', event.hash); closeOnOutsideMerge(state, event); break;
+      case OUTSIDE_MERGE: recordOutsideMerge(state, value, event); if (value.delivery?.scope === 'SLICE' && deliveryMerged(state)) closeScope(state, 'slice', 'integrated', event.hash); closeOnOutsideMerge(state, event); break;
       case 'LOCAL_SLICE_INTEGRATED':
         state.localSlices.push({ ...value, event: event.hash, at: event.recordedAt });
         state.phase = 'INTEGRATED'; state.externalBlocker = null;
@@ -209,7 +209,7 @@ export function project(events, retained = interruptedCounts(events)) {
         // even if recording the hand-back itself failed.
         if (state.dials.autonomy.value === 'delegated') state.delegationBlocked = state.dials.autonomy.event;
         break; }
-      case 'OBSERVATION': if (retained.has(event.hash)) recordAttempt(state, legacySlot(state, retained.get(event.hash))); break; // Agent memory; never grants authority.
+      case 'OBSERVATION': projectPlanningFailure(state, retained.get(event.hash)); break; // Agent memory; never grants authority.
       case 'WARREN_REVIEW_INTENT': break; // Scoped host transport request, not a gate outcome.
       case 'WARREN_DELIVERY_READY': state.warrenHandoff={...value,event:event.hash,at:event.recordedAt}; break;
       // The verified Warren admission this run executes under (issue #220).

@@ -1118,8 +1118,8 @@ revisions in the same open review scope. Each record has `findingId`, `classId`
 (from the claimed finding in retained history), `round` (the round that received
 the claim; null outside the round policy) and the six sweep fields. Records with
 equal content are carried once; a finding claimed fixed again in a later round
-keeps both records. When the scope closes (integration, split or an amendment
-reset), its records are no longer carried, including by a later scope of the
+keeps both records. An amendment preserves the sweep records. Once the
+scope closes (slice integration, split or redesign), they no longer apply to a later scope of the
 same name that reviews the same revision (its epoch differs). The guide tells reviewers to verify
 each record, to report a missed site with the record's `classId`, and that such
 a finding is a regression of the previous fix (see Round policy). GateReeve never

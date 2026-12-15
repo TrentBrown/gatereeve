@@ -245,7 +245,7 @@ export async function observeIntegration(core, input, operation, expectedState =
   if (input.hosted) requireThat(proof.data.integrationSha === input.hosted.mergeCommit.oid, 'Observed hosted merge differs from integration source');
   const receipt = await core.store.putJson({ contract: CONTRACT, candidate: state.candidate, repository: input.repository,
     proof, hosted: input.hosted ?? null, ...(input.hostedChecks ? { hostedChecks: input.hostedChecks } : {}), observedAt: new Date().toISOString() });
-  const recorded = await core.append(state, 'INTEGRATED', { candidate: state.candidate, repository: input.repository, repositories: candidate.repositories.map(repo => repo.alias),
+  const recorded = await core.append(state, 'INTEGRATED', { scope: candidate.scope, candidate: state.candidate, repository: input.repository, repositories: candidate.repositories.map(repo => repo.alias),
     branch, integrationSha: proof.data.integrationSha, receipt, ...(input.hostedChecks ? { hostedChecks: input.hostedChecks } : {}) }, operation);
   // The last merge of a delivery with an outside merge closes the run (#199);
   // release owned source references as completion does.

@@ -565,3 +565,12 @@ test('a human hold preempts another boundary launch and a planning FAIL with zer
   const planning = await status(fakeCore(), recorded({ candidate: false, phase: 'DESIGNING', rounds: { scopes: [row] } }));
   assert.equal(planning.next.step, 'review-handback');
 });
+
+test('a pending early planning handback stops candidate preparation before round six', async () => {
+  const row = { scope: 'planning:design', round: 5, handBack: null, prompt: { question: 'Choose how to proceed' },
+    planningOutcome: 'FAIL', continuation: { outcome: 'hand-back', round: 6, kind: 'not-converging' } };
+  const planning = await status(fakeCore(), recorded({ candidate: false, phase: 'DESIGNING', rounds: { scopes: [row] } }));
+  assert.equal(planning.next.step, 'review-handback');
+  assert.equal(planning.next.label, row.prompt.question);
+  assert.equal(planning.next.operation, null);
+});

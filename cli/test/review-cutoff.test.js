@@ -376,3 +376,98 @@ test('a first planning failure shows recent progress and risk', async t => {
   assert.equal(row.recent[0].blocking, 1);
   assert.match(row.risk, /1 open blocking/);
 });
+
+test('an interrupted restoration cannot rewrite the baseline of the earlier matching planning document', async () => {
+  const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
+  const { continuationOutcome } = await import('../../plugin-src/shared/resources/protocol/current/goal-continuation-rule.js');
+  const scope = 'planning:design', revisions = [3, 4, 5].map(round => ({ round, revision: 'rev' + round, at: String(round) }));
+  const state = { reviewScopes: { [scope]: { revisions } } };
+  const events = revisions.map(({ round, revision, at }) => ({ type: 'PLANNING_REVIEWED', recordedAt: at,
+    payload: { artifact: 'design', subject: revision, result: { outcome: 'FAIL',
+      findings: Array.from({ length: round === 3 ? 4 : 2 }, (_, i) => ({ id: String(i), blocking: true })) } } }));
+  events.push({ type: 'PLANNING_REVIEW_STARTED', recordedAt: '6', payload: { slot: { scope, epoch: 0, round: 6, revision: 'rev4' } } });
+  const rows = await scopeRounds({ store: { json: async ref => ref } }, state, events, scope);
+  assert.deepEqual(rows.map(row => row.blocking), [4, 2, 2]);
+  assert.equal(continuationOutcome(rows, 6).kind, 'not-converging');
+});
+
+test('a legacy grant never releases a new post-upgrade sixth round', () => {
+  const scope = 'planning:brief';
+  const events = [{ type: 'STARTED', payload: { optionalGates: [] } }];
+  for (let i = 1; i < 6; i++) events.push({ type: 'ROUND_COUNTED', payload: { roundPolicy: { scope, revision: String(i) } } });
+  events.push({ type: 'DECIDED', payload: { kind: 'review-rounds', choice: 'continue', round: 6, reviewScope: scope } });
+  events.push({ type: 'ROUND_COUNTED', payload: { reserved: true, roundPolicy: { scope, revision: 'new' } } });
+  assert.match(roundStatus(project(events)).scopes[0].handBack, /not qualifying/);
+});
+
+test('legacy post-amendment early rounds preserve implicit qualification without allowing a thirteenth round', () => {
+  const scope = 'planning:brief';
+  const events = [{ type: 'STARTED', payload: { optionalGates: [] } }];
+  for (let i = 1; i <= 12; i++) {
+    events.push({ type: 'ROUND_COUNTED', payload: { roundPolicy: { scope, revision: String(i) } } });
+    if (i === 7) events.push({ type: 'DECIDED', payload: { kind: 'amend', authority: human } });
+  }
+  const state = project(events);
+  assert.equal(roundStatus(state, { goal: true }).scopes[0].handBack, null);
+  assert.throws(() => assertRoundOpen(state, scope, 'later', true), /hard ceiling/);
+});
+
+test('an untagged legacy job spends a start even without a verdict and unreadable planning failures stop admission', async () => {
+  const { retainedRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-replay.js');
+  const store = { json: async ref => ref, localBytes: async () => { throw new Error('lost'); } };
+  const candidate = { scope: 'SLICE', contract: 'test', featureId: 'test', criteria: [], requirements: {}, repositories: [] };
+  const events = [{ type: 'STARTED', payload: { optionalGates: [] } },
+    { type: 'JOB_STARTED', hash: 'job', payload: { jobId: 'old', gates: ['review'], input: { candidate, configuration: {} } } },
+    { type: 'OBSERVATION', hash: 'lost', payload: { kind: 'artifact', outcome: 'UNAVAILABLE',
+      reason: 'Planning review attempt (design) ended without a review record', links: ['sha256:gone'] } }];
+  for (let i = 0; i < 11; i++) events.push({ type: 'JOB_STARTED', hash: 'slot' + i, payload: { jobId: String(i), gates: ['review'],
+    slot: { scope: 'slice', epoch: 0, round: 1, revision: 'next' } } });
+  const state = project(events, await retainedRounds(store, events));
+  assert.throws(() => assertRoundOpen(state, 'slice', 'next'), /exhausted its 12 attempts/);
+  assert.throws(() => assertRoundOpen(state, 'planning:design', 'B'), /Restore retained evidence/);
+});
+
+test('feature integration leaves unfinished slice spend intact for governed and outside observations', () => {
+  const candidate = { hash: 'feature' }, scope = 'slice';
+  const events = [{ type: 'STARTED', payload: { optionalGates: [] } },
+    { type: 'ROUND_COUNTED', payload: { roundPolicy: { scope, revision: 'slice-A' } } },
+    { type: 'CANDIDATE', payload: candidate },
+    { type: 'INTEGRATED', payload: { candidate, scope: 'FEATURE', repository: 'app', repositories: ['app'] } }];
+  assert.equal(project(events).reviewScopes.slice.round, 1);
+  events.push({ type: 'OUTSIDE_MERGE_RECORDED', payload: { candidate, repository: 'app',
+    delivery: { scope: 'FEATURE', repositories: [{ alias: 'app', releaseBranch: 'release' }] }, baseBranch: 'integration' } });
+  assert.equal(project(events).reviewScopes.slice.round, 1);
+});
+
+test('a revision-bound proposal refreshes after goal autonomy ends', async t => {
+  const f = await fixture(t, { authorize: false });
+  const scopeName = 'planning:brief';
+  await seedPlanning(f, 10);
+  const payload = { reviewScope: scopeName, epoch: 0, round: 11, revision: 'B', outcome: 'hand-back', kind: 'cap', reason: 'cap', autonomy: 'old' };
+  await f.core.append((await f.core.state()).state, 'ROUND_CONTINUATION', payload, { id: 'cap', hash: identity(payload) });
+  await answer(f, await scope(f, scopeName));
+  const calls = evaluator(f);
+  const review = () => f.request('planning.review', { artifact: 'brief', configuration: reviewConfig });
+  await assert.rejects(review(), /round 10|round 11/);
+  const row = await scope(f, scopeName);
+  assert.equal(row.pending, null);
+  assert.notEqual(row.prompt.nextRevision, 'B');
+  await answer(f, row);
+  await review();
+  assert.equal(calls.length, 1);
+});
+
+test('one uncharged request makes the new revision risk unknown even after an earlier PASS', async t => {
+  const f = await fixture(t, { authorize: false });
+  evaluator(f);
+  const review = () => f.request('planning.review', { artifact: 'brief', configuration: reviewConfig });
+  await review();
+  await writeFile(join(f.home, 'brief.md'), '# Brief\n## Goal\nChanged\n## Scope\nTests\n## Findings log\n');
+  f.core.runtime.evaluator.runStage = async () => { throw new Error('offline'); };
+  await assert.rejects(review(), /offline/);
+  const row = await scope(f, 'planning:brief');
+  assert.equal(row.recent.at(-1).blocking, 0);
+  assert.equal(row.attempts.next, 1);
+  assert.match(row.risk, /unknown/);
+  assert.equal(row.planningOutcome, 'UNAVAILABLE');
+});

@@ -77,13 +77,15 @@ async function run(options, operation, input = {}, detail = {}) {
   if (!result.ok) { const error = new Error(result.error.message); error.reported = true; throw error; }
   return result.data;
 }
+const revisionLabel = revision => revision ? ` on revision ${revision}` : '';
 function* reviewLines({ rounds, delivery }) {
   for (const row of rounds?.scopes ?? []) {
     yield `Review ${row.scope} — ${row.round} of ${rounds.limit} rounds used, ${row.remaining} remaining`;
+    yield `  Attempts used — current round ${row.attempts.current}, next round ${row.attempts.next}, limit ${row.attempts.limit} per round`;
     for (const item of row.recent ?? []) yield `  Round ${item.round} — ${item.complete ? item.blocking + ' blocking' : 'incomplete, blockers unknown'}`;
     const details = row.exhausted ? [row.handBack] : [row.risk, row.handBack];
     for (const detail of details.filter(Boolean)) yield `  ${detail}`;
-    if (row.pending) yield `  Authorized for round ${row.pending.nextRound} only`;
+    if (row.pending) yield `  Authorized for round ${row.pending.nextRound} only` + revisionLabel(row.pending.nextRevision);
     if (row.prompt) yield `  ${row.exhausted ? '' : row.prompt.question} --review-scope ${row.scope} --subject ${row.prompt.subject}`;
   }
   if (delivery?.next) yield `Next — ${delivery.next.label}`;

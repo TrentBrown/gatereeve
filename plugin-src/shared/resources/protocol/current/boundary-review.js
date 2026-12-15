@@ -436,6 +436,6 @@ export async function executeBoundaryReviews(core, input, operation) {
     'Candidate or reviewer selection changed during boundary execution; results remain retained');
   assertSlot(current, roundPolicy);
   const rows = await Promise.all(attempts.map((tried, slot) => outcomeRow(core, selected.selection.reviewers[slot].provider, tried)));
-  return core.append(current, 'BOUNDARY_REVIEWED', { candidate: state.candidate, selection: selected.event, round: round.hash, roundPolicy,
+  return core.append(current, 'BOUNDARY_REVIEWED', { reserved: true, candidate: state.candidate, selection: selected.event, round: round.hash, roundPolicy,
     roundCharge: ROUND_CHARGE, outcomes: rows }, operation);
 }
