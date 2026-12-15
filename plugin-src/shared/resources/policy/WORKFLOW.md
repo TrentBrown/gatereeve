@@ -43,7 +43,10 @@ policy (PROTOCOL.md): rounds 1-3 block non-low findings, rounds 4-5 only high
 findings and medium regressions of the previous fix, and round 6 hands back to the
 human. A goal run first continues through round 10 while its open blocking
 findings go down; when that stops, or past round 10, it parks (a
-Warren-managed workload parks without a PR and ends). Iterate rounds on local commits with local Verification.
+Warren-managed workload parks without a PR and ends). A human continuation
+permits one next round. Check `status.rounds` before repairs. Rounds 11 and 12
+need separate decisions. At 12 preserve evidence and stop if blocked, with a
+human choice to stop, split or redesign. Iterate rounds on local commits with local Verification.
 Delivery follows the procedure that `next` (or `status`) names in
 `delivery.procedure`, with the command for the next step in `delivery.next`.
 The core chooses it from the run's recorded state, never the agent:

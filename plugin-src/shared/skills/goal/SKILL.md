@@ -100,13 +100,20 @@ last approval, an amendment must pin it before milestones pass.
   host writes the PR). Rules about *how* to test still apply.
   Production, data deletion and harness or system approval prompts are not
   covered.
-- **Review rounds.** Round 6 is not a park while the review converges: from
-  round 6 to round 10 GateReeve records a `ROUND_CONTINUATION` before each
-  round and continues while the open blocking findings go down (or are none).
-  It refuses the round, using no round, when they stop going down or past round
-  10: then park. From round 5, if a reviewer is UNAVAILABLE, re-review the same
-  candidate before changing the source; an incomplete round cannot show
-  convergence, and the refusal names that recovery instead of a park.
+- **Review rounds.** Check the scope in `status.rounds` before each repair.
+  GateReeve records `ROUND_CONTINUATION` before rounds 6–10 and continues
+  when the last complete review has fewer open blocking findings or none.
+  If incomplete from round 5, recover that same revision within the attempt
+  budget before changing source. Park on persistent incompleteness, flat
+  positive or rising counts, or after 10 when further work is needed.
+  A human `review-rounds` continue permits one next round. Recheck policy
+  afterwards. Rounds 11 and 12 each require a separate decision. At 12
+  only bounded completion of an unfinished same-revision review is allowed.
+  A clean final result may qualify normally. If blocked or out of attempts,
+  preserve branch, findings and evidence. Park before another fix, CI repair
+  or review. Include recent completion, blocker counts, risks and the scope
+  prompt to stop, split or redesign. Do not reset through a new run, changed
+  autonomy or amendment. Only a human can authorize genuinely new work.
   Adjudication stays refused from round 6.
 - **Spec rows.** A rubric row a boundary reviewer checks may need only
   evidence that exists before acceptance: the PR is open, ready, unmerged, on

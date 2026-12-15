@@ -37,13 +37,17 @@ findings. Run review rounds on local commits: each round consumes local
 Verification with receipts on the candidate tree for the focused tests of
 every changed area and every affected suite. Follow the round policy
 (PROTOCOL.md): from round 4 only high findings and medium regressions of the
-previous fix block, and at round 6 stop for the human (continue, amend, waive
-or split). A goal run continues through rounds 6 to 10 while its open
+previous fix block, and at round 6 stop for the human. A goal run continues through rounds 6 to 10 while its open
 blocking findings go down (goal round continuation, recorded as
 `ROUND_CONTINUATION`); when the policy hands back it records `goal.park`,
 without `pr` in a Warren-managed workload. From round 5 in a goal run, if a
 reviewer is UNAVAILABLE, re-review the same candidate before changing the
-source, so the round is complete when the next round is evaluated.
+source while attempts remain. Before fixes, check the scope in
+`status.rounds`. A human continue covers one next round. Rounds 11 and 12
+each need separate approval. At 12 only bounded recovery of the unfinished
+same revision is available. If blocked, preserve the branch, evidence and
+findings. Stop before another repair or review and present the scope prompt
+to stop, split or redesign. A clean final result can still qualify.
 
 Include a `purpose: "code-health"` check in each round's Verification when the
 recorded run requires it; the core runs the wrapper (PROTOCOL.md, Code

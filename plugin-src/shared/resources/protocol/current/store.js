@@ -252,6 +252,15 @@ export class CurrentStore {
       requireThat(first && JSON.parse(first.body).type === 'STARTED', 'Cannot activate an incomplete run');
       const existing = db.prepare("SELECT value FROM metadata WHERE key='active'").get();
       requireThat(!existing || JSON.parse(existing.value).runId === runId || (expectedActive && digest(Buffer.from(existing.value)) === expectedActive), 'Another current run is already active');
+      // A damaged activation may be replaced only if it cannot strand a
+      // review budget. Check the independent history projection in the same
+      // transaction as activation, including when active metadata was lost.
+      if (!existing || JSON.parse(existing.value).runId !== runId) {
+        const reviewed = db.prepare(`SELECT 1 FROM history WHERE run_id <> ? AND source = 'protocol'
+          AND (json_extract(body, '$.type') IN ('ROUND_COUNTED','BOUNDARY_REVIEWED','PLANNING_REVIEWED','PLANNING_REVIEW_STARTED')
+            OR (kind = 'execution-start' AND EXISTS (SELECT 1 FROM json_each(history.body, '$.gates') WHERE value = 'review'))) LIMIT 1`).get(runId);
+        requireThat(!reviewed, 'Cannot replace a retained review budget. Restore the feature journal and resume the current run.');
+      }
       const value = { contract: CONTRACT, runId, ...(previous ? { previous } : {}) };
       db.prepare("INSERT INTO metadata(key,value) VALUES ('active',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(canonical(value));
       return value;

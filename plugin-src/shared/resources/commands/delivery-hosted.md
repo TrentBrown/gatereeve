@@ -22,7 +22,7 @@ repository). The steps, in order:
    Verification on the identical tree; a passing receipt for the same
    repository covers each consumed code-health receipt (PROTOCOL.md, Code
    health).
-4. **`ci-failed`.** If hosted CI fails, fix locally as a new candidate, run one
+4. **`ci-failed`.** If hosted CI fails, check the review budget first. At exhaustion stop and hand back before repairs. Otherwise fix locally as a new candidate, run one
    paired delta round on the fix, then push and rerun CI. A failure you
    attribute to a flaky job may instead be rerun and recorded as a new `ci`
    Verification on the same head.

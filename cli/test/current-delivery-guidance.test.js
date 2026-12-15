@@ -534,3 +534,14 @@ test('a managed goal FEATURE with an open high parks without a PR before handoff
   const early = await status(core, recorded({ autonomy: 'goal', warren, candidate: false, park: { pr: null, blockers: ['clarify'] } }));
   assert.deepEqual([early.next.step, early.next.command], ['parked', null]);
 });
+
+test('spent review budget replaces repair guidance while clean delivery remains available', async () => {
+  const budget = { scope: 'feature-final', exhausted: true, handBack: 'Stop, split or redesign', recent: [], prompt: { nextRound: null } };
+  const rounds = { scopes: [budget] };
+  const blocked = await status(fakeCore(), recorded({ rounds, acceptance: { missing: ['review: FAIL'] } }));
+  assert.equal(blocked.next.step, 'review-handback');
+  assert.equal(blocked.next.operation, null);
+  assert.deepEqual(blocked.next.prompt, budget.prompt);
+  const clean = await status(fakeCore(), recorded({ rounds, acceptance: { missing: [HOSTED_CI] } }));
+  assert.equal(clean.next.step, 'push');
+});

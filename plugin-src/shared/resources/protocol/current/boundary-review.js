@@ -3,9 +3,9 @@ import { reviewerSelection, modelProvider } from './reviewer-selection.js';
 import { executeGates, consumedProof, changedPaths, findingSeverity, severityRank } from './execution.js';
 import { contentIdentity, checkCandidate } from './evidence.js';
 import { findingObligations, retainedReviewScope } from './review-findings.js';
-import { boundaryScope, scheduledRound, currentRevision, assertRoundOpen, scheduledBlocking, roundHandBack, roundDecision, NARROW_FROM, ROUND_POLICY, ROUND_CHARGE } from './round-policy.js';
+import { boundaryScope, scheduledRound, currentRevision, assertSlot, scopeEpoch, scheduledBlocking, roundHandBack, roundDecision, NARROW_FROM, ROUND_POLICY, ROUND_CHARGE } from './round-policy.js';
 import { isGoal } from './delegation.js';
-import { evaluateContinuation } from './round-continuation.js';
+import { checkAdmission, evaluateContinuation } from './round-continuation.js';
 import { codeHealthRequired, codeHealthWaiver, consumedCodeHealth } from './code-health.js';
 import { checkClaims, scopeSweepRecords, sweptClassRegression } from './sweep-records.js';
 
@@ -353,14 +353,18 @@ export async function executeBoundaryReviews(core, input, operation) {
   requireThat(state.candidate, 'Prepare a candidate first');
   const reviewed = await core.store.json(state.candidate);
   const roundPolicy = { policy: ROUND_POLICY, scope: boundaryScope(reviewed), revision: contentIdentity(reviewed) };
-  assertRoundOpen(state, roundPolicy.scope, roundPolicy.revision, isGoal(state));
+  roundPolicy.epoch = scopeEpoch(state, roundPolicy.scope);
+  roundPolicy.round = scheduledRound(state, roundPolicy.scope, roundPolicy.revision) ?? 1;
+  let round = currentView.events.find(event => event.operation.id === begin.id);
+  // An interrupted publication may already have both results. Reconnect
+  // existing jobs even at the ceiling. New jobs still need live admission.
+  if (!round) await checkAdmission(core, currentView, roundPolicy);
   // Fail fast (issue #140): the verification precondition applies to every
   // reviewer equally, so check it once before the round starts. A refusal
   // appends nothing and charges no round.
   await consumedProof(core, state, await checkCandidate(core.store, core.context, state.candidate, { live: state.phase !== 'INTEGRATED' }),
     { gates: ['review'], consumed: input.consumed });
   const initialEstablished = Boolean(await initialRound(core, state, selected, new Map()));
-  let round = currentView.events.find(event => event.operation.id === begin.id);
   if (!round) {
     let historyState = state;
     const withheld = [];
@@ -387,6 +391,7 @@ export async function executeBoundaryReviews(core, input, operation) {
     && round.payload.selection === selected.event, 'The interrupted review round belongs to different inputs; select a new operation');
   const retained = await core.store.json(round.payload.baseline);
   requireThat(retained.kind === 'boundary-review-baseline' && retained.state.runId === state.runId, 'Invalid retained review baseline');
+  assertSlot(retained.state, roundPolicy);
   const baseline = { state: retained.state, events: currentView.events, round: round.hash,
     initialEstablished };
   // Each reviewer's attempts in this round, in order: the first execution, at
@@ -426,6 +431,7 @@ export async function executeBoundaryReviews(core, input, operation) {
   const current = (await core.state()).state;
   requireThat(current.candidate?.hash === state.candidate?.hash && current.reviewerSelection?.event === selected.event,
     'Candidate or reviewer selection changed during boundary execution; results remain retained');
+  assertSlot(current, roundPolicy);
   const rows = await Promise.all(attempts.map((tried, slot) => outcomeRow(core, selected.selection.reviewers[slot].provider, tried)));
   return core.append(current, 'BOUNDARY_REVIEWED', { candidate: state.candidate, selection: selected.event, round: round.hash, roundPolicy,
     roundCharge: ROUND_CHARGE, outcomes: rows }, operation);

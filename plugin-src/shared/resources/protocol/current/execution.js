@@ -22,7 +22,7 @@ import { incorporatedDocuments, afterMergeCriteria } from './review-packet.js';
 import { localPath } from './store.js';
 import { assertSourceIsolation, checkCandidate, checkSource, contentIdentity, git, assertClean, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
 import { ROUND_POLICY, boundaryScope, scheduledRound, assertRoundOpen, countReviewRound, scopeEpoch, band as roundBand } from './round-policy.js';
-import { evaluateContinuation } from './round-continuation.js';
+import { checkAdmission, evaluateContinuation } from './round-continuation.js';
 import { createCodexAgentAdapter, createClaudeCodeAgentAdapter, promptCharacters, MAX_PROMPT_CHARACTERS_LIMIT } from '../local-agent-adapters.js';
 import { fitHistory, writeHistoryIndex, HISTORY_PRIORITY } from './review-history.js';
 import { findingObligations, reviewScope } from './review-findings.js';
@@ -1077,10 +1077,10 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   // A paired round shares one prior-history snapshot. A fast peer must never
   // become input to the other initial assessment during preparation. Live
   // authority and candidate checks still run before each job is admitted.
-  // An individual selection-tagged review evaluates the goal continuation
+  // An individual review evaluates the goal continuation
   // policy before round 6 or later starts (issue #230); review.execute did so
   // before its retained baseline.
-  if (!reviewBaseline && input?.gates?.includes?.('review') && input.configuration?.reviewerSelection) {
+  if (!reviewBaseline && input?.gates?.includes?.('review')) {
     const pending = (await core.state()).state.candidate;
     if (pending) { const reviewed = await core.store.json(pending); await evaluateContinuation(core, boundaryScope(reviewed), contentIdentity(reviewed)); }
   }
@@ -1272,14 +1272,14 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   // Goal runs hand every agent-answered decision to the boundary reviewers (spec AC6).
   const agentDecisionInput = state.dials.autonomy.value === 'goal' && role === 'independent'
     ? { agentDecisions: { rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome, state) } } : {};
-  // A boundary review (selection-tagged, from review.execute or an individual
+  // A boundary review (from review.execute or an individual
   // gate.execute) runs under the round policy: it is refused past round 6
   // without the human decision, and the reviewer is told its round, band and
   // the paths the previous round's fix changed (spec AC6).
   let roundPolicy = null;
-  if (input.gates.includes('review') && configuration.reviewerSelection) {
+  if (input.gates.includes('review')) {
     const scope = boundaryScope(candidate), revision = contentIdentity(candidate);
-    assertRoundOpen(state, scope, revision, state.dials.autonomy.value === 'goal');
+    if (!reviewBaseline) assertRoundOpen(state, scope, revision, state.dials.autonomy.value === 'goal');
     const round = scheduledRound(state, scope, revision) ?? 1;
     const revisions = state.reviewScopes?.[scope]?.revisions ?? [];
     const previous = revisions.at(-1)?.revision === revision ? revisions.at(-2) : revisions.at(-1);
@@ -1380,7 +1380,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     return { status: 'UNAVAILABLE', jobId, reason: 'Prior execution outcome is uncertain. Inspect retained job evidence; do not automatically relaunch.' };
   }
   while (true) {
-    const starting = (await core.state()).state;
+    const live = await core.state(), starting = live.state;
     requireThat(starting.runId === state.runId && starting.candidate?.hash === state.candidate?.hash
       && identity(starting.decisions) === identity(state.decisions) && identity(starting.dials) === identity(state.dials)
       && ['IMPLEMENTING', 'ACCEPTING', 'INTEGRATED'].includes(starting.phase) && !starting.paused && !starting.delegationBlocked,
@@ -1388,7 +1388,9 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     try {
       // The owning process identity lets job.abandon verify the job can never finish (spec AC13).
       const owner = { processId: process.pid, processStartedAt: await processIdentity(process.pid) };
-      await core.append(starting, 'JOB_STARTED', { jobId, input: prepared, gates: input.gates, owner }, { id: `start_${jobId}`, hash: identity({ jobId, prepared }) });
+      if (roundPolicy) await checkAdmission(core, live, roundPolicy);
+      await core.append(starting, 'JOB_STARTED', { jobId, input: prepared, gates: input.gates, owner,
+        ...(roundPolicy ? { slot: roundPolicy } : {}) }, { id: `start_${jobId}`, hash: identity({ jobId, prepared }) });
       break;
     } catch (error) { if (!error.message.startsWith('Concurrent update;')) throw error; }
   }
@@ -1415,7 +1417,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
       // contract-valid verdict, whatever its outcome. A provider failure, or
       // a verdict the contract rejected, charges nothing; a repair or retry
       // of the same revision shares its round.
-      if (roundPolicy && verdicts.some(verdict => !verdict.invalidVerdictContract)) await countReviewRound(core, roundPolicy.scope, contentIdentity(candidate), state.candidate);
+      if (roundPolicy && verdicts.some(verdict => verdict.gate === 'review' && !verdict.invalidVerdictContract)) await countReviewRound(core, roundPolicy, state.candidate);
     } else if (dependencyScan) {
       const scanned = await executeDependencyScan(core, state, candidate, { configuration, environment: runnerEnvironment,
         forceRescan: input.forceRescan === true, runCheck: runCheckProcess });

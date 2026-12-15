@@ -1,0 +1,211 @@
+import './helpers/private-scratch.js';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { CurrentCore, project } from '../../plugin-src/shared/resources/protocol/current/core.js';
+import { boundaryReviews } from '../../plugin-src/shared/resources/protocol/current/boundary-review.js';
+import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
+import { assertRoundOpen, roundStatus, ROUND_POLICY } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
+import { fixture, human, evaluator, reviewConfig } from './helpers/lightweight-fixture.js';
+import { selection } from './helpers/paired-review-fixture.js';
+import { revise, reviewers, seedRounds } from './helpers/round-fixture.js';
+
+const scope = async (f, name = 'slice') => (await f.request('status')).rounds.scopes.find(row => row.scope === name);
+const answer = (f, row, choice = 'continue') => f.request('human.decide', { kind: 'review-rounds', reviewScope: row.scope,
+  choice, subject: row.prompt.subject, authority: { ...human, instruction: row.prompt.question + ' ' + choice },
+  reason: 'Review scope decision', consequences: 'Only the requested round or a new scope' });
+const individual = { gates: ['review'], configuration: reviewConfig };
+async function late(t, count) {
+  const f = await fixture(t);
+  await revise(f, { 'app.js': 'export const answer = 42;\n' }, 'start');
+  await f.request('review.select', selection(), 'selection');
+  await seedRounds(f, count);
+  return f;
+}
+async function seedPlanning(f, count) {
+  for (let i = 1; i <= count; i++) {
+    const { state } = await f.core.state();
+    const roundPolicy = { policy: ROUND_POLICY, scope: 'planning:brief', revision: identity({ i }) };
+    await f.core.append(state, 'ROUND_COUNTED', { roundPolicy }, { id: 'seed-plan-' + i, hash: identity(roundPolicy) });
+  }
+}
+
+test('old broad approval does not spend another round on upgrade, in every autonomy', () => {
+  for (const autonomy of ['supervised', 'delegated', 'mandated', 'goal']) {
+    const events = [{ type: 'STARTED', payload: { optionalGates: [], dials: { autonomy: { value: autonomy } } } }];
+    for (let i = 1; i <= 54; i++) {
+      events.push({ type: 'ROUND_COUNTED', payload: { roundPolicy: { scope: 'feature-final', revision: String(i) } } });
+      if (i === 6) events.push({ type: 'DECIDED', payload: { kind: 'review-rounds', reviewScope: 'feature-final', round: 6, choice: 'continue' } });
+      if (i === 10) assert.throws(() => assertRoundOpen(project(events), 'feature-final', '11', autonomy === 'goal'));
+    }
+    const state = project(events);
+    for (const revision of ['54', '55']) assert.throws(() => assertRoundOpen(state, 'feature-final', revision, autonomy === 'goal'), /hard ceiling 12/);
+    assert.equal(roundStatus(state).scopes[0].remaining, 0);
+    assert.doesNotThrow(() => assertRoundOpen(state, 'slice', '1'));
+  }
+});
+
+test('distinct prompts for 11 and 12, clean final result, stale answers and concurrent requests after restart', async t => {
+  const f = await late(t, 10);
+  const first = await scope(f);
+  await answer(f, first);
+  reviewers(f);
+  await f.request('review.execute', {}, 'eleven');
+  await assert.rejects(answer(f, first), /Stale/);
+  await revise(f, { 'app.js': 'export const answer = 42; // final\n' }, 'last');
+  await assert.rejects(f.request('review.execute', {}), /round 12 only/);
+  await assert.rejects(f.request('gate.execute', individual), /round 12 only/);
+  await answer(f, await scope(f));
+  await f.request('review.execute', {}, 'twelve');
+  const { state } = await f.core.state();
+  const pair = await boundaryReviews(f.core, state, await f.core.store.json(state.candidate));
+  assert.equal(pair.outcome, 'PASS', pair.summary);
+  const final = await scope(f);
+  assert.equal(final.round, 12);
+  assert.equal(final.remaining, 0);
+  assert.deepEqual(final.prompt.choices, ['split', 'redesign']);
+  assert.deepEqual(final.recent.map(row => row.blocking), [0, 0]);
+  await assert.rejects(answer(f, final), /hard ceiling/);
+  const reopened = await CurrentCore.at(f.context);
+  await assert.rejects(reopened.execute({ operation: 'run.start', input: { runId: 'fresh', implementers: ['another'] } }), /already exists/);
+  const calls = reviewers({ core: reopened });
+  const again = (operation, input = {}) => reopened.execute({ operation, input });
+  await Promise.all([again('review.execute'), again('gate.execute', individual)].map(call => assert.rejects(call, /hard ceiling/)));
+  assert.equal(calls(), 0);
+  assert.deepEqual(await scope(f), final);
+  assert.equal((await f.core.state()).state.eventCount, state.eventCount);
+  assert.equal((await f.request('review.execute', {}, 'twelve')).event.type, 'BOUNDARY_REVIEWED');
+  await answer(f, final, 'redesign');
+  assert.equal(await scope(f), undefined);
+  await assert.rejects(answer(f, final, 'split'), /has not reached/);
+});
+
+test('blocked last review stops unchanged retries and a new revision before a job starts', async t => {
+  const f = await late(t, 11);
+  await answer(f, await scope(f));
+  reviewers(f, { findings: { codex: [{ path: 'app.js', evidence: 'app.js:1 [high]' }] } });
+  await f.request('review.execute', {});
+  const last = await scope(f);
+  assert.equal(last.recent.at(-1).blocking, 1);
+  assert.match(last.handBack, /stop before repairs.*split or redesign.*1 open blocking/);
+  const calls = reviewers(f);
+  await assert.rejects(f.request('review.execute', {}), /hard ceiling/);
+  await revise(f, { 'app.js': 'export const answer = 43;\n' }, 'too-late');
+  const { state } = await f.core.state();
+  const tagged = { ...individual, configuration: { ...reviewConfig, reviewerSelection: state.reviewerSelection.event } };
+  await assert.rejects(f.request('review.execute', {}), /hard ceiling/);
+  for (const request of [individual, tagged]) await assert.rejects(f.request('gate.execute', request), /hard ceiling/);
+  assert.equal(calls(), 0);
+  assert.deepEqual((await f.core.state()).state.jobs, state.jobs);
+  assert.equal((await scope(f)).round, 12);
+});
+
+test('an unfinished last pair can recover only on its own revision and keeps its charge', async t => {
+  const f = await late(t, 11);
+  await answer(f, await scope(f));
+  reviewers(f, { unavailable: 'claude-code' });
+  await f.request('review.execute', {});
+  const last = await scope(f);
+  assert.equal(last.recent.at(-1).complete, false);
+  assert.match(last.risk, /unknown/);
+  const calls = reviewers(f);
+  await f.request('review.execute', {});
+  assert.ok(calls() > 0);
+  assert.equal((await scope(f)).round, 12);
+  assert.equal((await scope(f)).recent.at(-1).complete, true);
+  await assert.rejects(f.request('review.execute', {}), /hard ceiling/);
+});
+
+test('planning refuses new work at 12 before launch and retains results', async t => {
+  const f = await fixture(t, { authorize: false });
+  await seedPlanning(f, 11);
+  const calls = evaluator(f);
+  const review = () => f.request('planning.review', { artifact: 'brief', configuration: reviewConfig });
+  await answer(f, await scope(f, 'planning:brief'));
+  await review();
+  await assert.rejects(review(), /hard ceiling/);
+  await writeFile(join(f.home, 'brief.md'), '# Brief\n## Goal\nNew revision\n## Scope\nTests\n## Findings log\n');
+  await assert.rejects(review(), /hard ceiling/);
+  assert.equal(calls.length, 1);
+  assert.equal((await f.core.state()).state.planningReviews.length, 1);
+});
+
+test('planning timeouts spend attempts even across revision churn, with no round charge', async t => {
+  const f = await fixture(t, { authorize: false });
+  evaluator(f);
+  let calls = 0;
+  f.core.runtime.evaluator.runStage = async () => { calls++; throw new Error('provider offline'); };
+  const review = () => f.request('planning.review', { artifact: 'brief', configuration: reviewConfig });
+  await assert.rejects(review(), /provider offline/);
+  await writeFile(join(f.home, 'brief.md'), '# Brief\n## Goal\nRevised\n## Scope\nTests\n## Findings log\n');
+  await assert.rejects(review(), /provider offline/);
+  await assert.rejects(review(), /exhausted its 2 attempts/);
+  const row = await scope(f, 'planning:brief');
+  assert.equal(row.round, 0);
+  assert.equal(calls, 2);
+  assert.equal(row.exhausted, true);
+  await answer(f, row, 'split');
+});
+
+test('concurrent individual requests contend for the final uncharged attempt, even after changing revision', async t => {
+  const f = await late(t, 0);
+  const calls = [];
+  reviewers(f);
+  f.core.runtime.evaluators.codex.runStage = async request => { calls.push(request); throw new Error('offline'); };
+  for (let n = 0; n < 11; n++) await f.request('gate.execute', individual);
+  await revise(f, { 'app.js': 'export const answer = 44;\n' }, 'churn');
+  const results = await Promise.allSettled([f.request('gate.execute', individual), f.request('gate.execute', individual)]);
+  assert.equal(calls.length, 12);
+  assert.ok(results.some(result => result.status === 'rejected' && /exhausted its 12 attempts/.test(result.reason.message)));
+  const row = await scope(f);
+  assert.equal(row.exhausted, true);
+  assert.equal(row.round, 0);
+  assert.equal(row.attempts.next, 12);
+  await assert.rejects(f.request('review.execute', {}), /exhausted its 12 attempts/);
+});
+
+test('an interrupted final publication reconnects without starting another job', async t => {
+  const f = await late(t, 11);
+  await answer(f, await scope(f));
+  const calls = reviewers(f);
+  const append = f.core.append.bind(f.core);
+  f.core.append = async (...args) => {
+    if (args[1] === 'BOUNDARY_REVIEWED') throw new Error('lost publication');
+    return append(...args);
+  };
+  await assert.rejects(f.request('review.execute', {}, 'interrupted'), /lost publication/);
+  f.core.append = append;
+  await f.request('review.execute', {}, 'interrupted');
+  assert.equal(calls(), 2);
+  assert.equal((await scope(f)).round, 12);
+  assert.equal((await f.core.state()).state.boundaryReviewHistory.at(-1).outcomes.every(row => row.status === 'completed'), true);
+});
+
+test('a damaged active journal cannot silently replace retained spend', async t => {
+  const f = await late(t, 12);
+  const { database } = await import('../../plugin-src/shared/resources/protocol/current/workflow-database.js');
+  await database(f.core.store.area, true, db => db.prepare("UPDATE events SET body='{}' WHERE sequence=1").run());
+  await assert.rejects(f.request('run.resume-current', { runId: 'fresh', implementers: ['fixture'] }), /retained review budget/);
+  assert.equal((await f.core.store.active()).runId, 'run-one');
+});
+
+test('parallel attempts to start a second run cannot displace an active scope', async t => {
+  const f = await late(t, 10);
+  const again = await CurrentCore.at(f.context);
+  const start = (core, runId) => core.execute({ operation: 'run.start', input: { runId, implementers: ['another'] } });
+  await Promise.all([start(f.core, 'parallel-one'), start(again, 'parallel-two')].map(job => assert.rejects(job, /already exists/)));
+  assert.equal((await scope(f)).round, 10);
+});
+
+test('attempts to recover a different candidate after a missing final peer do not start', async t => {
+  const f = await late(t, 11);
+  await answer(f, await scope(f));
+  reviewers(f, { unavailable: 'claude-code' });
+  await f.request('review.execute', {});
+  const calls = reviewers(f);
+  await revise(f, { 'app.js': 'export const answer = 45;\n' }, 'different');
+  await assert.rejects(f.request('review.execute', {}), /hard ceiling/);
+  assert.equal(calls(), 0);
+  assert.equal((await scope(f)).round, 12);
+});

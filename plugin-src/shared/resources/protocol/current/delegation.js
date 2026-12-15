@@ -12,8 +12,8 @@ import { runPlanningAttempts, retainFailedPlanningAttempt } from './planning-att
 import { HIGH_CAPABILITY_PROFILE, AGENT_WORKFLOW_PROTOCOL_VERSION, validateEvaluatorCapability } from '../agent-workflow.js';
 import { createCodexAgentAdapter, createClaudeCodeAgentAdapter } from '../local-agent-adapters.js';
 import { allowedRunOutcome } from './autonomous.js';
-import { evaluateContinuation } from './round-continuation.js';
-import { ROUND_POLICY, planningScope, roundOf, scheduledRound, currentRevision, scheduledBlocking, roundHandBack, refuseLateAdjudication, countReviewRound, assertRoundOpen, NARROW_FROM } from './round-policy.js';
+import { checkAdmission, evaluateContinuation } from './round-continuation.js';
+import { ROUND_POLICY, planningScope, roundOf, scheduledRound, currentRevision, scheduledBlocking, roundHandBack, refuseLateAdjudication, countReviewRound, assertSlot, scopeEpoch, NARROW_FROM } from './round-policy.js';
 
 // Planning reviews follow the round schedule (spec AC6): from round 4 only
 // high findings and medium regressions (findings on a document the previous
@@ -270,17 +270,23 @@ export async function reviewPlanning(core, input, operation) {
     const descriptor = await adapter.describe();
     requireThat(descriptor.provider === configuration.provider && descriptor.model === configuration.model && descriptor.reasoningEffort === reasoningEffort,
       'Evaluator descriptor differs from the requested provider, model or reasoning');
-    // A new revision past round 6 is not reviewed until the human decides,
-    // checked before any provider launches (spec AC6, issue #230).
-    await evaluateContinuation(core, planningScope(input.artifact), subject); // Goal round continuation (issue #230).
-    assertRoundOpen((await core.state()).state, planningScope(input.artifact), subject, isGoal(state));
+    const scope = planningScope(input.artifact);
+    const slot = { scope, revision: subject, epoch: scopeEpoch(state, scope), round: scheduledRound(state, scope, subject) ?? 1 };
+    await evaluateContinuation(core, scope, subject);
+    const live = await core.state();
+    requireThat(live.state.runId === state.runId && !live.state.paused && identity(live.state.dials) === identity(state.dials)
+      && identity(live.state.decisions) === identity(state.decisions), 'Planning authority changed before review');
+    await checkAdmission(core, live, slot);
+    // Each admitted invocation spends an attempt even if it is interrupted.
+    await core.append(live.state, 'PLANNING_REVIEW_STARTED', { slot, request: operation.id },
+      { id: randomUUID(), hash: identity({ slot, operation }) });
     // The first attempt and at most one repair turn (#135).
     run = await runPlanningAttempts(core, { state, operation, artifact: input.artifact, configuration, reasoningEffort, subject, documents, adapter, descriptor,
       packet, instructions, outputSchema, viewRoot: view.root, validate: validateReview });
     const { result, normalized } = run;
     await documentsCurrent(core, state, documents);
     // The round is charged only for a substantive result: a valid output (#135).
-    await countReviewRound(core, planningScope(input.artifact), subject, null, documents);
+    await countReviewRound(core, slot, null, documents);
     const evaluator = { provider: descriptor.provider, model: descriptor.model, reasoningEffort, contextId: result.receipt.provider.contextId, freshContext: true, inheritedTurns: 0 };
     const activity = await run.capture.retain({ receipt: run.retained[0], output: run.retained[1] });
     const reference = await core.store.putJson({ contract: CONTRACT, kind: 'planning-review', runId: state.runId, featureId: state.featureId, activity,
@@ -289,7 +295,9 @@ export async function reviewPlanning(core, input, operation) {
       ...(normalized.length ? { normalized } : {}), ...(run.repairOf ? { repairOf: run.repairOf } : {}),
       summary: result.output.summary, findings: result.output.findings, ...(packet.mandate ? { mandate: packet.mandate, mandateAssessment: result.output.mandateAssessment } : {}),
       ...(packet.agentDecisions ? { agentDecisions: packet.agentDecisions } : {}), evaluator, receipt: run.retained[0], output: run.retained[1] });
-    const reviewed = await core.append((await core.state()).state, 'PLANNING_REVIEWED', { artifact: input.artifact, subject, documents, outcome: result.output.outcome, result: reference, evaluator, roundPolicy: ROUND_POLICY }, operation);
+    const current = (await core.state()).state;
+    assertSlot(current, slot);
+    const reviewed = await core.append(current, 'PLANNING_REVIEWED', { artifact: input.artifact, subject, documents, outcome: result.output.outcome, result: reference, evaluator, roundPolicy: ROUND_POLICY }, operation);
     await run.capture.finish({ outcome: result.output.outcome });
     return reviewed;
   } catch (error) {

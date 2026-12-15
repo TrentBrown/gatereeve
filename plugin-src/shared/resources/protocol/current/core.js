@@ -26,7 +26,8 @@ import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } fr
 import { publishReview, requirePublishedReview } from './publication.js';
 import { selectReviewers, executeBoundaryReviews, boundaryReviews, pairWaiverReport } from './boundary-review.js';
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
-import { countRound, resetRounds, closeScope, recordRoundDecision, recordContinuation, latestContinuation, planningScope, roundStatus, HANDBACK_AT, ROUND_CHOICES, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
+import { countRound, closeScope, recordRoundDecision, recordContinuation, recordAttempt, bindRoundDecision, planningScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
+import { reviewBudget } from './round-continuation.js';
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
 import { parkGoal, readyRecord, everyRepositoryPublished, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { evaluateTripwires, describeHits, hitKey } from './tripwires.js';
@@ -124,10 +125,7 @@ export function project(events) {
       case 'VALIDATION_FAILED': state.validationFailures.push(value); state.specValidation = null; break;
       case 'DECIDED':
         state.pendingDecisions = state.pendingDecisions.filter(item => item.operation.id !== value.requestId);
-        // Only a human-approved amendment resets review rounds (spec AC6). A
-        // light run amends by re-authorizing a changed brief.
-        if (value.authority?.kind === 'human-confirmed' && (value.kind === 'amend' || (value.kind === 'authorize-implementation'
-          && state.dials.rigor.value === 'light' && latestImplementation(state) && latestImplementation(state).subject !== value.subject))) resetRounds(state, event.hash);
+        // A document change does not create a new review scope (#293).
         if (value.kind === 'review-rounds') recordRoundDecision(state, value, event.hash);
         state.decisions.push({ ...value, event: event.hash });
         projectCodeHealth(state, value, event.hash);
@@ -178,7 +176,10 @@ export function project(events) {
       case 'TRANSITION_RECORDED': state.transition = value; break;
       case 'ACTION_CLAIMED': state.actions[value.id] = { ...value, running: true }; break;
       case 'ACTION_RELEASED': if (state.actions[value.id]?.owner === value.owner) state.actions[value.id].running = false; break;
-      case 'JOB_STARTED': state.jobs[value.jobId] = { ...value, sequence: event.sequence, finished: false }; break;
+      case 'PLANNING_REVIEW_STARTED': recordAttempt(state, value.slot); break;
+      case 'JOB_STARTED':
+        if (value.slot) recordAttempt(state, value.slot);
+        state.jobs[value.jobId] = { ...value, sequence: event.sequence, finished: false }; break;
       case 'JOB_ABANDONED': state.jobs[value.jobId] = { ...state.jobs[value.jobId], abandoned: { reason: value.reason, sequence: event.sequence } }; break;
       case 'JOB_OUTCOME_READY': state.jobs[value.jobId] = { ...state.jobs[value.jobId], ready: value }; break;
       case 'JOB_FINISHED': state.jobs[value.jobId] = { ...state.jobs[value.jobId], ...value, finishedSequence: event.sequence, finished: true }; state.results.push(...value.results); break;
@@ -601,20 +602,7 @@ export class CurrentCore {
       value.hits = [...new Set(evaluation.hits.map(hitKey))].sort();
       value.candidate = state.candidate;
     } else if (value.kind === 'review-rounds') {
-      // Round 6 hand-back (spec AC6): the human continues or splits; amend and
-      // waive are their own decisions. Never delegated or autonomous.
-      requireThat(value.authority.kind === 'human-confirmed', 'A review-rounds decision needs an observed human instruction');
-      requireThat(ROUND_CHOICES.includes(value.choice), `Choose ${ROUND_CHOICES.join(' or ')} (amend and waive are separate decisions)`);
-      const scope = state.reviewScopes[value.reviewScope];
-      // In a goal run the continuation policy refuses to start a handed-back
-      // round, so the human may answer before it starts (issue #230); the
-      // decision then names that round.
-      const handedBack = scope && state.dials.autonomy.value === 'goal' && scope.round < HANDBACK_AT
-        ? latestContinuation(state, value.reviewScope, scope.round + 1) : null;
-      requireThat(scope && (scope.round >= HANDBACK_AT || handedBack?.outcome === 'hand-back'), `Review scope ${value.reviewScope} has not reached round ${HANDBACK_AT}`);
-      value.round = scope.round >= HANDBACK_AT ? scope.round : handedBack.round;
-      const subject = value.reviewScope.startsWith('planning:') ? scope.revisions.at(-1).revision : state.candidate?.hash;
-      requireThat(value.subject === subject, `A review-rounds decision binds the scope's current revision (subject ${subject})`);
+      bindRoundDecision(state, value);
     } else if (value.kind === 'authorize-standing') {
       value = await captureStanding(this, state, value);
     } else if (value.kind === 'revoke-standing') {
@@ -1556,7 +1544,7 @@ export class CurrentCore {
     return gaps;
   }
   async inspect() {
-    const { state } = await this.state();
+    const { state, events } = await this.state();
     let commitments = null;
     try { commitments = await this.commitments({ capture: false, state }); } catch { /* Missing docs are reported by milestone checks. */ }
     const memo = new Map();
@@ -1580,7 +1568,7 @@ export class CurrentCore {
     catch (error) { followUps = { records: [], unavailable: [error.message], undecided: [], openHigh: [], defaults: [], counts: { byStatus: {}, bySeverity: {} }, next: `Follow-ups unavailable: ${error.message}` }; }
     return { ...state, followUps, temporaryViews: await viewStatus(this.store), commitments, standingAuthorizations, delegation: delegationStatus(this, state),
       codeHealth: codeHealthStatus(state),
-      rounds: roundStatus(state, { light: lightRun(state), goal: isGoal(state) }), historyGaps: await this.historyGaps(state, memo), obligations: GATES.filter(item => requiredGate(state, item)),
+      rounds: await reviewBudget(this, state, events, { light: lightRun(state), goal: isGoal(state) }), historyGaps: await this.historyGaps(state, memo), obligations: GATES.filter(item => requiredGate(state, item)),
       enforcement: ENFORCEMENT, ...await (async () => { const milestones = await Promise.all(MILESTONES.map(name => this.check(name, null, memo)));
         return { milestones, goal: goalStatus(state, milestones, isGoal(state) ? await agentDecisions(this.context.featureHome, state) : [], followUps) }; })() };
   }

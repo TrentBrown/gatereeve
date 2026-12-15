@@ -259,6 +259,8 @@ export function currentCommands() {
     .option('--continue-with <action>', 'Action expressly included in this same instruction', collect, [])
     .option('--gate <id>', 'Named gate waived', collect, [])
     .option('--action <file>', 'Prepared merge action')
+    .option('--review-scope <name>', 'Review scope named by status.rounds (review-rounds only)')
+    .option('--choice <choice>', 'Authorize one next round (continue), split or redesign (review-rounds only)')
     .option('--scope <file>', 'Explicit standing authorization scope (authorize-standing only)')
     .option('--waiver-basis <file>', 'Whiteboard NON_BEHAVIORAL classification and retained evidence reference')
     .option('--previous-subject <hash>', 'Prior commitments for an amendment');
@@ -268,6 +270,8 @@ export function currentCommands() {
     ...(['waive', 'policy-amend'].includes(kind) ? { gates: options.gate } : {}),
     ...(options.action ? { action: await readJsonFile(options.action) } : {}),
     ...(options.scope ? { scope: await readJsonFile(options.scope) } : {}),
+    ...(options.reviewScope ? { reviewScope: options.reviewScope } : {}),
+    ...(options.choice ? { choice: options.choice } : {}),
     ...(options.waiverBasis ? { waiverBasis: await readJsonFile(options.waiverBasis) } : {}),
     ...(options.previousSubject ? { previousSubject: options.previousSubject } : {}) }));
   const delegatedDecision = command('decide-delegated', 'Under delegated autonomy, record a planning decision citing the delegation and an independent planning review PASS')

@@ -7,6 +7,7 @@
 // local Git refs only; this module and its step modules make no network call.
 import { access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { boundaryScope } from './round-policy.js';
 import { identity } from './contracts.js';
 import { step, prepareRun, requirementStep, localSliceNext, managedNext, ciVerification } from './delivery-steps.js';
 import { quote } from './delivery-render.js';
@@ -98,10 +99,14 @@ function pastRequirements(mode, data, candidate) {
 async function nextStep(ctx, mode) {
   if (mode === 'unsupported') return step('unsupported', ctx.reason);
   const missing = (ctx.acceptance.missing ?? []).filter(item => !HOSTED_CI.some(pattern => pattern.test(item)));
+  const budget = ctx.state.rounds?.scopes.find(row => row.scope === boundaryScope(ctx.candidate));
+  const stop = () => step('review-handback', budget.handBack, null, { prompt: budget.prompt, recent: budget.recent });
+  if (budget?.exhausted && missing.some(item => item.startsWith('review:')) && !pastRequirements(mode, ctx.state, ctx.candidate)) return stop();
   // A delivery whose repositories are all merged is past CI: a historical
   // failure no longer applies (review F4).
   if (mode === 'hosted' && !pastRequirements(mode, ctx.state, ctx.candidate)) {
     ctx.ci = await ciVerification(ctx.core, ctx.acceptance, ctx.candidate);
+    if (ctx.ci.failed && budget?.exhausted) return stop();
     if (ctx.ci.failed) return step('ci-failed', 'Hosted CI failed on this candidate: fix locally as a new candidate, run one paired delta round on the fix, then push and rerun CI. For a failure attributed to a flaky job, record a rerun of hosted CI as a new ci Verification on the same head.',
       await repairRun(ctx));
   }
@@ -149,6 +154,10 @@ async function deliveryCore(core, data, { events = [], entry, cwd, issue = null 
   // A run closed by an outside merge (issue #199) has nothing left to deliver.
   if (data.closure) return { ...result, next: step('closed', closureText(data.closure)) };
   if (data.park) return { ...result, next: step('parked', 'The run is parked: wait for the human\'s answer and run.continue (in a Warren-managed workload the host asks it); do not record another park.') };
+  const planningStop = data.rounds?.scopes.find(row => row.scope.startsWith('planning:') && row.exhausted
+    && (!row.recent?.at(-1)?.complete || row.recent.at(-1).blocking));
+  if (!data.candidate && planningStop && ['DESIGNING', 'SPECIFYING', 'PLANNING'].includes(data.phase))
+    return { ...result, next: step('review-handback', planningStop.handBack, null, { prompt: planningStop.prompt, recent: planningStop.recent }) };
   if (!data.candidate) return { ...result, next: step('prepare', 'Prepare a pinned candidate from clean source: choose an offered variant (a SLICE may narrow the criteria to the rows it covers).', await prepareRun(ctx, scopes)) };
   if (!candidate) return { ...result, next: step('requirements', 'The pinned candidate record is unavailable; inspect status.') };
   return { ...result, next: await nextStep(ctx, selected.mode) };
