@@ -5,7 +5,8 @@ import { contentIdentity, checkCandidate } from './evidence.js';
 import { findingObligations, retainedReviewScope } from './review-findings.js';
 import { boundaryScope, scheduledRound, currentRevision, assertSlot, scopeEpoch, scheduledBlocking, roundHandBack, roundDecision, NARROW_FROM, ROUND_POLICY, ROUND_CHARGE } from './round-policy.js';
 import { isGoal } from './delegation.js';
-import { checkAdmission, evaluateContinuation } from './round-continuation.js';
+import { checkAdmission } from './round-admission.js';
+import { evaluateContinuation } from './round-continuation.js';
 import { codeHealthRequired, codeHealthWaiver, consumedCodeHealth } from './code-health.js';
 import { checkClaims, scopeSweepRecords, sweptClassRegression } from './sweep-records.js';
 

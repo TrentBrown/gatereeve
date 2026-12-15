@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:4493d8934c3b7d6baa6c467947070def606d69790f2b83bb613de0e40b0ec9ba",
+  "protocolHash": "sha256:5283d4eb18a82b95692300eb3068a72e2d79e5a9f6d0e80b3ddb1d5bdfe54547",
   "contract": "gatereeve/current/8",
   "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
   "files": [
@@ -42,8 +42,8 @@
     },
     {
       "path": "current/boundary-review.js",
-      "size": 31809,
-      "sha256": "a4083d354ec8b95a1bf54e3c6668d6f25bc0a8184385638664b4e5099f2117d5"
+      "size": 31848,
+      "sha256": "72e5b08c47f381b058c1e2a7f2d5ad30f2c8994006b14460cd6f4b87fd22c882"
     },
     {
       "path": "current/ci-qualification.js",
@@ -72,8 +72,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 142668,
-      "sha256": "78844bd4b90c4d181f27af68e451ff6d86ac316fb93d64cf8cb02029000bf46d"
+      "size": 142662,
+      "sha256": "e3ce0b91f3e9a16849f7d762f7def54313e114c72ecf8029e2eebae56cf1f9d8"
     },
     {
       "path": "current/coverage.js",
@@ -82,13 +82,13 @@
     },
     {
       "path": "current/delegation.js",
-      "size": 51424,
-      "sha256": "3bfa17b936c95cac025d8788733d581a430bfa8651fd4bd913721692dbe7fdd7"
+      "size": 51463,
+      "sha256": "739538925e5ea8ceea4592c1dcc491aec0a927572af9ab857ddfc76d7bf07a3e"
     },
     {
       "path": "current/delivery-guidance.js",
-      "size": 12239,
-      "sha256": "0ce112e26dea1a16b8db827b2827e5b3149a8fafc63d2a8a7285d29e5691302d"
+      "size": 12420,
+      "sha256": "5f8600ce03c9de15f8be06db1a74be2a6071470d8df5dd0261a0b6e87d719019"
     },
     {
       "path": "current/delivery-hosted.js",
@@ -142,8 +142,8 @@
     },
     {
       "path": "current/execution.js",
-      "size": 141427,
-      "sha256": "890532bcd1cf6fc6b258fcd15e46ab08f5676873a3d710347711b7a96d139a68"
+      "size": 141466,
+      "sha256": "1ae1dfadb66cd71affd82d8b472c3463488cf98a63ecd7d258ec60d24ffb07ee"
     },
     {
       "path": "current/final-handoff.js",
@@ -296,14 +296,24 @@
       "sha256": "b5e721bf0aff67e0cb7a555579c6cc999dae883d87a8f470ec5e1027749c0e3c"
     },
     {
+      "path": "current/round-admission.js",
+      "size": 3106,
+      "sha256": "590d15e2616a579b5de5deaaa53bef89750467aa839e28f62dc449898ed681fc"
+    },
+    {
       "path": "current/round-continuation.js",
-      "size": 12405,
-      "sha256": "d53aebea6c2f5890e0037e0ab100e25cb481d8314d2d2f29a2ac0a3dc7844677"
+      "size": 9802,
+      "sha256": "6a52682d18ba67c8de3db6f24e2893993b3ae7c342add518e7d39c47fecf5965"
     },
     {
       "path": "current/round-policy.js",
-      "size": 17701,
-      "sha256": "653b3c9d2cf28259588bc0662c6373d34ecdcf8f6fbf534b5797d1581bc67928"
+      "size": 12002,
+      "sha256": "b29c2cbde76be91c4e584534f1ac2a4f487556691d2c7e0ded71d13800592c24"
+    },
+    {
+      "path": "current/round-status.js",
+      "size": 5870,
+      "sha256": "a537bbbbc28479f85474ef1a5a3cc6efa1808a2ecdcc0b9f4c327243e3a1dc21"
     },
     {
       "path": "current/rubric-lifecycle.js",

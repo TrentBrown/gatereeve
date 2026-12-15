@@ -1,12 +1,13 @@
 import './helpers/private-scratch.js';
 import assert from 'node:assert/strict';
+import { roundStatus } from '../../plugin-src/shared/resources/protocol/current/round-status.js';
 import { test } from 'node:test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CurrentCore, project } from '../../plugin-src/shared/resources/protocol/current/core.js';
 import { boundaryReviews } from '../../plugin-src/shared/resources/protocol/current/boundary-review.js';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
-import { assertRoundOpen, roundStatus, ROUND_POLICY } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
+import { assertRoundOpen, ROUND_POLICY } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
 import { fixture, human, evaluator, reviewConfig } from './helpers/lightweight-fixture.js';
 import { selection } from './helpers/paired-review-fixture.js';
 import { revise, reviewers, seedRounds } from './helpers/round-fixture.js';

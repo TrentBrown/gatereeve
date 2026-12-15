@@ -3,6 +3,7 @@ import './helpers/private-scratch.js';
 // review scope, rounds counted for substantive results (#135), preserved across amendments,
 // the three schedule bands, the round 6 hand-back, planning and light runs.
 import assert from 'node:assert/strict';
+import { roundStatus } from '../../plugin-src/shared/resources/protocol/current/round-status.js';
 import { test } from 'node:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,7 +12,7 @@ import { boundaryReviews } from '../../plugin-src/shared/resources/protocol/curr
 import { eligibleResidualRisk } from '../../plugin-src/shared/resources/protocol/current/autonomous.js';
 import { DELEGATED_AUTHORITY } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
-import { scheduledBlocking, roundHandBack, roundStatus, ROUND_POLICY, countRound, roundOf, currentRevision, recordRoundDecision } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
+import { scheduledBlocking, roundHandBack, ROUND_POLICY, countRound, roundOf, currentRevision, recordRoundDecision } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
 import { fixture, human, evaluator, reviewConfig, delegate, candidate } from './helpers/lightweight-fixture.js';
 import { retainedContractQualifies, REVIEW_CONTRACT_VERSION } from '../../plugin-src/shared/resources/protocol/current/execution.js';
 import { planningSchedule } from '../../plugin-src/shared/resources/protocol/current/delegation.js';

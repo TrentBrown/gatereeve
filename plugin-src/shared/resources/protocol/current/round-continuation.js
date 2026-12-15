@@ -1,5 +1,5 @@
-import { identity, requireThat } from './contracts.js';
-import { HANDBACK_AT, ROUND_LIMIT, roundStatus, assertRoundOpen, assertSlot, cutoff, currentRevision, humanRoundDecision, latestContinuation, scopeEpoch } from './round-policy.js';
+import { identity } from './contracts.js';
+import { HANDBACK_AT, ROUND_LIMIT, currentRevision, humanRoundDecision, latestContinuation, scopeEpoch } from './round-policy.js';
 import { GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY, GOAL_CONTINUATION_RULE, roundEvidence, continuationOutcome, openBlocking } from './goal-continuation-rule.js';
 
 // Goal round continuation (issue #230): before a review of a new revision
@@ -159,46 +159,4 @@ export async function evaluateContinuation(core, scope, revision) {
     try { return (await core.append(state, 'ROUND_CONTINUATION', payload, { id: `round_continuation_${id.slice(7, 71)}`, hash: identity(payload) })).state; }
     catch (error) { if (!/^Concurrent update;/u.test(error.message)) throw error; }
   }
-}
-
-// Recheck the live slot at the same journal sequence used for admission.
-// A resumed pair can carry a much older frozen history snapshot.
-export async function checkAdmission(core, { state, events }, slot) {
-  const { scope, revision, round } = slot;
-  assertSlot(state, slot);
-  assertRoundOpen(state, scope, revision, state.dials.autonomy.value === 'goal');
-  const pending = Object.values(state.jobs).filter(job => job.slot?.scope === scope && job.slot.epoch === slot.epoch
-    && !job.finished && !job.abandoned);
-  requireThat(pending.every(job => job.slot.revision === revision && job.slot.round === round),
-    'Another revision is under review. Finish or abandon its pending jobs first.');
-  if (round !== ROUND_LIMIT || !currentRevision(state, scope, revision)) return;
-  // At the ceiling a same-revision rerun is recovery only. A completed
-  // negative assessment is just as final as a clean one.
-  const latest = (await scopeRounds(core, state, events, scope)).at(-1);
-  const entry = state.reviewScopes[scope];
-  const finalized = scope.startsWith('planning:')
-    ? state.planningReviews.some(row => row.event === entry.revisions.at(-1).event && ['PASS', 'FAIL'].includes(row.outcome))
-    : state.boundaryReviewHistory.some(row => row.roundPolicy?.scope === scope && row.roundPolicy.revision === revision
-      && row.at >= entry.revisions.at(-1).at && row.outcomes?.length === 2 && row.outcomes.every(peer => peer.status === 'completed'));
-  requireThat(!finalized && !latest?.complete, cutoff(scope, round));
-}
-
-// Derive the same handback after a restart without writing on status reads.
-export async function reviewBudget(core, state, events, options) {
-  const status = roundStatus(state, options);
-  for (const row of status.scopes) {
-    if (row.round < HANDBACK_AT - 1 && !row.exhausted) continue;
-    const rounds = await scopeRounds(core, state, events, row.scope);
-    row.recent = rounds.slice(-2);
-    const latest = row.recent.at(-1);
-    row.risk = latest?.complete ? `${latest.blocking} open blocking findings. Check the retained gate outcomes.`
-      : 'Incomplete evidence. The outstanding blocking count is unknown.';
-    if (row.exhausted) {
-      const recover = row.round === ROUND_LIMIT && !latest?.complete && row.attempts.current < row.attempts.limit;
-      const recovery = recover ? ' Only bounded recovery of this unfinished revision is possible.' : '';
-      row.handBack = `${row.prompt.question} ${row.risk}${recovery}`;
-      status.advice.push(row.handBack);
-    }
-  }
-  return status;
 }

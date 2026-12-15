@@ -1,4 +1,4 @@
-import { requireThat, identity } from './contracts.js';
+import { requireThat } from './contracts.js';
 import { GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY } from './goal-continuation-rule.js';
 
 // Round policy (spec AC6, interview D7, D14, D23). One review scope is a slice
@@ -28,7 +28,7 @@ export const severityOf = finding => ['high', 'medium', 'low'].includes(finding?
 // earlier revision is a new round, so the counter never moves backwards.
 const emptyScope = scope => ({ scope, round: 0, revisions: [], decisions: [], continuations: [] });
 // A failed attempt before the first verdict has a budget but no counted scope.
-function budgetScope(state, scope) {
+export function budgetScope(state, scope) {
   return state.reviewScopes[scope] ?? (state.reviewAttempts?.[scope] ? emptyScope(scope) : null);
 }
 export function countRound(state, scope, revision, details) {
@@ -51,35 +51,6 @@ export function recordRoundDecision(state, value, event) {
     entry.decisions.push({ choice: value.choice, round: value.round ?? entry.round,
       ...(value.nextRound ? { nextRound: value.nextRound } : {}), event });
   } else if (['split', 'redesign'].includes(value.choice)) closeScope(state, value.reviewScope, value.choice, event);
-}
-
-export function roundPrompt(state, entry) {
-  const { scope, round } = entry;
-  const revision = entry.revisions.at(-1)?.revision ?? null;
-  const nextRound = round < ROUND_LIMIT && !attemptsSpent(state, scope, round + 1) ? round + 1 : null;
-  const subject = identity({ run: state.runId ?? null, scope, epoch: scopeEpoch(state, scope), nextRound, round, revision,
-    candidate: scope.startsWith('planning:') ? null : state.candidate?.hash ?? null });
-  const choices = nextRound === null ? ROUND_CHOICES.slice(1) : ROUND_CHOICES;
-  return { subject, nextRound, choices, question: round >= ROUND_LIMIT ? cutoff(scope, round)
-    : nextRound === null ? `Review scope ${scope} has used ${round} of ${ROUND_LIMIT} rounds. Attempts exhausted. Stop, split or redesign?`
-    : `Review scope ${scope} has used ${round} of ${ROUND_LIMIT} rounds. Stop, split, redesign or authorize round ${nextRound} only?` };
-}
-
-export function bindRoundDecision(state, value) {
-  requireThat(value.authority.kind === 'human-confirmed', 'A review-rounds decision needs an observed human instruction');
-  requireThat(ROUND_CHOICES.includes(value.choice), 'Choose continue or split or redesign');
-  const entry = budgetScope(state, value.reviewScope);
-  const earlyStop = entry?.round === HANDBACK_AT - 1 && latestContinuation(state, entry.scope, HANDBACK_AT)?.outcome === 'hand-back';
-  requireThat(entry && (entry.round >= HANDBACK_AT || earlyStop || attemptsSpent(state, entry.scope, entry.round + 1)),
-  `Review scope ${value.reviewScope} has not reached round ${HANDBACK_AT}`);
-  const prompt = roundPrompt(state, entry);
-  requireThat(prompt.choices.includes(value.choice), prompt.question);
-  requireThat(value.subject === prompt.subject, `Stale review-rounds decision. Use the current prompt subject ${prompt.subject}. ${prompt.question}`);
-  if (value.choice === 'continue') {
-    requireThat(!humanRoundDecision(state, entry.scope, prompt.nextRound), 'That round is already authorized');
-    value.nextRound = prompt.nextRound;
-  }
-  value.round = Math.max(entry.round, HANDBACK_AT);
 }
 
 export const attemptLimit = scope => scope.startsWith('planning:') ? 2 : 12;
@@ -125,26 +96,6 @@ export function assertSlot(state, { scope, revision, round, epoch }) {
   requireThat(scopeEpoch(state, scope) === epoch && (scheduledRound(state, scope, revision) ?? 1) === round,
     'Review scope or round changed during execution. Inspect the current review budget.');
 }
-// Count the round once a review of a new revision returns a substantive
-// result (a contract-valid verdict), on every entry path (review.execute, an
-// individual gate.execute review, a planning review), so individual
-// reviews advance the counter and provider failures do not (#135). Rounds
-// counted at launch by earlier versions replay unchanged.
-// Idempotent: concurrent peers of one round record it once.
-export async function countReviewRound(core, slot, candidate = null, documents = null) {
-  const { scope, revision, epoch } = slot;
-  while (true) {
-    const { state } = await core.state();
-    assertSlot(state, slot);
-    if (currentRevision(state, scope, revision)) return state;
-    const after = state.reviewScopes?.[scope]?.round ?? 0;
-    // A planning round keeps its documents: the next round's regression baseline.
-    const payload = { roundPolicy: { policy: ROUND_POLICY, scope, revision, epoch }, candidate, after,
-      ...(after + 1 === ROUND_LIMIT ? { handBack: cutoff(scope, ROUND_LIMIT) } : {}), ...(documents ? { documents } : {}) };
-    try { return (await core.append(state, 'ROUND_COUNTED', payload, { id: `round_count_${identity({ scope, revision, epoch, after }).slice(7, 71)}`, hash: identity(payload) })).state; }
-    catch (error) { if (!/^Concurrent update;/u.test(error.message)) throw error; }
-  }
-}
 // A new revision past round 6 is not reviewed until the human decides (AC6).
 // In a goal run, a new revision is not reviewed at round 6 or later without a
 // decision for that round: a human decision, or the goal continuation policy's
@@ -161,7 +112,7 @@ export function assertRoundOpen(state, scope, revision, goal = false) {
     return;
   }
   requireThat(round <= HANDBACK_AT || humanRoundDecision(state, scope, round),
-    roundHandBack(state, scope, scoped.round, false) ?? roundPrompt(state, scoped).question);
+    roundHandBack(state, scope, scoped.round, false) ?? `Review scope ${scope} requires human approval for round ${round} only. Use the current status.rounds prompt.`);
 }
 export function previousRevision(state, scope, round) {
   return state.reviewScopes?.[scope]?.revisions.find(row => row.round === round - 1) ?? null;
@@ -229,34 +180,3 @@ export function refuseLateAdjudication(round) {
   requireThat(round === null || round === undefined || round < HANDBACK_AT,
     `Adjudication at round ${round} is refused: from round ${HANDBACK_AT} the review hands back to the human (goal runs record goal.park)`);
 }
-
-// Status projection: every open scope with its round, band and next step.
-export function roundStatus(state, { light = false, goal = false } = {}) {
-  const names = new Set([...Object.keys(state.reviewScopes ?? {}), ...Object.keys(state.reviewAttempts ?? {})]);
-  const scopes = [...names].map(name => {
-    const entry = budgetScope(state, name);
-    const latest = entry.continuations?.at(-1);
-    const { scope, round } = entry;
-    const remaining = Math.max(0, ROUND_LIMIT - round);
-    const exhausted = !remaining || attemptsSpent(state, scope, round + 1);
-    const pending = exhausted ? null : humanRoundDecision(state, scope, round + 1);
-    const waiting = latest?.round === round + 1 && latest.outcome === 'hand-back';
-    const prompt = exhausted || (!pending && (round >= (goal ? GOAL_ROUND_CAP : HANDBACK_AT) || waiting))
-      ? roundPrompt(state, entry) : null;
-    return { scope, round, band: band(round), remaining, exhausted, prompt, pending,
-      attempts: { limit: attemptLimit(scope), current: attemptCount(state, scope, round), next: attemptCount(state, scope, round + 1) },
-      decision: roundDecision(state, entry.scope, entry.round, entry.revisions.at(-1)?.revision ?? null),
-      handBack: roundHandBack(state, entry.scope, entry.round, goal, entry.revisions.at(-1)?.revision ?? null),
-      ...(latest ? { continuation: { round: latest.round, outcome: latest.outcome, kind: latest.kind, reason: latest.reason, cap: latest.policy?.cap ?? GOAL_ROUND_CAP, event: latest.event } } : {}) };
-  });
-  const advice = [];
-  if (light) for (const entry of scopes) if (entry.round >= NARROW_FROM) advice.push(`Light run review scope ${entry.scope} is at round ${entry.round}: consider raising rigor (run.set-dial rigor full); this is advice only`);
-  for (const entry of scopes) {
-    if (entry.handBack && !entry.exhausted) advice.push(entry.handBack);
-    if (entry.prompt && !entry.exhausted) advice.push(entry.prompt.question);
-  }
-  for (const entry of scopes) if (goal && !entry.pending && !entry.exhausted && entry.continuation?.outcome === 'hand-back' && entry.continuation.round > entry.round)
-    advice.push(`Goal continuation of ${entry.scope} round ${entry.continuation.round}: ${entry.continuation.reason}`);
-  return { policy: ROUND_POLICY, limit: ROUND_LIMIT, automaticLimit: GOAL_ROUND_CAP, scopes, advice };
-}
-

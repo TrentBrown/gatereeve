@@ -1,0 +1,46 @@
+import { requireThat, identity } from './contracts.js';
+import { ROUND_POLICY, ROUND_LIMIT, assertRoundOpen, assertSlot, cutoff, currentRevision } from './round-policy.js';
+import { scopeRounds } from './round-continuation.js';
+
+// Recheck the live slot at the same journal sequence used for admission.
+// A resumed pair can carry a much older frozen history snapshot.
+export async function checkAdmission(core, { state, events }, slot) {
+  const { scope, revision, round } = slot;
+  assertSlot(state, slot);
+  assertRoundOpen(state, scope, revision, state.dials.autonomy.value === 'goal');
+  const pending = Object.values(state.jobs).filter(job => job.slot?.scope === scope && job.slot.epoch === slot.epoch
+    && !job.finished && !job.abandoned);
+  requireThat(pending.every(job => job.slot.revision === revision && job.slot.round === round),
+    'Another revision is under review. Finish or abandon its pending jobs first.');
+  if (round !== ROUND_LIMIT || !currentRevision(state, scope, revision)) return;
+  // At the ceiling a same-revision rerun is recovery only. A completed
+  // negative assessment is just as final as a clean one.
+  const latest = (await scopeRounds(core, state, events, scope)).at(-1);
+  const entry = state.reviewScopes[scope];
+  const finalized = scope.startsWith('planning:')
+    ? state.planningReviews.some(row => row.event === entry.revisions.at(-1).event && ['PASS', 'FAIL'].includes(row.outcome))
+    : state.boundaryReviewHistory.some(row => row.roundPolicy?.scope === scope && row.roundPolicy.revision === revision
+      && row.at >= entry.revisions.at(-1).at && row.outcomes?.length === 2 && row.outcomes.every(peer => peer.status === 'completed'));
+  requireThat(!finalized && !latest?.complete, cutoff(scope, round));
+}
+
+// Count the round once a review of a new revision returns a substantive
+// result (a contract-valid verdict), on every entry path (review.execute, an
+// individual gate.execute review, a planning review), so individual
+// reviews advance the counter and provider failures do not (#135). Rounds
+// counted at launch by earlier versions replay unchanged.
+// Idempotent: concurrent peers of one round record it once.
+export async function countReviewRound(core, slot, candidate = null, documents = null) {
+  const { scope, revision, epoch } = slot;
+  while (true) {
+    const { state } = await core.state();
+    assertSlot(state, slot);
+    if (currentRevision(state, scope, revision)) return state;
+    const after = state.reviewScopes?.[scope]?.round ?? 0;
+    // A planning round keeps its documents: the next round's regression baseline.
+    const payload = { roundPolicy: { policy: ROUND_POLICY, scope, revision, epoch }, candidate, after,
+      ...(after + 1 === ROUND_LIMIT ? { handBack: cutoff(scope, ROUND_LIMIT) } : {}), ...(documents ? { documents } : {}) };
+    try { return (await core.append(state, 'ROUND_COUNTED', payload, { id: `round_count_${identity({ scope, revision, epoch, after }).slice(7, 71)}`, hash: identity(payload) })).state; }
+    catch (error) { if (!/^Concurrent update;/u.test(error.message)) throw error; }
+  }
+}

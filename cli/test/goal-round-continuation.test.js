@@ -4,6 +4,7 @@ import './helpers/private-scratch.js';
 // blocking findings go down; supervised, delegated and mandated runs keep the
 // round-6 hand-back.
 import assert from 'node:assert/strict';
+import { roundStatus } from '../../plugin-src/shared/resources/protocol/current/round-status.js';
 import { test } from 'node:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,7 +12,7 @@ import { project } from '../../plugin-src/shared/resources/protocol/current/core
 import { boundaryReviews } from '../../plugin-src/shared/resources/protocol/current/boundary-review.js';
 import { eligibleResidualRisk } from '../../plugin-src/shared/resources/protocol/current/autonomous.js';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
-import { roundDecision, roundHandBack, roundStatus, refuseLateAdjudication, assertRoundOpen, ROUND_POLICY } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
+import { roundDecision, roundHandBack, refuseLateAdjudication, assertRoundOpen, ROUND_POLICY } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
 import { continuationOutcome, openBlocking, roundEvidence, GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY } from '../../plugin-src/shared/resources/protocol/current/goal-continuation-rule.js';
 import { fixture, human, evaluator, reviewConfig } from './helpers/lightweight-fixture.js';
 import { selection } from './helpers/paired-review-fixture.js';
