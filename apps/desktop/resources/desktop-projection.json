@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:9de9bbb9ac3d93533164b2390094cff175f2b4c8ee49fe85261a6c291f8f9dea",
+  "protocolHash": "sha256:af2e51048b6b99a16d62ddd6995bb891dd8b3a9505885f73d15fe7bdd50a0c44",
   "contract": "gatereeve/current/8",
   "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
   "files": [
@@ -317,8 +317,8 @@
     },
     {
       "path": "current/round-continuation.js",
-      "size": 11113,
-      "sha256": "b61ea83cb60a4ce0611499d9a0b399a5d2e4ed4da2cb15103e7f565869202db2"
+      "size": 11120,
+      "sha256": "d07f35d34313741ed67428cbdb966e372a35c2ada8ea717245405d0b6a6551c4"
     },
     {
       "path": "current/round-policy.js",

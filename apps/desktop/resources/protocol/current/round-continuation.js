@@ -11,7 +11,7 @@ import { GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY, GOAL_CONTINUATION_RULE, round
 function planningRow(entry, attempt, at, epoch) {
   const slot = attempt.slot;
   if (slot?.round) {
-    if (slot.epoch !== epoch) return null;
+    if ((slot.epoch ?? 0) !== epoch) return null;
     return entry.revisions.find(row => row.round === slot.round && row.revision === attempt.subject);
   }
   const latest = entry.revisions.findLast(item => !item.at || !at || item.at <= at);
