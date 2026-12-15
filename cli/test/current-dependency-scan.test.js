@@ -1,4 +1,6 @@
 import './helpers/private-scratch.js';
+import { spawnSync } from 'node:child_process';
+import { auditFindings, checkPythonProof, probePython } from '../../plugin-src/shared/resources/protocol/current/python-audit.js';
 // Dependency-scan gate (tb-dependency-scan-gate spec AC2-AC6, rubric R2-R6).
 // vulnicide is a `core.runtime.vulnicide` stub except in one test, which puts a
 // real shebang stub on PATH to prove the default stdin path. No Snyk call runs.
@@ -11,7 +13,7 @@ import { git, checkCandidate } from '../../plugin-src/shared/resources/protocol/
 import { treeEntries } from '../../plugin-src/shared/resources/protocol/current/git-source.js';
 import { gate } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import {
-  planDependencyScan, planApplicability, parseDeclaration, validateResponse, decide, buildRequest, reuseKey, supportedVersion,
+  qualifyDependencyScan, planDependencyScan, planApplicability, parseDeclaration, validateResponse, decide, buildRequest, reuseKey, supportedVersion,
   blockingFindings, stripUserinfo, ScanUnavailable, CHECK, REUSE_MS, MIN_VULNICIDE, DECLARATION_PATH, TARGET_UNAVAILABLE_REASONS,
   DEPENDENCY_SCAN_CONFIGURATION, compactDependencyScan, dependencyScanLines, nextSteps,
 } from '../../plugin-src/shared/resources/protocol/current/dependency-scan.js';
@@ -84,7 +86,7 @@ test('R2/R5: non-npm manifests and a dependency package.json without a lockfile 
   assert.equal(planApplicability(python), null);
   assert.deepEqual(reasons(python), ['unsupported-manifest', 'unsupported-manifest']);
   assert.deepEqual(python.unsupported.map(item => item.ecosystem).sort(), ['go', 'python']);
-  assert.match(python.unavailable[0].detail, /npm manifests only/u);
+  assert.match(python.unavailable[0].detail, /npm and pinned Python/u);
   const unlocked = await diff(t, {}, { 'web/package.json': pkg({ lodash: '^4.0.0' }) });
   assert.deepEqual(reasons(unlocked), ['missing-lockfile']);
   assert.match(unlocked.unavailable[0].detail, /web\/package\.json declares dependencies but has no lockfile/u);
@@ -895,4 +897,687 @@ test('R6: each reuse-key input alone forces a fresh scan within the window', asy
   await git(f.repo, ['config', `url.${bare}.insteadOf`, 'https://github.com/fixture/renamed.git', '--add']);
   await git(f.repo, ['config', 'remote.origin.url', 'https://github.com/fixture/renamed.git']);
   await fresh('remote-url', call => assert.equal(call.request.remoteRepoUrl, 'https://github.com/fixture/renamed.git'));
+});
+
+// Python coverage uses a real subprocess and generated synthetic pins. No
+// network service, pip installation or project code is needed.
+const py = 'pyproject.toml';
+// Ubuntu 22.04 still ships Python 3.10. Exercise unavailable tooling there.
+const tomllib = spawnSync('python3', ['-I', '-S', '-B', '-c', 'import tomllib']).status === 0;
+const auditTest = (name, fn) => test('Python: ' + name, { skip: !tomllib && 'requires Python 3.11+' }, fn);
+const projectFile = (pins, script = 'first') => [
+  '[build-system]', 'requires = ["setuptools>=70"]', 'build-backend = "local_backend"',
+  '[project]', 'name = "sample"', 'version = "0.1"', 'dependencies = ' + JSON.stringify(pins),
+  '[project.scripts]', script + ' = "local_backend:main"', '[tool.setuptools.package-data]', 'sample = ["*.sql"]', '',
+].join('\n');
+
+async function pythonFixture(t, before, after, extra = {}) {
+  const f = await fixture(t, { files: { ...(before ? { [py]: before } : {}), ...extra.base } });
+  const head = await branchWith(f, 'topic-py', { [py]: after, ...extra.head });
+  await candidate(f, 'SLICE', head);
+  const bin = await realpath(await mkdtemp(join(tmpdir(), 'audit-bin-')));
+  const old = process.env.PATH;
+  process.env.PATH = bin + ':' + old;
+  t.after(async () => { process.env.PATH = old; await rm(bin, { recursive: true, force: true }); });
+  const log = join(bin, 'audits');
+  const install = async (version = '2.10.1') => {
+    await writeFile(join(bin, 'pip-audit'), '#!' + process.execPath + '\n' + [
+      'const fs = require("node:fs"), args = process.argv.slice(2);',
+      'if (args[0] === "--version") { console.log("pip-audit " + ' + JSON.stringify(version) + '); process.exit(0); }',
+      'const pins = fs.readFileSync(args[args.indexOf("-r")+1], "utf8").trim().split("\\n");',
+      'const call = {args, pins, cwd: process.cwd(), env: Object.keys(process.env)};',
+      'fs.appendFileSync(' + JSON.stringify(log) + ', JSON.stringify(call)+"\\n");',
+      'const dependencies = pins.map(pin => { const [name, version] = pin.split("==");',
+      'const vulns = version === "1.0" ? [{id:"PYSEC-2025-42",fix_versions:["2.0"]}] : []; return {name,version,vulns}; });',
+      'console.error("PRIVATE-STDERR"); console.log(JSON.stringify({dependencies, fixes:[]}));',
+      'process.exitCode = dependencies.some(dep=>dep.vulns.length) ? 1 : 0;',
+    ].join('\n'), { mode: 0o755 });
+  };
+  await install();
+  return { f, bin, install, calls: async () => (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line)) };
+}
+
+auditTest('console-only changes audit pinned runtime inputs in isolation and qualify', async t => {
+  const pins = ['Some_Pkg == 2.0', 'other==3.0'];
+  const { f, calls } = await pythonFixture(t, projectFile(pins), projectFile(pins, 'second') + '# PRIVATE-TOML\n',
+    { head: { 'local_backend.py': 'raise SystemExit(99)', 'tomllib.py': 'raise SystemExit(99)' } });
+  const old = process.env.SNYK_TOKEN;
+  process.env.SNYK_TOKEN = 'PRIVATE-TOKEN';
+  t.after(() => { if (old === undefined) delete process.env.SNYK_TOKEN; else process.env.SNYK_TOKEN = old; });
+  const { ref, result } = await scan(f, 'python-script');
+  assert.equal(result.outcome, 'PASS', result.summary);
+  const [call] = await calls();
+  assert.deepEqual(call.pins, ['other==3.0', 'some-pkg==2.0']);
+  assert.ok(!call.cwd.startsWith(f.repo));
+  for (const flag of ['--strict', '--disable-pip', '--no-deps', '--format', 'json']) assert.ok(call.args.includes(flag));
+  for (const key of ['SNYK_TOKEN', 'PYTHONPATH', 'PIP_INDEX_URL']) assert.ok(!call.env.includes(key));
+  const runner = await f.core.store.json(result.runner);
+  assert.doesNotMatch(JSON.stringify({ runner, result }), /PRIVATE-/u);
+  assert.equal(result.dependencyScan.manifests[0].headCommit, (await git(f.repo, ['rev-parse', 'HEAD'])).trim());
+  assert.equal(result.dependencyScan.manifests[0].baseCommit, f.base);
+  assert.equal(runner.python.receipts.length, 1);
+  const rows = result.dependencyScan.manifests;
+  assert.throws(() => checkPythonProof(rows, { ...runner.python, receipts: [] }, runner.scans), /does not match/u);
+  const changed = structuredClone(runner.python);
+  changed.receipts[0].args = ['--fix'];
+  assert.throws(() => checkPythonProof(rows, changed, runner.scans), /does not match/u);
+  await assert.rejects(qualifyDependencyScan(f.core, {}, { dependencyScan: { policy: 'dependency-scan/1', applicability: 'no-dependency-change' } },
+    { configuration: DEPENDENCY_SCAN_CONFIGURATION }, {}), /built-in/u);
+  assert.deepEqual(result.dependencyScan.python.excludes, ['build-system.requires', 'transitive']);
+  assert.equal(result.dependencyScan.testsConsumed, 0);
+  assert.equal((await qualifies(f, ref)).outcome, 'PASS');
+});
+
+auditTest('changed pins separate introduced, fixed and present findings alongside npm', async t => {
+  const { f, calls } = await pythonFixture(t, projectFile(['same==1.0', 'fixed==1.0']), projectFile(['same==1.0', 'new==1.0']), {
+    base: BASE, head: { 'package-lock.json': lock('5.0.0') } });
+  stub(f, { findings: failing });
+  const { result } = await scan(f, 'mixed');
+  assert.equal(result.outcome, 'FAIL', result.summary);
+  assert.deepEqual((await calls()).map(call => call.pins), [['new==1.0', 'same==1.0'], ['fixed==1.0', 'same==1.0']]);
+  assert.deepEqual(result.findings.map(item => item.id).sort(), [NEW_FINDING, 'dependency-scan:app/pyproject.toml:PYSEC-2025-42:new']);
+  assert.deepEqual(result.dependencyScan.preExisting.map(item => [item.package, item.status]), [['fixed', 'fixed'], ['same', 'present']]);
+  assert.equal(result.dependencyScan.testsConsumed, 2);
+  assert.equal(result.dependencyScan.introduced.find(item => item.package === 'new').severity, 'unknown');
+  assert.match(result.summary, /pip-audit/u);
+  stub(f, { respond: () => ({ exitCode: null, outcome: 'UNAVAILABLE', termination: { code: 'ENOENT' }, stdout: '', stderr: '' }) });
+  const partial = (await scan(f, 'npm-unavailable')).result;
+  assert.equal(partial.outcome, 'UNAVAILABLE');
+  assert.equal(partial.dependencyScan.unavailable[0].manifest, 'app/package.json');
+  assert.deepEqual(partial.findings.map(item => item.vulnerability.package), ['new']);
+});
+
+auditTest('an original audit can follow a console edit but a findings waiver cannot', async t => {
+  const { f, calls } = await pythonFixture(t, null, projectFile(['new==1.0']));
+  const first = await scan(f, 'first');
+  assert.equal(first.result.outcome, 'FAIL');
+  await waive(f, 'waiver', { findings: first.result.findings.map(item => item.id) });
+  assert.equal((await outcomeOf(f, 'dependency-scan')).satisfied, true);
+  const next = await branchWith(f, 'topic-py', { [py]: projectFile(['New == 1.0'], 'edited') });
+  await candidate(f, 'SLICE', next, 'edited');
+  const second = await scan(f, 'second');
+  assert.equal(second.result.outcome, 'FAIL', second.result.summary);
+  assert.equal(second.result.dependencyScan.reusedFrom.result.hash, first.ref.hash);
+  assert.notEqual(second.result.dependencyScan.manifests[0].headOid, first.result.dependencyScan.manifests[0].headOid);
+  assert.equal((await calls()).length, 1);
+  assert.equal((await outcomeOf(f, 'dependency-scan')).satisfied, false);
+});
+
+auditTest('reuse requires the original complete proof, same pins, version, declaration and age', async t => {
+  const { f, calls, install } = await pythonFixture(t, projectFile(['old==1.0']), projectFile(['new==2.0']));
+  let clock = Date.now();
+  f.core.runtime.dependencyScanClock = () => clock;
+  const first = await scan(f, 'first');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  assert.equal(first.result.dependencyScan.preExisting[0].status, 'fixed');
+  const second = await scan(f, 'second');
+  assert.equal(second.result.dependencyScan.reusedFrom.result.hash, first.ref.hash);
+  assert.equal((await qualifies(f, second.ref)).outcome, 'PASS');
+  assert.equal((await calls()).length, 2);
+  const fresh = async (name, options) => {
+    const { result } = await scan(f, name, options);
+    assert.equal(result.outcome, 'PASS', result.summary);
+    assert.equal(result.dependencyScan.reusedFrom, null);
+  };
+  clock += REUSE_MS;
+  await fresh('expired');
+  await fresh('forced', { forceRescan: true });
+  await install('2.10.2');
+  await fresh('tool');
+  const next = await branchWith(f, 'topic-py', { [py]: projectFile(['new==3.0']) });
+  await candidate(f, 'SLICE', next, 'new-pin');
+  await fresh('new-pin-audit');
+  assert.equal((await calls()).length, 10);
+  const plan = await diff(t, {}, { [py]: projectFile(['new==3.0']) });
+  const key = () => reuseKey(plan, { ...VERSIONS, pipAudit: '2.10.2' }, {});
+  const original = key();
+  assert.equal(reuseKey(plan, { ...VERSIONS, pipAudit: '2.10.2' }, { app: 'https://example.test/other' }), original);
+  plan.repositories[0].declarationOid = 'a'.repeat(40);
+  assert.notEqual(key(), original);
+});
+
+auditTest('unsupported base or head and malformed or excessive inputs stay unavailable', async t => {
+  const valid = projectFile(['real==2.0']);
+  const bad = ['[project]\n', '[project]\ndependencies = [', projectFile(['a==1', 'A==2']),
+    ...['a>=1', 'a==1.*', 'a[extra]==1', 'a==1; os_name=="nt"', 'git+https://private:SECRET@example.test/a',
+      'a @ file:///tmp/pkg', 'a==1\n--index-url=SECRET', '-e .'].map(pin => projectFile([pin])),
+    '[project]\ndynamic=["dependencies"]\ndependencies=[]', valid + '[project.optional-dependencies]\ndev=["b==2"]',
+    valid + '[dependency-groups]\ndev=["b==2"]', valid + '[tool.uv.sources]\na={path="."}',
+    valid + '[tool.poetry.dependencies]\na="^1"\n', valid + '[tool.setuptools.dynamic]\ndependencies={file="pins.txt"}\n',
+    projectFile(Array.from({ length: 129 }, (_, i) => 'a' + i + '==2')), '#' + 'a'.repeat(256 * 1024)];
+  const plan = await diff(t, { ['bad-base/' + py]: bad[0] }, { ['bad-base/' + py]: valid,
+    ...Object.fromEntries(bad.map((body, i) => [i + '/' + py, body])) });
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, bad.length + 1);
+  assert.equal(plan.unavailable.filter(item => item.side === 'base').length, 1);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const skipped = await diff(t, { [py]: valid }, { [py]: null, ['empty/' + py]: projectFile([]) });
+  assert.deepEqual(skipped.skipped.map(item => item.rule).sort(), ['deleted', 'dependency-free']);
+  const lines = dependencyScanLines({ ref: { hash: 'record' }, scan: compactDependencyScan({ ...skipped, outcome: 'PASS',
+    applicability: planApplicability(skipped), introduced: [], preExisting: [] }) }).join('\n');
+  assert.match(lines, /pyproject.toml .*deleted/u);
+  assert.match(lines, /dependency-free/u);
+  assert.doesNotMatch(lines, /no dependency manifest changed/u);
+  const declined = await diff(t, { [DECLARATION_PATH]: JSON.stringify({ scanner: 'none', reason: 'upstream' }) }, { [py]: bad[1] });
+  assert.equal(planApplicability(declined), 'declined-by-repository');
+});
+
+test('Python: unsupported runtime input preserves npm findings and cannot pass', async t => {
+  const { f } = await dependencyChange(t, { [py]: projectFile(['broken>=1']) });
+  stub(f, { findings: failing });
+  const { result } = await scan(f, 'unsupported');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.unavailable[0].manifest, 'app/pyproject.toml');
+  assert.deepEqual(result.findings.map(item => item.id), [NEW_FINDING]);
+  assert.equal(result.dependencyScan.testsConsumed, 2);
+});
+
+test('Python: missing tools, process errors and malformed evidence cannot be clean', async () => {
+  const pins = ['a==2.0'], row = { name: 'a', version: '2.0', vulns: [] };
+  const response = dependencies => ({ outcome: 'PASS', exitCode: 0, termination: null, stdout: JSON.stringify({ dependencies, fixes: [] }) });
+  const missing = { outcome: 'UNAVAILABLE', exitCode: null, termination: { code: 'ENOENT' } };
+  assert.equal((await probePython(async () => missing, Date.now)).error.reason, 'pip-audit-missing');
+  assert.equal(auditFindings(missing, pins).reason, 'pip-audit-missing');
+  assert.equal(auditFindings({ termination: { kind: 'timeout' } }, pins).reason, 'timeout');
+  assert.equal(auditFindings({ ...response([row]), exitCode: 2 }, pins).reason, 'pip-audit-failed');
+  const advisory = { id: 'PYSEC-2025-1', fix_versions: [] };
+  for (const rows of [[], [row, row], [null], [{ ...row, name: 'b' }], [{ ...row, version: '3' }], [{ ...row, skip_reason: 'SECRET' }],
+    [{ ...row, vulns: null }], [{ ...row, vulns: [advisory] }], [{ ...row, vulns: [{}] }]]) {
+    assert.equal(auditFindings(response(rows), pins).reason, 'malformed-response');
+  }
+  for (const stdout of ['{"dependencies":[]}', 'SECRET', '{}', 'null']) {
+    assert.equal(auditFindings({ ...response([]), stdout }, pins).reason, 'malformed-response');
+  }
+  const nonzero = { ...response([row]), outcome: 'FAIL', exitCode: 1, termination: { kind: 'exit', reason: 'Process exited with code 1' } };
+  assert.equal(auditFindings(nonzero, pins).reason, 'malformed-response');
+  assert.equal(auditFindings({ ...nonzero, stdout: '' }, pins).reason, 'pip-audit-failed');
+  const duplicate = '{"dependencies":[{"name":"a","version":"2.0","vulns":[{}],"vulns":[]}],"fixes":[]}';
+  assert.equal(auditFindings({ ...response([row]), stdout: duplicate }, pins).reason, 'malformed-response');
+});
+
+auditTest('a malformed pip-audit process preserves npm evidence and cannot seed reuse', async t => {
+  const { f, bin, install } = await pythonFixture(t, null, projectFile(['a==2.0']), {
+    base: BASE, head: { 'package-lock.json': lock('5.0.0') } });
+  await writeFile(join(bin, 'pip-audit'), '#!' + process.execPath + '\n' +
+    'console.log(process.argv[2] === "--version" ? "pip-audit 2.10.1" : "PRIVATE-SCANNER-ERROR");');
+  stub(f, { findings: failing });
+  const { result } = await scan(f, 'malformed');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.unavailable[0].reason, 'malformed-response');
+  assert.deepEqual(result.findings.map(item => item.id), [NEW_FINDING]);
+  assert.doesNotMatch(JSON.stringify([result, await f.core.store.json(result.runner)]), /PRIVATE-SCANNER/u);
+  await install();
+  stub(f);
+  const retry = await scan(f, 'retry-python');
+  assert.equal(retry.result.dependencyScan.reusedFrom, null);
+  assert.equal((await qualifies(f, retry.ref)).outcome, 'PASS');
+  const reuse = await scan(f, 'reuse-mixed');
+  assert.equal(reuse.result.dependencyScan.reusedFrom.result.hash, retry.ref.hash);
+  assert.equal((await qualifies(f, reuse.ref)).outcome, 'PASS');
+});
+
+test('Python: a same-tree FEATURE commit requires its own result and waiver', async t => {
+  const f = await fixture(t, { integration: 'main', files: BASE });
+  const head = await branchWith(f, 'topic-equivalent', { 'package-lock.json': lock('5.0.0') });
+  await candidate(f, 'FEATURE', head);
+  stub(f, { findings: failing });
+  const first = await scan(f, 'equivalent-original');
+  const oldPolicy = { ...first.result.dependencyScan, policy: 'dependency-scan/1' };
+  for (const outcome of ['FAIL', 'UNAVAILABLE']) {
+    await assert.rejects(qualifyDependencyScan(f.core, {}, { ...first.result, outcome, dependencyScan: oldPolicy },
+      { configuration: DEPENDENCY_SCAN_CONFIGURATION }, {}), /built-in/u);
+  }
+  const oldRunner = { ...await f.core.store.json(first.result.runner), policy: 'dependency-scan/1' };
+  await assert.rejects(qualifyDependencyScan(f.core, {}, { ...first.result, runner: await f.core.store.putJson(oldRunner) },
+    { configuration: DEPENDENCY_SCAN_CONFIGURATION }, {}), /current runner/u);
+  await waive(f, 'first-only');
+  assert.equal((await outcomeOf(f, 'dependency-scan')).satisfied, true);
+  await git(f.repo, ['commit', '--allow-empty', '-m', 'new commit, identical tree']);
+  await candidate(f, 'FEATURE', (await git(f.repo, ['rev-parse', 'HEAD'])).trim(), 'candidate-equivalent');
+  const before = await outcomeOf(f, 'dependency-scan');
+  const next = await scan(f, 'equivalent-rerun');
+  assert.equal(next.result.dependencyScan.reusedFrom.result.hash, first.ref.hash);
+  assert.equal((await outcomeOf(f, 'dependency-scan')).satisfied, false);
+  assert.equal(before.satisfied, false);
+  assert.equal(before.result, null);
+});
+
+auditTest('lint, package discovery and calendar releases keep normalized runtime coverage', async t => {
+  const metadata = '\n[tool.ruff]\nline-length=80\n[tool.pytest.ini_options]\naddopts="-q"\n[tool.mypy]\nstrict=true\n[tool.setuptools.packages.find]\nwhere=["src"]\n';
+  const first = projectFile(['sample==2026.1']) + metadata;
+  const second = projectFile(['Sample' + ' '.repeat(300) + '==2026.01'], 'new') + metadata;
+  const { f, calls } = await pythonFixture(t, first, second);
+  const { result } = await scan(f, 'metadata');
+  assert.equal(result.outcome, 'PASS', result.summary);
+  assert.deepEqual((await calls()).map(call => call.pins), [['sample==2026.1']]);
+});
+
+auditTest('oversized npm inputs cannot erase an independent Python finding', async t => {
+  const { f } = await pythonFixture(t, null, projectFile(['new==1.0']), { head: { 'package.json': ' '.repeat(8388609) } });
+  const { result } = await scan(f, 'oversize');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.deepEqual(result.findings.map(item => item.vulnerability.package), ['new']);
+  assert.equal(result.dependencyScan.unavailable[0].manifest, 'app/package.json');
+});
+
+auditTest('private indexes and resolver declarations prevent public PyPI coverage and reuse', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const index = 'url="https://private:SECRET@example.test/simple"';
+  const sources = ['[[tool.uv.index]]\nname="internal"\ndefault=true\n' + index,
+    '[tool.uv]\nindex-' + index, '[tool.uv.pip]\nextra-index-' + index,
+    '[[tool.poetry.source]]\nname="internal"\n' + index, '[[tool.pdm.source]]\nname="private"\n' + index,
+    '[tool.uv]\noverride-dependencies=["sample==3"]', '[tool.hatch.envs.default]\ndependencies=["sample==3"]',
+    '[tool.poetry.group.dev.dependencies]\nextra="^3"', '[tool.pdm.resolution.overrides]\nsample="3"'];
+  const plan = await diff(t, {}, Object.fromEntries(sources.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, sources.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const { f, calls } = await pythonFixture(t, null, valid);
+  assert.equal((await scan(f, 'public')).result.outcome, 'PASS');
+  const next = await branchWith(f, 'topic-py', { [py]: valid + sources[0] });
+  await candidate(f, 'SLICE', next, 'private');
+  const { result } = await scan(f, 'private-index');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.reusedFrom, null);
+  assert.doesNotMatch(JSON.stringify(result), /SECRET/u);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('wheel sources and lint globs preserve runtime audit and reuse', async t => {
+  const lint = '[tool.ruff.lint.per-file-ignores]\n"app/dependencies.py"=["B008"]\n';
+  const valid = projectFile(['sample==2.0']);
+  const { f, calls } = await pythonFixture(t, valid, valid + lint);
+  const first = await scan(f, 'lint-only');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  const next = await branchWith(f, 'topic-py', { [py]: valid + lint + '[tool.hatch.build.targets.wheel]\nsources=["src"]\n' });
+  await candidate(f, 'SLICE', next, 'layout');
+  const second = await scan(f, 'wheel-layout');
+  assert.equal(second.result.outcome, 'PASS', second.result.summary);
+  assert.equal(second.result.dependencyScan.reusedFrom.result.hash, first.ref.hash);
+  assert.equal((await calls()).length, 1);
+});
+
+test('a checkout error during a forced scan supersedes a prior PASS', async t => {
+  const { f, head } = await dependencyChange(t);
+  stub(f);
+  await gates(f);
+  openPr(f, 'topic-deps', f.integration, head);
+  assert.equal((await scan(f, 'clean')).result.outcome, 'PASS');
+  stub(f, { respond: async () => { await writeFile(join(f.repo, '.snyk'), 'modified\n'); } });
+  const failed = await scan(f, 'concurrent', { forceRescan: true });
+  await writeFile(join(f.repo, '.snyk'), BASE['.snyk']);
+  assert.equal(failed.result.outcome, 'UNAVAILABLE');
+  assert.equal(failed.result.dependencyScan, undefined);
+  const observed = await outcomeOf(f, 'dependency-scan');
+  assert.equal(observed.outcome, 'UNAVAILABLE');
+  assert.equal(observed.result.hash, failed.ref.hash);
+  assert.equal(observed.satisfied, false);
+  const report = { ref: failed.ref, result: failed.result, scan: compactDependencyScan(failed.result.dependencyScan) };
+  const section = withDependencyScan(SUMMARY_START + '\n' + SUMMARY_END, report);
+  assert.match(section, /UNAVAILABLE/u);
+  assert.ok(section.includes(failed.ref.hash));
+  assert.doesNotMatch(section, /(?:not run|none|PASS)/u);
+  await waive(f, 'interruption');
+  const published = await f.request('review.publish', { repository: 'app', number: 12 }, 'interrupted-explainer');
+  const explainer = await readFile(published.handoff.path, 'utf8');
+  assert.match(explainer, /UNAVAILABLE [(]execution interrupted/u);
+  assert.ok(explainer.includes(failed.ref.hash));
+});
+
+auditTest('Hatch test scripts allow console edits and reuse without admitting alternate dependencies', async t => {
+  const script = '[tool.hatch.envs.default.env-vars]\nPIP_DISABLE_PIP_VERSION_CHECK="1"\n[tool.hatch.envs.default.scripts]\ntest = "python -m unittest"\n';
+  const pins = ['sample==2.0'];
+  const valid = projectFile(pins, 'second');
+  const { f, calls } = await pythonFixture(t, projectFile(pins) + script, valid + script);
+  const first = await scan(f, 'new-console');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  const next = await branchWith(f, 'topic-py', { [py]: valid + script + 'check = "python -m compileall src"\n' });
+  await candidate(f, 'SLICE', next, 'test-command');
+  const second = await scan(f, 'new-script');
+  assert.equal(second.result.outcome, 'PASS', second.result.summary);
+  assert.equal(second.result.dependencyScan.reusedFrom.result.hash, first.ref.hash);
+  assert.equal((await calls()).length, 1);
+  const variants = ['[tool.hatch.envs.default]\nextra-dependencies=["other"]',
+    '[tool.hatch.envs.test.overrides]\nplatform.linux.dependencies=["other"]',
+    '[tool.hatch.envs.test.env-vars]\nPIP_INDEX_URL="https://internal.example.test"'];
+  const plan = await diff(t, {}, Object.fromEntries(variants.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.unavailable.length, variants.length);
+});
+
+auditTest('unchanged npm observations still save quota alongside unsupported Python inputs', async t => {
+  const { f } = await dependencyChange(t);
+  const calls = stub(f);
+  const first = await scan(f, 'npm');
+  assert.equal(first.result.outcome, 'PASS');
+  const head = await branchWith(f, 'topic-deps', { [py]: projectFile(['unsupported>=1']) });
+  await candidate(f, 'SLICE', head, 'mixed');
+  const { result } = await scan(f, 'mixed-unsupported');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.unavailable[0].manifest, 'app/pyproject.toml');
+  assert.equal(scans(calls).length, 1);
+  assert.equal(result.dependencyScan.testsConsumed, 0);
+  assert.deepEqual(result.dependencyScan.reusedFrom.result, first.ref);
+  const forced = await scan(f, 'mixed-forced', { forceRescan: true });
+  assert.equal(forced.result.outcome, 'UNAVAILABLE');
+  assert.equal(forced.result.dependencyScan.testsConsumed, 2);
+});
+
+auditTest('inline index variables cannot receive or reuse public Python proof', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const index = '"https://private:SECRET@example.test/simple"';
+  const inputs = ['[tool.tox.env_run_base.set_env]\nPIP_INDEX_URL=' + index,
+    '[tool.tox.env.test]\nset_env={UV_DEFAULT_INDEX=' + index + '}',
+    '[tool.tox]\nlegacy_tox_ini="setenv = PIP_EXTRA_INDEX_URL=https://SECRET.example.test"',
+    '[tool.pytest.ini_options]\nenv=["PIP_INDEX_URL=https://SECRET.example.test"]',
+    '[tool.hatch.envs.test.overrides]\nmatrix.python.env-vars=[{key="PIP_INDEX_URL",value=' + index + '}]',
+    '[tool.pytest_env]\nPIP_INDEX_URL=' + index, '[tool.tox.env.test]\ndeps=["--index-url https://SECRET.example.test"]',
+    '[tool.uv.pip]\nno-index=true', '[tool.tox.env_run_base]\ninstall_command=["pip","install","--index-url",' + index + ']'];
+  const plan = await diff(t, {}, Object.fromEntries(inputs.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, inputs.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const { f, calls } = await pythonFixture(t, null, valid);
+  assert.equal((await scan(f, 'public')).result.outcome, 'PASS');
+  const next = await branchWith(f, 'topic-py', { [py]: valid + inputs[0] });
+  await candidate(f, 'SLICE', next, 'tox-private');
+  const { result } = await scan(f, 'tox');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.reusedFrom, null);
+  assert.doesNotMatch(JSON.stringify(result), /SECRET/u);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('inactive options and Hatch override metadata preserve audit and reuse', async t => {
+  const valid = projectFile(['sample==2.0'], 'second');
+  const neutral = '[tool.uv]\nno-index=false\n[tool.hatch.envs.test]\ndependencies=[]\n';
+  const { f, calls } = await pythonFixture(t, projectFile(['sample==2.0']), valid + neutral);
+  const first = await scan(f, 'inactive');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  const extra = '[tool.hatch.envs.test.overrides]\nmatrix.python.env-vars="PYTHON_VERSION"\nplatform.linux.env-vars=["MODE=dev"]\n' +
+    '[tool.tox.env.check]\ncommands=[["python","-m","unittest","-f"]]\n[tool.tox.env_run_base.set_env]\nAPP_MODE="test"\n[tool.uv.pip]\nno-index=false\n';
+  const next = await branchWith(f, 'topic-py', { [py]: valid + neutral + extra });
+  await candidate(f, 'SLICE', next, 'inactive-edit');
+  const second = await scan(f, 'inactive-reuse');
+  assert.equal(second.result.outcome, 'PASS', second.result.summary);
+  assert.deepEqual(second.result.dependencyScan.reusedFrom.result, first.ref);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('pip-tools and tox source declarations prevent a public audit and reuse', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const url = 'https://private:SECRET@example.test/simple';
+  const legacy = settings => '[tool.tox]\nlegacy_tox_ini=' + JSON.stringify('[testenv]\n' + settings);
+  const inputs = ['[tool.pip-tools]\nindex-url="' + url + '"',
+    '[tool.pip-tools.compile]\nextra-index-url=["' + url + '"]',
+    '[tool.pip-tools.sync]\npip-args="--index-url=' + url + '"',
+    '[tool.pip-tools]\npip-args=["-i' + url + '"]',
+    '[tool.pip-tools.compile]\nfind-links=["../private"]',
+    '[tool.tox.env.test]\ndeps=["sample @ ' + url + '/sample.whl"]',
+    legacy('deps=--index-url ' + url), legacy('deps =\n    --extra-index-url ' + url),
+    legacy('install_command=pip install -i' + url + ' {packages}'),
+    legacy('setenv=\n    PIP_INDEX_URL=' + url), legacy('deps=-r private.txt')];
+  const plan = await diff(t, {}, Object.fromEntries(inputs.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, inputs.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const { f, calls } = await pythonFixture(t, null, valid);
+  assert.equal((await scan(f, 'public')).result.outcome, 'PASS');
+  for (const [i, setting] of [inputs[0], inputs[6]].entries()) {
+    const next = await branchWith(f, 'topic-py', { [py]: valid + setting });
+    await candidate(f, 'SLICE', next, 'source-' + i);
+    const { result } = await scan(f, 'refuse-' + i);
+    assert.equal(result.outcome, 'UNAVAILABLE');
+    assert.equal(result.dependencyScan.reusedFrom, null);
+    assert.doesNotMatch(JSON.stringify(result), /SECRET/u);
+  }
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('legacy tox commands and forwarded variable names preserve console audit and reuse', async t => {
+  const valid = projectFile(['sample==2.0'], 'second');
+  const commands = '[tool.tox]\nlegacy_tox_ini=' + JSON.stringify('[testenv]\ncommands = python -m unittest -f\n    sphinx-apidoc -i src\npassenv = PIP_INDEX_URL') + '\n';
+  const { f, calls } = await pythonFixture(t, projectFile(['sample==2.0']), valid + commands);
+  const first = await scan(f, 'legacy');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  const extra = '[tool.tox.env.test]\npass_env=["PIP_INDEX_URL"]\n[tool.pip-tools.compile]\npip-args="--quiet"\nno-index=false\n';
+  const next = await branchWith(f, 'topic-py', { [py]: valid + commands + extra });
+  await candidate(f, 'SLICE', next, 'pass-env');
+  const second = await scan(f, 'pass-env-reuse');
+  assert.equal(second.result.outcome, 'PASS', second.result.summary);
+  assert.deepEqual(second.result.dependencyScan.reusedFrom.result, first.ref);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('setuptools dependency fields in either spelling prevent public audit and reuse', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const fields = ['install_requires=["sample==3"]', 'extras_require={dev=["sample==3"]}',
+    'dependency_links=["https://private:SECRET@example.test/simple"]'];
+  const inputs = fields.flatMap(field => [field, field.replaceAll('_', '-')]).map(field => '[tool.setuptools]\n' + field);
+  const plan = await diff(t, {}, Object.fromEntries(inputs.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, inputs.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const { f, calls } = await pythonFixture(t, null, valid);
+  const first = await scan(f, 'setuptools-clean');
+  assert.equal(first.result.outcome, 'PASS');
+  const next = await branchWith(f, 'topic-py', { [py]: valid + inputs[0] });
+  await candidate(f, 'SLICE', next, 'conflicting-setuptools');
+  const { result } = await scan(f, 'setuptools-conflict');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.reusedFrom, null);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('private tox installer values and legacy indexes prevent public audit and reuse', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const url = 'https://private:SECRET@example.test/simple';
+  const legacy = text => '[tool.tox]\nlegacy_tox_ini=' + JSON.stringify(text);
+  const inputs = [legacy('[testenv]\ninstall_command=env PIP_INDEX_URL=' + url + ' pip install {packages}'),
+    legacy('[tox]\nindexserver=\n    default = ' + url),
+    legacy('[testenv]\ninstall_command=pip install ' + url + '/sample.whl {packages}'),
+    '[tool.tox.env.test]\ninstall_command=["env","UV_DEFAULT_INDEX=' + url + '","pip","install","{packages}"]',
+    '[tool.tox.env_run_base]\ninstall_command=["pip","install","' + url + '/sample.whl","{packages}"]',
+    '[tool.tox.env_pkg_base]\ninstall_command=["pip","install","../sample.whl"]',
+    '[tool.tox.env.deps.set_env]\nPIP_INDEX_URL="' + url + '"',
+    '[tool.pip-tools.compile]\npip-args="' + url + '/sample.whl"'];
+  const plan = await diff(t, { ['base/' + py]: valid + inputs[0] }, { ['base/' + py]: valid,
+    ...Object.fromEntries(inputs.map((body, i) => [i + '/' + py, valid + body])) });
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, inputs.length + 1);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const { f, calls } = await pythonFixture(t, null, valid);
+  assert.equal((await scan(f, 'without-installer')).result.outcome, 'PASS');
+  const next = await branchWith(f, 'topic-py', { [py]: valid + inputs[0] });
+  await candidate(f, 'SLICE', next, 'tox-installer');
+  const { result } = await scan(f, 'with-installer');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.reusedFrom, null);
+  assert.doesNotMatch(JSON.stringify(result), /SECRET/u);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('tox option names are inert as environment names and variable names', async t => {
+  const valid = projectFile(['sample==2.0'], 'second');
+  const env = '[tool.tox.env.deps]\ncommands=[["python","-m","unittest"]]\n';
+  const { f, calls } = await pythonFixture(t, projectFile(['sample==2.0']), valid + env);
+  const first = await scan(f, 'env-name');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  const vars = '[tool.tox.env_run_base.set_env]\nDEPS="test"\nCONSTRAINTS="local"\nINSTALL_COMMAND="test"\n';
+  const extra = '[tool.tox.env.constraints]\ncommands=[["pytest"]]\n[tool.tox.env.install_command]\ncommands=[["pytest"]]\n';
+  const next = await branchWith(f, 'topic-py', { [py]: valid + env + vars + extra });
+  await candidate(f, 'SLICE', next, 'env-var-names');
+  const second = await scan(f, 'var-names');
+  assert.equal(second.result.outcome, 'PASS', second.result.summary);
+  assert.deepEqual(second.result.dependencyScan.reusedFrom.result, first.ref);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('nonempty tox dependencies including plain test tools explain the exclusion', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const inputs = ['[tool.tox.env.test]\ndeps=["pytest"]', '[tool.tox]\nlegacy_tox_ini="[testenv]\\ndeps=pytest"',
+    '[tool.tox.env_run_base]\nconstraints=["sample==3"]'];
+  const plan = await diff(t, {}, Object.fromEntries(inputs.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, inputs.length);
+  for (const item of plan.unavailable) assert.match(item.detail, /tox deps or constraints/u);
+});
+
+auditTest('pip-tools output destinations preserve audit and reuse without masking alternate sources', async t => {
+  const valid = projectFile(['sample==2.0'], 'second');
+  const options = args => '[tool.pip-tools.compile]\npip-args=' + JSON.stringify(args) + '\n';
+  const cache = options('--cache-dir=/var/cache/pip');
+  const { f, calls } = await pythonFixture(t, projectFile(['sample==2.0']), valid + cache);
+  const first = await scan(f, 'cache-only');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  for (const [i, args] of ['--log logs/pip.log', '--quiet --cache-dir "cache files/pip" --log=logs/pip.log',
+    ['--cache-dir', './cache', '--log', '/tmp/pip.log']].entries()) {
+    const next = await branchWith(f, 'topic-py', { [py]: valid + options(args) });
+    await candidate(f, 'SLICE', next, 'destination-' + i);
+    const second = await scan(f, 'destination-scan-' + i);
+    assert.equal(second.result.outcome, 'PASS', second.result.summary);
+    assert.deepEqual(second.result.dependencyScan.reusedFrom.result, first.ref);
+  }
+  const url = 'https://private:SECRET@example.test/simple';
+  const sources = ['--log logs/pip.log --index-url=' + url, '--cache-dir=/tmp/cache ../sample.whl',
+    '--find-links local --log=logs/pip.log', '--cache-dir --extra-index-url ' + url,
+    ['--log', './log', '-i', url], '--log "unfinished'];
+  const plan = await diff(t, {}, Object.fromEntries(sources.map((args, i) => [i + '/' + py, valid + options(args)])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, sources.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('Hatch task names and commands are independent of installation settings', async t => {
+  const valid = projectFile(['sample==2.0'], 'second');
+  const scripts = '[tool.hatch.envs.test.scripts]\ninstall-command="python scripts/test.py"\npip-args="pip install -e ."\n';
+  const { f, calls } = await pythonFixture(t, projectFile(['sample==2.0']), valid + scripts);
+  const first = await scan(f, 'hatch-commands');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  const next = await branchWith(f, 'topic-py', { [py]: valid + scripts + 'env="echo PIP_INDEX_URL"\n' });
+  await candidate(f, 'SLICE', next, 'hatch-edit');
+  const second = await scan(f, 'hatch-reuse');
+  assert.equal(second.result.outcome, 'PASS', second.result.summary);
+  assert.deepEqual(second.result.dependencyScan.reusedFrom.result, first.ref);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('Hatch test dependencies and matrix overrides explain the exclusion', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const inputs = ['[tool.hatch.envs.test]\ndependencies=["pytest"]',
+    '[tool.hatch.envs.test]\nextra-dependencies=["pytest"]',
+    '[tool.hatch.envs.test.overrides]\nplatform.linux.dependencies=["pytest"]'];
+  const plan = await diff(t, {}, Object.fromEntries(inputs.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, inputs.length);
+  for (const item of plan.unavailable) assert.match(item.detail, /Hatch environment/u);
+});
+
+auditTest('pip certificate and output options preserve argument boundaries and later source checks', async t => {
+  const valid = projectFile(['sample==2.0'], 'second');
+  const options = args => '[tool.pip-tools.compile]\npip-args=' + JSON.stringify(args) + '\n';
+  const { f, calls } = await pythonFixture(t, projectFile(['sample==2.0']), valid + options('--cert /etc/ssl/certs/ca.pem'));
+  const first = await scan(f, 'cert');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  const neutral = ['--cert=./certs/ca.pem --client-cert keys/client.pem', '-t build/deps --log-file=logs/pip.log',
+    ['--log', 'build logs/pip.log', '--cache-dir', 'cache dir/pip', '--cert', './a path/ca.pem'],
+    '--local-log "build logs/pip.log" --source-dir=build/src', '-tbuild/deps --report=logs/results.json'];
+  for (const [i, args] of neutral.entries()) {
+    const next = await branchWith(f, 'topic-py', { [py]: valid + options(args) });
+    await candidate(f, 'SLICE', next, 'option-path-' + i);
+    const reused = await scan(f, 'argument-scan-' + i);
+    assert.equal(reused.result.outcome, 'PASS', reused.result.summary);
+    assert.deepEqual(reused.result.dependencyScan.reusedFrom.result, first.ref);
+  }
+  const sources = ['--cert ./ca.pem --extra-index-url=https://SECRET.example.test', '--client-cert --index-url=private',
+    ['--log', 'build logs/pip.log', '--find-links', './private'], '--log-file=logs/log.txt -r pins.txt',
+    '-tbuild/deps --pypi-url private', '--cert=certs/ca.pem --group private'];
+  const plan = await diff(t, {}, Object.fromEntries(sources.map((args, i) => [i + '/' + py, valid + options(args)])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, sources.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('Hatch matrix dimension names cannot hide private index overrides or reuse public evidence', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const matrix = name => '[tool.hatch.envs.test.overrides]\nmatrix.' + name +
+    '.env-vars=[{key="PIP_INDEX_URL",value="https://SECRET.example.test"}]\n';
+  const names = ['scripts', 'commands', 'tasks', 'pip-args', 'envs', 'python'];
+  const plan = await diff(t, {}, Object.fromEntries(names.map(name => [name + '/' + py, valid + matrix(name)])));
+  assert.equal(plan.python.length, 0);
+  assert.equal(plan.unavailable.length, names.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const { f, calls } = await pythonFixture(t, null, valid);
+  assert.equal((await scan(f, 'public')).result.outcome, 'PASS');
+  const next = await branchWith(f, 'topic-py', { [py]: valid + matrix('scripts') });
+  await candidate(f, 'SLICE', next, 'private-override');
+  const { result } = await scan(f, 'private-matrix');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.reusedFrom, null);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('pip proxy and build settings are not package sources and cannot mask one', async t => {
+  const valid = projectFile(['sample==2.0'], 'second');
+  const options = args => '[tool.pip-tools.compile]\npip-args=' + JSON.stringify(args) + '\n';
+  const proxy = 'http://user:SECRET@proxy.example.test:3128';
+  const { f, calls } = await pythonFixture(t, projectFile(['sample==2.0']), valid + options('--proxy=' + proxy));
+  const first = await scan(f, 'proxy');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  assert.doesNotMatch(JSON.stringify([first.result, await f.core.store.json(first.result.runner)]), /SECRET/u);
+  const neutral = [['--proxy', proxy, '--config-settings', 'setup-args=-Dblas=/usr/lib'],
+    '-Cbuild-dir=build/cache --build-option=--path=/src --global-option=--prefix=/dist',
+    '--log=-build/log --report=-', ['--report', '-', '--log', 'build logs/test.log']];
+  for (const [i, args] of neutral.entries()) {
+    const head = await branchWith(f, 'topic-py', { [py]: valid + options(args) });
+    await candidate(f, 'SLICE', head, 'transport-' + i);
+    const { result } = await scan(f, 'transport-scan-' + i);
+    assert.equal(result.outcome, 'PASS', result.summary);
+    assert.deepEqual(result.dependencyScan.reusedFrom.result, first.ref);
+    assert.doesNotMatch(JSON.stringify(result), /SECRET/u);
+  }
+  const unsafe = [['--proxy', proxy, '--index-url', 'private'], '--proxy --extra-index-url private',
+    '--report=- --find-links ../wheelhouse', ['-C', 'config=/dir', '../private.whl'],
+    '--quiet --unrecognized-option', '--no-deps another==2.0', '-vvi private'];
+  const plan = await diff(t, {}, Object.fromEntries(unsafe.map((args, i) => [i + '/' + py, valid + options(args)])));
+  assert.equal(plan.unavailable.length, unsafe.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  assert.equal((await calls()).length, 1);
+});
+
+auditTest('inactive no-index variables and package-data names preserve public pin coverage', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const extra = 'pip_args=["templates/*.html"]\ninstall_command=["data/*.csv"]\n';
+  const neutral = [extra, '[tool.tox.env_run_base.set_env]\nPIP_NO_INDEX="0"',
+    '[tool.hatch.envs.test.env-vars]\nPIP_NO_INDEX="false"',
+    '[tool.pytest.ini_options]\nenv=["PIP_NO_INDEX=off"]',
+    '[tool.hatch.envs.test.overrides]\nmatrix.python.set-env-vars=[{key="PIP_NO_INDEX",value="0"}]'];
+  const plan = await diff(t, {}, Object.fromEntries(neutral.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(plan.python.length, neutral.length);
+  const active = ['[tool.tox.env.test.set_env]\nPIP_NO_INDEX="1"',
+    '[tool.hatch.envs.test.env-vars]\nPIP_NO_INDEX="true"',
+    '[tool.pytest.ini_options]\nenv=["PIP_NO_INDEX=0","PIP_INDEX_URL=https://SECRET.example.test"]'];
+  const unsafe = await diff(t, {}, Object.fromEntries(active.map((body, i) => [i + '/' + py, valid + body])));
+  assert.equal(unsafe.unavailable.length, active.length);
+  assert.doesNotMatch(JSON.stringify(unsafe), /SECRET/u);
+});
+
+auditTest('Hatch set overrides cannot hide dependency or private index changes', async t => {
+  const valid = projectFile(['sample==2.0']);
+  const overrides = ['set-env-vars=["PIP_INDEX_URL=https://SECRET.example.test"]',
+    'set-dependencies=["extra==1"]', 'set-extra-dependencies=["test"]', 'set-features=["test"]',
+    'set-dependency-groups=["test"]', 'dependencies=["other"]\nmatrix.python.set-dependencies=[]'];
+  const inputs = overrides.map(option => valid + '[tool.hatch.envs.test.overrides]\nmatrix.python.' + option);
+  const plan = await diff(t, {}, Object.fromEntries(inputs.map((body, i) => [i + '/' + py, body])));
+  assert.equal(plan.unavailable.length, inputs.length);
+  assert.doesNotMatch(JSON.stringify(plan), /SECRET/u);
+  const { f, calls } = await pythonFixture(t, null, valid);
+  assert.equal((await scan(f, 'no-override')).result.outcome, 'PASS');
+  const next = await branchWith(f, 'topic-py', { [py]: inputs[0] });
+  await candidate(f, 'SLICE', next, 'set-override');
+  const { result } = await scan(f, 'override-scan');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.reusedFrom, null);
+  assert.equal((await calls()).length, 1);
 });

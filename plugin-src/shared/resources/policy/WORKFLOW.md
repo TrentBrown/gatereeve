@@ -70,9 +70,11 @@ acceptance `dependency-scan` gate holds no surprises.
 
 Required acceptance uses source/context, actual Verification, two fresh
 independent cross-provider acceptance assessments (`review`), the dependency
-scan (`dependency-scan`: high or critical npm vulnerabilities the branch
-introduced; it needs vulnicide 1.3.0 or later and an authenticated Snyk CLI on
-the host) and packet integrity. A repository may decline the scan or exclude
+scan (`dependency-scan`) and packet integrity. The scan blocks Python advisories
+and high or critical npm vulnerabilities the branch
+introduced. Direct pinned Python runtime scans need Python 3.11+ and pip-audit.
+The npm scanner needs vulnicide 1.3.0 or later and an authenticated Snyk CLI on
+the host. A repository may decline the scan or exclude
 dev dependencies, with a reason, in `.gatereeve/dependency-scan.json` on its base
 branch. A branch can't change that for itself. Each assessment
 covers code, approved requirements, evidence/CI scope, project rules, material

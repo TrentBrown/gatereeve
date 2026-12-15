@@ -252,8 +252,8 @@ test('managed full-feature handoff permits exact local convergence only; hosted 
   const acceptance=await f.request('milestone.check',{name:'acceptance'});
   assert.equal(acceptance.allowed,false);
   assert.equal(f.gh.calls.length,0,'handoff never publishes or merges');
-  // A content-identical new commit can ordinarily reuse dependency proof,
-  // but the managed host requires an exact candidate runner result.
+  // A content-identical new commit may reuse scan inputs, but still
+  // requires its own exact candidate runner result.
   await git(f.repo,['commit','--allow-empty','-m','New candidate identity']);
   const sameTreeHead=(await git(f.repo,['rev-parse','HEAD'])).trim();
   await prepare(f,f.base,sameTreeHead,'same-tree','FEATURE');
