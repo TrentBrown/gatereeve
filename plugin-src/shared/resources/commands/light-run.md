@@ -109,9 +109,10 @@ Light acceptance requires the same gates as full: `context`, `review`,
   scope. `spec`, `judge`, `reconcile` and `triage` are refused for a brief-based
   candidate; `code`, `pattern` and `explanation` remain available.
 - Run `gate.execute ["dependency-scan"]` on the prepared candidate. With no
-  dependency manifest changed it passes without calling vulnicide. Otherwise it
-  needs vulnicide 1.3.0 or later and an authenticated Snyk CLI. While
-  implementing, after any manifest or lockfile change, scan the working tree
+  dependency manifest changed it passes without calling a scanner. Static
+  pyproject.toml runtime pins need Python 3.11+ and pip-audit. npm needs
+  vulnicide 1.3.0 or later and an authenticated Snyk CLI. While
+  implementing, after an npm manifest or lockfile change, scan the working tree
   first (`vulnicide deps build --target <dir>`, then
   `vulnicide deps explain --target <dir>`) and fix high or critical findings
   with the remediate-vuln skill. On a FAIL, follow the next step the result

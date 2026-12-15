@@ -23,11 +23,13 @@ pair; request additional review only when risk or uncertainty warrants it.
 Context, packet and retention are checked automatically at their milestone.
 
 Run `gate.execute ["dependency-scan"]` on each prepared candidate before
-acceptance; it fails only on high or critical npm vulnerabilities the branch
-introduced. After changing a manifest or lockfile, scan the working tree with
+acceptance. It blocks Python advisories and high or critical npm vulnerabilities the branch
+introduced. Python scans cover static `pyproject.toml` runtime pins only and
+require Python 3.11+ and pip-audit (see PROTOCOL.md). After changing an npm
+manifest or lockfile, scan the working tree with
 vulnicide (`vulnicide deps build --target <dir>`,
 `vulnicide deps explain --target <dir>`) and fix with the remediate-vuln skill
-before moving on. The gate needs vulnicide 1.3.0 or later and an authenticated
+before moving on. The npm scanner needs vulnicide 1.3.0 or later and an authenticated
 Snyk CLI. A repository's base-branch `.gatereeve/dependency-scan.json` may
 decline it or exclude dev dependencies, with a reason.
 

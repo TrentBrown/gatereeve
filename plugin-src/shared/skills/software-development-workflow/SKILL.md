@@ -118,7 +118,7 @@ lockfile), scan the working tree with vulnicide
 `vulnicide deps explain --target <dir>`) and fix high or critical findings with
 the remediate-vuln skill before moving on. Acceptance requires
 `gate.execute ["dependency-scan"]` on the prepared candidate in both rigors. It
-needs vulnicide 1.3.0 or later and an authenticated Snyk CLI installed. A
+needs Python 3.11+ and pip-audit for pinned pyproject.toml runtime dependencies (see PROTOCOL.md). npm scans need vulnicide 1.3.0 or later and an authenticated Snyk CLI. A
 repository may decline it, or exclude dev dependencies, with a reason in
 `.gatereeve/dependency-scan.json` on its base branch.
 
