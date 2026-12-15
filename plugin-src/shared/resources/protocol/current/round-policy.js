@@ -39,6 +39,7 @@ export function closeScope(state, scope, reason, event) {
   const entry = budgetScope(state, scope);
   if (!entry) return;
   if (state.reviewAttempts) delete state.reviewAttempts[scope];
+  if (state.unplacedReviews) delete state.unplacedReviews[scope];
   if (state.reviewReservations) delete state.reviewReservations[scope];
   state.reviewScopeHistory.push({ ...entry, closed: { reason, event,
     results: state.results?.length ?? 0, planningReviews: state.planningReviews?.length ?? 0,
@@ -108,6 +109,7 @@ export function assertRoundOpen(state, scope, revision, goal = false) {
   const scoped = state.reviewScopes?.[scope];
   const round = scheduledRound(state, scope, revision) ?? 1;
   requireThat(round <= ROUND_LIMIT, cutoff(scope, scoped?.round));
+  requireThat(!state.unplacedReviews?.[scope], 'An earlier review input is unreadable. Restore retained evidence before starting another review.');
   const reserved = state.reviewReservations?.[scope];
   requireThat(round !== ROUND_LIMIT || !reserved || reserved === revision,
     `Review scope ${scope} round ${ROUND_LIMIT} is reserved for recovery of revision ${reserved}. Stop, split or redesign.`);
@@ -129,7 +131,8 @@ export function previousRevision(state, scope, round) {
 export function humanRoundDecision(state, scope, round, revision = null) {
   const entry = state.reviewScopes?.[scope];
   return entry?.decisions.findLast(row => row.choice === 'continue' &&
-    ((row.nextRound === round && (!row.nextRevision || row.nextRevision === revision)) || (round <= entry.round && (row.round === round || (!row.nextRound && row.round < round))))) ?? null;
+    (row.nextRound === round ? !row.nextRevision || row.nextRevision === revision
+      : round <= entry.round && (row.round === round || (!row.nextRound && row.round < round)))) ?? null;
 }
 // The decision covering `round` (default: the scope's current round): the
 // human's, or else the goal policy's latest `continue` for exactly that round,
@@ -141,8 +144,9 @@ export function roundDecision(state, scope, round = state.reviewScopes?.[scope]?
 }
 function goalContinuationDecision(state, scope, round, revision) {
   const autonomy = state.dials?.autonomy;
-  if (round === null || round < HANDBACK_AT || round > GOAL_ROUND_CAP || autonomy?.value !== 'goal') return null;
+  if (round === null || round < HANDBACK_AT || autonomy?.value !== 'goal') return null;
   const latest = latestContinuation(state, scope, round);
+  if (latest?.historicalRound ? round > state.reviewScopes[scope].round || latest.historicalRound > GOAL_ROUND_CAP : round > GOAL_ROUND_CAP) return null;
   if (latest?.outcome !== 'continue' || latest.autonomy !== autonomy.event || (revision !== null && latest.revision !== revision)) return null;
   return { choice: 'continue', round, policy: GOAL_CONTINUATION_POLICY, revision: latest.revision, event: latest.event };
 }

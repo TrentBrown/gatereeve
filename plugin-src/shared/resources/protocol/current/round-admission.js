@@ -1,6 +1,14 @@
 import { requireThat, identity } from './contracts.js';
-import { ROUND_POLICY, ROUND_LIMIT, assertRoundOpen, assertSlot, cutoff, currentRevision } from './round-policy.js';
+import { continuationOutcome } from './goal-continuation-rule.js';
+import { HANDBACK_AT, humanRoundDecision, ROUND_POLICY, ROUND_LIMIT, assertRoundOpen, assertSlot, cutoff, currentRevision } from './round-policy.js';
 import { scopeRounds } from './round-continuation.js';
+
+async function checkConvergence(core, { state, events }, { scope, revision, round }) {
+  if (state.dials.autonomy.value !== 'goal' || round < HANDBACK_AT || currentRevision(state, scope, revision)
+    || humanRoundDecision(state, scope, round, revision)) return;
+  const result = continuationOutcome(await scopeRounds(core, state, events, scope), round);
+  requireThat(result.outcome === 'continue', `Review evidence changed before launch. Re-evaluate round ${round}: ${result.reason}`);
+}
 
 // Recheck the live slot at the same journal sequence used for admission.
 // A resumed pair can carry a much older frozen history snapshot.
@@ -8,6 +16,7 @@ export async function checkAdmission(core, { state, events }, slot) {
   const { scope, revision, round } = slot;
   assertSlot(state, slot);
   assertRoundOpen(state, scope, revision, state.dials.autonomy.value === 'goal');
+  await checkConvergence(core, { state, events }, slot);
   const pending = Object.values(state.jobs).filter(job => job.slot?.scope === scope && job.slot.epoch === slot.epoch
     && !job.finished && !job.abandoned);
   requireThat(pending.every(job => job.slot.revision === revision && job.slot.round === round),
@@ -38,7 +47,7 @@ export async function countReviewRound(core, slot, candidate = null, documents =
     if (currentRevision(state, scope, revision)) return state;
     const after = state.reviewScopes?.[scope]?.round ?? 0;
     // A planning round keeps its documents: the next round's regression baseline.
-    const payload = { roundPolicy: { policy: ROUND_POLICY, scope, revision, epoch }, candidate, after,
+    const payload = { reserved: true, roundPolicy: { policy: ROUND_POLICY, scope, revision, epoch }, candidate, after,
       ...(after + 1 === ROUND_LIMIT ? { handBack: cutoff(scope, ROUND_LIMIT) } : {}), ...(documents ? { documents } : {}) };
     try { return (await core.append(state, 'ROUND_COUNTED', payload, { id: `round_count_${identity({ scope, revision, epoch, after }).slice(7, 71)}`, hash: identity(payload) })).state; }
     catch (error) { if (!/^Concurrent update;/u.test(error.message)) throw error; }

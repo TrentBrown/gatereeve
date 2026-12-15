@@ -57,7 +57,8 @@ export async function planningSchedule(core, state, artifact, cited, result) {
   const current = currentRevision(state, scope, cited.subject) ? revisions.find(row => row.event === cited.event) ?? { round } : { round };
   const regression = finding => firstRaised.get(finding.id) ?? (round !== null && changedSince(current, cited.documents, finding.document.replace(/^requirements\//u, '')));
   const blockers = result.findings.filter(finding => scheduledBlocking(finding, { round, regression: regression(finding) }));
-  const outcome = result.outcome === 'FAIL' && round !== null && round >= NARROW_FROM && !blockers.length
+  const outcome = result.outcome === 'FAIL' && (!result.mandateAssessment || result.mandateAssessment.outcome === 'PASS')
+    && round !== null && round >= NARROW_FROM && !blockers.length
     && result.findings.some(finding => finding.blocking) ? 'PASS' : result.outcome;
   return { round, blockers, outcome, handBack: roundHandBack(state, scope, round, isGoal(state), cited.subject) };
 }

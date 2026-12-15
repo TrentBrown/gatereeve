@@ -554,3 +554,14 @@ test('a prior clear planning verdict cannot mask an exhausted changed revision a
     assert.equal(result.next.step, 'review-handback');
   }
 });
+
+test('a human hold preempts another boundary launch and a planning FAIL with zero blockers still stops', async () => {
+  const held = { scope: 'feature-final', handBack: 'Human decision needed', prompt: { nextRound: 7 } };
+  const result = await status(fakeCore(), recorded({ rounds: { scopes: [held] }, acceptance: { missing: ['review: UNAVAILABLE'] } }));
+  assert.equal(result.next.step, 'review-handback');
+  assert.equal(result.next.operation, null);
+  const row = { ...held, scope: 'planning:design', exhausted: true, recent: [{ complete: true, blocking: 0 }],
+    planningOutcome: 'FAIL', attempts: { next: 0, limit: 2 } };
+  const planning = await status(fakeCore(), recorded({ candidate: false, phase: 'DESIGNING', rounds: { scopes: [row] } }));
+  assert.equal(planning.next.step, 'review-handback');
+});

@@ -97,11 +97,14 @@ function pastRequirements(mode, data, candidate) {
   return candidate.repositories.every(repo => countedMerge(data, repo.alias));
 }
 function reviewStop(row) {
-  return step('review-handback', row.handBack, null, { prompt: row.prompt, recent: row.recent });
+  return step('review-handback', row.handBack ?? row.prompt.question, null, { prompt: row.prompt, recent: row.recent });
+}
+function heldReview(row) {
+  return row && (row.exhausted || row.handBack || row.prompt && !row.pending);
 }
 async function reviewOrCiStop(ctx, mode, missing) {
   const budget = ctx.state.rounds?.scopes.find(row => row.scope === boundaryScope(ctx.candidate));
-  if (budget?.exhausted && missing.some(item => item.startsWith('review:')) && !pastRequirements(mode, ctx.state, ctx.candidate)) return reviewStop(budget);
+  if (heldReview(budget) && missing.some(item => item.startsWith('review:')) && !pastRequirements(mode, ctx.state, ctx.candidate)) return reviewStop(budget);
   // A delivery whose repositories are all merged is past CI: a historical
   // failure no longer applies (review F4).
   if (mode === 'hosted' && !pastRequirements(mode, ctx.state, ctx.candidate)) {
@@ -148,8 +151,11 @@ export async function deliveryStatus(core, data, options = {}) {
 function pendingPlanningStop(data) {
   if (!['DESIGNING', 'SPECIFYING', 'PLANNING'].includes(data.phase)) return null;
   const artifact = data.dials?.rigor?.value === 'light' ? 'brief' : data.phase === 'DESIGNING' ? 'design' : 'spec';
-  return data.rounds?.scopes.find(row => row.scope === `planning:${artifact}` && row.exhausted
-    && (row.attempts.next >= row.attempts.limit || !row.recent?.at(-1)?.complete || row.recent.at(-1).blocking));
+  const row = data.rounds?.scopes.find(item => item.scope === `planning:${artifact}`);
+  if (!row) return null;
+  if (row.handBack && !row.exhausted) return row;
+  if (!row.exhausted || row.planningOutcome === 'PASS' && row.attempts.next < row.attempts.limit) return null;
+  return row;
 }
 async function deliveryCore(core, data, { events = [], entry, cwd, issue = null } = {}) {
   const warren = recordedAdmission(data, events, issue);

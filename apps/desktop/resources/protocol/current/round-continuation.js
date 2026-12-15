@@ -65,7 +65,12 @@ function boundaryCount(report, known) {
 // A review job's place: its input, provider and round, and whether it is a
 // selection-tagged review of this scope and epoch. Null when its input is
 // unreadable.
+function outsideScope(job, scope, epoch) {
+  if (job.slot) return job.slot.scope !== scope || job.slot.epoch !== epoch;
+  return job.gaps && job.gaps[scope] !== epoch;
+}
 async function placeJob(core, job, scope, epoch) {
+  if (outsideScope(job, scope, epoch)) return { counted: false };
   const input = await readJson(core, job.input);
   if (!input) return null;
   const policy = job.slot ?? input.roundPolicy;
@@ -136,6 +141,7 @@ const decisive = row => identity({ revision: row.revision, outcome: row.outcome,
 // round 6, or a human decision covers that next round).
 function pendingRound(state, scope, revision) {
   const entry = state.reviewScopes?.[scope];
+  if (state.reviewReservations?.[scope] && state.reviewReservations[scope] !== revision) return null;
   if (state.dials?.autonomy?.value !== 'goal' || !entry || entry.round >= ROUND_LIMIT || currentRevision(state, scope, revision) || humanRoundDecision(state, scope, entry.round + 1, revision)) return null;
   return entry.round + 1 >= HANDBACK_AT ? entry.round + 1 : null;
 }

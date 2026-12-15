@@ -616,7 +616,7 @@ Rounds executed before round-policy/1 are not counted.
 
 Read `status.rounds.scopes` before starting repairs. Each row shows the
 count, remaining rounds, attempts, band, pending permission and latest
-continuation. From round 5 it includes recent completion and open blocking
+continuation. Every scope includes recent completion and open blocking
 counts. Missing evidence means unknown risk. At exhaustion the retained
 journal yields the same handback on repeated reads. A clean authorized final
 review can qualify normally. If blocked, preserve the branch, results and

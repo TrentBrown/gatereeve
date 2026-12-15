@@ -26,8 +26,8 @@ import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } fr
 import { publishReview, requirePublishedReview } from './publication.js';
 import { selectReviewers, executeBoundaryReviews, boundaryReviews, pairWaiverReport } from './boundary-review.js';
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
-import { countRound, closeScope, recordRoundDecision, recordContinuation, recordAttempt, planningScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
-import { retainedRounds, projectStart, legacySlot, sliceIntegrated } from './round-replay.js';
+import { countRound, closeScope, recordRoundDecision, recordAttempt, planningScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
+import { interruptedCounts, noteAmendment, projectContinuation, retainedRounds, projectStart, legacySlot, sliceIntegrated } from './round-replay.js';
 import { bindRoundDecision, reviewBudget } from './round-status.js';
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
 import { parkGoal, readyRecord, everyRepositoryPublished, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
@@ -97,7 +97,7 @@ export function workflowObservation(input) {
 async function projectRetained(store, events) {
   return project(events, await retainedRounds(store, events));
 }
-export function project(events, retained = new Map()) {
+export function project(events, retained = interruptedCounts(events)) {
   requireThat(events[0]?.type === 'STARTED', 'Current run is not initialized');
   const first = events[0].payload;
   const state = { contract: CONTRACT, runId: events[0].runId, featureId: first.featureId,
@@ -129,7 +129,7 @@ export function project(events, retained = new Map()) {
       case 'VALIDATION_FAILED': state.validationFailures.push(value); state.specValidation = null; break;
       case 'DECIDED':
         state.pendingDecisions = state.pendingDecisions.filter(item => item.operation.id !== value.requestId);
-        // A document change does not create a new review scope (#293).
+        noteAmendment(state, value);
         if (value.kind === 'review-rounds') recordRoundDecision(state, value, event.hash);
         state.decisions.push({ ...value, event: event.hash });
         projectCodeHealth(state, value, event.hash);
@@ -175,8 +175,10 @@ export function project(events, retained = new Map()) {
         break;
       // The round of a review counted when it started (spec AC6).
       // A goal continuation evaluation of one round (issue #230).
-      case 'ROUND_CONTINUATION': recordContinuation(state, value, event.hash); break;
-      case 'ROUND_COUNTED': countRound(state, value.roundPolicy.scope, value.roundPolicy.revision, { ...(value.candidate ? { candidate: value.candidate } : {}), ...(value.documents ? { documents: value.documents } : {}), event: event.hash, at: event.recordedAt }); break;
+      case 'ROUND_CONTINUATION': projectContinuation(state, value, event.hash); break;
+      case 'ROUND_COUNTED':
+        if (retained.has(event.hash)) recordAttempt(state, legacySlot(state, retained.get(event.hash)));
+        countRound(state, value.roundPolicy.scope, value.roundPolicy.revision, { ...(value.candidate ? { candidate: value.candidate } : {}), ...(value.documents ? { documents: value.documents } : {}), event: event.hash, at: event.recordedAt }); break;
       case 'READY': state.ready = true; break;
       case 'TRANSITION_RECORDED': state.transition = value; break;
       case 'ACTION_CLAIMED': state.actions[value.id] = { ...value, running: true }; break;

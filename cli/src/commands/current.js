@@ -81,10 +81,11 @@ function* reviewLines({ rounds, delivery }) {
   for (const row of rounds?.scopes ?? []) {
     yield `Review ${row.scope} — ${row.round} of ${rounds.limit} rounds used, ${row.remaining} remaining`;
     for (const item of row.recent ?? []) yield `  Round ${item.round} — ${item.complete ? item.blocking + ' blocking' : 'incomplete, blockers unknown'}`;
-    if (row.risk) yield `  ${row.risk}`;
+    if (row.exhausted) yield `  ${row.handBack}`;
+    else if (row.risk) yield `  ${row.risk}`;
     if (row.handBack && !row.exhausted) yield `  ${row.handBack}`;
     if (row.pending) yield `  Authorized for round ${row.pending.nextRound} only`;
-    if (row.prompt) yield `  ${row.prompt.question} --review-scope ${row.scope} --subject ${row.prompt.subject}`;
+    if (row.prompt) yield `  ${row.exhausted ? '' : row.prompt.question} --review-scope ${row.scope} --subject ${row.prompt.subject}`;
   }
   if (delivery?.next) yield `Next — ${delivery.next.label}`;
 }
