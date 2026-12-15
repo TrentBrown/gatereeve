@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:425681bc3e97af75810df70b1be996ea26b03f9cbec551b33f9b3081b6e9c6fe",
+  "protocolHash": "sha256:fae1e09243e9ebebc2e7d042be5aefea90fe769481bda1983dd9cee1b87ae0c1",
   "contract": "gatereeve/current/8",
   "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
   "files": [
@@ -87,8 +87,8 @@
     },
     {
       "path": "current/delivery-guidance.js",
-      "size": 13533,
-      "sha256": "0b8f73a75c40e0fa4ba2cdaaf4bd749454f05eadff9e8e840fda9162d7428f1e"
+      "size": 13908,
+      "sha256": "720ea661d09710c7cb270f3357355bc7898fbf3038f55863ab28cf60edb274b5"
     },
     {
       "path": "current/delivery-hosted.js",
@@ -317,23 +317,23 @@
     },
     {
       "path": "current/round-continuation.js",
-      "size": 11817,
-      "sha256": "d88ed952f3840a2dfd31f61740d270638d2a8f3d9351f4bebc6640ae00931baf"
+      "size": 11623,
+      "sha256": "1b3a99df11612f4c16c3b9b1b855bf1c0b4cac82356c21b8aa523ee3fbff9708"
     },
     {
       "path": "current/round-policy.js",
-      "size": 13158,
-      "sha256": "c8dc52fac7681c598ea855025b3ea1f8761e6719292718953c46f37eb4453c94"
+      "size": 13318,
+      "sha256": "7ef7018f0da41dec78ac9e9809d0aabb23ef54d555859c2c5e4ddcacfb4aa5ac"
     },
     {
       "path": "current/round-replay.js",
-      "size": 9108,
-      "sha256": "6a22b05ef03184d161a752211f0823d97ec040f7225ee9561d823baf60ae63af"
+      "size": 9813,
+      "sha256": "fa8e1b28ee17b88ef21159dd3bfdd0a328d6cd5266e31f94a505ce90d07e11c3"
     },
     {
       "path": "current/round-status.js",
-      "size": 8730,
-      "sha256": "96320c862daa2c758facd87d165013618752ad41648536c1ed5d6d9e8e5de51b"
+      "size": 9574,
+      "sha256": "2b3622b8ee0571adc483f0cc3a877f8431fa38821dd5285a32c83927de881f75"
     },
     {
       "path": "current/rubric-lifecycle.js",
@@ -377,8 +377,8 @@
     },
     {
       "path": "current/store.js",
-      "size": 19296,
-      "sha256": "db6eb2ffa6a612adab754709571931c9ba5396ee5d758397a96bfc7f816256d4"
+      "size": 19612,
+      "sha256": "3ad30b98b342516925adec60dde66aba5007eec6e25cd924eede95cda3197c59"
     },
     {
       "path": "current/sweep-records.js",

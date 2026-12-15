@@ -565,3 +565,72 @@ test('tagged boundary jobs from before round-policy do not consume the first slo
   assert.doesNotThrow(() => assertRoundOpen(state, 'slice', 'first'));
   assert.deepEqual(roundStatus(state).scopes, []);
 });
+
+test('legacy identical content after an amendment retains its separately charged round and hold', () => {
+  const events = [{ type: 'STARTED', payload: { optionalGates: [] } }];
+  const count = revision => events.push({ type: 'ROUND_COUNTED', payload: { roundPolicy: { scope: 'slice', revision } } });
+  for (let i = 1; i <= 6; i++) count(String(i));
+  events.push({ type: 'DECIDED', payload: { kind: 'review-rounds', reviewScope: 'slice', choice: 'continue', round: 6 } });
+  events.push({ type: 'DECIDED', payload: { kind: 'amend', authority: human } });
+  count('6');
+  const amended = project(events);
+  assert.equal(amended.reviewScopes.slice.revisions.at(-1).originalRound, 1);
+  assert.equal(roundStatus(amended).scopes[0].band, 'all-non-low');
+  for (let i = 2; i <= 6; i++) count('new-' + i);
+  const row = roundStatus(project(events)).scopes[0];
+  assert.equal(row.round, 12);
+  assert.match(row.handBack, /not qualifying/);
+});
+
+test('a refused supervised boundary proposal cannot transfer to a later candidate', async t => {
+  const f = await late(t, 6);
+  const calls = reviewers(f);
+  await assert.rejects(f.request('review.execute', {}), /reached round 6/);
+  const first = await scope(f);
+  assert.ok(first.prompt.nextRevision);
+  await answer(f, first);
+  await revise(f, { 'app.js': 'export const answer = 53;\n' }, 'after-grant');
+  await assert.rejects(f.request('gate.execute', individual), /round 7 only/);
+  await assert.rejects(f.request('review.execute', {}), /round 7 only/);
+  assert.equal(calls(), 0);
+  assert.notEqual((await scope(f)).prompt.nextRevision, first.prompt.nextRevision);
+});
+
+test('a new Warren operation on the same subject cannot erase an earlier interrupted request', async () => {
+  const { retainedRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-replay.js');
+  const scope = 'planning:spec';
+  const intent = operationId => ({ type: 'WARREN_REVIEW_INTENT', hash: operationId, payload: { kind: 'planning-review', operationId, artifact: 'spec', subject: 'A' } });
+  const events = [{ type: 'STARTED', payload: { optionalGates: [] } }, intent('one'),
+    { type: 'ROUND_COUNTED', hash: 'count', recordedAt: '1', payload: { roundPolicy: { scope, revision: 'A' } } }, intent('two'),
+    { type: 'PLANNING_REVIEWED', hash: 'pass', operation: { id: 'two' }, payload: { roundPolicy: ROUND_POLICY, subject: 'A', artifact: 'spec', result: {} } }];
+  const state = project(events, await retainedRounds({ json: async ref => ref }, events));
+  assert.equal(roundStatus(state).scopes[0].attempts.current, 2);
+  assert.throws(() => assertRoundOpen(state, scope, 'A'), /exhausted/);
+  const store = { localBytes: async () => Buffer.from('ref'), json: async ref => ref.hash === 'sha256:lost'
+    ? { kind: 'planning-review', activity: { startedAt: '2', output: null }, failedAttempt: true, artifact: 'spec', subject: 'A' } : ref };
+  const failed = [...events.slice(0, 3), { type: 'OBSERVATION', hash: 'failure', payload: { kind: 'artifact', outcome: 'UNAVAILABLE', links: ['sha256:lost'] } }];
+  assert.equal(roundStatus(project(failed, await retainedRounds(store, failed))).scopes[0].attempts.current, 2);
+});
+
+test('a clear planning recovery retires the stale next-round refusal from status', async () => {
+  const { reviewBudget } = await import('../../plugin-src/shared/resources/protocol/current/round-status.js');
+  const scope = 'planning:spec';
+  const events = [{ type: 'STARTED', hash: 'grant', payload: { optionalGates: [], dials: { autonomy: { value: 'goal' } } } }];
+  for (let i = 1; i <= 5; i++) events.push({ type: 'ROUND_COUNTED', hash: 'charge' + i, payload: { roundPolicy: { scope, revision: String(i) } } });
+  events.push({ type: 'ROUND_CONTINUATION', hash: 'no', payload: { epoch: 0, reviewScope: scope, round: 6, outcome: 'hand-back', kind: 'incomplete', reason: 'stale evidence', revision: '6' } });
+  events.push({ type: 'PLANNING_REVIEWED', hash: 'ok', payload: { slot: { round: 5, revision: '5', epoch: 0, scope },
+    roundPolicy: ROUND_POLICY, artifact: 'spec', subject: '5', outcome: 'PASS', result: { outcome: 'PASS', findings: [] } } });
+  const status = await reviewBudget({ store: { json: async ref => ref } }, project(events), events, { goal: true });
+  assert.equal(status.scopes[0].prompt, null);
+  assert.equal(status.scopes[0].planningOutcome, 'PASS');
+  assert.doesNotMatch(status.advice.join(' '), /stale evidence/);
+});
+
+test('a legacy failed planning observation alone prevents displaced spend on activation', async t => {
+  const f = await fixture(t, { authorize: false });
+  const note = { kind: 'artifact', outcome: 'UNAVAILABLE', reason: 'Planning review attempt (brief) ended without a review record; its retained review activity is linked', links: ['sha256:lost'] };
+  await f.core.append((await f.core.state()).state, 'OBSERVATION', note, { id: 'activity_legacy', hash: identity(note) });
+  const { database } = await import('../../plugin-src/shared/resources/protocol/current/workflow-database.js');
+  await database(f.core.store.area, true, db => db.prepare("UPDATE events SET body='{}' WHERE sequence=1").run());
+  await assert.rejects(f.request('run.resume-current', { runId: 'fresh', implementers: ['fixture'] }), /retained review budget/);
+});

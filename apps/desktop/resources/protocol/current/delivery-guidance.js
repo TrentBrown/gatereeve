@@ -157,11 +157,16 @@ function planningBlocked(row) {
   if (needsPlanningDecision(row) || row.handBack && !row.exhausted) return true;
   return row.exhausted && (row.planningOutcome !== 'PASS' || row.attempts.next >= row.attempts.limit);
 }
+function planningActivity({ type, payload }) {
+  if (type === 'PLANNING_REVIEWED' || type === 'WARREN_REVIEW_INTENT' && payload.kind === 'planning-review') return `planning:${payload.artifact}`;
+  if (type === 'OBSERVATION') return 'planning:' + /^Planning review (?:repair )?attempt \((design|brief|spec)\)/u.exec(payload.reason)?.[1];
+  return payload.slot?.scope ?? payload.reviewScope ?? payload.roundPolicy?.scope;
+}
 function pendingPlanningStop(data, events) {
   const scopes = data.rounds?.scopes ?? [];
   if (['IMPLEMENTING', 'ACCEPTING'].includes(data.phase)) {
     const approval = events.findLastIndex(event => event.type === 'DECIDED' && decisionHas(event.payload, 'authorize-implementation'));
-    const active = new Set(events.slice(approval + 1).map(event => event.payload.slot?.scope ?? event.payload.reviewScope));
+    const active = new Set(events.slice(approval + 1).map(planningActivity));
     return scopes.find(row => row.scope.startsWith('planning:') && (!events.length || active.has(row.scope)) && planningBlocked(row));
   }
   if (!['DESIGNING', 'SPECIFYING', 'PLANNING'].includes(data.phase)) return null;

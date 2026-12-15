@@ -13,7 +13,7 @@ async function failedPlanning(store, hash, reason) {
     const bytes = await store.localBytes(`.gatereeve-current/objects/${hash.slice(7)}`);
     const report = await store.json({ hash, bytes: bytes.length, format: 'json' });
     if (report.kind === 'planning-review' && report.failedAttempt && !report.reserved && report.attempt !== 'repair')
-      return { scope: planningScope(report.artifact), revision: report.subject };
+      return { scope: planningScope(report.artifact), revision: report.subject, activity: report.activity };
   } catch {
     const artifact = /^Planning review (?:repair )?attempt \((design|brief|spec)\) ended without a review record/u.exec(reason)?.[1];
     if (artifact) return { missing: [planningScope(artifact)] };
@@ -39,13 +39,17 @@ async function legacyJob(store, value, candidate) {
 // Count an old planning request once. A successful repair links the first
 // failure, and a count without a terminal publication still spent a request.
 const oldPlanningCount = (type, payload) => type === 'ROUND_COUNTED' && !payload.reserved && payload.roundPolicy.scope.startsWith('planning:');
+function nextIntent(type, payload) {
+  return type === 'WARREN_REVIEW_INTENT' && payload.kind === 'planning-review' && !payload.attempt;
+}
 export function interruptedCounts(events) {
   const facts = new Map(), counts = new Map();
-  for (const { type, payload, hash } of events) {
+  for (const { type, payload, hash, recordedAt } of events) {
+    if (nextIntent(type, payload)) counts.delete(planningScope(payload.artifact));
     if (oldPlanningCount(type, payload)) {
       const { scope, revision } = payload.roundPolicy;
       counts.set(scope, { revision, hash });
-      facts.set(hash, { scope, revision });
+      facts.set(hash, { scope, revision, recordedAt });
     }
     if (type === 'PLANNING_REVIEWED' && payload.roundPolicy && !payload.slot) {
       const scope = planningScope(payload.artifact), count = counts.get(scope);
@@ -64,7 +68,7 @@ function addInterruptedIntents(events, facts) {
   const started = new Set(), intents = new Map();
   for (const { type, payload, hash, operation } of events) {
     if (type === 'PLANNING_REVIEW_STARTED') started.add(payload.request);
-    if (type === 'WARREN_REVIEW_INTENT' && payload.kind === 'planning-review' && !payload.attempt && !started.has(payload.operationId))
+    if (nextIntent(type, payload) && !started.has(payload.operationId))
       intents.set(payload.operationId, { hash, scope: planningScope(payload.artifact), revision: payload.subject });
     if (type === 'PLANNING_REVIEWED') intents.delete(operation?.id);
     if (type === 'OBSERVATION' && operation?.id.startsWith('activity_')) intents.delete(operation.id.slice(9));
@@ -76,15 +80,22 @@ function addInterruptedIntents(events, facts) {
   }
   for (const { hash, scope, revision } of intents.values()) facts.set(hash, { scope, revision });
 }
+async function failedPublication(store, prior, slot) {
+  if (!prior || prior.revision !== slot.revision) return false;
+  if (!slot.activity) return true;
+  const activity = await retained(store, slot.activity);
+  return Boolean(activity?.output && activity.startedAt <= prior.recordedAt);
+}
 async function planningFacts(store, events, facts) {
   const failures = new Map(), counts = new Map();
   for (const { type, payload, hash } of events) {
+    if (nextIntent(type, payload)) counts.delete(planningScope(payload.artifact));
     if (oldPlanningCount(type, payload)) counts.set(payload.roundPolicy.scope, facts.get(hash));
     if (type === 'OBSERVATION' && payload.kind === 'artifact' && payload.outcome === 'UNAVAILABLE') {
       const link = payload.links?.[0], slot = await failedPlanning(store, link, payload.reason);
       if (!slot) continue;
       const prior = counts.get(slot.scope);
-      if (prior && prior.revision === slot.revision) {
+      if (await failedPublication(store, prior, slot)) {
         counts.delete(slot.scope);
         continue; // Failed publication after charging the request.
       }
@@ -142,7 +153,9 @@ export function projectContinuation(state, value, event) {
 export function legacySlot(state, slot) {
   if (!slot) return null;
   const { scope, revision } = slot;
-  return { scope, revision, epoch: scopeEpoch(state, scope), round: scheduledRound(state, scope, revision) ?? 1 };
+  const entry = state.reviewScopes[scope];
+  const round = entry && entry.amendedAt === entry.round ? entry.round + 1 : scheduledRound(state, scope, revision) ?? 1;
+  return { scope, revision, epoch: scopeEpoch(state, scope), round };
 }
 export function projectGap(state, gaps) {
   for (const scope of gaps) {

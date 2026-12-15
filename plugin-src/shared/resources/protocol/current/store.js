@@ -258,6 +258,8 @@ export class CurrentStore {
       if (!existing || JSON.parse(existing.value).runId !== runId) {
         const reviewed = db.prepare(`SELECT 1 FROM history WHERE run_id <> ? AND source = 'protocol'
           AND (json_extract(body, '$.type') IN ('ROUND_COUNTED','BOUNDARY_REVIEWED','PLANNING_REVIEWED','PLANNING_REVIEW_STARTED')
+            OR (json_extract(body, '$.type') = 'WARREN_REVIEW_INTENT' AND json_extract(body, '$.kind') = 'planning-review')
+            OR (kind = 'observation' AND json_extract(body, '$.outcome') = 'UNAVAILABLE' AND json_extract(body, '$.reason') LIKE 'Planning review %attempt (%) ended without a review record%')
             OR (kind = 'execution-start' AND EXISTS (SELECT 1 FROM json_each(history.body, '$.gates') WHERE value = 'review'))) LIMIT 1`).get(runId);
         requireThat(!reviewed, 'Cannot replace a retained review budget. Restore the feature journal and resume the current run.');
       }

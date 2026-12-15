@@ -166,10 +166,7 @@ function pendingRound(state, scope, revision) {
   const round = entry.round + 1;
   if (round < HANDBACK_AT || humanRoundDecision(state, scope, round, revision)) return null;
   if (state.dials.autonomy.value === 'goal') return round;
-  return round > HANDBACK_AT && needsProposal(state, scope, round) ? round : null;
-}
-function needsProposal(state, scope, round) {
-  return scope.startsWith('planning:') || latestContinuation(state, scope, round)?.outcome === 'hand-back';
+  return round > HANDBACK_AT ? round : null;
 }
 async function evaluation(core, { state, events }, scope, revision, round) {
   const result = state.dials.autonomy.value === 'goal'

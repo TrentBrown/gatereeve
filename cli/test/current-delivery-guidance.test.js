@@ -586,3 +586,11 @@ test('a held planning PASS and an exhausted pre-amendment review both preempt pr
   events.push({ type: 'DECIDED', payload: { kind: 'amend', actions: ['authorize-implementation'] } });
   assert.equal(await inspect('IMPLEMENTING', exhausted, events), 'prepare');
 });
+
+test('legacy planning activity after authorization triggers the same exhausted stop', async () => {
+  const row = { scope: 'planning:spec', exhausted: true, planningOutcome: 'UNAVAILABLE', handBack: 'Stop before repairs', attempts: { current: 2, next: 0, limit: 2 } };
+  const events = [{ type: 'DECIDED', payload: { kind: 'authorize-implementation' } },
+    { type: 'PLANNING_REVIEWED', payload: { artifact: 'spec', outcome: 'UNAVAILABLE' } }];
+  const result = await status(fakeCore(), recorded({ phase: 'IMPLEMENTING', candidate: false, rounds: { scopes: [row] } }), events);
+  assert.equal(result.next.step, 'review-handback');
+});

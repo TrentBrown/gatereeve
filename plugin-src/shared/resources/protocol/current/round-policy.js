@@ -33,7 +33,9 @@ export function budgetScope(state, scope) {
 }
 export function countRound(state, scope, revision, details) {
   const entry = state.reviewScopes[scope] ??= emptyScope(scope);
-  if (entry.revisions.at(-1)?.revision === revision) return;
+  // An old reset charged its first assessment even on identical content.
+  const oldReset = !details.reserved && entry.amendedAt === entry.round;
+  if (!oldReset && entry.revisions.at(-1)?.revision === revision) return;
   const round = ++entry.round;
   if (round === ROUND_LIMIT) (state.reviewReservations ??= {})[scope] = revision;
   const originalRound = details.reserved ? null : round - (entry.amendedAt ?? 0);

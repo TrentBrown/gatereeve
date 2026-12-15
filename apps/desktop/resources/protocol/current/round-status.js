@@ -1,5 +1,5 @@
 import { identity, requireThat } from './contracts.js';
-import { GOAL_ROUND_CAP } from './goal-continuation-rule.js';
+import { continuationOutcome, GOAL_ROUND_CAP } from './goal-continuation-rule.js';
 import { planningSchedule } from './delegation.js';
 import { scopeRounds } from './round-continuation.js';
 import { HANDBACK_AT, NARROW_FROM, ROUND_CHOICES, ROUND_LIMIT, ROUND_POLICY, attemptCount, attemptLimit, attemptsSpent,
@@ -111,12 +111,32 @@ async function planningOutcome(core, state, row) {
   catch { return 'UNAVAILABLE'; }
 }
 
+// A completed recovery can supersede the last recorded refusal. Report the
+// live policy without writing or granting permission on a status read.
+function refreshRefusal(row, rounds, goal) {
+  const prior = row.continuation;
+  if (!goal || row.pending || prior?.outcome !== 'hand-back' || prior.round !== row.round + 1) return;
+  const live = continuationOutcome(rounds, prior.round);
+  if (live.outcome === 'continue') {
+    delete row.continuation;
+    if (!row.exhausted && !row.handBack) row.prompt = null;
+  } else {
+    row.continuation = { ...prior, kind: live.kind, reason: live.reason };
+  }
+}
+function budgetAdvice(row, options) {
+  const advice = scopeAdvice(row, options.light, options.goal);
+  if (row.exhausted) advice.push(row.handBack);
+  return advice;
+}
+
 // Derive the same handback after a restart without writing on status reads.
-export async function reviewBudget(core, state, events, options) {
+export async function reviewBudget(core, state, events, options = {}) {
   const status = roundStatus(state, options);
   for (const row of status.scopes) {
     const spent = attemptsSpent(state, row.scope, row.round);
     const rounds = await scopeRounds(core, state, events, row.scope);
+    refreshRefusal(row, rounds, options.goal);
     row.recent = rounds.slice(-2);
     const latest = row.recent.at(-1);
     if (spent && !latest?.complete && !row.exhausted) {
@@ -128,13 +148,12 @@ export async function reviewBudget(core, state, events, options) {
     if (state.unplacedReviews?.[row.scope]) {
       row.handBack = 'An earlier review input is unreadable. Restore retained evidence before starting another review.';
       row.risk = row.handBack;
-      status.advice.push(row.handBack);
     } else if (row.exhausted) {
       const recover = row.round === ROUND_LIMIT && !latest?.complete && row.attempts.current < row.attempts.limit;
       const recovery = recover ? ' Only bounded recovery of this unfinished revision is possible.' : '';
       row.handBack = `${row.prompt.question} ${row.risk}${recovery}`;
-      status.advice.push(row.handBack);
     }
   }
+  status.advice = status.scopes.flatMap(row => budgetAdvice(row, options));
   return status;
 }
