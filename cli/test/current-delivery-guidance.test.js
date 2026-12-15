@@ -574,3 +574,15 @@ test('a pending early planning handback stops candidate preparation before round
   assert.equal(planning.next.label, row.prompt.question);
   assert.equal(planning.next.operation, null);
 });
+
+test('a held planning PASS and an exhausted pre-amendment review both preempt preparation', async () => {
+  const row = { scope: 'planning:spec', round: 6, handBack: 'Human decision required', prompt: { question: 'Continue?' }, planningOutcome: 'PASS' };
+  const inspect = async (phase, budget, events = []) => (await status(fakeCore(), recorded({ candidate: false, phase, rounds: { scopes: [budget] } }), events)).next.step;
+  assert.equal(await inspect('PLANNING', row), 'review-handback');
+  const exhausted = { ...row, planningOutcome: 'UNAVAILABLE', exhausted: true, attempts: { next: 2, limit: 2 } };
+  const events = [{ type: 'DECIDED', payload: { kind: 'authorize-implementation' } },
+    { type: 'PLANNING_REVIEW_STARTED', payload: { slot: { scope: row.scope } } }];
+  assert.equal(await inspect('IMPLEMENTING', exhausted, events), 'review-handback');
+  events.push({ type: 'DECIDED', payload: { kind: 'amend', actions: ['authorize-implementation'] } });
+  assert.equal(await inspect('IMPLEMENTING', exhausted, events), 'prepare');
+});

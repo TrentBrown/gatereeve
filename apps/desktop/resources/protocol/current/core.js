@@ -183,7 +183,10 @@ export function project(events, retained = interruptedCounts(events)) {
       case 'TRANSITION_RECORDED': state.transition = value; break;
       case 'ACTION_CLAIMED': state.actions[value.id] = { ...value, running: true }; break;
       case 'ACTION_RELEASED': if (state.actions[value.id]?.owner === value.owner) state.actions[value.id].running = false; break;
-      case 'PLANNING_REVIEW_STARTED': recordAttempt(state, value.slot); break;
+      case 'PLANNING_REVIEW_STARTED':
+        recordAttempt(state, value.slot);
+        (state.planningStarts ??= {})[value.slot.scope] = event.hash;
+        break;
       case 'JOB_STARTED': projectStart(state, event, retained.get(event.hash)); break;
       case 'JOB_ABANDONED': state.jobs[value.jobId] = { ...state.jobs[value.jobId], abandoned: { reason: value.reason, sequence: event.sequence } }; break;
       case 'JOB_OUTCOME_READY': state.jobs[value.jobId] = { ...state.jobs[value.jobId], ready: value }; break;
@@ -210,7 +213,7 @@ export function project(events, retained = interruptedCounts(events)) {
         if (state.dials.autonomy.value === 'delegated') state.delegationBlocked = state.dials.autonomy.event;
         break; }
       case 'OBSERVATION': projectPlanningFailure(state, retained.get(event.hash)); break; // Agent memory; never grants authority.
-      case 'WARREN_REVIEW_INTENT': break; // Scoped host transport request, not a gate outcome.
+      case 'WARREN_REVIEW_INTENT': projectPlanningFailure(state, retained.get(event.hash)); break; // Scoped host transport request, not a gate outcome.
       case 'WARREN_DELIVERY_READY': state.warrenHandoff={...value,event:event.hash,at:event.recordedAt}; break;
       // The verified Warren admission this run executes under (issue #220).
       case 'WARREN_ADMITTED': state.warren={...value,event:event.hash,at:event.recordedAt}; break;

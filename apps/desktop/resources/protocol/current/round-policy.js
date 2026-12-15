@@ -35,6 +35,7 @@ export function countRound(state, scope, revision, details) {
   const entry = state.reviewScopes[scope] ??= emptyScope(scope);
   if (entry.revisions.at(-1)?.revision === revision) return;
   const round = ++entry.round;
+  if (round === ROUND_LIMIT) (state.reviewReservations ??= {})[scope] = revision;
   const originalRound = details.reserved ? null : round - (entry.amendedAt ?? 0);
   entry.revisions.push({ round, revision, originalRound, ...details });
 }
@@ -57,7 +58,7 @@ export function recordRoundDecision(state, value, event) {
     // Keep their historical qualification, never infer future permission.
     const offset = value.nextRound ? 0 : entry.amendedAt ?? 0;
     entry.decisions.push({ choice: value.choice, round: value.round ? offset + value.round : entry.round,
-      ...(value.nextRound ? { nextRound: value.nextRound, nextRevision: value.nextRevision ?? null } : {}), event });
+      ...(value.nextRound ? { nextRound: value.nextRound, nextRevision: value.nextRevision ?? null } : { offset }), event });
   } else if (['split', 'redesign'].includes(value.choice)) closeScope(state, value.reviewScope, value.choice, event);
 }
 
@@ -78,24 +79,19 @@ export function recordContinuation(state, value, event) {
   if (!entry || value.epoch !== scopeEpoch(state, value.reviewScope)) return;
   (entry.continuations ??= []).push({ ...value, event });
 }
-export const latestContinuation = (state, scope, round) => state.reviewScopes?.[scope]?.continuations?.findLast(row => row.round === round) ?? null;
+export const latestContinuation = (state, scope, round, revision = null) =>
+  state.reviewScopes?.[scope]?.continuations?.findLast(row => row.round === round && (revision === null || row.revision === revision)) ?? null;
 
-// Round of one revision in its scope (its latest review), or null when the
-// revision was reviewed before this policy (legacy: original blocking
-// applies, no hand-back).
 export function roundOf(state, scope, revision) {
   return state.reviewScopes?.[scope]?.revisions.findLast(row => row.revision === revision)?.round ?? null;
 }
-// Times this scope has closed (integration, split, redesign): a review's
-// `roundPolicy.epoch`, so records and round groups of a closed scope never
-// match a later scope with the same name and revision (issue #144).
 export const scopeEpoch = (state, scope) => (state.reviewScopeHistory ?? []).filter(entry => entry.scope === scope).length;
 // Whether a revision is the scope's current round (a re-review of it is not a new round).
 export const currentRevision = (state, scope, revision) => state.reviewScopes?.[scope]?.revisions.at(-1)?.revision === revision;
-// The round a review of this revision belongs to: its counted round, or the
-// next round when the revision is new to an open scope (a review not yet
-// counted, such as an individual gate.execute review, never reads as legacy).
-// Null only when no round of the scope ran under this policy (spec AC11).
+// Retain the severity band of historical assessments without resetting spend.
+export function assessmentRound(state, scope, round) {
+  return state.reviewScopes?.[scope]?.revisions.find(row => row.round === round)?.originalRound ?? round;
+}
 export function scheduledRound(state, scope, revision) {
   const scoped = state.reviewScopes?.[scope];
   if (!scoped) return null;
@@ -133,19 +129,24 @@ export function humanRoundDecision(state, scope, round, revision = null) {
   const entry = state.reviewScopes?.[scope];
   const counted = entry?.revisions.find(row => row.round === round);
   const historical = round <= entry?.round && counted?.originalRound !== null;
+  const offset = counted?.originalRound ? round - counted.originalRound : 0;
   return entry?.decisions.findLast(row => row.choice === 'continue' &&
     (row.nextRound === round ? !row.nextRevision || row.nextRevision === revision
-      : row.nextRound ? row.round === round && round <= entry.round : historical && row.round <= round)) ?? null;
+      : row.nextRound ? row.round === round && round <= entry.round : historical && (row.offset ?? 0) === offset && row.round <= round)) ?? null;
 }
 // Only the evaluated revision and autonomy grant can use a policy decision.
 export function roundDecision(state, scope, round = state.reviewScopes?.[scope]?.round ?? null, revision = null) {
   return humanRoundDecision(state, scope, round, revision) ?? goalContinuationDecision(state, scope, round, revision);
 }
+function automaticRoundAllowed(state, scope, round, latest) {
+  if (latest?.historicalRound && round > state.reviewScopes[scope].round) return false;
+  return (latest?.historicalRound ?? round) <= GOAL_ROUND_CAP;
+}
 function goalContinuationDecision(state, scope, round, revision) {
   const autonomy = state.dials?.autonomy;
   if (round === null || round < HANDBACK_AT || autonomy?.value !== 'goal') return null;
-  const latest = latestContinuation(state, scope, round);
-  if (latest?.historicalRound ? round > state.reviewScopes[scope].round || latest.historicalRound > GOAL_ROUND_CAP : round > GOAL_ROUND_CAP) return null;
+  const latest = latestContinuation(state, scope, round, currentRevision(state, scope, revision) ? revision : null);
+  if (!automaticRoundAllowed(state, scope, round, latest)) return null;
   if (latest?.outcome !== 'continue' || latest.autonomy !== autonomy.event || (revision !== null && latest.revision !== revision)) return null;
   return { choice: 'continue', round, policy: GOAL_CONTINUATION_POLICY, revision: latest.revision, event: latest.event };
 }

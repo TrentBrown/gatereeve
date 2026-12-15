@@ -3,7 +3,7 @@ import { reviewerSelection, modelProvider } from './reviewer-selection.js';
 import { executeGates, consumedProof, changedPaths, findingSeverity, severityRank } from './execution.js';
 import { contentIdentity, checkCandidate } from './evidence.js';
 import { findingObligations, retainedReviewScope } from './review-findings.js';
-import { boundaryScope, scheduledRound, currentRevision, assertSlot, scopeEpoch, scheduledBlocking, roundHandBack, roundDecision, NARROW_FROM, ROUND_POLICY, ROUND_CHARGE } from './round-policy.js';
+import { assessmentRound, boundaryScope, scheduledRound, currentRevision, assertSlot, scopeEpoch, scheduledBlocking, roundHandBack, roundDecision, NARROW_FROM, ROUND_POLICY, ROUND_CHARGE } from './round-policy.js';
 import { isGoal } from './delegation.js';
 import { openEvidence } from './round-replay.js';
 import { checkAdmission } from './round-admission.js';
@@ -33,7 +33,8 @@ async function roundSchedule(core, state, candidate) {
   // the next round, so retained proof of an earlier revision cannot qualify
   // past the round 6 hand-back. Null only with no round under this policy.
   const scope = boundaryScope(candidate), round = scheduledRound(state, scope, contentIdentity(candidate));
-  const byCandidate = round !== null && round >= NARROW_FROM ? await regressionPathsByCandidate(core, state, scope) : new Map();
+  const assessed = assessmentRound(state, scope, round);
+  const byCandidate = assessed !== null && assessed >= NARROW_FROM ? await regressionPathsByCandidate(core, state, scope) : new Map();
   const revisions = state.reviewScopes?.[scope]?.revisions ?? [];
   const current = currentRevision(state, scope, contentIdentity(candidate)) ? revisions.at(-1)?.candidate?.hash : null;
   let regressionPaths = byCandidate.get(current) ?? new Set();
@@ -44,9 +45,9 @@ async function roundSchedule(core, state, candidate) {
   // A finding of a class a fixed claim swept is a missed site, so a
   // regression of the previous fix, new or still present (issue #144).
   const sweeps = round !== null && round >= NARROW_FROM ? await scopeSweepRecords(core, state, scope) : [];
-  return { scope, round, regressionPaths, handBack: roundHandBack(state, scope, round, isGoal(state), contentIdentity(candidate)),
+  return { scope, round, assessed, regressionPaths, handBack: roundHandBack(state, scope, round, isGoal(state), contentIdentity(candidate)),
     // `origin` is the candidate hash of the review that raised a prior finding.
-    blocks: (finding, prior, origin) => scheduledBlocking(finding, { round,
+    blocks: (finding, prior, origin) => scheduledBlocking(finding, { round: assessed,
       regression: sweptClassRegression(sweeps, finding, round)
         || (prior ? Boolean(origin && byCandidate.get(origin)?.has(finding.path)) : regressionPaths.has(finding.path)) }) };
 }
@@ -204,7 +205,7 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
         const demotedRows = raised.filter(finding => demoted.includes(finding.id));
         const explained = demotedRows.length > 0
           && ['criteria', 'dimensions', 'coverageDecisions'].every(key => (result[key] ?? []).every(row => row.outcome === 'PASS'));
-        const outcome = result.outcome === 'FAIL' && schedule.round >= NARROW_FROM && explained && !obligations.materialFindings.length
+        const outcome = result.outcome === 'FAIL' && schedule.assessed >= NARROW_FROM && explained && !obligations.materialFindings.length
           && !obligations.unreconciledFindings.length && result.coverage?.complete === true && !result.coverage.limitations?.length
           && (!result.mandateAssessment || result.mandateAssessment.outcome === 'PASS') ? 'PASS' : result.outcome;
         if (result.outcome !== 'UNAVAILABLE' && !await consumedReceipts(core, inputs)) qualification ??= 'The consumed Verification has no runner receipt on the candidate tree';
@@ -228,7 +229,7 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
   // Rounds 4-5: a concurrent peer FAIL that the schedule demotes to PASS is not
   // newer blocking evidence against this member's PASS. Only that exact peer
   // is excused: any other later review result keeps the qualification.
-  if (schedule.round !== null && schedule.round >= NARROW_FROM) for (const member of members) {
+  if (schedule.round !== null && schedule.assessed >= NARROW_FROM) for (const member of members) {
     if (!member.ref || !member.qualification?.startsWith('Newer blocking review requires')) continue;
     const peer = members.find(other => other !== member && other.ref);
     if (!peer || peer.result.outcome !== 'FAIL' || peer.outcome !== 'PASS' || peer.qualification) continue;

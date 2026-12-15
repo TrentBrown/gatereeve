@@ -3,7 +3,7 @@ import { GOAL_ROUND_CAP } from './goal-continuation-rule.js';
 import { planningSchedule } from './delegation.js';
 import { scopeRounds } from './round-continuation.js';
 import { HANDBACK_AT, NARROW_FROM, ROUND_CHOICES, ROUND_LIMIT, ROUND_POLICY, attemptCount, attemptLimit, attemptsSpent,
-  band, budgetScope, cutoff, humanRoundDecision, latestContinuation, roundDecision, roundHandBack, scopeEpoch } from './round-policy.js';
+  assessmentRound, band, budgetScope, cutoff, humanRoundDecision, latestContinuation, roundDecision, roundHandBack, scopeEpoch } from './round-policy.js';
 
 function proposed(state, entry) {
   if (entry.round === ROUND_LIMIT - 1 && state.reviewReservations?.[entry.scope]) return state.reviewReservations[entry.scope];
@@ -69,7 +69,7 @@ function scopeStatus(state, entry, goal) {
   const handBack = roundHandBack(state, scope, round, goal, revision);
   const needsDecision = handBack || round >= (goal ? GOAL_ROUND_CAP : HANDBACK_AT) || waiting;
   const prompt = requestedPrompt(state, entry, exhausted, pending, needsDecision);
-  const row = { scope, round, band: band(round), remaining, exhausted, prompt, pending,
+  const row = { scope, round, band: band(assessmentRound(state, scope, round)), remaining, exhausted, prompt, pending,
     attempts: { limit: attemptLimit(scope), current: attemptCount(state, scope, round), next: attemptCount(state, scope, round + 1) },
     decision: roundDecision(state, scope, round, revision), handBack };
   if (latest) row.continuation = continuationStatus(latest);
@@ -104,7 +104,10 @@ async function planningOutcome(core, state, row) {
   const current = state.reviewScopes[row.scope]?.revisions.at(-1);
   const cited = state.planningReviews.find(item => item.event === current?.event);
   if (row.attempts.next || !cited || !row.recent.at(-1)?.complete) return 'UNAVAILABLE';
-  try { return (await planningSchedule(core, state, cited.artifact, cited, await core.store.json(cited.result))).outcome; }
+  try {
+    const schedule = await planningSchedule(core, state, cited.artifact, cited, await core.store.json(cited.result));
+    return schedule.handBack ? 'UNAVAILABLE' : schedule.outcome;
+  }
   catch { return 'UNAVAILABLE'; }
 }
 

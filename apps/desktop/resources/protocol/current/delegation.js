@@ -15,7 +15,7 @@ import { allowedRunOutcome } from './autonomous.js';
 import { openEvidence } from './round-replay.js';
 import { checkAdmission, countReviewRound } from './round-admission.js';
 import { evaluateContinuation } from './round-continuation.js';
-import { ROUND_POLICY, planningScope, roundOf, scheduledRound, currentRevision, scheduledBlocking, roundHandBack, refuseLateAdjudication, assertSlot, scopeEpoch, NARROW_FROM } from './round-policy.js';
+import { assessmentRound, ROUND_POLICY, planningScope, roundOf, scheduledRound, currentRevision, scheduledBlocking, roundHandBack, refuseLateAdjudication, assertSlot, scopeEpoch, NARROW_FROM } from './round-policy.js';
 
 // Planning reviews follow the round schedule (spec AC6): from round 4 only
 // high findings and medium regressions (findings on a document the previous
@@ -56,9 +56,10 @@ export async function planningSchedule(core, state, artifact, cited, result) {
   // A cited review of an earlier revision is measured against the last counted round.
   const current = currentRevision(state, scope, cited.subject) ? revisions.find(row => row.event === cited.event) ?? { round } : { round };
   const regression = finding => firstRaised.get(finding.id) ?? (round !== null && changedSince(current, cited.documents, finding.document.replace(/^requirements\//u, '')));
-  const blockers = result.findings.filter(finding => scheduledBlocking(finding, { round, regression: regression(finding) }));
+  const assessed = assessmentRound(state, scope, round);
+  const blockers = result.findings.filter(finding => scheduledBlocking(finding, { round: assessed, regression: regression(finding) }));
   const outcome = result.outcome === 'FAIL' && (!result.mandateAssessment || result.mandateAssessment.outcome === 'PASS')
-    && round !== null && round >= NARROW_FROM && !blockers.length
+    && assessed !== null && assessed >= NARROW_FROM && !blockers.length
     && result.findings.some(finding => finding.blocking) ? 'PASS' : result.outcome;
   return { round, blockers, outcome, handBack: roundHandBack(state, scope, round, isGoal(state), cited.subject) };
 }
@@ -275,13 +276,15 @@ export async function reviewPlanning(core, input, operation) {
       'Evaluator descriptor differs from the requested provider, model or reasoning');
     const scope = planningScope(input.artifact);
     const slot = { scope, revision: subject, epoch: scopeEpoch(state, scope), round: scheduledRound(state, scope, subject) ?? 1 };
+    await documentsCurrent(core, state, documents);
     await evaluateContinuation(core, scope, subject);
     const live = await core.state();
     requireThat(live.state.runId === state.runId && !live.state.paused && identity(live.state.dials) === identity(state.dials)
       && identity(live.state.decisions) === identity(state.decisions), 'Planning authority changed before review');
     await checkAdmission(core, live, slot);
+    await documentsCurrent(core, live.state, documents);
     // Each admitted invocation spends an attempt even if it is interrupted.
-    await core.append(live.state, 'PLANNING_REVIEW_STARTED', { slot, request: operation.id },
+    const start = await core.append(live.state, 'PLANNING_REVIEW_STARTED', { slot, request: operation.id },
       { id: randomUUID(), hash: identity({ slot, operation }) });
     // The first attempt and at most one repair turn (#135).
     run = await runPlanningAttempts(core, { state, operation, artifact: input.artifact, configuration, reasoningEffort, subject, documents, adapter, descriptor,
@@ -300,7 +303,8 @@ export async function reviewPlanning(core, input, operation) {
       ...(packet.agentDecisions ? { agentDecisions: packet.agentDecisions } : {}), evaluator, receipt: run.retained[0], output: run.retained[1] });
     const current = (await core.state()).state;
     assertSlot(current, slot);
-    const reviewed = await core.append(current, 'PLANNING_REVIEWED', { slot, artifact: input.artifact, subject, documents, outcome: result.output.outcome, result: reference, evaluator, roundPolicy: ROUND_POLICY }, operation);
+    requireThat(current.planningStarts?.[scope] === start.event.hash, 'A newer planning request superseded this assessment. Inspect the latest evidence.');
+    const reviewed = await core.append(current, 'PLANNING_REVIEWED', { start: start.event.hash, slot, artifact: input.artifact, subject, documents, outcome: result.output.outcome, result: reference, evaluator, roundPolicy: ROUND_POLICY }, operation);
     await run.capture.finish({ outcome: result.output.outcome });
     return reviewed;
   } catch (error) {

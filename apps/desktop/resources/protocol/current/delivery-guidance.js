@@ -8,7 +8,7 @@
 import { access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { boundaryScope } from './round-policy.js';
-import { identity } from './contracts.js';
+import { decisionHas, identity } from './contracts.js';
 import { step, prepareRun, requirementStep, localSliceNext, managedNext, ciVerification } from './delivery-steps.js';
 import { quote } from './delivery-render.js';
 import { repairRun } from './delivery-prepare.js';
@@ -152,15 +152,21 @@ function needsPlanningDecision(row) {
   if (row.pending || !row.prompt) return false;
   return row.continuation?.outcome === 'hand-back' && row.continuation.round > row.round;
 }
-function pendingPlanningStop(data) {
+function planningBlocked(row) {
+  if (!row) return false;
+  if (needsPlanningDecision(row) || row.handBack && !row.exhausted) return true;
+  return row.exhausted && (row.planningOutcome !== 'PASS' || row.attempts.next >= row.attempts.limit);
+}
+function pendingPlanningStop(data, events) {
+  const scopes = data.rounds?.scopes ?? [];
+  if (['IMPLEMENTING', 'ACCEPTING'].includes(data.phase)) {
+    const approval = events.findLastIndex(event => event.type === 'DECIDED' && decisionHas(event.payload, 'authorize-implementation'));
+    const active = new Set(events.slice(approval + 1).map(event => event.payload.slot?.scope ?? event.payload.reviewScope));
+    return scopes.find(row => row.scope.startsWith('planning:') && (!events.length || active.has(row.scope)) && planningBlocked(row));
+  }
   if (!['DESIGNING', 'SPECIFYING', 'PLANNING'].includes(data.phase)) return null;
   const artifact = data.dials?.rigor?.value === 'light' ? 'brief' : data.phase === 'DESIGNING' ? 'design' : 'spec';
-  const row = data.rounds?.scopes.find(item => item.scope === `planning:${artifact}`);
-  if (!row) return null;
-  if (heldReview(row) && !row.exhausted && row.planningOutcome !== 'PASS') return row;
-  if (needsPlanningDecision(row)) return row;
-  if (!row.exhausted || row.planningOutcome === 'PASS' && row.attempts.next < row.attempts.limit) return null;
-  return row;
+  return scopes.find(row => row.scope === `planning:${artifact}` && planningBlocked(row));
 }
 async function deliveryCore(core, data, { events = [], entry, cwd, issue = null } = {}) {
   const warren = recordedAdmission(data, events, issue);
@@ -178,7 +184,7 @@ async function deliveryCore(core, data, { events = [], entry, cwd, issue = null 
   // A run closed by an outside merge (issue #199) has nothing left to deliver.
   if (data.closure) return { ...result, next: step('closed', closureText(data.closure)) };
   if (data.park) return { ...result, next: step('parked', 'The run is parked: wait for the human\'s answer and run.continue (in a Warren-managed workload the host asks it); do not record another park.') };
-  const planningStop = pendingPlanningStop(data);
+  const planningStop = pendingPlanningStop(data, events);
   if (planningStop) return { ...result, next: reviewStop(planningStop) };
   if (!data.candidate) return { ...result, next: step('prepare', 'Prepare a pinned candidate from clean source: choose an offered variant (a SLICE may narrow the criteria to the rows it covers).', await prepareRun(ctx, scopes)) };
   if (!candidate) return { ...result, next: step('requirements', 'The pinned candidate record is unavailable; inspect status.') };

@@ -117,23 +117,35 @@ async function boundaryRounds(core, state, scope) {
 async function planningAttempt(core, event, artifact) {
   if (event.type === 'PLANNING_REVIEW_STARTED' && event.payload.slot.scope === `planning:${artifact}`)
     return { slot: event.payload.slot, subject: event.payload.slot.revision, report: null };
+  if (event.type === 'WARREN_REVIEW_INTENT' && event.payload.kind === 'planning-review')
+    return event.payload.artifact === artifact ? { subject: event.payload.subject, report: null } : null;
   if (event.type === 'PLANNING_REVIEWED')
     return event.payload.artifact === artifact ? { slot: event.payload.slot, subject: event.payload.subject, report: await readJson(core, event.payload.result) } : null;
   if (event.type !== 'OBSERVATION' || event.payload?.kind !== 'artifact') return null;
-  for (const link of event.payload.links ?? []) {
+  return failedReport(core, event.payload.links, artifact);
+}
+async function failedReport(core, links, artifact) {
+  for (const link of links ?? []) {
     const attempt = await readLinked(core, link);
     if (attempt?.kind === 'planning-review' && !attempt.reserved && attempt.failedAttempt === true && attempt.artifact === artifact) return { subject: attempt.subject, report: null };
   }
   return null;
 }
+function latestRequest(starts, event, round) {
+  if (event.type === 'PLANNING_REVIEW_STARTED') starts.set(round, event);
+  const latest = starts.get(round);
+  if (!latest || event.type !== 'PLANNING_REVIEWED') return true;
+  if (event.payload.start) return event.payload.start === latest.hash;
+  return latest.payload.request === event.operation?.id;
+}
 async function planningRounds(core, state, events, scope) {
   const entry = state.reviewScopes[scope], artifact = scope.slice('planning:'.length);
-  const rounds = collector(), epoch = scopeEpoch(state, scope);
+  const rounds = collector(), epoch = scopeEpoch(state, scope), starts = new Map();
   for (const event of events) {
     const attempt = await planningAttempt(core, event, artifact);
     const row = attempt ? planningRow(entry, attempt, event.recordedAt, epoch) : null;
     // One reviewer per planning review: it saw every earlier review.
-    if (row) rounds.add(row.round, attempt.report);
+    if (row && latestRequest(starts, event, row.round)) rounds.add(row.round, attempt.report);
     else if (attempt) rounds.learn(attempt.report);
   }
   return entry.revisions.map(row => roundEvidence(row.round, row.revision, rounds.reports.get(row.round) ?? [], new Map(), 1));
@@ -154,9 +166,10 @@ function pendingRound(state, scope, revision) {
   const round = entry.round + 1;
   if (round < HANDBACK_AT || humanRoundDecision(state, scope, round, revision)) return null;
   if (state.dials.autonomy.value === 'goal') return round;
-  // A revision-bound proposal can outlive goal autonomy. Refresh its prompt
-  // when a different proposed document needs a human decision.
-  return round > HANDBACK_AT && latestContinuation(state, scope, round)?.outcome === 'hand-back' ? round : null;
+  return round > HANDBACK_AT && needsProposal(state, scope, round) ? round : null;
+}
+function needsProposal(state, scope, round) {
+  return scope.startsWith('planning:') || latestContinuation(state, scope, round)?.outcome === 'hand-back';
 }
 async function evaluation(core, { state, events }, scope, revision, round) {
   const result = state.dials.autonomy.value === 'goal'

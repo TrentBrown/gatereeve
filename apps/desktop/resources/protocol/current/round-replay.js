@@ -27,6 +27,7 @@ async function delivery(store, ref) {
 async function legacyJob(store, value, candidate) {
   const input = await retained(store, value.input);
   if (input?.roundPolicy) return input.roundPolicy;
+  if (input?.configuration?.reviewerSelection) return null; // A tagged start before round-policy/1.
   const pinned = await retained(store, input?.candidate ?? candidate);
   if (input && pinned?.scope) {
     try { return { scope: boundaryScope(pinned), revision: contentIdentity(pinned) }; }
@@ -52,14 +53,41 @@ export function interruptedCounts(events) {
       counts.delete(scope);
     }
   }
+  addInterruptedIntents(events, facts);
   return facts;
 }
+
+// Warren journals before explicit starts retained the operation and subject.
+// A repair shares the initial request. A terminal record or orphan charge is
+// already a witness to the same request.
+function addInterruptedIntents(events, facts) {
+  const started = new Set(), intents = new Map();
+  for (const { type, payload, hash, operation } of events) {
+    if (type === 'PLANNING_REVIEW_STARTED') started.add(payload.request);
+    if (type === 'WARREN_REVIEW_INTENT' && payload.kind === 'planning-review' && !payload.attempt && !started.has(payload.operationId))
+      intents.set(payload.operationId, { hash, scope: planningScope(payload.artifact), revision: payload.subject });
+    if (type === 'PLANNING_REVIEWED') intents.delete(operation?.id);
+    if (type === 'OBSERVATION' && operation?.id.startsWith('activity_')) intents.delete(operation.id.slice(9));
+    if (oldPlanningCount(type, payload)) {
+      const slot = payload.roundPolicy;
+      const prior = [...intents.entries()].findLast(([, row]) => row.scope === slot.scope && row.revision === slot.revision);
+      if (prior) intents.delete(prior[0]);
+    }
+  }
+  for (const { hash, scope, revision } of intents.values()) facts.set(hash, { scope, revision });
+}
 async function planningFacts(store, events, facts) {
-  const failures = new Map();
+  const failures = new Map(), counts = new Map();
   for (const { type, payload, hash } of events) {
+    if (oldPlanningCount(type, payload)) counts.set(payload.roundPolicy.scope, facts.get(hash));
     if (type === 'OBSERVATION' && payload.kind === 'artifact' && payload.outcome === 'UNAVAILABLE') {
       const link = payload.links?.[0], slot = await failedPlanning(store, link, payload.reason);
       if (!slot) continue;
+      const prior = counts.get(slot.scope);
+      if (prior && prior.revision === slot.revision) {
+        counts.delete(slot.scope);
+        continue; // Failed publication after charging the request.
+      }
       failures.set(link, hash);
       facts.set(hash, slot);
     }
