@@ -188,12 +188,12 @@ test('R3: a round carries its fixed claims as sweep records, and later rounds an
   // disposition, so both are contract-rejected and charge no round (#135):
   // this individual review is the next charged round, 5.
   for (const packet of seen) assert.deepEqual(packet.sweepRecords.records, [expected, { findingId: F0, classId: 'swept-class', round: 5, ...again.sweep }]);
-  // A closed scope (integration, split or amendment removes its entry) carries nothing.
+  // A closed scope (integration, split or redesign removes its entry) carries nothing.
   const current = (await f.core.state()).state;
   assert.equal((await scopeSweepRecords(f.core, current, 'slice')).length, 2);
   assert.deepEqual(await scopeSweepRecords(f.core, { ...current, reviewScopes: {} }, 'slice'), []);
   // A later scope of the same name that counts the same revisions (after a
-  // split or an amendment reset) is a new epoch: the old records do not match.
+  // split or a redesign) is a new epoch: the old records do not match.
   const reopened = { ...current, reviewScopeHistory: [...current.reviewScopeHistory, { ...current.reviewScopes.slice, closed: { reason: 'split', event: 'split' } }] };
   assert.deepEqual(await scopeSweepRecords(f.core, reopened, 'slice'), []);
 });

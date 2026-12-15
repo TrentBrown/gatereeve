@@ -12,6 +12,7 @@ import { runPlanningAttempts, retainFailedPlanningAttempt } from './planning-att
 import { HIGH_CAPABILITY_PROFILE, AGENT_WORKFLOW_PROTOCOL_VERSION, validateEvaluatorCapability } from '../agent-workflow.js';
 import { createCodexAgentAdapter, createClaudeCodeAgentAdapter } from '../local-agent-adapters.js';
 import { allowedRunOutcome } from './autonomous.js';
+import { openEvidence } from './round-replay.js';
 import { checkAdmission, countReviewRound } from './round-admission.js';
 import { evaluateContinuation } from './round-continuation.js';
 import { ROUND_POLICY, planningScope, roundOf, scheduledRound, currentRevision, scheduledBlocking, roundHandBack, refuseLateAdjudication, assertSlot, scopeEpoch, NARROW_FROM } from './round-policy.js';
@@ -298,7 +299,7 @@ export async function reviewPlanning(core, input, operation) {
       ...(packet.agentDecisions ? { agentDecisions: packet.agentDecisions } : {}), evaluator, receipt: run.retained[0], output: run.retained[1] });
     const current = (await core.state()).state;
     assertSlot(current, slot);
-    const reviewed = await core.append(current, 'PLANNING_REVIEWED', { artifact: input.artifact, subject, documents, outcome: result.output.outcome, result: reference, evaluator, roundPolicy: ROUND_POLICY }, operation);
+    const reviewed = await core.append(current, 'PLANNING_REVIEWED', { slot, artifact: input.artifact, subject, documents, outcome: result.output.outcome, result: reference, evaluator, roundPolicy: ROUND_POLICY }, operation);
     await run.capture.finish({ outcome: result.output.outcome });
     return reviewed;
   } catch (error) {
@@ -481,7 +482,7 @@ export async function delegatedPlanningAuthority(core, state, value) {
   requireThat(value.authority.delegation === delegation.event, 'Delegated authority must cite the current delegation event (status delegation.event)');
   const light = state.dials.rigor.value === 'light';
   const artifact = value.kind === 'approve-design' ? 'design' : light ? 'brief' : 'spec';
-  const reviews = state.planningReviews.filter(item => item.artifact === artifact && item.subject === value.subject);
+  const reviews = openEvidence(state, planningScope(artifact), 'planningReviews').filter(item => item.artifact === artifact && item.subject === value.subject);
   const cited = reviews.find(item => item.event === value.authority.evaluation);
   requireThat(cited, `Delegated ${value.kind} needs an independent ${artifact} review of this exact ${artifact === 'design' ? 'design' : 'commitment'} identity (run planning.review with artifact ${artifact}) and must cite its event`);
   requireThat(reviews.at(-1).event === cited.event, `A later ${artifact} review of the same identity supersedes the cited PASS`);

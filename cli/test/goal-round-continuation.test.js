@@ -260,6 +260,8 @@ test('R1/F1: a launched planning attempt that failed after a completed review le
   const events = [reviewed('doc-4', 'sha256:p4', '2026-12-06T00:00:02Z'), reviewed('doc-5', 'sha256:p5', '2026-12-06T00:00:04Z')];
   const rows = async (list, local = {}) => (await scopeRounds(fakeCore(objects, local), state, list, 'planning:spec')).map(row => [row.round, row.complete, row.blocking]);
   assert.deepEqual(await rows(events), [[4, true, 2], [5, true, 1]]);
+  const interrupted = { type: 'PLANNING_REVIEW_STARTED', recordedAt: '2026-12-06T00:00:05Z', payload: { slot: { scope: 'planning:spec', revision: 'doc-5' } } };
+  assert.deepEqual(await rows([...events, interrupted]), [[4, true, 2], [5, false, null]]);
   const failed = { kind: 'planning-review', failedAttempt: true, artifact: 'spec', subject: 'doc-5', outcome: 'UNAVAILABLE' };
   const observation = { type: 'OBSERVATION', recordedAt: '2026-12-06T00:00:05Z', payload: { kind: 'artifact', outcome: 'UNAVAILABLE', links: ['sha256:attempt'] } };
   assert.deepEqual(await rows([...events, observation], { 'sha256:attempt': failed }), [[4, true, 2], [5, false, null]]);
@@ -462,6 +464,10 @@ test('R2: a goal planning scope continues while its single-review rounds converg
   await review(7);
   assert.deepEqual((await f.core.state()).state.reviewScopes['planning:brief'].continuations.map(row => [row.round, row.outcome, row.kind]), [[6, 'continue', 'converging'], [7, 'continue', 'clear']]);
   await assert.rejects(judge('judge-7'), /Adjudication at round 7 is refused/u);
+  const prompt = roundStatus((await f.core.state()).state).scopes.find(item => item.scope === 'planning:brief').prompt;
+  await f.request('human.decide', { kind: 'review-rounds', reviewScope: 'planning:brief', choice: 'redesign', subject: prompt.subject,
+    authority: { ...human, instruction: 'Redesign the brief.' }, reason: 'Change of scope', consequences: 'New assessment required' });
+  await assert.rejects(judge('judge-old-7'), /needs an independent brief review/);
 });
 
 test('R3: supervised, delegated and mandated runs keep the round-6 hand-back and record no continuation', async t => {

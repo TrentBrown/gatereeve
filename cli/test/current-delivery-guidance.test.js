@@ -545,3 +545,12 @@ test('spent review budget replaces repair guidance while clean delivery remains 
   const clean = await status(fakeCore(), recorded({ rounds, acceptance: { missing: [HOSTED_CI] } }));
   assert.equal(clean.next.step, 'push');
 });
+
+test('a prior clear planning verdict cannot mask an exhausted changed revision after amendment', async () => {
+  const budget = { scope: 'planning:spec', exhausted: true, handBack: 'Stop, split or redesign',
+    recent: [{ complete: true, blocking: 0 }], attempts: { next: 2, limit: 2 }, prompt: { nextRound: null } };
+  for (const candidate of [false, true]) {
+    const result = await status(fakeCore(), { ...recorded({ candidate, rounds: { scopes: [budget] } }), phase: 'SPECIFYING' });
+    assert.equal(result.next.step, 'review-handback');
+  }
+});

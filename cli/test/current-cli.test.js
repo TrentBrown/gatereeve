@@ -160,6 +160,10 @@ test('CLI binds review-rounds to the exact scope prompt from status', async t =>
   }
   const invoke = async (...args) => JSON.parse((await exec(process.execPath, [cli, ...args, '--cwd', f.repo, '--json'])).stdout).data;
   const prompt = (await invoke('status')).rounds.scopes[0].prompt;
+  const plain = (await exec(process.execPath, [cli, 'status', '--cwd', f.repo])).stdout;
+  assert.match(plain, /Review slice — 10 of 12 rounds used, 2 remaining/);
+  assert.match(plain, /Round 10 — incomplete, blockers unknown/);
+  assert.ok(plain.includes('--review-scope slice --subject ' + prompt.subject));
   const result = await invoke('decide', 'review-rounds', '--subject', prompt.subject, '--review-scope', 'slice', '--choice', 'continue',
     '--instruction', 'Proceed with round 11 only.', '--context', 'Fixture', '--reason', 'One more round', '--consequences', 'One charge');
   assert.equal(result.event.payload.nextRound, 11);

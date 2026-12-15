@@ -39,7 +39,10 @@ export function closeScope(state, scope, reason, event) {
   const entry = budgetScope(state, scope);
   if (!entry) return;
   if (state.reviewAttempts) delete state.reviewAttempts[scope];
-  state.reviewScopeHistory.push({ ...entry, closed: { reason, event } });
+  if (state.reviewReservations) delete state.reviewReservations[scope];
+  state.reviewScopeHistory.push({ ...entry, closed: { reason, event,
+    results: state.results?.length ?? 0, planningReviews: state.planningReviews?.length ?? 0,
+    boundaryReviewHistory: state.boundaryReviewHistory?.length ?? 0 } });
   delete state.reviewScopes[scope];
 }
 export function recordRoundDecision(state, value, event) {
@@ -49,14 +52,15 @@ export function recordRoundDecision(state, value, event) {
     // Older decisions named the current round (or a refused next round).
     // Keep their historical qualification, never infer future permission.
     entry.decisions.push({ choice: value.choice, round: value.round ?? entry.round,
-      ...(value.nextRound ? { nextRound: value.nextRound } : {}), event });
+      ...(value.nextRound ? { nextRound: value.nextRound, nextRevision: value.nextRevision ?? null } : {}), event });
   } else if (['split', 'redesign'].includes(value.choice)) closeScope(state, value.reviewScope, value.choice, event);
 }
 
 export const attemptLimit = scope => scope.startsWith('planning:') ? 2 : 12;
 export const attemptCount = (state, scope, round) => state.reviewAttempts?.[scope]?.[round] ?? 0;
 export const attemptsSpent = (state, scope, round) => attemptCount(state, scope, round) >= attemptLimit(scope);
-export function recordAttempt(state, { scope, round }) {
+export function recordAttempt(state, { scope, round, revision }) {
+  if (round === ROUND_LIMIT) (state.reviewReservations ??= {})[scope] ??= revision;
   const attempts = (state.reviewAttempts ??= {})[scope] ??= {};
   attempts[round] = (attempts[round] ?? 0) + 1;
 }
@@ -104,6 +108,9 @@ export function assertRoundOpen(state, scope, revision, goal = false) {
   const scoped = state.reviewScopes?.[scope];
   const round = scheduledRound(state, scope, revision) ?? 1;
   requireThat(round <= ROUND_LIMIT, cutoff(scope, scoped?.round));
+  const reserved = state.reviewReservations?.[scope];
+  requireThat(round !== ROUND_LIMIT || !reserved || reserved === revision,
+    `Review scope ${scope} round ${ROUND_LIMIT} is reserved for recovery of revision ${reserved}. Stop, split or redesign.`);
   requireThat(!attemptsSpent(state, scope, round),
     `Review scope ${scope} round ${round} exhausted its ${attemptLimit(scope)} attempts. Stop before repairs and decide whether to stop, split or redesign.`);
   if (!scoped || currentRevision(state, scope, revision)) return;
@@ -111,7 +118,7 @@ export function assertRoundOpen(state, scope, revision, goal = false) {
     requireThat(round < HANDBACK_AT || roundDecision(state, scope, round, revision), goalRefusal(state, scope, round));
     return;
   }
-  requireThat(round <= HANDBACK_AT || humanRoundDecision(state, scope, round),
+  requireThat(round <= HANDBACK_AT || humanRoundDecision(state, scope, round, revision),
     roundHandBack(state, scope, scoped.round, false) ?? `Review scope ${scope} requires human approval for round ${round} only. Use the current status.rounds prompt.`);
 }
 export function previousRevision(state, scope, round) {
@@ -119,10 +126,10 @@ export function previousRevision(state, scope, round) {
 }
 // Qualification of a held result and permission to spend the next round
 // are separate. An old grant may qualify past work, never a new launch.
-export function humanRoundDecision(state, scope, round) {
+export function humanRoundDecision(state, scope, round, revision = null) {
   const entry = state.reviewScopes?.[scope];
   return entry?.decisions.findLast(row => row.choice === 'continue' &&
-    (row.nextRound === round || (round <= entry.round && (row.round === round || (!row.nextRound && row.round < round))))) ?? null;
+    ((row.nextRound === round && (!row.nextRevision || row.nextRevision === revision)) || (round <= entry.round && (row.round === round || (!row.nextRound && row.round < round))))) ?? null;
 }
 // The decision covering `round` (default: the scope's current round): the
 // human's, or else the goal policy's latest `continue` for exactly that round,
@@ -130,7 +137,7 @@ export function humanRoundDecision(state, scope, round) {
 // it. Any autonomy change voids it.
 // With `revision`, a policy continue covers only the revision it evaluated.
 export function roundDecision(state, scope, round = state.reviewScopes?.[scope]?.round ?? null, revision = null) {
-  return humanRoundDecision(state, scope, round) ?? goalContinuationDecision(state, scope, round, revision);
+  return humanRoundDecision(state, scope, round, revision) ?? goalContinuationDecision(state, scope, round, revision);
 }
 function goalContinuationDecision(state, scope, round, revision) {
   const autonomy = state.dials?.autonomy;
@@ -143,6 +150,8 @@ function goalContinuationDecision(state, scope, round, revision) {
 // names its recovery; the cap and findings that stopped going down park.
 function goalRefusal(state, scope, next) {
   const latest = latestContinuation(state, scope, next);
+  if (latest?.kind === 'incomplete' && attemptsSpent(state, scope, next - 1))
+    return `Review scope ${scope} round ${next - 1} exhausted recovery attempts. Stop before repairs and park for a human scope decision.`;
   if (latest?.outcome === 'hand-back' && latest.kind === 'incomplete')
     return `Review scope ${scope} cannot start round ${next}: ${latest.reason}. Re-review the round ${next - 1} revision (prepare that same candidate content again if the source moved) to complete it, then retry; park only if its reviews stay incomplete`;
   return `Review scope ${scope} cannot start round ${next}: ${latest?.reason ?? `no goal continuation was recorded for round ${next}`}. A goal run records goal.park with the PR and round evidence; a human review-rounds decision can authorize this round only`;
@@ -169,8 +178,8 @@ export function scheduledBlocking(finding, { round = null, regression = false } 
 // the continuation policy's `continue` for the round also qualifies it;
 // otherwise a goal run parks.
 export function roundHandBack(state, scope, round, goal, revision = null) {
-  if (round > ROUND_LIMIT) return cutoff(scope, state.reviewScopes[scope].round);
   if (round === null || round < HANDBACK_AT || roundDecision(state, scope, round, revision)) return null;
+  if (round > ROUND_LIMIT) return cutoff(scope, state.reviewScopes[scope].round);
   const latest = goal ? latestContinuation(state, scope, round) : null;
   return goal
     ? `Review scope ${scope} reached round ${round}${latest ? ` (${latest.reason})` : ''}: a goal run records goal.park with the PR and round evidence; adjudication past round ${HANDBACK_AT - 1} is refused`

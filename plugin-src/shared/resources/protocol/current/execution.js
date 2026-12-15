@@ -22,6 +22,7 @@ import { incorporatedDocuments, afterMergeCriteria } from './review-packet.js';
 import { localPath } from './store.js';
 import { assertSourceIsolation, checkCandidate, checkSource, contentIdentity, git, assertClean, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
 import { ROUND_POLICY, boundaryScope, scheduledRound, assertRoundOpen, scopeEpoch, band as roundBand } from './round-policy.js';
+import { openEvidence } from './round-replay.js';
 import { checkAdmission, countReviewRound } from './round-admission.js';
 import { evaluateContinuation } from './round-continuation.js';
 import { createCodexAgentAdapter, createClaudeCodeAgentAdapter, promptCharacters, MAX_PROMPT_CHARACTERS_LIMIT } from '../local-agent-adapters.js';
@@ -1314,7 +1315,8 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   if (!input.prior && !input.repair && !dependencyScan) {
     const reusable = new Map(), ciQualified = new Set();
     const examined = new Set();
-    for (const ref of [...state.results].reverse()) {
+    const reusableResults = roundPolicy ? openEvidence(state, roundPolicy.scope, 'results') : [...state.results];
+    for (const ref of reusableResults.reverse()) {
       let result, previous;
       try { result = await core.store.json(ref); previous = await core.store.json(result.input); } catch { continue; }
       if (!input.gates.includes(result.gate) || examined.has(result.gate)) continue;

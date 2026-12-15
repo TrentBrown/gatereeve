@@ -68,7 +68,7 @@ function boundaryCount(report, known) {
 async function placeJob(core, job, scope, epoch) {
   const input = await readJson(core, job.input);
   if (!input) return null;
-  const policy = input.roundPolicy;
+  const policy = job.slot ?? input.roundPolicy;
   return { input, provider: input.configuration?.provider ?? 'unknown', round: policy?.round,
     counted: Boolean(policy && input.configuration?.reviewerSelection && policy.scope === scope && (policy.epoch ?? 0) === epoch) };
 }
@@ -83,7 +83,7 @@ async function boundaryRounds(core, state, scope) {
   const entry = state.reviewScopes[scope], epoch = scopeEpoch(state, scope);
   const reports = new Map();
   let unplaced = false;
-  const jobs = Object.values(state.jobs ?? {}).filter(job => job.gates?.includes('review') && (job.finished || job.abandoned)).sort((a, b) => a.sequence - b.sequence);
+  const jobs = Object.values(state.jobs ?? {}).filter(job => job.gates?.includes('review')).sort((a, b) => a.sequence - b.sequence);
   for (const job of jobs) {
     const placed = await placeJob(core, job, scope, epoch);
     if (!placed) { unplaced = true; continue; }
@@ -102,6 +102,8 @@ async function boundaryRounds(core, state, scope) {
 // retained failed-attempt record, linked by an artifact observation), which
 // counts as incomplete.
 async function planningAttempt(core, event, artifact) {
+  if (event.type === 'PLANNING_REVIEW_STARTED' && event.payload.slot.scope === `planning:${artifact}`)
+    return { subject: event.payload.slot.revision, report: null };
   if (event.type === 'PLANNING_REVIEWED')
     return event.payload.artifact === artifact ? { subject: event.payload.subject, report: await readJson(core, event.payload.result) } : null;
   if (event.type !== 'OBSERVATION' || event.payload?.kind !== 'artifact') return null;
@@ -134,7 +136,7 @@ const decisive = row => identity({ revision: row.revision, outcome: row.outcome,
 // round 6, or a human decision covers that next round).
 function pendingRound(state, scope, revision) {
   const entry = state.reviewScopes?.[scope];
-  if (state.dials?.autonomy?.value !== 'goal' || !entry || entry.round >= ROUND_LIMIT || currentRevision(state, scope, revision) || humanRoundDecision(state, scope, entry.round + 1)) return null;
+  if (state.dials?.autonomy?.value !== 'goal' || !entry || entry.round >= ROUND_LIMIT || currentRevision(state, scope, revision) || humanRoundDecision(state, scope, entry.round + 1, revision)) return null;
   return entry.round + 1 >= HANDBACK_AT ? entry.round + 1 : null;
 }
 async function evaluation(core, { state, events }, scope, revision, round) {

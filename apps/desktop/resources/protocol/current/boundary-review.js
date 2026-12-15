@@ -5,6 +5,7 @@ import { contentIdentity, checkCandidate } from './evidence.js';
 import { findingObligations, retainedReviewScope } from './review-findings.js';
 import { boundaryScope, scheduledRound, currentRevision, assertSlot, scopeEpoch, scheduledBlocking, roundHandBack, roundDecision, NARROW_FROM, ROUND_POLICY, ROUND_CHARGE } from './round-policy.js';
 import { isGoal } from './delegation.js';
+import { openEvidence } from './round-replay.js';
 import { checkAdmission } from './round-admission.js';
 import { evaluateContinuation } from './round-continuation.js';
 import { codeHealthRequired, codeHealthWaiver, consumedCodeHealth } from './code-health.js';
@@ -73,10 +74,10 @@ async function initialPeerReport(core, ref, selected, candidate) {
     && scope.contentIdentity === contentIdentity(candidate);
 }
 
-async function initialRound(core, state, selected, memo) {
-  const key = `initial-round:${state.runId}:${state.eventCount}:${selected.event}`;
+async function initialRound(core, state, selected, memo, scope) {
+  const key = `initial-round:${scope}:${state.runId}:${state.eventCount}:${selected.event}`;
   if (!memo.has(key)) memo.set(key, (async () => {
-    for (const round of state.boundaryReviewHistory) {
+    for (const round of openEvidence(state, scope, 'boundaryReviewHistory')) {
       if (round.selection !== selected.event || !round.round || round.outcomes.length !== 2) continue;
       const started = state.reviewRounds.find(event => event.event === round.round);
       if (!started || started.selection !== selected.event) continue;
@@ -160,10 +161,11 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
   const selected = state.reviewerSelection;
   requireThat(selected?.selection?.reviewers?.length === 2, 'Two boundary reviewers must be selected (review.select)');
   const schedule = await roundSchedule(core, state, candidate);
+  const results = openEvidence(state, schedule.scope, 'results');
   const members = [];
   for (const reviewer of selected.selection.reviewers) {
     let found = null;
-    for (const ref of [...state.results].reverse()) {
+    for (const ref of [...results].reverse()) {
       let report, inputs;
       try {
         report = await core.store.json(ref);
@@ -241,8 +243,8 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
   }
   const contexts = members.map(member => member.receipt.evaluator?.contextId).filter(Boolean);
   requireThat(new Set(contexts).size === contexts.length, 'Boundary reviewers must use separate fresh contexts');
-  const initial = await initialRound(core, state, selected, memo);
-  requireThat(initial || allowIncomplete || state.boundaryReviewHistory.some(round => round.selection === selected.event && round.round),
+  const initial = await initialRound(core, state, selected, memo, schedule.scope);
+  requireThat(initial || allowIncomplete || openEvidence(state, schedule.scope, 'boundaryReviewHistory').some(round => round.selection === selected.event && round.round),
     'A coordinated independent initial review round is required (review.execute); serial individual reviews cannot establish it');
   if (!initial) for (const member of members) member.qualification ??= 'Coordinated initial independence is not established';
   const effective = member => member.outcome ?? member.result.outcome;
@@ -365,7 +367,7 @@ export async function executeBoundaryReviews(core, input, operation) {
   // appends nothing and charges no round.
   await consumedProof(core, state, await checkCandidate(core.store, core.context, state.candidate, { live: state.phase !== 'INTEGRATED' }),
     { gates: ['review'], consumed: input.consumed });
-  const initialEstablished = Boolean(await initialRound(core, state, selected, new Map()));
+  const initialEstablished = Boolean(await initialRound(core, state, selected, new Map(), roundPolicy.scope));
   if (!round) {
     let historyState = state;
     const withheld = [];

@@ -27,6 +27,7 @@ import { publishReview, requirePublishedReview } from './publication.js';
 import { selectReviewers, executeBoundaryReviews, boundaryReviews, pairWaiverReport } from './boundary-review.js';
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
 import { countRound, closeScope, recordRoundDecision, recordContinuation, recordAttempt, planningScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
+import { retainedRounds, projectStart, legacySlot, sliceIntegrated } from './round-replay.js';
 import { bindRoundDecision, reviewBudget } from './round-status.js';
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
 import { parkGoal, readyRecord, everyRepositoryPublished, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
@@ -93,7 +94,10 @@ export function workflowObservation(input) {
   return { ...input, authority: authority(input.authority) };
 }
 
-export function project(events) {
+async function projectRetained(store, events) {
+  return project(events, await retainedRounds(store, events));
+}
+export function project(events, retained = new Map()) {
   requireThat(events[0]?.type === 'STARTED', 'Current run is not initialized');
   const first = events[0].payload;
   const state = { contract: CONTRACT, runId: events[0].runId, featureId: first.featureId,
@@ -162,6 +166,7 @@ export function project(events) {
       case 'PLANNING_REVIEWED': state.planningReviews.push({ ...value, at: event.recordedAt, event: event.hash });
         if (value.roundPolicy) {
           const scope = planningScope(value.artifact);
+          if (!value.slot) recordAttempt(state, legacySlot(state, { scope, revision: value.subject }));
           countRound(state, scope, value.subject, { event: event.hash, at: event.recordedAt });
           // A round counted at review start points at the completed review.
           const row = state.reviewScopes[scope]?.revisions.at(-1);
@@ -177,9 +182,7 @@ export function project(events) {
       case 'ACTION_CLAIMED': state.actions[value.id] = { ...value, running: true }; break;
       case 'ACTION_RELEASED': if (state.actions[value.id]?.owner === value.owner) state.actions[value.id].running = false; break;
       case 'PLANNING_REVIEW_STARTED': recordAttempt(state, value.slot); break;
-      case 'JOB_STARTED':
-        if (value.slot) recordAttempt(state, value.slot);
-        state.jobs[value.jobId] = { ...value, sequence: event.sequence, finished: false }; break;
+      case 'JOB_STARTED': projectStart(state, event, retained.get(event.hash)); break;
       case 'JOB_ABANDONED': state.jobs[value.jobId] = { ...state.jobs[value.jobId], abandoned: { reason: value.reason, sequence: event.sequence } }; break;
       case 'JOB_OUTCOME_READY': state.jobs[value.jobId] = { ...state.jobs[value.jobId], ready: value }; break;
       case 'JOB_FINISHED': state.jobs[value.jobId] = { ...state.jobs[value.jobId], ...value, finishedSequence: event.sequence, finished: true }; state.results.push(...value.results); break;
@@ -188,7 +191,8 @@ export function project(events) {
         if (value.name === 'completion') { state.phase = 'COMPLETE'; state.sourceCleanup = { status: 'pending', errors: [{ reason: 'Completion recorded; owned source reference release has not been reconciled.' }] }; }
         break;
       case 'INTEGRATED': state.integrated = value; state.integrations[value.repository] = value; state.externalBlocker = null; state.phase = 'INTEGRATED';
-        closeScope(state, 'slice', 'integrated', event.hash); closeOnOutsideMerge(state, event); break; // The next slice PR is a new review scope.
+        if (sliceIntegrated(state, value.repositories ?? retained.get(event.hash))) closeScope(state, 'slice', 'integrated', event.hash);
+        closeOnOutsideMerge(state, event); break; // The next slice PR is a new review scope.
       // Issue #199: a PR merged outside GateReeve, recorded as ungoverned; it may close the run.
       // Once the whole slice is merged its review scope ends; the next slice is a new scope.
       case OUTSIDE_MERGE: recordOutsideMerge(state, value, event); if (deliveryMerged(state)) closeScope(state, 'slice', 'integrated', event.hash); closeOnOutsideMerge(state, event); break;
@@ -203,7 +207,7 @@ export function project(events) {
         // even if recording the hand-back itself failed.
         if (state.dials.autonomy.value === 'delegated') state.delegationBlocked = state.dials.autonomy.event;
         break; }
-      case 'OBSERVATION': break; // Agent memory; never grants authority.
+      case 'OBSERVATION': if (retained.has(event.hash)) recordAttempt(state, legacySlot(state, retained.get(event.hash))); break; // Agent memory; never grants authority.
       case 'WARREN_REVIEW_INTENT': break; // Scoped host transport request, not a gate outcome.
       case 'WARREN_DELIVERY_READY': state.warrenHandoff={...value,event:event.hash,at:event.recordedAt}; break;
       // The verified Warren admission this run executes under (issue #220).
@@ -311,7 +315,7 @@ export class CurrentCore {
     const active = await this.store.active();
     requireThat(active, 'No current run; use run.start or run.resume-current. Old journals are retained, not replayed.');
     const events = await this.store.events(active.runId);
-    const state = project(events);
+    const state = await projectRetained(this.store, events);
     requireThat(state.featureId === this.context.featureId, 'Current feature identity changed');
     return { state, events };
   }
@@ -1600,7 +1604,7 @@ export class CurrentCore {
     // and candidate pins before an external evaluator or delivery effect.
     await this.runtime.warrenCheckpoint?.flush(this);
     // Return the state produced by this event, never a later concurrent mutation.
-    return { event, state: project((await this.store.events(state.runId)).slice(0, event.sequence)) };
+    return { event, state: await projectRetained(this.store, (await this.store.events(state.runId)).slice(0, event.sequence)) };
   }
   async reconcileCompletedJobs() {
     let { state } = await this.state();
@@ -1718,7 +1722,7 @@ export class CurrentCore {
         if (existing.type === 'LOCAL_SLICE_INTEGRATED' || existing.type === 'LOCAL_SLICE_REFERENCE') {
           await readLocalSlice(this, { checkpoint: existing.type === 'LOCAL_SLICE_INTEGRATED' ? existing.payload.id : existing.payload.checkpoint });
         }
-        const current=project(await this.store.events(active.runId));
+        const current=await projectRetained(this.store, await this.store.events(active.runId));
         // A binding replay is refused outside the scoped workload, as a new one is.
         if(existing.type==='WARREN_ADMITTED')requireThat(this.runtime.warrenCheckpoint&&this.runtime.warrenReview,'Warren binding requires the scoped admitted workload');
         if(existing.type==='WARREN_DELIVERY_READY'){

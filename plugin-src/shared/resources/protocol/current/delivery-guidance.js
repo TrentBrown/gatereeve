@@ -146,9 +146,10 @@ export async function deliveryStatus(core, data, options = {}) {
   return { ...result, report, next: reportStep(report, next, { entry, cwd }) };
 }
 function pendingPlanningStop(data) {
-  if (data.candidate || !['DESIGNING', 'SPECIFYING', 'PLANNING'].includes(data.phase)) return null;
-  return data.rounds?.scopes.find(row => row.scope.startsWith('planning:') && row.exhausted
-    && (!row.recent?.at(-1)?.complete || row.recent.at(-1).blocking));
+  if (!['DESIGNING', 'SPECIFYING', 'PLANNING'].includes(data.phase)) return null;
+  const artifact = data.dials?.rigor?.value === 'light' ? 'brief' : data.phase === 'DESIGNING' ? 'design' : 'spec';
+  return data.rounds?.scopes.find(row => row.scope === `planning:${artifact}` && row.exhausted
+    && (row.attempts.next >= row.attempts.limit || !row.recent?.at(-1)?.complete || row.recent.at(-1).blocking));
 }
 async function deliveryCore(core, data, { events = [], entry, cwd, issue = null } = {}) {
   const warren = recordedAdmission(data, events, issue);

@@ -39,6 +39,7 @@ async function run(options, operation, input = {}, detail = {}) {
     for (const dial of ['rigor', 'autonomy']) {
       console.log(`${dial === 'rigor' ? 'Rigor' : 'Autonomy'}: ${dials ? dials[dial] : `${defaults[dial]} (default for a new run)`}`);
     }
+    for (const line of reviewLines(result.data)) console.log(line);
     for (const line of goalLines(result.data.goal)) console.log(line);
     for (const milestone of result.data.milestones) {
       console.log(`${milestone.name}: ${milestone.historical ? (milestone.allowed ? 'recorded' : `recorded; ${milestone.missing.join('; ')}`) : milestone.allowed ? 'ready' : milestone.missing.join('; ')}`);
@@ -75,6 +76,17 @@ async function run(options, operation, input = {}, detail = {}) {
   } else console.log(JSON.stringify(result.data, null, 2));
   if (!result.ok) { const error = new Error(result.error.message); error.reported = true; throw error; }
   return result.data;
+}
+function* reviewLines({ rounds, delivery }) {
+  for (const row of rounds?.scopes ?? []) {
+    yield `Review ${row.scope} — ${row.round} of ${rounds.limit} rounds used, ${row.remaining} remaining`;
+    for (const item of row.recent ?? []) yield `  Round ${item.round} — ${item.complete ? item.blocking + ' blocking' : 'incomplete, blockers unknown'}`;
+    if (row.risk) yield `  ${row.risk}`;
+    if (row.handBack && !row.exhausted) yield `  ${row.handBack}`;
+    if (row.pending) yield `  Authorized for round ${row.pending.nextRound} only`;
+    if (row.prompt) yield `  ${row.prompt.question} --review-scope ${row.scope} --subject ${row.prompt.subject}`;
+  }
+  if (delivery?.next) yield `Next — ${delivery.next.label}`;
 }
 const collect = (value, values) => [...values, value];
 export const WATCH_INTERVAL_MS = 2000;

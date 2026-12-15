@@ -43,6 +43,7 @@ test('old broad approval does not spend another round on upgrade, in every auton
     const state = project(events);
     for (const revision of ['54', '55']) assert.throws(() => assertRoundOpen(state, 'feature-final', revision, autonomy === 'goal'), /hard ceiling 12/);
     assert.equal(roundStatus(state).scopes[0].remaining, 0);
+    assert.equal(roundStatus(state).scopes[0].handBack, null, 'the authorized result remains eligible');
     assert.doesNotThrow(() => assertRoundOpen(state, 'slice', '1'));
   }
 });
@@ -79,7 +80,13 @@ test('distinct prompts for 11 and 12, clean final result, stale answers and conc
   assert.equal((await f.request('review.execute', {}, 'twelve')).event.type, 'BOUNDARY_REVIEWED');
   await answer(f, final, 'redesign');
   assert.equal(await scope(f), undefined);
+  const redesigned = (await f.core.state()).state;
+  await assert.rejects(boundaryReviews(f.core, redesigned, await f.core.store.json(redesigned.candidate)), /Missing current boundary/);
   await assert.rejects(answer(f, final, 'split'), /has not reached/);
+  const fresh = reviewers(f);
+  await f.request('review.execute', {});
+  assert.equal(fresh(), 2, 'the closed pair cannot be reused');
+  assert.equal((await scope(f)).round, 1);
 });
 
 test('blocked last review stops unchanged retries and a new revision before a job starts', async t => {
@@ -209,4 +216,75 @@ test('attempts to recover a different candidate after a missing final peer do no
   await assert.rejects(f.request('review.execute', {}), /hard ceiling/);
   assert.equal(calls(), 0);
   assert.equal((await scope(f)).round, 12);
+});
+
+test('a final planning timeout reserves the revision even before a verdict', async t => {
+  const f = await fixture(t, { authorize: false });
+  await seedPlanning(f, 11);
+  await answer(f, await scope(f, 'planning:brief'));
+  evaluator(f);
+  f.core.runtime.evaluator.runStage = async () => { throw new Error('timeout'); };
+  const review = () => f.request('planning.review', { artifact: 'brief', configuration: reviewConfig });
+  await assert.rejects(review(), /timeout/);
+  const calls = evaluator(f);
+  await writeFile(join(f.home, 'brief.md'), '# Brief\n## Goal\nChanged\n## Scope\nTests\n## Findings log\n');
+  await assert.rejects(review(), /reserved for recovery/);
+  assert.equal(calls.length, 0);
+  assert.equal((await scope(f, 'planning:brief')).round, 11);
+});
+
+test('stale proposed planning revision can neither receive nor spend a grant', async t => {
+  const f = await fixture(t, { authorize: false });
+  const name = 'planning:brief';
+  await seedPlanning(f, 5);
+  const refuse = async revision => {
+    const payload = { reviewScope: name, epoch: 0, round: 6, revision, outcome: 'hand-back', kind: 'incomplete', reason: 'No complete review' };
+    await f.core.append((await f.core.state()).state, 'ROUND_CONTINUATION', payload, { id: 'refuse-' + revision, hash: identity(payload) });
+    return scope(f, name);
+  };
+  const first = await refuse('docB');
+  const current = await refuse('docC');
+  await assert.rejects(answer(f, first), /Stale/);
+  await answer(f, current);
+  const { state } = await f.core.state();
+  assert.doesNotThrow(() => assertRoundOpen(state, name, 'docC', true));
+  assert.throws(() => assertRoundOpen(state, name, 'docD', true), /cannot start round 6/);
+});
+
+test('used recovery of a counted unavailable review gives a scope decision, never another retry', async t => {
+  const f = await fixture(t, { authorize: false });
+  await seedPlanning(f, 4);
+  evaluator(f, { planning: 'UNAVAILABLE' });
+  for (let i = 0; i < 2; i++) await f.request('planning.review', { artifact: 'brief', configuration: reviewConfig });
+  const row = await scope(f, 'planning:brief');
+  assert.equal(row.round, 5);
+  assert.equal(row.exhausted, true);
+  assert.deepEqual(row.prompt.choices, ['split', 'redesign']);
+  assert.match(row.handBack, /Attempts exhausted/);
+  await answer(f, row, 'split');
+});
+
+test('an upgrade retains old start costs and places post-amendment reviews in cumulative rounds', async () => {
+  const { retainedRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-replay.js');
+  const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
+  const events = [];
+  const add = (type, payload) => events.push({ sequence: events.length + 1, hash: String(events.length), type, payload });
+  add('STARTED', { optionalGates: [] });
+  add('ROUND_COUNTED', { roundPolicy: { scope: 'slice', revision: 'first' } });
+  add('DECIDED', { kind: 'amend', authority: human });
+  for (let round = 1; round <= 5; round++) {
+    const roundPolicy = { scope: 'slice', epoch: 1, revision: 'post' + round, round };
+    for (const provider of ['a', 'b']) {
+      const jobId = provider + round;
+      const input = { roundPolicy, configuration: { provider, reviewerSelection: 'pair' } };
+      add('JOB_STARTED', { jobId, gates: ['review'], input });
+      add('JOB_FINISHED', { jobId, results: [{ gate: 'review', outcome: 'PASS', findings: [] }] });
+    }
+    add('ROUND_COUNTED', { roundPolicy });
+  }
+  const store = { json: async ref => ref };
+  const state = project(events, await retainedRounds(store, events));
+  const rows = await scopeRounds({ store }, state, events, 'slice');
+  assert.deepEqual(rows.at(-1), { round: 6, revision: 'post5', complete: true, blocking: 0 });
+  assert.equal(roundStatus(state).scopes[0].attempts.current, 2);
 });

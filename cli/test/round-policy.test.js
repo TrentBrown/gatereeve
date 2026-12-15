@@ -68,7 +68,10 @@ test('one counter per scope: revisions count once, legacy rounds do not, amendme
   assert.equal(state.reviewScopes['planning:spec'].round, 2);
   assert.deepEqual(state.reviewScopeHistory, []);
   reviewed('slice', 4); reviewed('feature-final', 5);
-  event('INTEGRATED', { repository: 'app', candidate: { hash: H(4) } });
+  event('CANDIDATE', { hash: H(4) });
+  event('INTEGRATED', { repository: 'app', repositories: ['app', 'other'], candidate: { hash: H(4) } });
+  assert.equal(project(events).reviewScopes.slice.round, 3, 'the first merge leaves the slice open');
+  event('INTEGRATED', { repository: 'other', repositories: ['app', 'other'], candidate: { hash: H(4) } });
   reviewed('slice', 6);
   state = project(events);
   assert.equal(state.reviewScopes.slice.round, 1, 'the next slice PR after integration is a new scope');

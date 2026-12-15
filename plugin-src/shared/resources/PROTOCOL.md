@@ -559,9 +559,10 @@ The active run excludes a second fresh run. Restore damaged review history
 before resuming. Do not move unfinished work to another feature, branch or
 store to reset its budget. A new feature ID denotes different work and needs
 an explicit human scope decision. GateReeve does not infer equivalent work
-between different features. Integration closes the slice. A human split or
+between different features. Integration of every repository closes the slice. A human split or
 redesign closes only the named scope and records the decision. Describe the
 new work in the decision and update its requirements before reviewing it.
+Retain earlier findings, but obtain new review evidence for the new scope.
 Rounds executed before round-policy/1 are not counted.
 
 Read `status.rounds.scopes` before starting repairs. Each row shows the
@@ -617,7 +618,7 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
   `prompt.subject` from the scope row, `choice` (`continue`, `split` or
   `redesign`) and the usual observed human authority, reason and consequences.
   The subject binds run, scope instance, current revision, boundary candidate
-  when applicable, and target round. Refresh a stale prompt. A continue
+  when applicable, proposed revision at handback, and target round. Refresh a stale prompt. A continue
   settles a held result and authorizes **one next counted round**. Reapply
   policy immediately afterwards. Old broad decisions preserve historical
   qualification only. Rounds 11 and 12 each need separate human authority.
@@ -668,13 +669,15 @@ one. A review run under this policy records
 `roundPolicy` in its input. Individual reviews without the recorded selection
 cannot satisfy paired proof or establish convergence.
 
-Starting with this policy, a second limit covers uncharged attempts. Each
+A second limit covers uncharged attempts, including retained starts from
+earlier round-policy journals. Each
 round number allows up to 12 boundary job starts across paired and individual
 calls (two pairs including transient and repair turns), or two planning
 requests each with its existing single repair. Admission is recorded before
 launch. Changing revisions before a substantive result, interruption or
 provider failure does not replenish those attempts. At round 12 only an
-unfinished review of the same revision may recover within this limit. A
+unfinished review of the same revision may recover within this limit, even
+when the first attempt returned no verdict. A
 completed FAIL ends launches just as a completed PASS does. Above 12 even
 same-revision recovery is refused. Exact operation replay can still read
 completed evidence.

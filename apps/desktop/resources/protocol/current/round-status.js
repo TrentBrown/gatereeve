@@ -4,14 +4,20 @@ import { scopeRounds } from './round-continuation.js';
 import { HANDBACK_AT, NARROW_FROM, ROUND_CHOICES, ROUND_LIMIT, ROUND_POLICY, attemptCount, attemptLimit, attemptsSpent,
   band, budgetScope, cutoff, humanRoundDecision, latestContinuation, roundDecision, roundHandBack, scopeEpoch } from './round-policy.js';
 
+function proposed(entry) {
+  const latest = entry.continuations?.at(-1);
+  return latest?.round === entry.round + 1 && latest.outcome === 'hand-back' ? latest.revision ?? null : null;
+}
 function roundPrompt(state, entry) {
   const { scope, round } = entry;
   const revision = entry.revisions.at(-1)?.revision ?? null;
-  const nextRound = round < ROUND_LIMIT && !attemptsSpent(state, scope, round + 1) ? round + 1 : null;
-  const subject = identity({ run: state.runId ?? null, scope, epoch: scopeEpoch(state, scope), nextRound, round, revision,
+  const canContinue = round >= HANDBACK_AT || proposed(entry);
+  const nextRound = canContinue && round < ROUND_LIMIT && !attemptsSpent(state, scope, round + 1) ? round + 1 : null;
+  const nextRevision = proposed(entry);
+  const subject = identity({ nextRevision, run: state.runId ?? null, scope, epoch: scopeEpoch(state, scope), nextRound, round, revision,
     candidate: scope.startsWith('planning:') ? null : state.candidate?.hash ?? null });
   const choices = nextRound === null ? ROUND_CHOICES.slice(1) : ROUND_CHOICES;
-  return { subject, nextRound, choices, question: round >= ROUND_LIMIT ? cutoff(scope, round)
+  return { subject, nextRound, nextRevision, choices, question: round >= ROUND_LIMIT ? cutoff(scope, round)
     : nextRound === null ? `Review scope ${scope} has used ${round} of ${ROUND_LIMIT} rounds. Attempts exhausted. Stop, split or redesign?`
     : `Review scope ${scope} has used ${round} of ${ROUND_LIMIT} rounds. Stop, split, redesign or authorize round ${nextRound} only?` };
 }
@@ -21,14 +27,16 @@ export function bindRoundDecision(state, value) {
   requireThat(ROUND_CHOICES.includes(value.choice), 'Choose continue or split or redesign');
   const entry = budgetScope(state, value.reviewScope);
   const earlyStop = entry?.round === HANDBACK_AT - 1 && latestContinuation(state, entry.scope, HANDBACK_AT)?.outcome === 'hand-back';
-  requireThat(entry && (entry.round >= HANDBACK_AT || earlyStop || attemptsSpent(state, entry.scope, entry.round + 1)),
+  requireThat(entry && (entry.round >= HANDBACK_AT || earlyStop || attemptsSpent(state, entry.scope, entry.round) || attemptsSpent(state, entry.scope, entry.round + 1)),
   `Review scope ${value.reviewScope} has not reached round ${HANDBACK_AT}`);
   const prompt = roundPrompt(state, entry);
   requireThat(prompt.choices.includes(value.choice), prompt.question);
   requireThat(value.subject === prompt.subject, `Stale review-rounds decision. Use the current prompt subject ${prompt.subject}. ${prompt.question}`);
   if (value.choice === 'continue') {
-    requireThat(!humanRoundDecision(state, entry.scope, prompt.nextRound), 'That round is already authorized');
+    requireThat(entry.round >= HANDBACK_AT || earlyStop, 'No continuation is needed before the review handback');
+    requireThat(!humanRoundDecision(state, entry.scope, prompt.nextRound, prompt.nextRevision), 'That round is already authorized');
     value.nextRound = prompt.nextRound;
+    value.nextRevision = prompt.nextRevision;
   }
   value.round = Math.max(entry.round, HANDBACK_AT);
 }
@@ -43,7 +51,7 @@ function scopeStatus(state, entry, goal) {
   const latest = entry.continuations?.at(-1);
   const remaining = Math.max(0, ROUND_LIMIT - round);
   const exhausted = !remaining || attemptsSpent(state, scope, round + 1);
-  const pending = exhausted ? null : humanRoundDecision(state, scope, round + 1);
+  const pending = exhausted ? null : humanRoundDecision(state, scope, round + 1, proposed(entry));
   const waiting = latest?.round === round + 1 && latest.outcome === 'hand-back';
   const needsDecision = round >= (goal ? GOAL_ROUND_CAP : HANDBACK_AT) || waiting;
   const prompt = exhausted || (!pending && needsDecision) ? roundPrompt(state, entry) : null;
@@ -72,16 +80,27 @@ export function roundStatus(state, { light = false, goal = false } = {}) {
   return { policy: ROUND_POLICY, limit: ROUND_LIMIT, automaticLimit: GOAL_ROUND_CAP, scopes, advice };
 }
 
+function outstandingRisk(row, latest) {
+  if (row.attempts.next >= row.attempts.limit)
+    return 'The next revision exhausted its attempts without a verdict. Its outstanding blocking count is unknown.';
+  return latest?.complete ? `${latest.blocking} open blocking findings. Check the retained gate outcomes.`
+    : 'Incomplete evidence. The outstanding blocking count is unknown.';
+}
+
 // Derive the same handback after a restart without writing on status reads.
 export async function reviewBudget(core, state, events, options) {
   const status = roundStatus(state, options);
   for (const row of status.scopes) {
-    if (row.round < HANDBACK_AT - 1 && !row.exhausted) continue;
+    const spent = attemptsSpent(state, row.scope, row.round);
+    if (row.round < HANDBACK_AT - 1 && !row.exhausted && !spent) continue;
     const rounds = await scopeRounds(core, state, events, row.scope);
     row.recent = rounds.slice(-2);
     const latest = row.recent.at(-1);
-    row.risk = latest?.complete ? `${latest.blocking} open blocking findings. Check the retained gate outcomes.`
-      : 'Incomplete evidence. The outstanding blocking count is unknown.';
+    if (spent && !latest?.complete && !row.exhausted) {
+      row.exhausted = true;
+      row.prompt = roundPrompt(state, budgetScope(state, row.scope));
+    }
+    row.risk = outstandingRisk(row, latest);
     if (row.exhausted) {
       const recover = row.round === ROUND_LIMIT && !latest?.complete && row.attempts.current < row.attempts.limit;
       const recovery = recover ? ' Only bounded recovery of this unfinished revision is possible.' : '';
