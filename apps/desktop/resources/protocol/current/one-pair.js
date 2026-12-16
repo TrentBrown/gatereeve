@@ -2,7 +2,7 @@
 // can spend it, and publication (even of a FAIL) ends the wait for both reports.
 import { identity, requireThat } from './contracts.js';
 import { agentDecisions } from './goal.js';
-import { needsBoundedGrant, PAIR_VERSION } from './round-policy.js';
+import { needsBoundedGrant, PAIR_VERSION } from './goal-continuation-rule.js';
 
 export async function decisionDigest(core, state) {
   return identity(await agentDecisions(core.context.featureHome, state));

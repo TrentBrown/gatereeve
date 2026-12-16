@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:e3fa4227523db0750f8d06491aac28cc622a32bf24ac5f7275ffa74ff586a8f3",
+  "protocolHash": "sha256:ca0ad6da5212d06117f8844cce8b5a36897a456411eff0b82bfafebc8f4e78fd",
   "contract": "gatereeve/current/8",
   "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
   "files": [
@@ -182,8 +182,8 @@
     },
     {
       "path": "current/goal-continuation-rule.js",
-      "size": 4673,
-      "sha256": "1d95a3d6542286064eecd4639ac960ac59e8e98e9732f1407388736e1a76f26f"
+      "size": 5142,
+      "sha256": "6936e0d016fda99789291b14dc883ee4f4a8ed0f5d59aa6d7d88af51fff00a6c"
     },
     {
       "path": "current/goal.js",
@@ -222,8 +222,8 @@
     },
     {
       "path": "current/one-pair.js",
-      "size": 6190,
-      "sha256": "3ced0b761c9603908686cdf66358bd344b66a554e9dcf57bdb3a05bf0a3526f3"
+      "size": 6200,
+      "sha256": "3737b32c23f43624097c0a31d14d446330c6b411d5ef43df599979126fd1d9aa"
     },
     {
       "path": "current/outside-merge.js",
@@ -332,8 +332,8 @@
     },
     {
       "path": "current/round-policy.js",
-      "size": 13867,
-      "sha256": "71f298c0bf2f470867253690d359f5a37176fff5390ce7889a0530b349e76b41"
+      "size": 13563,
+      "sha256": "2b46756eae18d89f65f4accc03cbef4c21b6c0c0d1b5e8d3fb4f402ae5287558"
     },
     {
       "path": "current/round-replay.js",
@@ -343,7 +343,7 @@
     {
       "path": "current/round-status.js",
       "size": 11933,
-      "sha256": "2961e7fb2294784a87e5366f9d3ba0cadbcce3e8a3c6b08832228059cecd25b8"
+      "sha256": "625755257152b83a353bdd16635633fa920ac9a06214af4b42daadcfcc038883"
     },
     {
       "path": "current/rubric-lifecycle.js",

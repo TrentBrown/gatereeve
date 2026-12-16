@@ -52,3 +52,14 @@ export function continuationOutcome(rounds, round) {
     return { outcome: 'continue', kind: 'converging', reason: `open blocking findings went down from ${earlier.blocking} (round ${earlier.round}) to ${previous.blocking} (round ${previous.round})`, compared };
   return handBack('not-converging', `findings stopped going down: ${earlier.blocking} open blocking findings in round ${earlier.round}, ${previous.blocking} in round ${previous.round}`, compared);
 }
+
+// Unused goal grants must name the current pair contract. Historical
+// qualification survives a client upgrade or a later autonomy change.
+export const PAIR_VERSION = 2;
+export function needsBoundedGrant(state, scope) {
+  return state.dials?.autonomy?.value === 'goal' && !scope.startsWith('planning:');
+}
+
+export function historicalGrant(state, scope, row) {
+  return row.historicalOnly || (needsBoundedGrant(state, scope) && row.pair?.version !== PAIR_VERSION);
+}

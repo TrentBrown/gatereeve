@@ -1,5 +1,5 @@
 import { requireThat } from './contracts.js';
-import { GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY } from './goal-continuation-rule.js';
+import { historicalGrant, GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY } from './goal-continuation-rule.js';
 
 // Round policy (spec AC6, interview D7, D14, D23). One review scope is a slice
 // PR candidate scope, the feature-final review or one planning document. One
@@ -12,7 +12,6 @@ export const ROUND_POLICY = 'round-policy/1';
 export const NARROW_FROM = 4;
 export const HANDBACK_AT = 6;
 export const ROUND_LIMIT = 12;
-export const PAIR_VERSION = 2;
 export const ROUND_CHOICES = Object.freeze(['continue', 'split', 'redesign']);
 // A boundary round recorded with this marker is charged only when some
 // reviewer's outcome row is substantive: a contract-valid verdict (#135).
@@ -53,14 +52,6 @@ export function closeScope(state, scope, reason, event) {
     boundaryReviewHistory: state.boundaryReviewHistory?.length ?? 0 } });
   delete state.reviewScopes[scope];
 }
-export function needsBoundedGrant(state, scope) {
-  return state.dials?.autonomy?.value === 'goal' && !scope.startsWith('planning:');
-}
-
-function historicalGrant(state, scope, row) {
-  return row.historicalOnly || (needsBoundedGrant(state, scope) && row.pair?.version !== PAIR_VERSION);
-}
-
 export function recordRoundDecision(state, value, event) {
   const entry = budgetScope(state, value.reviewScope);
   if (!entry) return;

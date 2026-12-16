@@ -1,10 +1,10 @@
 import { decisionDigest, pairPins, pairHold } from './one-pair.js';
 import { identity, requireThat } from './contracts.js';
-import { continuationOutcome, GOAL_ROUND_CAP } from './goal-continuation-rule.js';
+import { needsBoundedGrant, continuationOutcome, GOAL_ROUND_CAP } from './goal-continuation-rule.js';
 import { planningSchedule } from './delegation.js';
 import { terminalReview } from './round-admission.js';
 import { scopeRounds } from './round-continuation.js';
-import { needsBoundedGrant, HANDBACK_AT, NARROW_FROM, ROUND_CHOICES, ROUND_LIMIT, ROUND_POLICY, attemptCount, attemptLimit, attemptsSpent,
+import { HANDBACK_AT, NARROW_FROM, ROUND_CHOICES, ROUND_LIMIT, ROUND_POLICY, attemptCount, attemptLimit, attemptsSpent,
   assessmentRound, band, budgetScope, cutoff, humanRoundDecision, roundDecision, roundHandBack, scopeEpoch } from './round-policy.js';
 
 function proposed(state, entry, latest = entry.continuations?.at(-1)) {
