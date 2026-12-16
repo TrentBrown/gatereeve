@@ -15,7 +15,10 @@ export function pairPins(state, scope, nextRevision, nextRound, decisions) {
 }
 
 export function pairGrant(state, { scope, round }) {
-  return state.reviewScopes[scope]?.decisions.findLast(row => row.pair && row.nextRound === round);
+  // Old permissions expire, but a recorded reservation still owns its
+  // original jobs and publication even after the operator takes control.
+  return state.reviewScopes[scope]?.decisions.findLast(row => row.pair && row.nextRound === round
+    && (row.pair.version === PAIR_VERSION || pairStart(state, row)));
 }
 
 function pairStart(state, grant) {

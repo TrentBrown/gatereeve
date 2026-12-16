@@ -366,8 +366,7 @@ test('an intermediate goal approval lacking current pins retains only historical
   }
 });
 
-test('a prior writer’s unused grant needs a fresh answer and cannot be used as an individual launch', async t => {
-  const f = await held(t);
+async function retainOldGrant(f) {
   const { prompt } = await budget(f);
   const value = { kind: 'review-rounds', choice: 'continue', authority: human, reviewScope: scope,
     round: 6, nextRound: 7, nextRevision: prompt.nextRevision, pair: { ...prompt.pair, version: 1 } };
@@ -377,6 +376,11 @@ test('a prior writer’s unused grant needs a fresh answer and cannot be used as
   try {
     db.prepare("UPDATE metadata SET value=? WHERE key='review-admission'").run(JSON.stringify({ admission: 'one-pair/1' }));
   } finally { db.close(); }
+}
+
+test('a prior writer’s unused grant needs a fresh answer and cannot be used as an individual launch', async t => {
+  const f = await held(t);
+  await retainOldGrant(f);
   const calls = await restart(f);
   await assert.rejects(f.request('gate.execute', individual), /cannot start round 7/);
   const row = await budget(f);
@@ -403,4 +407,21 @@ test('a decision edited after the reservation cannot enter either reviewer packe
   assert.equal(pair.event.payload.outcomes.length, 2);
   for (const outcome of pair.event.payload.outcomes) assert.match(outcome.reason, /agent decisions/i);
   assert.equal(calls(), 0);
+});
+
+test('an unused old goal grant cannot override a fresh supervised answer after handback', async t => {
+  const f = await held(t);
+  await retainOldGrant(f);
+  const calls = await restart(f);
+  await f.request('run.set-dial', { dial: 'autonomy', value: 'supervised', actor: 'human',
+    authority: human, reason: 'Return control to the fixture operator' });
+  await assert.rejects(f.request('review.execute', {}), /round 7 only/);
+  assert.equal(calls(), 0);
+  const row = await budget(f);
+  assert.equal(row.pending, null);
+  await f.answer(row.prompt.subject);
+  const result = await f.request('review.execute', {}, 'supervised');
+  assert.deepEqual(result.event.payload.outcomes.map(o => o.status), ['completed', 'completed']);
+  assert.equal(calls(), 2);
+  assert.equal((await budget(f)).round, 7);
 });
