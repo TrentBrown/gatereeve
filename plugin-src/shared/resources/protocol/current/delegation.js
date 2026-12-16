@@ -15,7 +15,7 @@ import { allowedRunOutcome } from './autonomous.js';
 import { openEvidence } from './round-replay.js';
 import { checkAdmission, countReviewRound } from './round-admission.js';
 import { evaluateContinuation } from './round-continuation.js';
-import { assessmentRound, ROUND_POLICY, planningScope, roundOf, scheduledRound, currentRevision, scheduledBlocking, roundHandBack, refuseLateAdjudication, assertSlot, scopeEpoch, NARROW_FROM } from './round-policy.js';
+import { assessmentRevisions, assessmentRound, ROUND_POLICY, planningScope, scheduledRound, currentRevision, scheduledBlocking, roundHandBack, refuseLateAdjudication, assertSlot, scopeEpoch, NARROW_FROM } from './round-policy.js';
 
 // Planning reviews follow the round schedule (spec AC6): from round 4 only
 // high findings and medium regressions (findings on a document the previous
@@ -25,7 +25,7 @@ export async function planningSchedule(core, state, artifact, cited, result) {
   // Only the scope's latest revision keeps its counted round; a restored
   // earlier document revision is the next round (no hand-back bypass).
   const scope = planningScope(artifact), round = scheduledRound(state, scope, cited.subject);
-  const revisions = state.reviewScopes?.[scope]?.revisions ?? [];
+  const revisions = assessmentRevisions(state, scope, round);
   const reviewAt = row => row ? state.planningReviews.find(item => item.event === row.event) : null;
   // A round-1 finding has no previous fix, so it is never a regression.
   // The previous round's documents come from its completed review, or from the
@@ -40,9 +40,13 @@ export async function planningSchedule(core, state, artifact, cited, result) {
   // is judged afresh.
   // Every completed planning review of the scope counts, retries of one
   // revision included, each in the round it belonged to when it was recorded.
-  const roundFor = review => revisions.findLast(row => row.revision === review.subject && (!row.at || !review.at || row.at <= review.at)) ?? null;
+  const roundFor = review => review.assessment
+    ? revisions.find(row => row.round === review.assessment.round)
+    : revisions.findLast(row => row.revision === review.subject && (!row.at || !review.at || row.at <= review.at));
   const firstRaised = new Map();
-  for (const review of state.planningReviews.filter(item => item.artifact === artifact && item.event !== cited.event)) {
+  for (const review of openEvidence(state, scope, 'planningReviews')) {
+    if (review.event === cited.event) break;
+    if (review.artifact !== artifact) continue;
     const row = roundFor(review);
     if (!row) continue;
     let earlier; try { earlier = await core.store.json(review.result); } catch { continue; }

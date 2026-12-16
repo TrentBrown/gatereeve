@@ -94,6 +94,13 @@ export const currentRevision = (state, scope, revision) => state.reviewScopes?.[
 export function assessmentRound(state, scope, round) {
   return state.reviewScopes?.[scope]?.revisions.find(row => row.round === round)?.originalRound ?? round;
 }
+// Only historical qualification uses the original amendment window. The
+// admission and convergence ledgers always retain cumulative spend.
+export function assessmentRevisions(state, scope, round) {
+  const revisions = state.reviewScopes?.[scope]?.revisions ?? [];
+  const offset = round - assessmentRound(state, scope, round);
+  return offset ? revisions.filter(row => row.round > offset) : revisions;
+}
 export function scheduledRound(state, scope, revision) {
   const scoped = state.reviewScopes?.[scope];
   if (!scoped) return null;
@@ -110,7 +117,7 @@ export function assertRoundOpen(state, scope, revision, goal = false) {
   requireThat(round <= ROUND_LIMIT, cutoff(scope, scoped?.round));
   requireThat(!state.unplacedReviews?.[scope], 'An earlier review input is unreadable. Restore retained evidence before starting another review.');
   const reserved = state.reviewReservations?.[scope];
-  requireThat(round !== ROUND_LIMIT || !reserved || reserved === revision,
+  requireThat(!reserved || reserved === revision,
     `Review scope ${scope} round ${ROUND_LIMIT} is reserved for recovery of revision ${reserved}. Stop, split or redesign.`);
   requireThat(!attemptsSpent(state, scope, round),
     `Review scope ${scope} round ${round} exhausted its ${attemptLimit(scope)} attempts. Stop before repairs and decide whether to stop, split or redesign.`);

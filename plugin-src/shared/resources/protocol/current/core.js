@@ -26,8 +26,8 @@ import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } fr
 import { publishReview, requirePublishedReview } from './publication.js';
 import { selectReviewers, executeBoundaryReviews, boundaryReviews, pairWaiverReport } from './boundary-review.js';
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
-import { countRound, closeScope, recordRoundDecision, recordAttempt, planningScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
-import { projectPlanningFailure, interruptedCounts, noteAmendment, projectContinuation, retainedRounds, projectStart, legacySlot, sliceIntegrated } from './round-replay.js';
+import { countRound, closeScope, recordRoundDecision, recordAttempt, scopeEpoch, planningScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
+import { projectPlanningRequest, planningRequests, noteAmendment, projectContinuation, retainedRounds, projectStart, sliceIntegrated } from './round-replay.js';
 import { bindRoundDecision, reviewBudget } from './round-status.js';
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
 import { parkGoal, readyRecord, everyRepositoryPublished, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
@@ -97,7 +97,7 @@ export function workflowObservation(input) {
 async function projectRetained(store, events) {
   return project(events, await retainedRounds(store, events));
 }
-export function project(events, retained = interruptedCounts(events)) {
+export function project(events, retained = planningRequests(events)) {
   requireThat(events[0]?.type === 'STARTED', 'Current run is not initialized');
   const first = events[0].payload;
   const state = { contract: CONTRACT, runId: events[0].runId, featureId: first.featureId,
@@ -166,18 +166,21 @@ export function project(events, retained = interruptedCounts(events)) {
       case 'PLANNING_REVIEWED': state.planningReviews.push({ ...value, at: event.recordedAt, event: event.hash });
         if (value.roundPolicy) {
           const scope = planningScope(value.artifact);
-          if (!value.slot) recordAttempt(state, legacySlot(state, { scope, revision: value.subject }));
+          projectPlanningRequest(state, retained.get(event.hash ?? event));
           countRound(state, scope, value.subject, { reserved: Boolean(value.slot), event: event.hash, at: event.recordedAt });
           // A round counted at review start points at the completed review.
           const row = state.reviewScopes[scope]?.revisions.at(-1);
-          if (row?.revision === value.subject) row.event = event.hash;
+          if (row?.revision === value.subject) {
+            row.event = event.hash;
+            state.planningReviews.at(-1).assessment = { round: row.round, epoch: scopeEpoch(state, scope) };
+          }
         }
         break;
       // The round of a review counted when it started (spec AC6).
       // A goal continuation evaluation of one round (issue #230).
       case 'ROUND_CONTINUATION': projectContinuation(state, value, event.hash); break;
       case 'ROUND_COUNTED':
-        if (retained.has(event.hash)) recordAttempt(state, legacySlot(state, retained.get(event.hash)));
+        projectPlanningRequest(state, retained.get(event.hash ?? event));
         countRound(state, value.roundPolicy.scope, value.roundPolicy.revision, { reserved: Boolean(value.reserved), ...(value.candidate ? { candidate: value.candidate } : {}), ...(value.documents ? { documents: value.documents } : {}), event: event.hash, at: event.recordedAt }); break;
       case 'READY': state.ready = true; break;
       case 'TRANSITION_RECORDED': state.transition = value; break;
@@ -212,8 +215,8 @@ export function project(events, retained = interruptedCounts(events)) {
         // even if recording the hand-back itself failed.
         if (state.dials.autonomy.value === 'delegated') state.delegationBlocked = state.dials.autonomy.event;
         break; }
-      case 'OBSERVATION': projectPlanningFailure(state, retained.get(event.hash)); break; // Agent memory; never grants authority.
-      case 'WARREN_REVIEW_INTENT': projectPlanningFailure(state, retained.get(event.hash)); break; // Scoped host transport request, not a gate outcome.
+      case 'OBSERVATION': projectPlanningRequest(state, retained.get(event.hash ?? event)); break; // Agent memory; never grants authority.
+      case 'WARREN_REVIEW_INTENT': projectPlanningRequest(state, retained.get(event.hash ?? event)); break; // Scoped host transport request, not a gate outcome.
       case 'WARREN_DELIVERY_READY': state.warrenHandoff={...value,event:event.hash,at:event.recordedAt}; break;
       // The verified Warren admission this run executes under (issue #220).
       case 'WARREN_ADMITTED': state.warren={...value,event:event.hash,at:event.recordedAt}; break;
@@ -533,7 +536,8 @@ export class CurrentCore {
   }
   async decide(input, operation) {
     let value = decision(input);
-    let { state } = await this.state();
+    const snapshot = await this.state();
+    let { state } = snapshot;
     let admission = null;
     const delegated = [DELEGATED_AUTHORITY, AUTONOMOUS_AUTHORITY].includes(value.authority.kind);
     // Any amendment under delegation changes approved scope: hand back (AC5).
@@ -611,7 +615,7 @@ export class CurrentCore {
       value.hits = [...new Set(evaluation.hits.map(hitKey))].sort();
       value.candidate = state.candidate;
     } else if (value.kind === 'review-rounds') {
-      bindRoundDecision(state, value);
+      bindRoundDecision(await reviewBudget(this, state, snapshot.events, { goal: isGoal(state) }), value);
     } else if (value.kind === 'authorize-standing') {
       value = await captureStanding(this, state, value);
     } else if (value.kind === 'revoke-standing') {

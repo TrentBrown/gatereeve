@@ -25,12 +25,19 @@ export async function checkAdmission(core, { state, events }, slot) {
   // At the ceiling a same-revision rerun is recovery only. A completed
   // negative assessment is just as final as a clean one.
   const latest = (await scopeRounds(core, state, events, scope)).at(-1);
-  const entry = state.reviewScopes[scope];
-  const finalized = scope.startsWith('planning:')
-    ? state.planningReviews.some(row => row.event === entry.revisions.at(-1).event && ['PASS', 'FAIL'].includes(row.outcome))
-    : state.boundaryReviewHistory.some(row => row.roundPolicy?.scope === scope && row.roundPolicy.revision === revision
-      && row.at >= entry.revisions.at(-1).at && row.outcomes?.length === 2 && row.outcomes.every(peer => peer.status === 'completed'));
-  requireThat(!finalized && !latest?.complete, cutoff(scope, round));
+  requireThat(!terminalReview(state, scope, latest), cutoff(scope, round));
+}
+
+// A lost result can make evidence incomplete. It cannot reopen a completed
+// review. Both admission and guidance use the journal as a second witness.
+export function terminalReview(state, scope, latest) {
+  if (latest?.complete) return true;
+  const revision = state.reviewScopes[scope]?.revisions.at(-1);
+  if (!revision) return false;
+  if (scope.startsWith('planning:'))
+    return state.planningReviews.some(row => row.event === revision.event && ['PASS', 'FAIL'].includes(row.outcome));
+  return state.boundaryReviewHistory.some(row => row.roundPolicy?.scope === scope && row.roundPolicy.revision === revision.revision
+    && row.at >= revision.at && row.outcomes?.length === 2 && row.outcomes.every(peer => peer.status === 'completed'));
 }
 
 // Count the round once a review of a new revision returns a substantive

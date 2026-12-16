@@ -600,6 +600,12 @@ to an earlier revision is a new round, so the counter never moves backwards, and
 retained proof of an earlier revision is qualified under the scope's next round
 (it cannot pass the round 6 hand-back). Planning regression history reads every
 completed planning review of the scope, retries of one revision included.
+For a historical assessment, use the severity band and regression baseline
+of its original amendment period. Keep all charges in the cumulative budget.
+Match old planning charges to requests by operation, repair link and retained
+activity. A later request for the same document still spends an attempt.
+Changing agent decision entries invalidates an earlier assessment for goal
+approval without adding attempts to the document's slot.
 
 A scope has a hard ceiling of **12 counted rounds** in every autonomy.
 Restarting, switching autonomy or amending documents (including a new light
@@ -667,7 +673,9 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
   `prompt.subject` from the scope row, `choice` (`continue`, `split` or
   `redesign`) and the usual observed human authority, reason and consequences.
   The subject binds run, scope instance, current revision, boundary candidate
-  when applicable, proposed revision at handback, and target round. Refresh a stale prompt. A continue
+  when applicable, proposed revision at handback, target round and the live
+  review evidence. All three choices expire when recovery withdraws the
+  question. Read status again before answering a changed prompt. A continue
   settles a held result and authorizes **one next counted round**. Reapply
   policy immediately afterwards. Old broad decisions preserve historical
   qualification only. Rounds 11 and 12 each need separate human authority.

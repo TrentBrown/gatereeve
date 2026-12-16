@@ -12,8 +12,8 @@ async function failedPlanning(store, hash, reason) {
   try {
     const bytes = await store.localBytes(`.gatereeve-current/objects/${hash.slice(7)}`);
     const report = await store.json({ hash, bytes: bytes.length, format: 'json' });
-    if (report.kind === 'planning-review' && report.failedAttempt && !report.reserved && report.attempt !== 'repair')
-      return { scope: planningScope(report.artifact), revision: report.subject, activity: report.activity };
+    if (report.kind === 'planning-review' && report.failedAttempt && !report.reserved)
+      return report;
   } catch {
     const artifact = /^Planning review (?:repair )?attempt \((design|brief|spec)\) ended without a review record/u.exec(reason)?.[1];
     if (artifact) return { missing: [planningScope(artifact)] };
@@ -36,81 +36,114 @@ async function legacyJob(store, value, candidate) {
   return { missing: pinned?.scope ? [boundaryScope(pinned)] : ['slice', 'feature-final'] };
 }
 
-// Count an old planning request once. A successful repair links the first
-// failure, and a count without a terminal publication still spent a request.
-const oldPlanningCount = (type, payload) => type === 'ROUND_COUNTED' && !payload.reserved && payload.roundPolicy.scope.startsWith('planning:');
-function nextIntent(type, payload) {
-  return type === 'WARREN_REVIEW_INTENT' && payload.kind === 'planning-review' && !payload.attempt;
-}
-export function interruptedCounts(events) {
-  const facts = new Map(), counts = new Map();
-  for (const { type, payload, hash, recordedAt } of events) {
-    if (nextIntent(type, payload)) counts.delete(planningScope(payload.artifact));
-    if (oldPlanningCount(type, payload)) {
-      const { scope, revision } = payload.roundPolicy;
-      counts.set(scope, { revision, hash });
-      facts.set(hash, { scope, revision, recordedAt });
-    }
-    if (type === 'PLANNING_REVIEWED' && payload.roundPolicy && !payload.slot) {
-      const scope = planningScope(payload.artifact), count = counts.get(scope);
-      if (count?.revision === payload.subject) facts.delete(count.hash);
-      counts.delete(scope);
-    }
+// Legacy requests have no explicit start. Reconcile the witnesses to each
+// invocation before placing its single attempt at its first journal event.
+// A charge alone is evidence of spend, never a general credit against the
+// next publication of that document.
+const key = event => event.hash ?? event;
+const planningCharge = ({ type, payload }) => type === 'ROUND_COUNTED' && !payload.reserved && payload.roundPolicy.scope.startsWith('planning:');
+const legacyResult = ({ type, payload }) => type === 'PLANNING_REVIEWED' && payload.roundPolicy && !payload.slot;
+
+async function planningEvidence(store, events) {
+  const evidence = new Map();
+  for (const event of events) {
+    const { payload } = event;
+    let report;
+    if (legacyResult(event)) report = await retained(store, payload.result);
+    else if (event.type === 'OBSERVATION' && payload.kind === 'artifact' && payload.outcome === 'UNAVAILABLE')
+      report = await failedPlanning(store, payload.links?.[0], payload.reason);
+    if (!report) continue;
+    const activity = report.activity ? await retained(store, report.activity) : null;
+    evidence.set(key(event), { report, activity });
   }
-  addInterruptedIntents(events, facts);
-  return facts;
+  return evidence;
 }
 
-// Warren journals before explicit starts retained the operation and subject.
-// A repair shares the initial request. A terminal record or orphan charge is
-// already a witness to the same request.
-function addInterruptedIntents(events, facts) {
-  const started = new Set(), intents = new Map();
-  for (const { type, payload, hash, operation } of events) {
-    if (type === 'PLANNING_REVIEW_STARTED') started.add(payload.request);
-    if (nextIntent(type, payload) && !started.has(payload.operationId))
-      intents.set(payload.operationId, { hash, scope: planningScope(payload.artifact), revision: payload.subject });
-    if (type === 'PLANNING_REVIEWED') intents.delete(operation?.id);
-    if (type === 'OBSERVATION' && operation?.id.startsWith('activity_')) intents.delete(operation.id.slice(9));
-    if (oldPlanningCount(type, payload)) {
-      const slot = payload.roundPolicy;
-      const prior = [...intents.entries()].findLast(([, row]) => row.scope === slot.scope && row.revision === slot.revision);
-      if (prior) intents.delete(prior[0]);
-    }
-  }
-  for (const { hash, scope, revision } of intents.values()) facts.set(hash, { scope, revision });
+function publishedCharge(request, event, evidence) {
+  if (!request?.charged) return false;
+  // A managed request has an operation identity even when its activity is lost.
+  if (request.intent) return request.intent === operationId(event);
+  const { activity } = evidence ?? {};
+  if (!request.at) return Boolean(evidence?.report.repairOf);
+  if (!activity?.startedAt || activity.startedAt > request.at) return false;
+  if (activity.retainedAt && activity.retainedAt < request.at) return false;
+  return legacyResult(event) || Boolean(activity.output);
 }
-async function failedPublication(store, prior, slot) {
-  if (!prior || prior.revision !== slot.revision) return false;
-  if (!slot.activity) return true;
-  const activity = await retained(store, slot.activity);
-  return Boolean(activity?.output && activity.startedAt <= prior.recordedAt);
+function operationId(event) {
+  return event.type === 'OBSERVATION' ? event.operation?.id.replace(/^activity_/u, '') : event.operation?.id;
 }
-async function planningFacts(store, events, facts) {
-  const failures = new Map(), counts = new Map();
-  for (const { type, payload, hash } of events) {
-    if (nextIntent(type, payload)) counts.delete(planningScope(payload.artifact));
-    if (oldPlanningCount(type, payload)) counts.set(payload.roundPolicy.scope, facts.get(hash));
-    if (type === 'OBSERVATION' && payload.kind === 'artifact' && payload.outcome === 'UNAVAILABLE') {
-      const link = payload.links?.[0], slot = await failedPlanning(store, link, payload.reason);
-      if (!slot) continue;
-      const prior = counts.get(slot.scope);
-      if (await failedPublication(store, prior, slot)) {
-        counts.delete(slot.scope);
-        continue; // Failed publication after charging the request.
-      }
-      failures.set(link, hash);
-      facts.set(hash, slot);
-    }
-    if (type === 'PLANNING_REVIEWED' && payload.roundPolicy && !payload.slot) {
-      const report = await retained(store, payload.result);
-      facts.delete(failures.get(report?.repairOf?.hash));
-    }
+function initialFailure(ledger, event, report) {
+  if (report?.attempt === 'repair') return ledger.failedOperations.get(operationId(event)?.replace(/^repair_/u, ''));
+  return ledger.failures.get(report?.repairOf?.hash);
+}
+function rememberFailure(ledger, event, request) {
+  ledger.failures.set(event.payload.links[0], request);
+  if (operationId(event)) ledger.failedOperations.set(operationId(event), request);
+}
+function combineRequest(ledger, request, charge, first) {
+  for (const witness of [charge, first]) if (witness && witness !== request) ledger.facts.delete(witness.key);
+  ledger.facts.set(request.key, { scope: request.scope, revision: request.revision });
+}
+function finishRequest(ledger, event, evidence) {
+  const { report } = evidence ?? {};
+  const { artifact, subject } = legacyResult(event) ? event.payload : report;
+  const scope = planningScope(artifact);
+  const prior = ledger.active.get(scope);
+  const first = initialFailure(ledger, event, report);
+  const managed = ledger.intents.get(operationId(event));
+  const charge = prior?.revision === subject && publishedCharge(prior, event, evidence) ? prior : null;
+  // A successful repair names its initial failed observation. Its own charge
+  // and any managed intent belong to that same request.
+  const request = managed ?? first ?? charge ?? { key: key(event), scope, revision: subject };
+  combineRequest(ledger, request, charge, first);
+  if (event.type === 'OBSERVATION') rememberFailure(ledger, event, request);
+  if (request === prior || charge) ledger.active.delete(scope);
+  ledger.intents.delete(operationId(event));
+}
+function startRequest(ledger, event) {
+  const { payload } = event;
+  const { scope, revision } = planningCharge(event) ? payload.roundPolicy
+    : { scope: planningScope(payload.artifact), revision: payload.subject };
+  const prior = ledger.active.get(scope);
+  if (planningCharge(event) && prior?.intent && !prior.charged && prior.revision === revision) {
+    prior.charged = true;
+    return;
   }
+  const request = { key: key(event), scope, revision, at: event.recordedAt, charged: planningCharge(event) };
+  if (!request.charged) {
+    request.intent = payload.operationId;
+    ledger.intents.set(request.intent, request);
+  }
+  ledger.facts.set(request.key, { scope, revision });
+  ledger.active.set(scope, request);
+}
+function legacyIntent(event, starts) {
+  const { type, payload } = event;
+  return type === 'WARREN_REVIEW_INTENT' && payload.kind === 'planning-review' && !payload.attempt && !starts.has(payload.operationId);
+}
+function separateRequests(ledger, decision) {
+  const closure = decision.kind === 'review-rounds' && decision.choice !== 'continue';
+  if (!closure && !['amend', 'authorize-implementation'].includes(decision.kind)) return;
+  for (const map of [ledger.active, ledger.failures, ledger.failedOperations, ledger.intents]) {
+    for (const [id, request] of map) if (!closure || decision.reviewScope === request.scope) map.delete(id);
+  }
+}
+export function planningRequests(events, evidence = new Map()) {
+  const starts = new Set(), facts = new Map();
+  const ledger = { facts, active: new Map(), failures: new Map(), failedOperations: new Map(), intents: new Map() };
+  for (const event of events) {
+    const { type, payload } = event;
+    const proof = evidence.get(key(event));
+    if (type === 'PLANNING_REVIEW_STARTED') starts.add(payload.request);
+    if (type === 'DECIDED') separateRequests(ledger, payload);
+    if (proof?.report.missing) facts.set(key(event), proof.report);
+    else if (planningCharge(event) || legacyIntent(event, starts)) startRequest(ledger, event);
+    else if (legacyResult(event) || proof?.report.failedAttempt) finishRequest(ledger, event, proof);
+  }
+  return facts;
 }
 export async function retainedRounds(store, events) {
-  const facts = interruptedCounts(events);
-  await planningFacts(store, events, facts);
+  const facts = planningRequests(events, await planningEvidence(store, events));
   let candidate = null;
   for (const { type, payload, hash } of events) {
     if (type === 'CANDIDATE') candidate = payload;
@@ -163,7 +196,7 @@ export function projectGap(state, gaps) {
     (state.unplacedReviews ??= {})[scope] = true;
   }
 }
-export function projectPlanningFailure(state, slot) {
+export function projectPlanningRequest(state, slot) {
   if (slot?.missing) projectGap(state, slot.missing);
   else if (slot) recordAttempt(state, legacySlot(state, slot));
 }

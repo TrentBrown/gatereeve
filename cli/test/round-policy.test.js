@@ -198,7 +198,8 @@ test('round 6 is not qualifying until the human records continue; a seventh revi
   assert.equal(review.satisfied, false);
   assert.match((await f.request('status')).rounds.advice.join('\n'), /reached round 6/);
   const { state } = await f.core.state();
-  const decide = (choice, operationId, subject = roundStatus(state).scopes[0].prompt.subject) => f.request('human.decide', { kind: 'review-rounds', reviewScope: 'slice', choice, subject,
+  const prompt = (await f.request('status')).rounds.scopes[0].prompt;
+  const decide = (choice, operationId, subject = prompt.subject) => f.request('human.decide', { kind: 'review-rounds', reviewScope: 'slice', choice, subject,
     authority: { ...human, instruction: `Round 6: ${choice}.` }, reason: 'Hand-back at round 6', consequences: 'Rounds continue under the round 4-5 band' }, operationId);
   await assert.rejects(decide('stop', 'bad-choice'), /Choose continue or split/);
   await assert.rejects(f.request('human.decide', { kind: 'review-rounds', reviewScope: 'slice', choice: 'continue', subject: state.candidate.hash,

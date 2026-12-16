@@ -594,3 +594,28 @@ test('legacy planning activity after authorization triggers the same exhausted s
   const result = await status(fakeCore(), recorded({ phase: 'IMPLEMENTING', candidate: false, rounds: { scopes: [row] } }), events);
   assert.equal(result.next.step, 'review-handback');
 });
+
+test('design stays active after approval when later design work stalls during specification or planning', async () => {
+  const row = { scope: 'planning:design', exhausted: true, handBack: 'Stop before repairs',
+    planningOutcome: 'UNAVAILABLE', attempts: { current: 2, next: 0, limit: 2 } };
+  for (const phase of ['SPECIFYING', 'PLANNING']) {
+    const data = recorded({ phase, candidate: false, rounds: { scopes: [row] } });
+    const events = [{ type: 'DECIDED', payload: { kind: 'approve-design' } }];
+    assert.equal((await status(fakeCore(), data, events)).next.step, 'prepare');
+    events.push({ type: 'PLANNING_REVIEW_STARTED', payload: { slot: { scope: row.scope } } });
+    assert.equal((await status(fakeCore(), data, events)).next.step, 'review-handback');
+  }
+});
+
+test('an automatic cap and a reserved final recovery stop planning before candidate preparation', async () => {
+  const cap = { scope: 'planning:design', round: 10, exhausted: false, planningOutcome: 'FAIL',
+    prompt: { question: 'Authorize 11 only?' } };
+  const reservation = { ...cap, round: 11, planningOutcome: 'UNAVAILABLE', recovery: 'B',
+    prompt: { question: 'Recover only B or stop' }, pending: { nextRound: 12 } };
+  for (const row of [cap, reservation]) {
+    const data = recorded({ phase: 'DESIGNING', autonomy: 'goal', candidate: false, rounds: { scopes: [row] } });
+    const { next } = await status(fakeCore(), data);
+    assert.equal(next.step, 'review-handback');
+    assert.equal(next.label, row.prompt.question);
+  }
+});

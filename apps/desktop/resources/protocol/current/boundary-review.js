@@ -3,7 +3,7 @@ import { reviewerSelection, modelProvider } from './reviewer-selection.js';
 import { executeGates, consumedProof, changedPaths, findingSeverity, severityRank } from './execution.js';
 import { contentIdentity, checkCandidate } from './evidence.js';
 import { findingObligations, retainedReviewScope } from './review-findings.js';
-import { assessmentRound, boundaryScope, scheduledRound, currentRevision, assertSlot, scopeEpoch, scheduledBlocking, roundHandBack, roundDecision, NARROW_FROM, ROUND_POLICY, ROUND_CHARGE } from './round-policy.js';
+import { assessmentRevisions, assessmentRound, boundaryScope, scheduledRound, currentRevision, assertSlot, scopeEpoch, scheduledBlocking, roundHandBack, roundDecision, NARROW_FROM, ROUND_POLICY, ROUND_CHARGE } from './round-policy.js';
 import { isGoal } from './delegation.js';
 import { openEvidence } from './round-replay.js';
 import { checkAdmission } from './round-admission.js';
@@ -17,8 +17,8 @@ import { checkClaims, scopeSweepRecords, sweptClassRegression } from './sweep-re
 // before it, keyed by that revision's candidate hash. A finding is a
 // regression of the previous fix when it is on such a path in the round it was
 // raised, and it keeps that status in later rounds until it is resolved.
-async function regressionPathsByCandidate(core, state, scope) {
-  const revisions = state.reviewScopes?.[scope]?.revisions ?? [], paths = new Map();
+async function regressionPathsByCandidate(core, revisions) {
+  const paths = new Map();
   for (const [index, row] of revisions.entries()) {
     const before = revisions[index - 1];
     if (!row.candidate || !before?.candidate) continue;
@@ -34,8 +34,8 @@ async function roundSchedule(core, state, candidate) {
   // past the round 6 hand-back. Null only with no round under this policy.
   const scope = boundaryScope(candidate), round = scheduledRound(state, scope, contentIdentity(candidate));
   const assessed = assessmentRound(state, scope, round);
-  const byCandidate = assessed !== null && assessed >= NARROW_FROM ? await regressionPathsByCandidate(core, state, scope) : new Map();
-  const revisions = state.reviewScopes?.[scope]?.revisions ?? [];
+  const revisions = assessmentRevisions(state, scope, round);
+  const byCandidate = assessed !== null && assessed >= NARROW_FROM ? await regressionPathsByCandidate(core, revisions) : new Map();
   const current = currentRevision(state, scope, contentIdentity(candidate)) ? revisions.at(-1)?.candidate?.hash : null;
   let regressionPaths = byCandidate.get(current) ?? new Set();
   // An uncounted revision's regressions are measured against the last counted one.
@@ -44,7 +44,7 @@ async function roundSchedule(core, state, candidate) {
   }
   // A finding of a class a fixed claim swept is a missed site, so a
   // regression of the previous fix, new or still present (issue #144).
-  const sweeps = round !== null && round >= NARROW_FROM ? await scopeSweepRecords(core, state, scope) : [];
+  const sweeps = round !== null && round >= NARROW_FROM ? await scopeSweepRecords(core, state, scope, revisions) : [];
   return { scope, round, assessed, regressionPaths, handBack: roundHandBack(state, scope, round, isGoal(state), contentIdentity(candidate)),
     // `origin` is the candidate hash of the review that raised a prior finding.
     blocks: (finding, prior, origin) => scheduledBlocking(finding, { round: assessed,

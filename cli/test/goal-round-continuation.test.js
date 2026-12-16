@@ -365,7 +365,7 @@ test('R2: a non-converging goal scope hands back before any reviewer launches an
   assert.equal((await continuations(f)).length, 1);
   assert.match((await f.request('status')).rounds.advice.join('\n'), /Goal continuation of slice round 6: findings stopped going down/u);
   // The human may answer the park although round 6 has not started.
-  await f.request('human.decide', { kind: 'review-rounds', reviewScope: 'slice', choice: 'continue', subject: roundStatus(state).scopes[0].prompt.subject,
+  await f.request('human.decide', { kind: 'review-rounds', reviewScope: 'slice', choice: 'continue', subject: (await f.request('status')).rounds.scopes[0].prompt.subject,
     authority: { ...human, instruction: 'Continue the review.' }, reason: 'Goal park at round 6', consequences: 'Rounds continue' }, 'human-continue');
   ({ state } = await f.core.state());
   assert.deepEqual(state.reviewScopes.slice.decisions.map(row => [row.choice, row.round]), [['continue', 6]]);
@@ -397,6 +397,12 @@ test('R2: an incomplete round 5 names its recovery; a same-revision re-review co
   await git(f.repo, ['checkout', '-q', 'HEAD~1']);
   await candidate(f, 'SLICE', (await git(f.repo, ['rev-parse', 'HEAD'])).trim(), 'candidate-r5-again');
   assert.equal(identity((await f.core.state()).state.candidate.hash) !== null, true);
+  const { deliveryStatus } = await import('../../plugin-src/shared/resources/protocol/current/delivery-guidance.js');
+  await f.request('candidate.ready', {}, 'ready-restored');
+  const restored = await f.request('status');
+  const delivery = await deliveryStatus(f.core, restored, { events: (await f.core.state()).events,
+    entry: { cli: '/usr/local/bin/gatereeve' }, cwd: f.repo });
+  assert.equal(delivery.next.operation, 'review.execute', delivery.next.label);
   reviewers(f, resolving);
   await f.request('review.execute', {}, 'review-r5-again');
   assert.equal((await f.core.state()).state.reviewScopes.slice.round, 5, 'a same-revision re-review uses no round');
@@ -429,7 +435,7 @@ test('R2: a goal planning scope continues while its single-review rounds converg
   const f = await fixture(t, { rigor: 'light', authorize: false, autonomy: goal });
   evaluator(f, { planning: 'FAIL' });
   // Planning findings: round 4 has two blocking findings, round 5 one, then round 6 continues.
-  const counts = [2, 2, 2, 2, 1, 0, 0];
+  const counts = [2, 2, 2, 2, 1, 0, 1];
   let call = 0;
   const run = f.core.runtime.evaluator.runStage;
   f.core.runtime.evaluator.runStage = async request => {
@@ -464,9 +470,13 @@ test('R2: a goal planning scope continues while its single-review rounds converg
   await review(7);
   assert.deepEqual((await f.core.state()).state.reviewScopes['planning:brief'].continuations.map(row => [row.round, row.outcome, row.kind]), [[6, 'continue', 'converging'], [7, 'continue', 'clear']]);
   await assert.rejects(judge('judge-7'), /Adjudication at round 7 is refused/u);
-  const prompt = roundStatus((await f.core.state()).state).scopes.find(item => item.scope === 'planning:brief').prompt;
+  await assert.rejects(review(8), /cannot start round 8/);
+  const prompt = (await f.request('status')).rounds.scopes.find(item => item.scope === 'planning:brief').prompt;
   await f.request('human.decide', { kind: 'review-rounds', reviewScope: 'planning:brief', choice: 'redesign', subject: prompt.subject,
     authority: { ...human, instruction: 'Redesign the brief.' }, reason: 'Change of scope', consequences: 'New assessment required' });
+  // Restore the seventh commitment before citing its closed assessment.
+  const brief = join(f.home, 'brief.md');
+  await writeFile(brief, (await readFile(brief, 'utf8')).replace('- planning round 8 note\n', ''));
   await assert.rejects(judge('judge-old-7'), /needs an independent brief review/);
 });
 
@@ -522,4 +532,37 @@ test('R3: after a goal hand-back, a human re-authorization of a changed brief ke
   assert.equal(state.reviewScopes.slice.round, 5);
   await revise(f, { 'app.js': 'export const answer = 42; // after amendment\n' }, 'amended');
   await assert.rejects(f.request('review.execute', {}, 'review-after-amendment'), /findings stopped going down/u);
+});
+
+test('a planning recovery withdraws every choice on the previous prompt, including redesign', async t => {
+  const f = await fixture(t, { rigor: 'light', authorize: false, autonomy: goal });
+  const { sha256Digest } = await import('../../plugin-src/shared/resources/protocol/agent-workflow.js');
+  evaluator(f);
+  const run = f.core.runtime.evaluator.runStage;
+  let calls = 0;
+  f.core.runtime.evaluator.runStage = async request => {
+    const result = await run(request);
+    if (++calls === 5) result.output.outcome = 'UNAVAILABLE';
+    result.output.mandateAssessment = { outcome: 'PASS', evidence: 'Within mandate' };
+    result.receipt.digests.output = sha256Digest(result.output);
+    return result;
+  };
+  const review = async n => {
+    await writeFile(join(f.home, 'brief.md'), '# Brief\n## Goal\nBrief ' + n + '\n## Scope\nTests\n## Findings log\n');
+    return f.request('planning.review', { artifact: 'brief', configuration: reviewConfig });
+  };
+  for (let i = 1; i <= 5; i++) await review(i);
+  await assert.rejects(review(6), /cannot start round 6/);
+  const budget = async () => (await f.request('status')).rounds.scopes[0];
+  const { prompt, scope } = await budget();
+  assert.ok(prompt.subject);
+  await review(5);
+  assert.equal((await budget()).prompt, null);
+  for (const choice of ['continue', 'split', 'redesign']) {
+    await assert.rejects(f.request('human.decide', { kind: 'review-rounds', choice, reviewScope: scope, subject: prompt.subject,
+      authority: human, reason: 'Delayed response', consequences: 'Scope decision' }), /Stale/);
+  }
+  assert.equal((await budget()).round, 5);
+  assert.equal((await budget()).attempts.current, 2);
+  assert.equal((await f.core.state()).state.reviewScopeHistory.length, 0);
 });

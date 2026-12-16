@@ -7,6 +7,7 @@
 // local Git refs only; this module and its step modules make no network call.
 import { access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { contentIdentity } from './evidence.js';
 import { boundaryScope } from './round-policy.js';
 import { decisionHas, identity } from './contracts.js';
 import { step, prepareRun, requirementStep, localSliceNext, managedNext, ciVerification } from './delivery-steps.js';
@@ -99,12 +100,13 @@ function pastRequirements(mode, data, candidate) {
 function reviewStop(row) {
   return step('review-handback', row.handBack ?? row.prompt.question, null, { prompt: row.prompt, recent: row.recent });
 }
-function heldReview(row) {
+function heldReview(row, candidate) {
+  if (row?.recovery && row.recovery === contentIdentity(candidate)) return false;
   return row && (row.exhausted || row.handBack || row.prompt && !row.pending);
 }
 async function reviewOrCiStop(ctx, mode, missing) {
   const budget = ctx.state.rounds?.scopes.find(row => row.scope === boundaryScope(ctx.candidate));
-  if (heldReview(budget) && missing.some(item => item.startsWith('review:')) && !pastRequirements(mode, ctx.state, ctx.candidate)) return reviewStop(budget);
+  if (heldReview(budget, ctx.candidate) && missing.some(item => item.startsWith('review:')) && !pastRequirements(mode, ctx.state, ctx.candidate)) return reviewStop(budget);
   // A delivery whose repositories are all merged is past CI: a historical
   // failure no longer applies (review F4).
   if (mode === 'hosted' && !pastRequirements(mode, ctx.state, ctx.candidate)) {
@@ -148,30 +150,33 @@ export async function deliveryStatus(core, data, options = {}) {
   const next = (data.park || data.closure ? null : steerStep(data, { entry, cwd })) ?? result.next;
   return { ...result, report, next: reportStep(report, next, { entry, cwd }) };
 }
-function needsPlanningDecision(row) {
-  if (row.pending || !row.prompt) return false;
-  return row.continuation?.outcome === 'hand-back' && row.continuation.round > row.round;
-}
 function planningBlocked(row) {
   if (!row) return false;
-  if (needsPlanningDecision(row) || row.handBack && !row.exhausted) return true;
-  return row.exhausted && (row.planningOutcome !== 'PASS' || row.attempts.next >= row.attempts.limit);
+  if (row.handBack && !row.exhausted) return true;
+  if (row.exhausted) return row.planningOutcome !== 'PASS' || row.attempts.next >= row.attempts.limit;
+  // A final reservation offers recovery of one revision, never preparation.
+  if (row.recovery && row.pending && row.prompt) return true;
+  return row.prompt && !row.pending && (row.planningOutcome !== 'PASS' || row.continuation?.outcome === 'hand-back');
 }
 function planningActivity({ type, payload }) {
   if (type === 'PLANNING_REVIEWED' || type === 'WARREN_REVIEW_INTENT' && payload.kind === 'planning-review') return `planning:${payload.artifact}`;
   if (type === 'OBSERVATION') return 'planning:' + /^Planning review (?:repair )?attempt \((design|brief|spec)\)/u.exec(payload.reason)?.[1];
   return payload.slot?.scope ?? payload.reviewScope ?? payload.roundPolicy?.scope;
 }
+// A later design review can reopen planning after approval, even while the
+// phase still says SPECIFYING or PLANNING. Compare each document's activity
+// with the decision that discharged it.
+function planningOutstanding(row, events) {
+  if (!row.scope.startsWith('planning:') || !planningBlocked(row)) return false;
+  const approval = events.findLastIndex(event => event.type === 'DECIDED' &&
+    (decisionHas(event.payload, 'authorize-implementation') ||
+      row.scope === 'planning:design' && decisionHas(event.payload, 'approve-design')));
+  return approval < 0 || events.slice(approval + 1).some(event => planningActivity(event) === row.scope);
+}
 function pendingPlanningStop(data, events) {
-  const scopes = data.rounds?.scopes ?? [];
-  if (['IMPLEMENTING', 'ACCEPTING'].includes(data.phase)) {
-    const approval = events.findLastIndex(event => event.type === 'DECIDED' && decisionHas(event.payload, 'authorize-implementation'));
-    const active = new Set(events.slice(approval + 1).map(planningActivity));
-    return scopes.find(row => row.scope.startsWith('planning:') && (!events.length || active.has(row.scope)) && planningBlocked(row));
-  }
-  if (!['DESIGNING', 'SPECIFYING', 'PLANNING'].includes(data.phase)) return null;
-  const artifact = data.dials?.rigor?.value === 'light' ? 'brief' : data.phase === 'DESIGNING' ? 'design' : 'spec';
-  return scopes.find(row => row.scope === `planning:${artifact}` && planningBlocked(row));
+  if (!['DESIGNING', 'SPECIFYING', 'PLANNING', 'IMPLEMENTING', 'ACCEPTING'].includes(data.phase)) return null;
+  const light = data.dials?.rigor?.value === 'light';
+  return data.rounds?.scopes.find(row => (row.scope === 'planning:brief') === light && planningOutstanding(row, events));
 }
 async function deliveryCore(core, data, { events = [], entry, cwd, issue = null } = {}) {
   const warren = recordedAdmission(data, events, issue);

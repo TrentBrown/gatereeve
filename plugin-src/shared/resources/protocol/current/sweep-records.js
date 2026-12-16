@@ -85,11 +85,13 @@ export function claimRecords(claims, history, round) {
 // entry, and a later scope of the same name has a later epoch, so a closed
 // scope's records are not carried.
 function activeSlot(slot, scope, epoch, revisions) {
-  return slot?.scope === scope && slot.epoch === epoch && revisions.has(slot.revision);
+  return slot?.scope === scope && slot.epoch === epoch && revisions.some(row => row.revision === slot.revision
+    && (!row.round || !slot.round || row.round === slot.round));
 }
-export async function scopeSweepRecords(core, state, scope) {
-  const revisions = new Set((state.reviewScopes?.[scope]?.revisions ?? []).map(row => row.revision)), epoch = scopeEpoch(state, scope);
-  if (!revisions.size) return [];
+const scopeRevisions = (state, scope) => state.reviewScopes?.[scope]?.revisions ?? [];
+export async function scopeSweepRecords(core, state, scope, revisions = scopeRevisions(state, scope)) {
+  const epoch = scopeEpoch(state, scope);
+  if (!revisions.length) return [];
   const records = [], inputs = new Set();
   const slots = new Map(Object.values(state.jobs ?? {}).map(job => [job.input?.hash, job.slot]));
   for (const ref of state.results) {

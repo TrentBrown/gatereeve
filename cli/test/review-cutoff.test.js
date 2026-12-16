@@ -82,7 +82,7 @@ test('distinct prompts for 11 and 12, clean final result, stale answers and conc
   assert.equal(await scope(f), undefined);
   const redesigned = (await f.core.state()).state;
   await assert.rejects(boundaryReviews(f.core, redesigned, await f.core.store.json(redesigned.candidate)), /Missing current boundary/);
-  await assert.rejects(answer(f, final, 'split'), /has not reached/);
+  await assert.rejects(answer(f, final, 'split'), /Stale.*no live prompt/);
   const fresh = reviewers(f);
   await f.request('review.execute', {});
   assert.equal(fresh(), 2, 'the closed pair cannot be reused');
@@ -357,12 +357,13 @@ test('missing old inputs block unsafe starts and known slots isolate unrelated s
   assert.equal((await scopeRounds({ store }, state, events, scope))[0].complete, true);
 });
 
-test('a reserved final revision keeps recovery and scope choices visible instead of offering another grant', () => {
+test('a reserved final revision keeps recovery and scope choices visible instead of offering another grant', async () => {
   const scope = 'planning:brief';
-  const state = { reviewReservations: { [scope]: 'B' }, reviewScopes: { [scope]: { scope, round: 11, revisions: [{ revision: 'A' }],
+  const state = { reviewReservations: { [scope]: 'B' }, reviewScopes: { [scope]: { scope, round: 11, revisions: [{ round: 11, revision: 'A' }],
     decisions: [{ choice: 'continue', round: 11, nextRound: 12, nextRevision: 'B' }],
     continuations: [{ round: 12, revision: 'C', outcome: 'hand-back' }] } } };
-  const row = roundStatus(state, { goal: true }).scopes[0];
+  const { reviewBudget } = await import('../../plugin-src/shared/resources/protocol/current/round-status.js');
+  const row = (await reviewBudget({}, { ...state, planningReviews: [] }, [], { goal: true })).scopes[0];
   assert.equal(row.pending.nextRevision, 'B');
   assert.deepEqual(row.prompt.choices, ['split', 'redesign']);
   assert.match(row.prompt.question, /Recover only B/);
@@ -633,4 +634,89 @@ test('a legacy failed planning observation alone prevents displaced spend on act
   const { database } = await import('../../plugin-src/shared/resources/protocol/current/workflow-database.js');
   await database(f.core.store.area, true, db => db.prepare("UPDATE events SET body='{}' WHERE sequence=1").run());
   await assert.rejects(f.request('run.resume-current', { runId: 'fresh', implementers: ['fixture'] }), /retained review budget/);
+});
+
+test('historical regression attribution uses only assessments since the old amendment', async () => {
+  const { planningSchedule } = await import('../../plugin-src/shared/resources/protocol/current/delegation.js');
+  const finding = { id: 'M1', severity: 'medium', blocking: true, document: 'requirements/design.md' };
+  for (const introducedInFirst of [false, true]) {
+    const events = [{ type: 'STARTED', payload: { optionalGates: [] } }];
+    const review = (design, outcome) => {
+      const subject = String(events.length), documents = { 'design.md': { hash: design } };
+      const result = { outcome, findings: outcome === 'FAIL' ? [finding] : [] };
+      events.push({ type: 'PLANNING_REVIEWED', hash: subject, recordedAt: 'same timestamp',
+        payload: { roundPolicy: ROUND_POLICY, artifact: 'spec', subject, documents, outcome, result } });
+    };
+    review('old', 'PASS');
+    review('old', introducedInFirst ? 'PASS' : 'FAIL');
+    events.push({ type: 'DECIDED', payload: { kind: 'amend', authority: human } });
+    review('new', introducedInFirst ? 'FAIL' : 'UNAVAILABLE');
+    for (let i = 0; i < 3; i++) review('changed', 'FAIL');
+    const state = project(events), cited = state.planningReviews.at(-1);
+    const schedule = await planningSchedule({ store: { json: async ref => ref } }, state, 'spec', cited, cited.result);
+    assert.equal(schedule.round, 6);
+    assert.equal(schedule.outcome, introducedInFirst ? 'PASS' : 'FAIL');
+    assert.equal(schedule.blockers.length, introducedInFirst ? 0 : 1);
+  }
+});
+
+test('standalone legacy charges match only the publication whose activity includes the charge', async () => {
+  const { retainedRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-replay.js');
+  const { checkAdmission } = await import('../../plugin-src/shared/resources/protocol/current/round-admission.js');
+  const scope = 'planning:design', revision = 'A', store = { json: async ref => ref };
+  for (const [startedAt, attempts] of [['1', 1], ['3', 2], [null, 2]]) {
+    const events = [{ type: 'STARTED', payload: { optionalGates: [] } },
+      { type: 'ROUND_COUNTED', hash: 'charge', recordedAt: '2', payload: { roundPolicy: { scope, revision } } },
+      { type: 'PLANNING_REVIEWED', hash: 'result', recordedAt: '4', operation: { id: 'standalone' },
+        payload: { roundPolicy: ROUND_POLICY, artifact: 'design', subject: revision, outcome: 'PASS',
+          result: { activity: { startedAt, output: {} }, outcome: 'PASS', findings: [] } } }];
+    const state = project(events, await retainedRounds(store, events));
+    assert.equal(roundStatus(state).scopes[0].attempts.current, attempts);
+    const launch = () => checkAdmission({ store }, { state, events }, { scope, revision, epoch: 0, round: 1 });
+    if (attempts === 2) await assert.rejects(launch(), /exhausted/);
+    else await launch();
+  }
+});
+
+test('a reserved uncharged final request bars even restoration of the previous revision', async () => {
+  const { checkAdmission } = await import('../../plugin-src/shared/resources/protocol/current/round-admission.js');
+  const scope = 'planning:design';
+  const events = [{ type: 'STARTED', payload: { optionalGates: [] } }];
+  for (let round = 1; round <= 11; round++) events.push({ type: 'ROUND_COUNTED', payload: { roundPolicy: { scope, revision: String(round) } } });
+  events.push({ type: 'DECIDED', payload: { kind: 'review-rounds', choice: 'continue', reviewScope: scope, round: 11, nextRound: 12 } });
+  const slot = { scope, revision: 'B', round: 12, epoch: 0 };
+  events.push({ type: 'PLANNING_REVIEW_STARTED', payload: { slot } });
+  const view = { state: project(events), events };
+  await assert.rejects(checkAdmission({}, view, { ...slot, round: 11, revision: '11' }), /reserved for recovery of revision B/);
+  await checkAdmission({}, view, slot);
+});
+
+test('a missing completed final result calls for evidence restoration and cannot be relaunched', async () => {
+  const { reviewBudget } = await import('../../plugin-src/shared/resources/protocol/current/round-status.js');
+  const { checkAdmission } = await import('../../plugin-src/shared/resources/protocol/current/round-admission.js');
+  const scope = 'planning:design', core = { store: { json: async () => { throw new Error('missing result'); } } };
+  for (const outcome of ['PASS', 'FAIL']) {
+    const events = [{ type: 'STARTED', payload: { optionalGates: [] } }];
+    for (let i = 1; i <= 12; i++) events.push({ type: 'PLANNING_REVIEWED', hash: String(i),
+      payload: { artifact: 'design', subject: String(i), roundPolicy: ROUND_POLICY, outcome, result: {} } });
+    const state = project(events), row = (await reviewBudget(core, state, events)).scopes[0];
+    assert.equal(row.recovery, null);
+    assert.match(row.handBack, /Restore the retained evidence/);
+    assert.doesNotMatch(row.handBack, /bounded recovery/);
+    await assert.rejects(checkAdmission(core, { state, events }, { scope, revision: '12', round: 12, epoch: 0 }), /hard ceiling/);
+  }
+});
+
+test('a failed publication of a legacy repair shares the initial request, including its charge', async () => {
+  const { retainedRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-replay.js');
+  const scope = 'planning:brief';
+  const failure = id => ({ type: 'OBSERVATION', hash: id, operation: { id: 'activity_' + id },
+    payload: { kind: 'artifact', outcome: 'UNAVAILABLE', links: ['sha256:' + id] } });
+  const events = [{ type: 'STARTED', payload: { optionalGates: [] } }, failure('first'),
+    { type: 'ROUND_COUNTED', hash: 'charge', recordedAt: '3', payload: { roundPolicy: { scope, revision: 'A' } } }, failure('repair_first')];
+  const store = { localBytes: async () => Buffer.from('attempt'), json: async ref => ref.hash ? {
+    kind: 'planning-review', artifact: 'brief', subject: 'A', failedAttempt: true,
+    ...(ref.hash.includes('repair') ? { attempt: 'repair', activity: { startedAt: '2', output: {} } } : {}) } : ref };
+  const state = project(events, await retainedRounds(store, events));
+  assert.equal(roundStatus(state).scopes[0].attempts.current, 1);
 });
