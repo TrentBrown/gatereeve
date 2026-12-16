@@ -26,7 +26,7 @@ import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } fr
 import { publishReview, requirePublishedReview } from './publication.js';
 import { selectReviewers, executeBoundaryReviews, boundaryReviews, pairWaiverReport } from './boundary-review.js';
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
-import { countRound, closeScope, recordRoundDecision, recordAttempt, scopeEpoch, planningScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
+import { countRound, closeScope, recordRoundDecision, recordAttempt, scopeEpoch, planningScope, boundaryScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
 import { projectPlanningRequest, planningRequests, noteAmendment, projectContinuation, retainedRounds, projectStart, sliceIntegrated } from './round-replay.js';
 import { bindRoundDecision, reviewBudget } from './round-status.js';
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
@@ -235,7 +235,7 @@ export function project(events, retained = planningRequests(events)) {
       }
       case 'PAUSED': state.paused = true; break;
       case 'RESUMED': state.paused = false; state.park = null; break;
-      case 'PARKED': state.park = { ...value, at: event.recordedAt, event: event.hash }; break;
+      case 'PARKED': state.lastPark = event.hash; state.park = { ...value, at: event.recordedAt, event: event.hash }; break;
       case 'GOAL_READY': state.goalReady = { ...value, at: event.recordedAt, event: event.hash }; break;
       // Follow-up records and decisions (issue #148) are read by follow-ups.js
       // from the journal; they carry no phase or authority state.
@@ -616,6 +616,12 @@ export class CurrentCore {
       value.candidate = state.candidate;
     } else if (value.kind === 'review-rounds') {
       bindRoundDecision(await reviewBudget(this, state, snapshot.events, { goal: isGoal(state) }), value);
+      if (value.pair) {
+        requireThat(state.candidate && state.reviewerSelection, 'Prepare the candidate and select reviewers before approving one pair.');
+        const candidate = await this.store.json(state.candidate);
+        requireThat(boundaryScope(candidate) === value.reviewScope && contentIdentity(candidate) === value.nextRevision,
+          'Stale pair proposal. Request review of the current revision before answering.');
+      }
     } else if (value.kind === 'authorize-standing') {
       value = await captureStanding(this, state, value);
     } else if (value.kind === 'revoke-standing') {

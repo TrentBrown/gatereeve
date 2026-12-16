@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { lstat, open, mkdir, readdir, link, unlink, realpath } from 'node:fs/promises';
 import { join, resolve, relative, sep, dirname, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { database, projectEvent, historyRow, inspectDatabase, earlierActivation } from './workflow-database.js';
+import { database, protectPairDecision, projectEvent, historyRow, inspectDatabase, earlierActivation } from './workflow-database.js';
 import { CONTRACT, HASH, canonical, digest, identity, identifier, requireThat } from './contracts.js';
 
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -324,9 +324,18 @@ export class CurrentStore {
     requireThat(HASH.test(operation.hash), 'Operation must bind its request');
     return database(this.area, true, db => {
       const found = db.prepare('SELECT body FROM events WHERE run_id=? AND operation_id=?').get(runId, operation.id);
+      // Two identical callers may both have seen an unused grant. Only
+      // the actual writer may dispatch. Later reconnection reads results.
+      const spend = type === 'REVIEW_ROUND_STARTED' && payload.pairGrant;
+      requireThat(!spend || !found, 'One pair already spent. Reconnect the original review operation.');
       if (found) { const event = JSON.parse(found.body); requireThat(event.operation.hash === operation.hash, 'Operation identity reused for different input'); return event; }
       const previous = db.prepare('SELECT sequence,body FROM events WHERE run_id=? ORDER BY sequence DESC LIMIT 1').get(runId);
       requireThat((previous?.sequence ?? 0) === expected, 'Concurrent update; inspect current state and retry the same operation');
+      if (spend || (type === 'DECIDED' && payload.pair)) {
+        requireThat(!db.prepare('SELECT 1 FROM jobs WHERE claimed=1 AND body IS NULL LIMIT 1').get(),
+          'One pair requires settlement of all outstanding job claims.');
+        if (!spend) protectPairDecision(db);
+      }
       const event = { contract: CONTRACT, runId, sequence: expected + 1, previous: previous ? JSON.parse(previous.body).hash : null,
         type, payload, operation, recordedAt: new Date().toISOString() };
       const record = { ...event, hash: identity(event) };

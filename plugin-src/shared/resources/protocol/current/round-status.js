@@ -1,3 +1,4 @@
+import { pairPins, pairHold } from './one-pair.js';
 import { identity, requireThat } from './contracts.js';
 import { continuationOutcome, GOAL_ROUND_CAP } from './goal-continuation-rule.js';
 import { planningSchedule } from './delegation.js';
@@ -28,11 +29,14 @@ function roundPrompt(state, entry, row) {
   const { scope, round } = entry;
   const revision = entry.revisions.at(-1)?.revision ?? null;
   const { nextRevision, nextRound, recovery, reserved } = promptTarget(state, entry, row);
-  const subject = identity({ evidence: decisionEvidence(state, entry, row),
+  const pair = pairPins(state, scope, nextRevision, nextRound);
+  const subject = identity({ pair, evidence: decisionEvidence(state, entry, row),
     nextRevision, run: state.runId ?? null, scope, epoch: scopeEpoch(state, scope), nextRound, round, revision,
     candidate: scope.startsWith('planning:') ? null : state.candidate?.hash ?? null });
   const choices = nextRound === null ? ROUND_CHOICES.slice(1) : ROUND_CHOICES;
-  return { subject, nextRound, nextRevision, choices, question: round >= ROUND_LIMIT ? cutoff(scope, round)
+  return { subject, nextRound, nextRevision, choices, ...(pair ? { pair } : {}),
+    question: pair ? `Authorize one pair for ${scope} round ${nextRound} only, without retries? This upgrades the store and blocks older clients.`
+    : round >= ROUND_LIMIT ? cutoff(scope, round)
     : recovery ? `Review scope ${scope} has used ${round} of ${ROUND_LIMIT} rounds. Recover only ${reserved} or stop, split or redesign.`
     : nextRound === null ? `Review scope ${scope} has used ${round} of ${ROUND_LIMIT} rounds. Attempts exhausted. Stop, split or redesign?`
     : `Review scope ${scope} has used ${round} of ${ROUND_LIMIT} rounds. Stop, split, redesign or authorize round ${nextRound} only?` };
@@ -52,6 +56,7 @@ export function bindRoundDecision(budget, value) {
   if (value.choice === 'continue') {
     value.nextRound = prompt.nextRound;
     value.nextRevision = prompt.nextRevision;
+    if (prompt.pair) value.pair = prompt.pair;
   }
   value.round = Math.max(row.round, HANDBACK_AT);
 }
@@ -85,7 +90,7 @@ function scopeAdvice(entry, light, goal) {
   if (light && entry.round >= NARROW_FROM) advice.push(`Light run review scope ${entry.scope} is at round ${entry.round}: consider raising rigor (run.set-dial rigor full); this is advice only`);
   if (entry.exhausted) return advice;
   if (entry.handBack) advice.push(entry.handBack);
-  if (entry.prompt) advice.push(entry.prompt.question);
+  if (entry.prompt && entry.prompt.question !== entry.handBack) advice.push(entry.prompt.question);
   if (goal && !entry.pending && entry.continuation?.outcome === 'hand-back' && entry.continuation.round > entry.round)
     advice.push(`Goal continuation of ${entry.scope} round ${entry.continuation.round}: ${entry.continuation.reason}`);
   return advice;
@@ -168,6 +173,14 @@ export async function reviewBudget(core, state, events, options = {}) {
     row.recovery = recoveryRevision(state, row, latest);
     row.prompt = requestedPrompt(state, budgetScope(state, row.scope), row, options.goal);
     explainStop(state, row, latest);
+    const hold = pairHold(state, row);
+    if (hold) {
+      row.pending = null;
+      row.recovery = null;
+      row.handBack = hold;
+      const subject = identity({ run: state.runId, scope: row.scope, hold, journal: events.at(-1)?.hash ?? null });
+      row.prompt = { subject, nextRound: null, nextRevision: null, choices: ['split', 'redesign'], question: hold };
+    }
   }
   status.advice = status.scopes.flatMap(row => budgetAdvice(row, options));
   return status;

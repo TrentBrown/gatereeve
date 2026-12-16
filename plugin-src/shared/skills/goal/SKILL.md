@@ -114,6 +114,11 @@ last approval, an amendment must pin it before milestones pass.
   or review. Include recent completion, blocker counts, risks and the scope
   prompt to stop, split or redesign. Do not reset through a new run, changed
   autonomy or amendment. Only a human can authorize genuinely new work.
+  For a scope prompt with `pair`, refresh the subject after parking and
+  explain the store upgrade before seeking approval. Keep the operation ID
+  and inputs for `review.execute`. One start spends both reviewer slots.
+  Reconnect the same request only to recover saved results. If a result
+  is missing, preserve the evidence and park without retrying either slot.
   Adjudication stays refused from round 6.
 - **Spec rows.** A rubric row a boundary reviewer checks may need only
   evidence that exists before acceptance: the PR is open, ready, unmerged, on

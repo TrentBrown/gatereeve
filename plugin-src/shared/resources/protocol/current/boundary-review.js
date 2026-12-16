@@ -1,3 +1,4 @@
+import { pairGrant, checkPairEvidence } from './one-pair.js';
 import { identity, requireThat, autonomousValue } from './contracts.js';
 import { reviewerSelection, modelProvider } from './reviewer-selection.js';
 import { executeGates, consumedProof, changedPaths, findingSeverity, severityRank } from './execution.js';
@@ -248,6 +249,7 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
   requireThat(initial || allowIncomplete || openEvidence(state, schedule.scope, 'boundaryReviewHistory').some(round => round.selection === selected.event && round.round),
     'A coordinated independent initial review round is required (review.execute); serial individual reviews cannot establish it');
   if (!initial) for (const member of members) member.qualification ??= 'Coordinated initial independence is not established';
+  checkPairEvidence(state, schedule, members);
   const effective = member => member.outcome ?? member.result.outcome;
   const outcome = members.some(member => effective(member) === 'FAIL') ? 'FAIL'
     : members.every(member => effective(member) === 'PASS' && !member.qualification) ? 'PASS' : 'UNAVAILABLE';
@@ -362,7 +364,10 @@ export async function executeBoundaryReviews(core, input, operation) {
   let round = currentView.events.find(event => event.operation.id === begin.id);
   // An interrupted publication may already have both results. Reconnect
   // existing jobs even at the ceiling. New jobs still need live admission.
-  if (!round) await checkAdmission(core, currentView, roundPolicy);
+  const grant = pairGrant(state, roundPolicy);
+  const reconnect = Boolean(round?.payload.pairGrant);
+  if (!round) await checkAdmission(core, currentView, roundPolicy, { begin: true });
+  else requireThat(round.payload.pairGrant === grant?.event, 'Interrupted review belongs to another authorization.');
   // Fail fast (issue #140): the verification precondition applies to every
   // reviewer equally, so check it once before the round starts. A refusal
   // appends nothing and charges no round.
@@ -389,7 +394,8 @@ export async function executeBoundaryReviews(core, input, operation) {
     // Context can contain historical losses. Retain its exact bytes without
     // promoting every old reference into a new mandatory proof dependency.
     const baseline = await core.store.put(JSON.stringify({ kind: 'boundary-review-baseline', state: historyState }));
-    round = (await core.append(state, 'REVIEW_ROUND_STARTED', { baseline, withheld, candidate: state.candidate, selection: selected.event }, begin)).event;
+    round = (await core.append(state, 'REVIEW_ROUND_STARTED', { baseline, withheld,
+      ...(grant ? { pairGrant: grant.event, request: operation.id } : {}), candidate: state.candidate, selection: selected.event }, begin)).event;
   }
   requireThat(round.operation.hash === begin.hash && round.payload.candidate.hash === state.candidate?.hash
     && round.payload.selection === selected.event, 'The interrupted review round belongs to different inputs; select a new operation');
@@ -397,7 +403,7 @@ export async function executeBoundaryReviews(core, input, operation) {
   requireThat(retained.kind === 'boundary-review-baseline' && retained.state.runId === state.runId, 'Invalid retained review baseline');
   assertSlot(retained.state, roundPolicy);
   const baseline = { state: retained.state, events: currentView.events, round: round.hash,
-    initialEstablished };
+    initialEstablished, onePair: Boolean(grant) };
   // Each reviewer's attempts in this round, in order: the first execution, at
   // most one transient retry and at most one repair turn. A rejected attempt
   // ends the sequence. The row is classified across all of them (issue #140).
@@ -417,7 +423,15 @@ export async function executeBoundaryReviews(core, input, operation) {
         return reference ? { reference, verdict: await core.store.json(reference) } : null;
       } catch (reason) { tried.push({ status: 'rejected', reason, kind }); return null; }
     };
-    let last = await attempt('initial', request, { id: `review_${identity([operation.id, slot]).slice(7)}`, hash: identity({ operation, request }) });
+    const initial = { id: `review_${identity([operation.id, slot]).slice(7)}`, hash: identity({ operation, request }) };
+    if (reconnect) {
+      const event = currentView.events.find(row => row.type === 'JOB_FINISHED' && row.operation.id === initial.id);
+      requireThat(event && event.operation.hash === initial.hash && event.payload.jobId === identity({ run: state.runId, operation: initial }).slice(7),
+        'One pair spent. A retained result is missing. Do not relaunch either reviewer.');
+      return [{ status: 'fulfilled', value: { event }, kind: 'initial' }];
+    }
+    let last = await attempt('initial', request, initial);
+    if (grant) return tried;
     // One automatic retry of a transient provider failure (issue #140). Like
     // the repair turn it shares the round's baseline, so it is not a round.
     if (last && transientFailure(last.verdict)) {

@@ -42,3 +42,20 @@ Attribute historical findings within their original review period and keep cumul
 
 **Alternatives considered:**
 Match charges by document alone, or generate decisions from the last refusal. Both approaches lose information when a retry changes the evidence.
+
+## [3] Reserve both reviewer launches before dispatch
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Before approval the store remains compatible with older clients. An approved store requires a compatible client for all subsequent runs.
+
+**Blast Radius:** Revision-specific goal boundary prompts, paired execution and access to the affected run store
+
+Bind the human decision to the latest park and candidate evidence. Spend both positions in one journal entry before dispatch. A caller can reconnect to publish completed results. Loss of either result ends recovery without another launch. Count substantive evidence independently of this reservation.
+
+**Triggered by:** The installed client treats a continuation as open-ended and can replace a run after encountering an unknown event.
+
+**Alternatives considered:**
+A separate receipt could diverge from the journal. Changing the contract name would prevent recognition by existing archive readers. Use the existing transaction and SQLite version check to keep older writers out while preserving the archive layout.

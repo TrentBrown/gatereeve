@@ -68,6 +68,14 @@ Names under `stores/` that start with `.` are never stores.
 
   `origin.json` is added. A migrated store may also carry what its old folder
   held, for example an earlier-layout database or a `.gitignore`.
+- The first approval of a revision-specific one-pair prompt sets SQLite
+  `user_version` to 2 and records `metadata.review-admission` in the same
+  transaction as the decision. Reading the store alone leaves it at its
+  existing version. The database name, table layout and contract stay the
+  same. The change applies to every run in this store. Upgrade all clients
+  that use it before approving. Older clients such as rc.47 will refuse
+  access, including resumption. Use a compatible client to continue and
+  preserve the original store. Never reset the version or remove the marker.
 - `storeKey` is the lowercase hex SHA-256 of the UTF-8 bytes of
   `repositoryKey + "/" + featureId`, with no trailing newline.
 

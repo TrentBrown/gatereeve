@@ -60,6 +60,7 @@ export function recordRoundDecision(state, value, event) {
     // Keep their historical qualification, never infer future permission.
     const offset = value.nextRound ? 0 : entry.amendedAt ?? 0;
     entry.decisions.push({ choice: value.choice, round: value.round ? offset + value.round : entry.round,
+      ...(value.pair ? { pair: value.pair } : {}),
       ...(value.nextRound ? { nextRound: value.nextRound, nextRevision: value.nextRevision ?? null } : { offset }), event });
   } else if (['split', 'redesign'].includes(value.choice)) closeScope(state, value.reviewScope, value.choice, event);
 }

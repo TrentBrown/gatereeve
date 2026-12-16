@@ -23,6 +23,7 @@ import { localPath } from './store.js';
 import { assertSourceIsolation, checkCandidate, checkSource, contentIdentity, git, assertClean, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
 import { ROUND_POLICY, boundaryScope, scheduledRound, assertRoundOpen, scopeEpoch, band as roundBand } from './round-policy.js';
 import { openEvidence } from './round-replay.js';
+import { pairGrant } from './one-pair.js';
 import { checkAdmission, countReviewRound } from './round-admission.js';
 import { evaluateContinuation } from './round-continuation.js';
 import { createCodexAgentAdapter, createClaudeCodeAgentAdapter, promptCharacters, MAX_PROMPT_CHARACTERS_LIMIT } from '../local-agent-adapters.js';
@@ -1283,6 +1284,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     const scope = boundaryScope(candidate), revision = contentIdentity(candidate);
     if (!reviewBaseline) assertRoundOpen(state, scope, revision, state.dials.autonomy.value === 'goal');
     const round = scheduledRound(state, scope, revision) ?? 1;
+    requireThat(reviewBaseline || !pairGrant(state, { scope, round }), 'Approval permits one pair through review.execute only.');
     const revisions = state.reviewScopes?.[scope]?.revisions ?? [];
     const previous = revisions.at(-1)?.revision === revision ? revisions.at(-2) : revisions.at(-1);
     let regressionPaths = [];
@@ -1312,7 +1314,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   // Reuse all requested verdicts only when each latest applicable result is
   // passing under these exact declared inputs. Never reach behind a later FAIL.
   // The dependency scan decides its own 24-hour reuse from its inputs and tool versions.
-  if (!input.prior && !input.repair && !dependencyScan) {
+  if (!input.prior && !input.repair && !dependencyScan && !reviewBaseline?.onePair) {
     const reusable = new Map(), ciQualified = new Set();
     const examined = new Set();
     const reusableResults = roundPolicy ? openEvidence(state, roundPolicy.scope, 'results') : [...state.results];
@@ -1391,7 +1393,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     try {
       // The owning process identity lets job.abandon verify the job can never finish (spec AC13).
       const owner = { processId: process.pid, processStartedAt: await processIdentity(process.pid) };
-      if (roundPolicy) await checkAdmission(core, live, roundPolicy);
+      if (roundPolicy) await checkAdmission(core, live, roundPolicy, reviewBaseline);
       await core.append(starting, 'JOB_STARTED', { jobId, input: prepared, gates: input.gates, owner,
         ...(roundPolicy ? { slot: roundPolicy } : {}) }, { id: `start_${jobId}`, hash: identity({ jobId, prepared }) });
       break;

@@ -266,6 +266,7 @@
       "current/autonomous.js",
       "current/boundary-review.js",
       "current/ci-qualification.js",
+      "current/one-pair.js",
       "current/reviewer-selection.js",
       "current/review-findings.js",
       "current/core.js",

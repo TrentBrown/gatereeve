@@ -682,6 +682,19 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
   No continue is available at 12. A human `run.continue` clears a park
   separately and grants no review round. Adjudication stays refused from 6.
   In a Warren-managed workload park without a PR and let the host ask.
+- When a goal boundary has stopped on a proposed revision, a scope prompt
+  with `pair` offers one attempt by each selected reviewer. Refresh the
+  subject after parking. Before answering, ensure all clients of this store
+  support the [store upgrade](RUN-STORES.md#store). A continue binds the
+  candidate, selection, goal authority, latest park and evidence. A later
+  park or change to those inputs invalidates unused permission.
+  Supply a stable operation ID to `review.execute`. The start record spends
+  both positions before either launch, even if no result is counted. No
+  individual launch, automatic retry, format repair or reused report can
+  fill a position. If publication was interrupted, reconnect with the same
+  request and ID to publish both saved results. With missing results,
+  preserve the evidence and stop for a scope decision. Qualification still
+  requires the complete published pair and all normal acceptance checks.
 - Goal round continuation (`goal-round-continuation/1`, issue #230). In a goal
   run, round *r* of a scope with 6 ≤ *r* ≤ 10 (`GOAL_ROUND_CAP`) continues
   without the human while the review converges. A report's open blocking
