@@ -375,7 +375,9 @@ function earlierAttempts(rows) {
 }
 
 function attachEvidence(group, row, evidence, seen, attempts) {
-  for (const key of [resultKey(row), ...(attempts.get(resultKey(row)) ?? [])]) {
+  const earlier = row.links?.length ? row.links.map(reference => resultKey({ ...row, reference }))
+    : attempts.get(resultKey(row)) ?? [];
+  for (const key of [resultKey(row), ...earlier]) {
     for (const linked of evidence.get(key) ?? []) {
       group.members.add(linked);
       if (row.reviewerStatus !== 'refused' && !seen.has(key)) group.start = Math.min(group.start, time(linked));

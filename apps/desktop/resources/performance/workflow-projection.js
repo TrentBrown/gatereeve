@@ -183,7 +183,7 @@ export async function projectWorkflow(core, store = new MetricsStore()) {
     const counted = new Map();
     // Refresh only the affected pair under its original IDs. Both attempts
     // keep their own JOB_FINISHED observations, including the original outage.
-    const refreshed = new Set(events.slice(old.sequence).flatMap(event =>
+    const refreshed = new Set(events.slice(stored?.recoveryLinks ? old.sequence : 0).flatMap(event =>
       event.type === 'JOB_FINISHED' && event.payload.recovered
         ? [state.jobs[event.payload.jobId]?.recovery?.publication] : []));
     const pairs = new Map((state.boundaryReviewHistory ?? []).map(row => [row.event, row]));
@@ -251,12 +251,16 @@ export async function projectWorkflow(core, store = new MetricsStore()) {
         const rounds = roundFields({ scope: value.roundPolicy?.scope, round: given ?? counted.get(`${value.roundPolicy?.scope}\u0000${value.roundPolicy?.revision}`) });
         for (const [slot, outcome] of (Array.isArray(outcomes) ? outcomes : []).entries()) {
           const read = reads[slot];
+          // An outage receipt may have no evaluator identity. Keep the
+          // exact prior result on its reviewer row for cohort selection.
+          const prior = pair?.recoveredAt && value.outcomes[slot]?.results?.[0]?.hash;
           // The recorded final status wins: a reused retained result is
           // `refused` (no reviewer launched) although the result completed.
           const status = known(OUTCOME_STATUSES, outcome?.status) ?? (read ? resultStatus(read.result) : undefined);
           members.push({ status, outcome: read?.result.outcome ?? 'UNAVAILABLE' });
           observations.push(observation({ ...common, ...rounds, id: `${common.id}:reviewer:${slot}`, kind: 'artifact', check: 'boundary-reviewer',
             provider: text(outcome?.provider) ?? read?.receipt.evaluator?.provider ?? null, model: read?.receipt.evaluator?.model ?? null,
+            ...(prior && prior !== outcome.results?.[0]?.hash ? { links: [prior] } : {}),
             outcome: read?.result.outcome ?? 'UNAVAILABLE', reference: read ? outcome.results[0].hash : event.hash,
             ...(read ? reviewerFields(read.result) : {}), ...defined({ reviewerStatus: status }) }));
         }
@@ -284,7 +288,7 @@ export async function projectWorkflow(core, store = new MetricsStore()) {
     if (events[0]?.payload?.followUps === 1) observations.push(...await followUpRows(core, events, { base, source, workflow, latestBody, storedIds,
       pending: new Map(observations.filter(row => row.kind === 'finding').map(row => [row.id, row])) }));
     // The run store lives outside the feature home (issue #173); record where.
-    const body = { ...base, home: core.store.home, store: core.store.area, sequence: events.length, projection: PROJECTION_VERSION, projectId, featureId: await store.identity(core.context.featureId) };
+    const body = { ...base, home: core.store.home, store: core.store.area, sequence: events.length, recoveryLinks: true, projection: PROJECTION_VERSION, projectId, featureId: await store.identity(core.context.featureId) };
     store.transaction(db, () => {
       const current = db.prepare('SELECT body FROM reporting_workflows WHERE id=?').get(workflow);
       if (current && JSON.parse(current.body).projection === PROJECTION_VERSION && JSON.parse(current.body).sequence >= events.length) return;

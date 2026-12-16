@@ -40,7 +40,7 @@ function roundPrompt(state, entry, row, decisions) {
   const subject = identity({ pair, evidence: decisionEvidence(state, entry, row),
     nextRevision, run: state.runId ?? null, scope, epoch: scopeEpoch(state, scope), nextRound, round, revision,
     candidate: scope.startsWith('planning:') ? null : state.candidate?.hash ?? null });
-  if (stalePlanning(row, nextRevision))
+  if (nextRound && stalePlanning(row, nextRevision))
     return { subject, nextRound: null, nextRevision: null, choices: ROUND_CHOICES.slice(1),
       question: 'Planning inputs changed or cannot be read. Restore the proposed documents, request a current proposal, split or redesign.' };
   if (needsRevision) return { subject, nextRound, nextRevision, choices: ROUND_CHOICES.slice(1),

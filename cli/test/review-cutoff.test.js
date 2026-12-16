@@ -241,15 +241,17 @@ test('stale proposed planning revision can neither receive nor spend a grant', a
   await seedPlanning(f, 5);
   const refuse = async revision => {
     const payload = { reviewScope: name, epoch: 0, round: 6, revision, outcome: 'hand-back', kind: 'incomplete', reason: 'No complete review' };
-    await f.core.append((await f.core.state()).state, 'ROUND_CONTINUATION', payload, { id: 'refuse-' + revision, hash: identity(payload) });
+    await f.core.append((await f.core.state()).state, 'ROUND_CONTINUATION', payload, { id: 'refuse-' + revision.slice(7), hash: identity(payload) });
     return scope(f, name);
   };
-  const first = await refuse('docB');
-  const current = await refuse('docC');
+  const first = await refuse((await f.core.commitments()).subject);
+  await writeFile(join(f.home, 'brief.md'), '# Brief\n## Goal\nC\n## Scope\nTests\n## Findings log\n');
+  const docC = (await f.core.commitments()).subject;
+  const current = await refuse(docC);
   await assert.rejects(answer(f, first), /Stale/);
   await answer(f, current);
   const { state } = await f.core.state();
-  assert.doesNotThrow(() => assertRoundOpen(state, name, 'docC', true));
+  assert.doesNotThrow(() => assertRoundOpen(state, name, docC, true));
   assert.throws(() => assertRoundOpen(state, name, 'docD', true), /cannot start round 6/);
 });
 
@@ -446,15 +448,18 @@ test('a revision-bound proposal refreshes after goal autonomy ends', async t => 
   const f = await fixture(t, { authorize: false });
   const scopeName = 'planning:brief';
   await seedPlanning(f, 10);
-  const payload = { reviewScope: scopeName, epoch: 0, round: 11, revision: 'B', outcome: 'hand-back', kind: 'cap', reason: 'cap', autonomy: 'old' };
+  const original = (await f.core.commitments()).subject;
+  const payload = { reviewScope: scopeName, epoch: 0, round: 11, revision: original, outcome: 'hand-back', kind: 'cap', reason: 'cap', autonomy: 'old' };
   await f.core.append((await f.core.state()).state, 'ROUND_CONTINUATION', payload, { id: 'cap', hash: identity(payload) });
   await answer(f, await scope(f, scopeName));
+  await writeFile(join(f.home, 'brief.md'), '# Brief\n## Goal\nChanged after approval\n## Scope\nTests\n## Findings log\n');
   const calls = evaluator(f);
   const review = () => f.request('planning.review', { artifact: 'brief', configuration: reviewConfig });
   await assert.rejects(review(), /round 10|round 11/);
   const row = await scope(f, scopeName);
   assert.equal(row.pending, null);
-  assert.notEqual(row.prompt.nextRevision, 'B');
+  assert.notEqual(row.prompt.nextRevision, original);
+  assert.equal(row.prompt.nextRevision, (await f.core.commitments()).subject);
   await answer(f, row);
   await review();
   assert.equal(calls.length, 1);
