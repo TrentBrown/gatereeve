@@ -12,10 +12,10 @@ import { runPlanningAttempts, retainFailedPlanningAttempt } from './planning-att
 import { HIGH_CAPABILITY_PROFILE, AGENT_WORKFLOW_PROTOCOL_VERSION, validateEvaluatorCapability } from '../agent-workflow.js';
 import { createCodexAgentAdapter, createClaudeCodeAgentAdapter } from '../local-agent-adapters.js';
 import { allowedRunOutcome } from './autonomous.js';
-import { openEvidence } from './round-replay.js';
+import { assessmentRevisions, openEvidence } from './round-replay.js';
 import { checkAdmission, countReviewRound } from './round-admission.js';
 import { evaluateContinuation } from './round-continuation.js';
-import { assessmentRevisions, assessmentRound, ROUND_POLICY, planningScope, scheduledRound, currentRevision, scheduledBlocking, roundHandBack, refuseLateAdjudication, assertSlot, scopeEpoch, NARROW_FROM } from './round-policy.js';
+import { assessmentRound, ROUND_POLICY, planningScope, scheduledRound, currentRevision, scheduledBlocking, roundHandBack, refuseLateAdjudication, assertSlot, scopeEpoch, NARROW_FROM } from './round-policy.js';
 
 // Planning reviews follow the round schedule (spec AC6): from round 4 only
 // high findings and medium regressions (findings on a document the previous

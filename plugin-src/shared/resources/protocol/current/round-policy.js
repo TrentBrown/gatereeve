@@ -94,13 +94,6 @@ export const currentRevision = (state, scope, revision) => state.reviewScopes?.[
 export function assessmentRound(state, scope, round) {
   return state.reviewScopes?.[scope]?.revisions.find(row => row.round === round)?.originalRound ?? round;
 }
-// Only historical qualification uses the original amendment window. The
-// admission and convergence ledgers always retain cumulative spend.
-export function assessmentRevisions(state, scope, round) {
-  const revisions = state.reviewScopes?.[scope]?.revisions ?? [];
-  const offset = round - assessmentRound(state, scope, round);
-  return offset ? revisions.filter(row => row.round > offset) : revisions;
-}
 export function scheduledRound(state, scope, revision) {
   const scoped = state.reviewScopes?.[scope];
   if (!scoped) return null;

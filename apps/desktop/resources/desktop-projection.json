@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:e1b04e635042b7da1c0a5a0c49b9a41869a0a5d7d7ac5f064c7208e22952b3ae",
+  "protocolHash": "sha256:952c94b4658c365ec30550afbda8ea7059d139d7241b74d949490a40d054c2c7",
   "contract": "gatereeve/current/8",
   "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
   "files": [
@@ -43,7 +43,7 @@
     {
       "path": "current/boundary-review.js",
       "size": 32152,
-      "sha256": "99c9bd775468b77131d9f1610f735d28177cf8fcd1e2aa5a28fd3754bda36754"
+      "sha256": "ba38ce95b0abacffd7a308e96230f6757487d7e1e1453d624069bdf7c6e593a7"
     },
     {
       "path": "current/ci-qualification.js",
@@ -83,12 +83,12 @@
     {
       "path": "current/delegation.js",
       "size": 52172,
-      "sha256": "a6496e7a051a3a1cfc4691115106c42ee8e4292ac7a709f47437fcc41c4fb554"
+      "sha256": "a664afaa96c06b534dbc93df1f8221ef552ba80288640414611d9d8ae18a71fe"
     },
     {
       "path": "current/delivery-guidance.js",
-      "size": 14311,
-      "sha256": "0a20130618e7118b87fea400886405bb86f306e8a1b2e30dd6138db2a7a7acdd"
+      "size": 12436,
+      "sha256": "f2a5781c088637b745125325fc454570c96fd9ecc0f71efc4c3de9fdc229a983"
     },
     {
       "path": "current/delivery-hosted.js",
@@ -107,8 +107,8 @@
     },
     {
       "path": "current/delivery-steps.js",
-      "size": 7096,
-      "sha256": "600113f71cace76b02dd90e1bdfa70b21db64a1df0a6bd1483fbc221f7f0bfa6"
+      "size": 8987,
+      "sha256": "a4d030dad88f705e77d12311e208148c5aea814ff731068f4dc8bc577f665e51"
     },
     {
       "path": "current/delivery.js",
@@ -241,6 +241,11 @@
       "sha256": "53a30dfd96b98958e4e9de51d4e1d411a120fc283d27a6d348d062bcdfc17f5b"
     },
     {
+      "path": "current/planning-replay.js",
+      "size": 6270,
+      "sha256": "8064143d95d566438eabd2ad69cf971589b49ccf42206cc36b776faf9f8648b1"
+    },
+    {
       "path": "current/planning.js",
       "size": 13173,
       "sha256": "887e028409b749d334c4df8baa07d55df01fb6ead9081649567ebca695c79ca6"
@@ -322,13 +327,13 @@
     },
     {
       "path": "current/round-policy.js",
-      "size": 13700,
-      "sha256": "4c7196c6cf67bc6fbcc543539166d74fa75a5800be2c5f84292ad78d60a311fd"
+      "size": 13293,
+      "sha256": "3fa871396ffbc4dfa5fa7f2dc7475fb5bba8556f087f5c29474dca97aaac38e2"
     },
     {
       "path": "current/round-replay.js",
-      "size": 11604,
-      "sha256": "efd7dc671b550d34ed73219e84281e7a9bd045c2282ccd827c5388ff8ff8412e"
+      "size": 5928,
+      "sha256": "185c2a108b761e2424c320f8c5b0e8a1ddd81626a4311f4718e1aeb5388623d7"
     },
     {
       "path": "current/round-status.js",

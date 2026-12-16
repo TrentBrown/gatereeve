@@ -91,3 +91,32 @@ export async function ciVerification(core, acceptance, candidate) {
     return { covered: new Set(runner.validation.runs.filter(run => heads.get(run.alias) === run.head).map(run => run.alias)), failed: report.outcome === 'FAIL' };
   } catch { return none; }
 }
+
+function planningBlocked(row) {
+  if (!row) return false;
+  if (row.handBack && !row.exhausted) return true;
+  if (row.exhausted) return row.planningOutcome !== 'PASS' || row.attempts.next >= row.attempts.limit;
+  // A final reservation offers recovery of one revision, never preparation.
+  if (row.recovery && row.pending && row.prompt) return true;
+  return row.prompt && !row.pending && (row.planningOutcome !== 'PASS' || row.continuation?.outcome === 'hand-back');
+}
+function planningActivity({ type, payload }) {
+  if (type === 'PLANNING_REVIEWED' || type === 'WARREN_REVIEW_INTENT' && payload.kind === 'planning-review') return `planning:${payload.artifact}`;
+  if (type === 'OBSERVATION') return 'planning:' + /^Planning review (?:repair )?attempt \((design|brief|spec)\)/u.exec(payload.reason)?.[1];
+  return payload.slot?.scope ?? payload.reviewScope ?? payload.roundPolicy?.scope;
+}
+// A later design review can reopen planning after approval, even while the
+// phase still says SPECIFYING or PLANNING. Compare each document's activity
+// with the decision that discharged it.
+function planningOutstanding(row, events) {
+  if (!row.scope.startsWith('planning:') || !planningBlocked(row)) return false;
+  const approval = events.findLastIndex(event => event.type === 'DECIDED' &&
+    (decisionHas(event.payload, 'authorize-implementation') ||
+      row.scope === 'planning:design' && decisionHas(event.payload, 'approve-design')));
+  return approval < 0 || events.slice(approval + 1).some(event => planningActivity(event) === row.scope);
+}
+export function pendingPlanningStop(data, events) {
+  if (!['DESIGNING', 'SPECIFYING', 'PLANNING', 'IMPLEMENTING', 'ACCEPTING'].includes(data.phase)) return null;
+  const light = data.dials?.rigor?.value === 'light';
+  return data.rounds?.scopes.find(row => (row.scope === 'planning:brief') === light && planningOutstanding(row, events));
+}
