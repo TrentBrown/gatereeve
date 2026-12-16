@@ -23,7 +23,7 @@ import { localPath } from './store.js';
 import { assertSourceIsolation, checkCandidate, checkSource, contentIdentity, git, assertClean, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
 import { ROUND_POLICY, boundaryScope, scheduledRound, assertRoundOpen, scopeEpoch, band as roundBand } from './round-policy.js';
 import { openEvidence } from './round-replay.js';
-import { pairGrant } from './one-pair.js';
+import { pairGrant, outstandingPair } from './one-pair.js';
 import { checkAdmission, countReviewRound } from './round-admission.js';
 import { evaluateContinuation } from './round-continuation.js';
 import { createCodexAgentAdapter, createClaudeCodeAgentAdapter, promptCharacters, MAX_PROMPT_CHARACTERS_LIMIT } from '../local-agent-adapters.js';
@@ -1393,9 +1393,14 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     try {
       // The owning process identity lets job.abandon verify the job can never finish (spec AC13).
       const owner = { processId: process.pid, processStartedAt: await processIdentity(process.pid) };
-      if (roundPolicy) await checkAdmission(core, live, roundPolicy, reviewBaseline);
+      if (!reviewBaseline && (role === 'independent' || role === 'assessment')) {
+        requireThat(!outstandingPair(starting, boundaryScope(candidate)), 'One pair outstanding. No extra reviewer jobs are permitted.');
+      }
+      const grant = roundPolicy && pairGrant(starting, roundPolicy);
+      const launch = grant && reviewBaseline ? { ...reviewBaseline, decisions: identity(agentDecisionInput.agentDecisions?.entries ?? null) } : reviewBaseline;
+      if (roundPolicy) await checkAdmission(core, live, roundPolicy, launch);
       await core.append(starting, 'JOB_STARTED', { jobId, input: prepared, gates: input.gates, owner,
-        ...(roundPolicy ? { slot: roundPolicy } : {}) }, { id: `start_${jobId}`, hash: identity({ jobId, prepared }) });
+        ...(grant ? { pairGrant: grant.event } : {}), ...(roundPolicy ? { slot: roundPolicy } : {}) }, { id: `start_${jobId}`, hash: identity({ jobId, prepared }) });
       break;
     } catch (error) { if (!error.message.startsWith('Concurrent update;')) throw error; }
   }

@@ -686,15 +686,21 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
   with `pair` offers one attempt by each selected reviewer. Refresh the
   subject after parking. Before answering, ensure all clients of this store
   support the [store upgrade](RUN-STORES.md#store). A continue binds the
-  candidate, selection, goal authority, latest park and evidence. A later
-  park or change to those inputs invalidates unused permission.
+  candidate, reviewer selection, goal authority, latest park, evidence and
+  agent-authored decisions. A later park or change to those inputs invalidates
+  unused permission. Older goal approvals without those bindings can still
+  explain completed work. Get a fresh answer for an unspent continuation.
   Supply a stable operation ID to `review.execute`. The start record spends
   both positions before either launch, even if no result is counted. No
   individual launch, automatic retry, format repair or reused report can
   fill a position. If publication was interrupted, reconnect with the same
   request and ID to publish both saved results. With missing results,
-  preserve the evidence and stop for a scope decision. Qualification still
-  requires the complete published pair and all normal acceptance checks.
+  preserve the evidence and stop for a scope decision. Until both reports
+  are published, an earlier passing revision cannot qualify or establish
+  convergence. While the pair is outstanding, GateReeve refuses extra
+  independent assessments in that boundary scope. Ordinary verification
+  stays available. A new result from outside the pair before either job
+  starts prevents that launch. Normal acceptance checks still apply.
 - Goal round continuation (`goal-round-continuation/1`, issue #230). In a goal
   run, round *r* of a scope with 6 ≤ *r* ≤ 10 (`GOAL_ROUND_CAP`) continues
   without the human while the review converges. A report's open blocking

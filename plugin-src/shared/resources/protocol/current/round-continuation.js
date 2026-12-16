@@ -1,3 +1,4 @@
+import { outstandingPair } from './one-pair.js';
 import { identity } from './contracts.js';
 import { HANDBACK_AT, ROUND_LIMIT, currentRevision, humanRoundDecision, latestContinuation, scopeEpoch } from './round-policy.js';
 import { GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY, GOAL_CONTINUATION_RULE, roundEvidence, continuationOutcome, openBlocking } from './goal-continuation-rule.js';
@@ -107,7 +108,9 @@ async function boundaryRounds(core, state, scope) {
     if (!reports.has(placed.round)) reports.set(placed.round, []);
     for (const report of await reviewResults(core, job)) reports.get(placed.round).push({ provider: placed.provider, report, blocking: boundaryCount(report, known) });
   }
-  return entry.revisions.map(row => unplaced ? { round: row.round, revision: row.revision, complete: false, blocking: null }
+  const pending = outstandingPair(state, scope);
+  const incomplete = pending?.hold && pending.grant.nextRound;
+  return entry.revisions.map(row => unplaced || row.round === incomplete ? { round: row.round, revision: row.revision, complete: false, blocking: null }
     : roundEvidence(row.round, row.revision, reports.get(row.round) ?? [], new Map(), 2));
 }
 // A planning round is its latest attempt (one reviewer): a completed review
@@ -169,7 +172,9 @@ function pendingRound(state, scope, revision) {
   return round > HANDBACK_AT ? round : null;
 }
 async function evaluation(core, { state, events }, scope, revision, round) {
-  const result = state.dials.autonomy.value === 'goal'
+  const hold = outstandingPair(state, scope)?.hold;
+  const result = hold ? { outcome: 'hand-back', kind: 'publication', reason: hold, compared: [] }
+    : state.dials.autonomy.value === 'goal'
     ? continuationOutcome(await scopeRounds(core, state, events, scope), round)
     : { outcome: 'hand-back', kind: 'proposal', reason: 'This revision requires a human decision', compared: [] };
   return { reviewScope: scope, epoch: scopeEpoch(state, scope), round, revision, outcome: result.outcome, kind: result.kind, reason: result.reason,

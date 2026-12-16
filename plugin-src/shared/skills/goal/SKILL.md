@@ -117,6 +117,9 @@ last approval, an amendment must pin it before milestones pass.
   For a scope prompt with `pair`, refresh the subject after parking and
   explain the store upgrade before seeking approval. Keep the operation ID
   and inputs for `review.execute`. One start spends both reviewer slots.
+  Keep agent-authored decisions and verification evidence stable during
+  dispatch. Hold supplemental assessments until both reports are published.
+  Returning to a prior passing revision cannot clear an unpublished pair.
   Reconnect the same request only to recover saved results. If a result
   is missing, preserve the evidence and park without retrying either slot.
   Adjudication stays refused from round 6.

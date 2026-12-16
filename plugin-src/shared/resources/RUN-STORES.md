@@ -72,7 +72,11 @@ Names under `stores/` that start with `.` are never stores.
   `user_version` to 2 and records `metadata.review-admission` in the same
   transaction as the decision. Reading the store alone leaves it at its
   existing version. The database name, table layout and contract stay the
-  same. The change applies to every run in this store. Upgrade all clients
+  same. The `one-pair/2` marker distinguishes approvals that include agent
+  decisions. The current reader accepts earlier `one-pair/1` stores and
+  upgrades their marker on a fresh approval. Verified job abandonment
+  settles the pending claim and retains its original job ID against reuse.
+  The change applies to every run in this store. Upgrade all clients
   that use it before approving. Older clients such as rc.47 will refuse
   access, including resumption. Use a compatible client to continue and
   preserve the original store. Never reset the version or remove the marker.

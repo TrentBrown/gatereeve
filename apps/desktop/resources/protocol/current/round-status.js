@@ -1,10 +1,10 @@
-import { pairPins, pairHold } from './one-pair.js';
+import { decisionDigest, pairPins, pairHold } from './one-pair.js';
 import { identity, requireThat } from './contracts.js';
 import { continuationOutcome, GOAL_ROUND_CAP } from './goal-continuation-rule.js';
 import { planningSchedule } from './delegation.js';
 import { terminalReview } from './round-admission.js';
 import { scopeRounds } from './round-continuation.js';
-import { HANDBACK_AT, NARROW_FROM, ROUND_CHOICES, ROUND_LIMIT, ROUND_POLICY, attemptCount, attemptLimit, attemptsSpent,
+import { needsBoundedGrant, HANDBACK_AT, NARROW_FROM, ROUND_CHOICES, ROUND_LIMIT, ROUND_POLICY, attemptCount, attemptLimit, attemptsSpent,
   assessmentRound, band, budgetScope, cutoff, humanRoundDecision, roundDecision, roundHandBack, scopeEpoch } from './round-policy.js';
 
 function proposed(state, entry, latest = entry.continuations?.at(-1)) {
@@ -25,21 +25,29 @@ function decisionEvidence(state, entry, row) {
     assessment: entry.revisions.at(-1)?.event ?? null, continuation: row.continuation?.event ?? null,
     recovery: row.recovery ?? null, outcome: row.planningOutcome ?? null };
 }
-function roundPrompt(state, entry, row) {
+function roundPrompt(state, entry, row, decisions) {
   const { scope, round } = entry;
   const revision = entry.revisions.at(-1)?.revision ?? null;
-  const { nextRevision, nextRound, recovery, reserved } = promptTarget(state, entry, row);
-  const pair = pairPins(state, scope, nextRevision, nextRound);
+  const target = promptTarget(state, entry, row);
+  const { nextRevision, nextRound } = target;
+  const needsRevision = nextRound && !nextRevision && needsBoundedGrant(state, scope);
+  const pair = pairPins(state, scope, nextRevision, nextRound, decisions);
   const subject = identity({ pair, evidence: decisionEvidence(state, entry, row),
     nextRevision, run: state.runId ?? null, scope, epoch: scopeEpoch(state, scope), nextRound, round, revision,
     candidate: scope.startsWith('planning:') ? null : state.candidate?.hash ?? null });
+  if (needsRevision) return { subject, nextRound, nextRevision, choices: ROUND_CHOICES.slice(1),
+    question: `Propose a specific revision for ${scope} round ${nextRound} before granting a pair, or split or redesign.` };
   const choices = nextRound === null ? ROUND_CHOICES.slice(1) : ROUND_CHOICES;
   return { subject, nextRound, nextRevision, choices, ...(pair ? { pair } : {}),
-    question: pair ? `Authorize one pair for ${scope} round ${nextRound} only, without retries? This upgrades the store and blocks older clients.`
+    question: promptQuestion(entry, target, pair) };
+}
+
+function promptQuestion({ scope, round }, { nextRound, recovery, reserved }, pair) {
+  return pair ? `Authorize one pair for ${scope} round ${nextRound} only, without retries? This upgrades the store and blocks older clients.`
     : round >= ROUND_LIMIT ? cutoff(scope, round)
     : recovery ? `Review scope ${scope} has used ${round} of ${ROUND_LIMIT} rounds. Recover only ${reserved} or stop, split or redesign.`
     : nextRound === null ? `Review scope ${scope} has used ${round} of ${ROUND_LIMIT} rounds. Attempts exhausted. Stop, split or redesign?`
-    : `Review scope ${scope} has used ${round} of ${ROUND_LIMIT} rounds. Stop, split, redesign or authorize round ${nextRound} only?` };
+    : `Review scope ${scope} has used ${round} of ${ROUND_LIMIT} rounds. Stop, split, redesign or authorize round ${nextRound} only?`;
 }
 
 // Answers can only consume a question still present in the same evidence
@@ -65,10 +73,10 @@ function continuationStatus({ round, outcome, kind, reason, policy, event }) {
   return { round, outcome, kind, reason, cap: policy?.cap ?? GOAL_ROUND_CAP, event };
 }
 
-function requestedPrompt(state, entry, row, goal) {
+function requestedPrompt(state, entry, row, goal, decisions) {
   const waiting = row.continuation?.round === row.round + 1 && row.continuation.outcome === 'hand-back';
   const needsDecision = row.handBack || row.round >= (goal ? GOAL_ROUND_CAP : HANDBACK_AT) || waiting;
-  return row.exhausted || (!row.pending && needsDecision) || state.reviewReservations?.[entry.scope] ? roundPrompt(state, entry, row) : null;
+  return row.exhausted || (!row.pending && needsDecision) || state.reviewReservations?.[entry.scope] ? roundPrompt(state, entry, row, decisions) : null;
 }
 function scopeStatus(state, entry, goal) {
   const { scope, round } = entry;
@@ -162,18 +170,20 @@ function explainStop(state, row, latest) {
 // Derive the same handback after a restart without writing on status reads.
 export async function reviewBudget(core, state, events, options = {}) {
   const status = roundStatus(state, options);
+  const decisions = options.goal && status.scopes.some(row => !row.scope.startsWith('planning:')) && core.context?.featureHome
+    ? await decisionDigest(core, state) : null;
   for (const row of status.scopes) {
     const rounds = await scopeRounds(core, state, events, row.scope);
-    refreshRefusal(row, rounds, options.goal);
+    const hold = pairHold(state, row.scope, decisions);
+    if (!hold) refreshRefusal(row, rounds, options.goal);
     row.recent = rounds.slice(-2);
     const latest = row.recent.at(-1);
     if (attemptsSpent(state, row.scope, row.round) && !latest?.complete) row.exhausted = true;
     row.risk = outstandingRisk(row, latest);
     if (row.scope.startsWith('planning:')) row.planningOutcome = await planningOutcome(core, state, row);
     row.recovery = recoveryRevision(state, row, latest);
-    row.prompt = requestedPrompt(state, budgetScope(state, row.scope), row, options.goal);
+    row.prompt = requestedPrompt(state, budgetScope(state, row.scope), row, options.goal, decisions);
     explainStop(state, row, latest);
-    const hold = pairHold(state, row);
     if (hold) {
       row.pending = null;
       row.recovery = null;

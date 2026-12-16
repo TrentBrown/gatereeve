@@ -14,7 +14,8 @@ export const DATABASE_NAME = `workflow.sqlite.${CONTRACT.replace(/^gatereeve\//u
 export const EARLIER_DATABASE_NAMES = Object.freeze(['workflow.sqlite.current-7', 'workflow.sqlite']);
 const VERSION = 1;
 const PAIRED_VERSION = 2;
-const PAIR_MARKER = canonical({ admission: 'one-pair/1' });
+const LEGACY_PAIR_MARKER = canonical({ admission: 'one-pair/1' });
+const PAIR_MARKER = canonical({ admission: 'one-pair/2' });
 
 // Same database and event chain. Older readers must fail before activation
 // lookup, even during resume. Upgrade only with the decision, inside its write.
@@ -22,7 +23,7 @@ export function protectPairDecision(db) {
   db.exec('PRAGMA user_version = ' + PAIRED_VERSION);
   // Keep metadata.contract stable for Harvester. This changes writer
   // behavior, not the layout of any exported table or event envelope.
-  db.prepare("INSERT OR IGNORE INTO metadata VALUES ('review-admission',?)").run(PAIR_MARKER);
+  db.prepare("INSERT OR REPLACE INTO metadata VALUES ('review-admission',?)").run(PAIR_MARKER);
 }
 export const WORKFLOW_SCHEMA = `
 CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
@@ -47,7 +48,7 @@ function checkVersion(db, write) {
   const meta = db.prepare('SELECT value FROM metadata WHERE key=?');
   requireThat(meta.get('contract')?.value === CONTRACT, 'Unsupported workflow database contract; preserve it and explicitly start a new workflow');
   const marker = meta.get('review-admission')?.value;
-  requireThat(marker === (version === PAIRED_VERSION ? PAIR_MARKER : undefined),
+  requireThat(version === PAIRED_VERSION ? [LEGACY_PAIR_MARKER, PAIR_MARKER].includes(marker) : marker === undefined,
     'Unsupported workflow database contract for review admission. Restore the intact store.');
 }
 

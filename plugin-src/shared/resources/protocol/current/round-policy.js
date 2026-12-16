@@ -12,6 +12,7 @@ export const ROUND_POLICY = 'round-policy/1';
 export const NARROW_FROM = 4;
 export const HANDBACK_AT = 6;
 export const ROUND_LIMIT = 12;
+export const PAIR_VERSION = 2;
 export const ROUND_CHOICES = Object.freeze(['continue', 'split', 'redesign']);
 // A boundary round recorded with this marker is charged only when some
 // reviewer's outcome row is substantive: a contract-valid verdict (#135).
@@ -52,6 +53,14 @@ export function closeScope(state, scope, reason, event) {
     boundaryReviewHistory: state.boundaryReviewHistory?.length ?? 0 } });
   delete state.reviewScopes[scope];
 }
+export function needsBoundedGrant(state, scope) {
+  return state.dials?.autonomy?.value === 'goal' && !scope.startsWith('planning:');
+}
+
+function historicalGrant(state, scope, row) {
+  return row.historicalOnly || (needsBoundedGrant(state, scope) && row.pair?.version !== PAIR_VERSION);
+}
+
 export function recordRoundDecision(state, value, event) {
   const entry = budgetScope(state, value.reviewScope);
   if (!entry) return;
@@ -59,7 +68,8 @@ export function recordRoundDecision(state, value, event) {
     // Older decisions named the current round (or a refused next round).
     // Keep their historical qualification, never infer future permission.
     const offset = value.nextRound ? 0 : entry.amendedAt ?? 0;
-    entry.decisions.push({ choice: value.choice, round: value.round ? offset + value.round : entry.round,
+    const legacy = value.nextRound && historicalGrant(state, value.reviewScope, value);
+    entry.decisions.push({ ...(legacy ? { historicalOnly: true } : {}), choice: value.choice, round: value.round ? offset + value.round : entry.round,
       ...(value.pair ? { pair: value.pair } : {}),
       ...(value.nextRound ? { nextRound: value.nextRound, nextRevision: value.nextRevision ?? null } : { offset }), event });
   } else if (['split', 'redesign'].includes(value.choice)) closeScope(state, value.reviewScope, value.choice, event);
@@ -134,6 +144,7 @@ export function humanRoundDecision(state, scope, round, revision = null) {
   const historical = round <= entry?.round && counted?.originalRound !== null;
   const offset = counted?.originalRound ? round - counted.originalRound : 0;
   return entry?.decisions.findLast(row => row.choice === 'continue' &&
+    (round <= entry.round || !historicalGrant(state, scope, row)) &&
     (row.nextRound === round ? !row.nextRevision || row.nextRevision === revision
       : row.nextRound ? row.round === round && round <= entry.round : historical && (row.offset ?? 0) === offset && row.round <= round)) ?? null;
 }

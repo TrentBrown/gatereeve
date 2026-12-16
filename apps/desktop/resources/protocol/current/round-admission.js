@@ -1,4 +1,4 @@
-import { admitPair } from './one-pair.js';
+import { admitPair, assertPairSlot } from './one-pair.js';
 import { requireThat, identity } from './contracts.js';
 import { continuationOutcome } from './goal-continuation-rule.js';
 import { HANDBACK_AT, humanRoundDecision, ROUND_POLICY, ROUND_LIMIT, assertRoundOpen, assertSlot, cutoff, currentRevision } from './round-policy.js';
@@ -16,8 +16,9 @@ async function checkConvergence(core, { state, events }, { scope, revision, roun
 export async function checkAdmission(core, { state, events }, slot, launch = null) {
   const { scope, revision, round } = slot;
   assertSlot(state, slot);
+  assertPairSlot(state, slot, launch);
   assertRoundOpen(state, scope, revision, state.dials.autonomy.value === 'goal');
-  admitPair(state, slot, launch);
+  await admitPair(core, { state, events }, slot, launch);
   await checkConvergence(core, { state, events }, slot);
   const pending = Object.values(state.jobs).filter(job => job.slot?.scope === scope && job.slot.epoch === slot.epoch
     && !job.finished && !job.abandoned);

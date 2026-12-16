@@ -97,6 +97,16 @@ async function publish(root, path, bytes) {
 // retention, view ownership and metrics). `area` is the run store directory
 // (issue #173): run-area paths spelled `.gatereeve-current/<rest>` resolve to
 // `<area>/<rest>` wherever the store lives.
+// Retain the claim as a permanent deduplication key. Only an abandonment
+// matching a prior start in the same run can settle a result-free claim.
+function outstandingClaim(db) {
+  return db.prepare(`SELECT 1 FROM jobs j WHERE j.claimed=1 AND j.body IS NULL AND NOT EXISTS (
+    SELECT 1 FROM events s JOIN events a ON a.run_id=s.run_id AND a.sequence>s.sequence
+    WHERE json_extract(s.body,'$.type')='JOB_STARTED' AND json_extract(s.body,'$.payload.jobId')=j.id
+      AND json_extract(a.body,'$.type')='JOB_ABANDONED' AND json_extract(a.body,'$.payload.jobId')=j.id
+  ) LIMIT 1`).get();
+}
+
 export class CurrentStore {
   constructor(home, area = join(home, AREA), resolved = null) { this.home = home; this.area = area; this.resolved = resolved; }
   static async forContext(context, { mode = 'read', runtime = {} } = {}) {
@@ -332,7 +342,7 @@ export class CurrentStore {
       const previous = db.prepare('SELECT sequence,body FROM events WHERE run_id=? ORDER BY sequence DESC LIMIT 1').get(runId);
       requireThat((previous?.sequence ?? 0) === expected, 'Concurrent update; inspect current state and retry the same operation');
       if (spend || (type === 'DECIDED' && payload.pair)) {
-        requireThat(!db.prepare('SELECT 1 FROM jobs WHERE claimed=1 AND body IS NULL LIMIT 1').get(),
+        requireThat(!outstandingClaim(db),
           'One pair requires settlement of all outstanding job claims.');
         if (!spend) protectPairDecision(db);
       }

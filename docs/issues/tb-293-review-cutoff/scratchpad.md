@@ -59,3 +59,20 @@ Bind the human decision to the latest park and candidate evidence. Spend both po
 
 **Alternatives considered:**
 A separate receipt could diverge from the journal. Changing the contract name would prevent recognition by existing archive readers. Use the existing transaction and SQLite version check to keep older writers out while preserving the archive layout.
+
+## [4] Use publication to settle a one-pair reservation throughout its scope
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** The change remains local. A future first approval requires a compatible reader for this store.
+
+**Blast Radius:** Goal boundary reviews, supplemental assessment jobs, evidence qualification and recovery from abandoned jobs
+
+A reservation stays outstanding across candidate changes until both independent reports are published. A completed negative assessment settles dispatch without granting acceptance. Keep ordinary verification available, but require the approved evidence and decisions when admitting each job. Allow the first peer to finish before the second starts. An independently verified abandonment settles its claim without making the ID reusable.
+
+**Triggered by:** A disposable full-rigor workflow accepted an older candidate after a newer review lost its publication. Additional probes showed that agent decisions could change under an existing answer and abandoned verification could prevent a fresh answer.
+
+**Alternatives considered:**
+A check only at launch let stale proof pass. A global ban on assessments would affect unrelated scopes. Limit the restriction to an outstanding pair in its own boundary scope.
