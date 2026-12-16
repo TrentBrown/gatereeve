@@ -97,6 +97,17 @@ async function publish(root, path, bytes) {
 // retention, view ownership and metrics). `area` is the run store directory
 // (issue #173): run-area paths spelled `.gatereeve-current/<rest>` resolve to
 // `<area>/<rest>` wherever the store lives.
+function guardReviewWrite(db, type, payload, spend, recovery) {
+  // Earlier projectors replace a run on an unknown planning start.
+  // Refuse those clients before they can read the active pointer.
+  if (type === 'PLANNING_REVIEW_STARTED') protectPairDecision(db);
+  if (spend || recovery || (type === 'DECIDED' && payload.pair)) {
+    requireThat(!outstandingClaim(db),
+      'One pair requires settlement of all outstanding job claims.');
+    if (!spend && !recovery) protectPairDecision(db);
+  }
+}
+
 // Retain the claim as a permanent deduplication key. Only an abandonment
 // matching a prior start in the same run can settle a result-free claim.
 function outstandingClaim(db) {
@@ -337,15 +348,13 @@ export class CurrentStore {
       // Two identical callers may both have seen an unused grant. Only
       // the actual writer may dispatch. Later reconnection reads results.
       const spend = type === 'REVIEW_ROUND_STARTED' && payload.pairGrant;
+      const recovery = type === 'JOB_STARTED' && payload.recovery;
+      requireThat(!recovery || !found, 'Recovery attempt already reserved.');
       requireThat(!spend || !found, 'One pair already spent. Reconnect the original review operation.');
       if (found) { const event = JSON.parse(found.body); requireThat(event.operation.hash === operation.hash, 'Operation identity reused for different input'); return event; }
       const previous = db.prepare('SELECT sequence,body FROM events WHERE run_id=? ORDER BY sequence DESC LIMIT 1').get(runId);
       requireThat((previous?.sequence ?? 0) === expected, 'Concurrent update; inspect current state and retry the same operation');
-      if (spend || (type === 'DECIDED' && payload.pair)) {
-        requireThat(!outstandingClaim(db),
-          'One pair requires settlement of all outstanding job claims.');
-        if (!spend) protectPairDecision(db);
-      }
+      guardReviewWrite(db, type, payload, spend, recovery);
       const event = { contract: CONTRACT, runId, sequence: expected + 1, previous: previous ? JSON.parse(previous.body).hash : null,
         type, payload, operation, recordedAt: new Date().toISOString() };
       const record = { ...event, hash: identity(event) };

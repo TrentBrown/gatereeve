@@ -106,7 +106,10 @@ function heldReview(row, candidate) {
 }
 async function reviewOrCiStop(ctx, mode, missing) {
   const budget = ctx.state.rounds?.scopes.find(row => row.scope === boundaryScope(ctx.candidate));
-  if (heldReview(budget, ctx.candidate) && missing.some(item => item.startsWith('review:')) && !pastRequirements(mode, ctx.state, ctx.candidate)) return reviewStop(budget);
+  const needsReview = missing.some(item => item.startsWith('review:')) && !pastRequirements(mode, ctx.state, ctx.candidate);
+  if (needsReview && heldReview(budget, ctx.candidate)) return reviewStop(budget);
+  if (budget?.spentRevision && budget.spentRevision === contentIdentity(ctx.candidate) && needsReview)
+    return step('review-repair', 'The authorized pair is spent. Restore missing evidence or address the findings and prepare a changed revision before review.', null, { missing });
   // A delivery whose repositories are all merged is past CI: a historical
   // failure no longer applies (review F4).
   if (mode === 'hosted' && !pastRequirements(mode, ctx.state, ctx.candidate)) {

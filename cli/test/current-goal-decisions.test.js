@@ -132,7 +132,10 @@ test('a goal planning decision cites only a review that assessed the current age
   const raised = await grant(f, 'goal', 'goal');
   await assert.rejects(amend(raised.event.hash, beforeRaise.event.hash, 'amend-stale-raise'), /did not assess the current agent decision entries/u);
   const fresh = await review('review-goal');
+  const specOutcome = async () => (await f.request('status')).rounds.scopes.find(r => r.scope === 'planning:spec').planningOutcome;
+  assert.equal(await specOutcome(), 'PASS');
   await writeFile(join(f.home, 'scratchpad.md'), '# Scratchpad\n\n## Late choice\n\n**Answered by:** agent\n\nPicked a default.\n');
+  assert.equal(await specOutcome(), 'UNAVAILABLE');
   await assert.rejects(amend(raised.event.hash, fresh.event.hash, 'amend-stale-entry'), /did not assess the current agent decision entries/u);
   // New agent decisions invalidate authority without replenishing this document's attempts.
   await assert.rejects(review('review-goal-unchanged'), /exhausted its 2 attempts/);

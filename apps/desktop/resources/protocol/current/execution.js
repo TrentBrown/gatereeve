@@ -1310,6 +1310,8 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     history: history.map(item => item.reference), historyGaps: missingHistory, reconsiderClosures: reconsiderClosures.filter(item => history.some(entry => entry.reviewerResult.findings?.some(finding => finding.id === item.id && entry.reviewerResult.gate === item.gate))), prior: input.prior ?? null,
     validUntil: configuration.validUntil ?? null, ...(dependencyScan ? { dependencyScan: { forceRescan: input.forceRescan === true } } : {}) };
   if (value.validUntil) requireThat(Number.isFinite(Date.parse(value.validUntil)) && Date.parse(value.validUntil) > Date.now(), 'Invalid external validity window');
+  if (reviewBaseline?.recovery) requireThat(identity(value) === reviewBaseline.recovery.expectedInput,
+    'Recovery inputs differ from the retained assessment.');
   const prepared = await core.store.putJson(value);
   // Reuse all requested verdicts only when each latest applicable result is
   // passing under these exact declared inputs. Never reach behind a later FAIL.
@@ -1400,7 +1402,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
       const launch = grant && reviewBaseline ? { ...reviewBaseline, decisions: identity(agentDecisionInput.agentDecisions?.entries ?? null) } : reviewBaseline;
       if (roundPolicy) await checkAdmission(core, live, roundPolicy, launch);
       await core.append(starting, 'JOB_STARTED', { jobId, input: prepared, gates: input.gates, owner,
-        ...(grant ? { pairGrant: grant.event } : {}), ...(roundPolicy ? { slot: roundPolicy } : {}) }, { id: `start_${jobId}`, hash: identity({ jobId, prepared }) });
+        ...(grant ? { pairGrant: grant.event } : {}), ...(launch?.recovery ? { recovery: launch.recovery } : {}), ...(roundPolicy ? { slot: roundPolicy } : {}) }, { id: `start_${jobId}`, hash: identity({ jobId, prepared }) });
       break;
     } catch (error) { if (!error.message.startsWith('Concurrent update;')) throw error; }
   }

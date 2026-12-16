@@ -619,3 +619,19 @@ test('an automatic cap and a reserved final recovery stop planning before candid
     assert.equal(next.label, row.prompt.question);
   }
 });
+
+test('a spent pair points to repair, not a second launch on the same review input', async () => {
+  const { contentIdentity } = await import('../../plugin-src/shared/resources/protocol/current/evidence.js');
+  const core = fakeCore();
+  const candidate = await core.store.json({ hash: CANDIDATE });
+  Object.assign(candidate, { contract: 'test', featureId: 'topic', criteria: [], requirements: {} });
+  Object.assign(candidate.repositories[0], { identity: 'app', objectFormat: 'sha1', baseFiles: [], files: [], targetFiles: [] });
+  const row = { scope: 'feature-final', spentRevision: contentIdentity(candidate) };
+  const data = recorded({ acceptance: { allowed: false, missing: ['review: changes requested'] } });
+  data.rounds = { scopes: [row] };
+  const result = await status(core, data);
+  assert.equal(result.next.step, 'review-repair');
+  assert.notEqual(result.next.operation, 'review.execute');
+  row.spentRevision = identity('prior revision');
+  assert.equal((await status(core, data)).next.operation, 'review.execute');
+});

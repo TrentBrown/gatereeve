@@ -46,7 +46,7 @@ async function roundSchedule(core, state, candidate) {
   // A finding of a class a fixed claim swept is a missed site, so a
   // regression of the previous fix, new or still present (issue #144).
   const sweeps = round !== null && round >= NARROW_FROM ? await scopeSweepRecords(core, state, scope, revisions) : [];
-  return { scope, round, assessed, regressionPaths, handBack: roundHandBack(state, scope, round, isGoal(state), contentIdentity(candidate)),
+  return { scope, round, revision: contentIdentity(candidate), assessed, regressionPaths, handBack: roundHandBack(state, scope, round, isGoal(state), contentIdentity(candidate)),
     // `origin` is the candidate hash of the review that raised a prior finding.
     blocks: (finding, prior, origin) => scheduledBlocking(finding, { round: assessed,
       regression: sweptClassRegression(sweeps, finding, round)

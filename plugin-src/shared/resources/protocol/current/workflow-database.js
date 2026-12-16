@@ -18,7 +18,7 @@ const LEGACY_PAIR_MARKER = canonical({ admission: 'one-pair/1' });
 const PAIR_MARKER = canonical({ admission: 'one-pair/2' });
 
 // Same database and event chain. Older readers must fail before activation
-// lookup, even during resume. Upgrade only with the decision, inside its write.
+// lookup, even during resume. Fence the first planning start or pair decision in its transaction.
 export function protectPairDecision(db) {
   db.exec('PRAGMA user_version = ' + PAIRED_VERSION);
   // Keep metadata.contract stable for Harvester. This changes writer

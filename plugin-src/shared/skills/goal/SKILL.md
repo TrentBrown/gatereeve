@@ -122,6 +122,11 @@ last approval, an amendment must pin it before milestones pass.
   Returning to a prior passing revision cannot clear an unpublished pair.
   Reconnect the same request only to recover saved results. If a result
   is missing, preserve the evidence and park without retrying either slot.
+  A published unavailable result can offer `providerRecovery` in the scope.
+  Only with fresh human approval for that provider, round and revision,
+  use `review.recover` with the current subject and original review input.
+  This spends one extra attempt with a 30-minute timeout. Preserve the peer
+  and stop on another failure. Never open a new round to retry an outage.
   Adjudication stays refused from round 6.
 - **Spec rows.** A rubric row a boundary reviewer checks may need only
   evidence that exists before acceptance: the PR is open, ready, unmerged, on

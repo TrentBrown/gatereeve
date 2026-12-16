@@ -62,7 +62,7 @@ export function normalizedObservation(value) {
 export const CONVERGENCE_FIELDS = Object.freeze(['severity','classId','classStatement','criterion','reviewerBlocking','blocking','demoted','hasFailureScenario','followUp','followUpTracking',
   'reviewScope','round','band','reviewerStatus','unavailableReason','providerFailure','gates']);
 const MEASUREMENT = ['rigor','autonomy','authorityKind','authorityBasis','dial','dialValue','dialPrevious','dialSource','actor','trigger','blocker','linkBasis','stage','count','categories','actions','rule','attempt','durationMs','tokens',...CONVERGENCE_FIELDS];
-export const REVIEW_ATTEMPTS = Object.freeze(['initial', 'transient-retry', 'repair']);
+export const REVIEW_ATTEMPTS = Object.freeze(['initial', 'transient-retry', 'repair', 'recovery']);
 const TOKEN_FIELDS = ['input', 'output', 'cachedInput', 'cacheCreation'];
 const LISTS = ['links','categories','actions','gates'];
 const FLAGS = ['reviewerBlocking','blocking','demoted','hasFailureScenario','followUpTracking'];

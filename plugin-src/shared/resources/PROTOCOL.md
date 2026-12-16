@@ -45,6 +45,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `milestone.pass` | Record an allowed milestone; merge must use its protected action |
 | `merge.prepare` | `repository`, optional PR `number`, `method`; derive the exact source/target action, including `deliveryTarget: integration|release`, to present for authorization. Without `number` it selects the single open same-repository PR whose head is the checked-out delivery branch, and refuses none or several. The PR must be open; a draft and a PR ready for review are both accepted, and draft status is not part of the action (closed-PR delivery is retired; actions keep `keepClosed: false`). Rejects a PR whose candidate scope does not match its target (see Delivery targets). Without a workspace configuration it fails naming `workspace.configure` |
 | `review.select` | `observations`, exactly two `reviewers`, `reason`, optional developer `instruction` and replacement `previous` selection event. Record runtime discovery and daily-driver/high-effort choices after applying configured reviewer preferences |
+| `review.recover` | Retry one published unavailable provider once under fresh human authority. Supply `provider`, current `subject` from the scope’s `providerRecovery`, `authority` and the unchanged `originalInput` from `review.execute` (default `{}`). Use a new stable operation ID. |
 | `review.execute` | Run the selected pair in parallel; optional `consumed`, bounded `history`/`claims`, `coverageClaims`, per-provider `prior` and shared non-identity `configuration`. Requires a current passing verification: order `candidate.prepare` → `gate.execute ["verification"]` → `review.execute`; without one it refuses with `VERIFICATION_REQUIRED` and records nothing (see Paired review outcomes). Individual `gate.execute review` results alone do not satisfy acceptance |
 | `review.adjudicate` | Autonomous authority (`mandated` or `goal`) only: exact `candidate` hash and `pair` identity, complete material-finding `dispositions`, `reason`, retained `evidence`, optional `stopReason`; preserves original reviewer outcomes |
 | `review.publish` | `repository`, optional PR `number` (default: the single open PR from the delivery branch, as for `merge.prepare`); write the current independent `review` summary for the candidate head into a delimited section of the open PR's description and record `REVIEW_PUBLISHED` (repository, number, head, candidate, review). Idempotent; refuses without a current qualifying review result, on a closed PR, or when the PR head differs from the candidate head |
@@ -701,6 +702,13 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
   independent assessments in that boundary scope. Ordinary verification
   stays available. A new result from outside the pair before either job
   starts prevents that launch. Normal acceptance checks still apply.
+- A published unavailable result may offer `providerRecovery`. Get explicit
+  human approval for that provider, revision and round before using
+  `review.recover`. The retained report inputs must match except for a
+  1,800-second timeout. A started job spends the extra attempt even on
+  interruption. Keep the original result and use the new outcome in that
+  same pair. The peer, round count, attempt budget and ceiling still apply.
+  If recovery fails or no option exists, preserve the evidence and stop.
 - Goal round continuation (`goal-round-continuation/1`, issue #230). In a goal
   run, round *r* of a scope with 6 ≤ *r* ≤ 10 (`GOAL_ROUND_CAP`) continues
   without the human while the review converges. A report's open blocking

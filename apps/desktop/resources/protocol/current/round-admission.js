@@ -1,3 +1,4 @@
+import { checkRecovery } from './pair-recovery.js';
 import { admitPair, assertPairSlot } from './one-pair.js';
 import { requireThat, identity } from './contracts.js';
 import { continuationOutcome } from './goal-continuation-rule.js';
@@ -18,6 +19,7 @@ export async function checkAdmission(core, { state, events }, slot, launch = nul
   assertSlot(state, slot);
   assertPairSlot(state, slot, launch);
   assertRoundOpen(state, scope, revision, state.dials.autonomy.value === 'goal');
+  if (launch?.recovery) await checkRecovery(core, { state, events }, scope, launch.recovery);
   await admitPair(core, { state, events }, slot, launch);
   await checkConvergence(core, { state, events }, slot);
   const pending = Object.values(state.jobs).filter(job => job.slot?.scope === scope && job.slot.epoch === slot.epoch
@@ -40,7 +42,7 @@ export function terminalReview(state, scope, latest) {
   if (scope.startsWith('planning:'))
     return state.planningReviews.some(row => row.event === revision.event && ['PASS', 'FAIL'].includes(row.outcome));
   return state.boundaryReviewHistory.some(row => row.roundPolicy?.scope === scope && row.roundPolicy.revision === revision.revision
-    && row.at >= revision.at && row.outcomes?.length === 2 && row.outcomes.every(peer => peer.status === 'completed'));
+    && (row.recoveredAt ?? row.at) >= revision.at && row.outcomes?.length === 2 && row.outcomes.every(peer => peer.status === 'completed'));
 }
 
 // Count the round once a review of a new revision returns a substantive

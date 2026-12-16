@@ -184,31 +184,36 @@ export const raisedFromLight = state => state.dials.rigor.value === 'full' && st
 export const planningReviewRule = (artifact, raised) => raised && artifact !== 'brief' ? `${PLANNING_ARTIFACTS[artifact].rule}\n${RAISED_RULE}` : PLANNING_ARTIFACTS[artifact].rule;
 export const planningReviewContract = (artifact, raised = false) => identity({ capabilityProfile: HIGH_CAPABILITY_PROFILE, providerContract: AGENT_WORKFLOW_PROTOCOL_VERSION, outputSchema, instructions, rule: planningReviewRule(artifact, raised) });
 // The brief last authorized while light, or the current brief when none was.
-async function delegatedBrief(core, state) {
+async function delegatedBrief(core, state, capture = true) {
   const authorized = state.decisions.findLast(item => decisionHas(item, 'authorize-implementation') && item.documents?.['brief.md']);
   if (authorized) return authorized.documents['brief.md'];
-  try { return await core.store.capture('brief.md'); }
+  try { return await core.store[capture ? 'capture' : 'fingerprint']('brief.md'); }
   catch (error) { if (error.code === 'ENOENT') throw new ContractError('This run was raised from light rigor; its brief.md is required for design and spec review'); throw error; }
+}
+
+export async function planningDecisions(core, state) {
+  return identity({ rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome, state) });
 }
 
 // The documents and subject a planning review binds: exactly what the cited
 // decision binds (design hash, or the implementation commitments subject).
-async function planningSubject(core, state, artifact) {
+export async function planningSubject(core, state, artifact, capture = true) {
+  const read = name => core.store[capture ? 'capture' : 'fingerprint'](name);
   const light = state.dials.rigor.value === 'light';
   if (artifact === 'brief') {
     requireThat(light, 'A brief review applies to a light run; review design and spec for a full run');
-    const current = await core.commitments({ state });
+    const current = await core.commitments({ state, capture });
     return { subject: current.subject, documents: current.docs };
   }
   requireThat(!light, `A ${artifact} review applies to a full run; a light run's planning commitment is the brief`);
-  const brief = raisedFromLight(state) ? { 'brief.md': await delegatedBrief(core, state) } : {};
+  const brief = raisedFromLight(state) ? { 'brief.md': await delegatedBrief(core, state, capture) } : {};
   if (artifact === 'design') {
-    const design = await core.store.capture('design.md');
+    const design = await read('design.md');
     const documents = { 'design.md': design };
-    try { documents['interview.md'] = await core.store.capture('interview.md'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    try { documents['interview.md'] = await read('interview.md'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     return { subject: design.hash, documents: { ...documents, ...brief } };
   }
-  const current = await core.commitments({ state });
+  const current = await core.commitments({ state, capture });
   return { subject: current.subject, documents: { ...current.docs, ...brief } };
 }
 // In a raised run the delegated brief is retained history, not a live document.
@@ -508,8 +513,7 @@ export async function delegatedPlanningAuthority(core, state, value) {
   // A goal planning decision needs a review that assessed the current agent
   // decision entries (spec AC6): not one from before a raise to goal or before
   // a later agent entry.
-  if (isGoal(state)) requireThat(identity(result.agentDecisions ?? null)
-    === identity({ rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome, state) }),
+  if (isGoal(state)) requireThat(identity(result.agentDecisions ?? null) === await planningDecisions(core, state),
   'The cited planning review did not assess the current agent decision entries; run planning.review again');
   let judgment = null;
   if (autonomous && value.authority.judgment) {

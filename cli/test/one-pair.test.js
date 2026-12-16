@@ -425,3 +425,107 @@ test('an unused old goal grant cannot override a fresh supervised answer after h
   assert.equal(calls(), 2);
   assert.equal((await budget(f)).round, 7);
 });
+
+async function interruptedPair(t, count = 6, extra = {}) {
+  const f = await prepared(t, true);
+  await seedRounds(f, count, scope);
+  await assert.rejects(f.request('review.execute', {}), /cannot start round|round 12/i);
+  const prompt = (await budget(f)).prompt;
+  await f.request('human.decide', { kind: 'review-rounds', reviewScope: scope, choice: 'continue',
+    subject: prompt.subject, authority: human, reason: 'one pair', consequences: 'no retries' });
+  const calls = pairedAdapters(f, { unavailable: 'claude-code', ...extra });
+  const first = await f.request('review.execute', {}, 'original');
+  assert.equal(calls(), 2);
+  const row = await budget(f);
+  assert.equal(row.round, count + 1);
+  assert.deepEqual(row.providerRecovery.map(o => o.provider), ['claude-code']);
+  const { provider, subject } = row.providerRecovery[0];
+  return { f, first, approval: { provider, subject, authority: human } };
+}
+
+test('human recovery preserves a completed peer, repeats one unavailable assessment and qualifies in the same round', async t => {
+  const { f, first, approval } = await interruptedPair(t);
+  const calls = await restart(f);
+  for (const patch of [{ authority: undefined }, { provider: 'codex' }, { subject: 'stale' },
+    { originalInput: { configuration: { model: 'other' } } }]) {
+    await assert.rejects(f.request('review.recover', { ...approval, ...patch }));
+  }
+  assert.equal(calls(), 0);
+  const recovered = await f.request('review.recover', approval, 'recover-once');
+  assert.equal(calls(), 1);
+  const { state, events } = await f.core.state();
+  assert.equal(events.filter(e => e.type === 'REVIEW_ROUND_STARTED').length, 1);
+  assert.equal(state.reviewScopes[scope].round, 7);
+  assert.equal(state.reviewAttempts[scope][7], 3);
+  assert.equal(state.boundaryReviewHistory.length, 7);
+  const outcomes = state.boundaryReviewHistory.at(-1).outcomes;
+  assert.deepEqual(outcomes.find(o => o.provider === 'codex'), first.event.payload.outcomes.find(o => o.provider === 'codex'));
+  assert.deepEqual(outcomes.find(o => o.provider === approval.provider).attempts.map(a => a.kind), ['initial', 'recovery']);
+  assert.equal((await f.request('review.recover', approval, 'recover-once')).event.hash, recovered.event.hash);
+  await assert.rejects(f.request('review.recover', approval, 'another'));
+  await assert.rejects(f.request('review.execute', {}, 'new-pair'), /spent/i);
+  assert.equal(calls(), 1);
+  const context = await f.request('gate.execute', { gates: ['context'] });
+  const consumed = [...f.proof, ...outcomes.flatMap(o => o.results), ...context.event.payload.results];
+  await f.request('gate.execute', { gates: ['packet'], consumed });
+  const check = await f.request('milestone.check', { name: 'acceptance' });
+  assert.ok(check.allowed, JSON.stringify(check.missing));
+});
+
+test('changing the evidence after a failed pair invalidates recovery before launch', async t => {
+  const { f, approval } = await interruptedPair(t);
+  await verifyAgain(f);
+  const calls = await restart(f);
+  await assert.rejects(f.request('review.recover', approval), /stale recovery/);
+  assert.equal(calls(), 0);
+  assert.equal((await budget(f)).providerRecovery, undefined);
+});
+
+test('simultaneous requests and a second outage consume at most one new attempt, including after restart', async t => {
+  const { f, approval } = await interruptedPair(t);
+  const calls = pairedAdapters(f, { unavailable: approval.provider });
+  const attempts = await Promise.allSettled(['a', 'b'].map(id => f.request('review.recover', approval, id)));
+  assert.equal(attempts.filter(a => a.status === 'fulfilled').length, 1);
+  assert.equal(calls(), 1);
+  const next = await restart(f);
+  await assert.rejects(f.request('review.recover', approval, 'c'));
+  assert.equal(next(), 0);
+  const row = await budget(f);
+  assert.equal(row.providerRecovery, undefined);
+  assert.equal(row.round, 7);
+  assert.match(row.handBack, /spent/);
+});
+
+test('a recovery at twelve retains the peer failure and cannot open round thirteen', async t => {
+  const { f, approval, first } = await interruptedPair(t, 11, { blocking: ['codex'] });
+  const calls = await restart(f);
+  await f.request('review.recover', approval, 'last');
+  const { state } = await f.core.state();
+  const outcome = rows => rows.find(row => row.provider === 'codex');
+  assert.deepEqual(outcome(state.boundaryReviewHistory.at(-1).outcomes), outcome(first.event.payload.outcomes));
+  const status = await budget(f);
+  assert.equal(status.round, 12);
+  assert.equal(status.spentRevision, status.recent.at(-1).revision);
+  await assert.rejects(f.request('review.execute', {}, 'thirteen'));
+  assert.equal(calls(), 1);
+});
+
+test('a new candidate record for the same revision keeps a completed final pair, never a different revision', async t => {
+  const { f, approval } = await interruptedPair(t, 11);
+  await restart(f);
+  await f.request('review.recover', approval, 'recover-at-twelve');
+  const { state } = await f.core.state();
+  const { checkPairEvidence } = await import('../../plugin-src/shared/resources/protocol/current/one-pair.js');
+  const pair = state.boundaryReviewHistory.at(-1);
+  const members = pair.outcomes.map(row => ({ reviewer: { provider: row.provider }, ref: row.results[0] }));
+  await candidate(f, 'FEATURE', f.firstHead, 'fresh-record');
+  const { state: refreshed } = await f.core.state();
+  assert.notEqual(refreshed.candidate.hash, state.candidate.hash);
+  const { boundaryReviews } = await import('../../plugin-src/shared/resources/protocol/current/boundary-review.js');
+  const result = await boundaryReviews(f.core, refreshed, await f.core.store.json(refreshed.candidate));
+  assert.equal(result.outcome, 'PASS', result.summary);
+  checkPairEvidence(refreshed, pair.roundPolicy, members);
+  assert.ok(members.every(m => !m.qualification));
+  checkPairEvidence(refreshed, { ...pair.roundPolicy, revision: identity('new content') }, members);
+  assert.ok(members.every(m => m.qualification));
+});

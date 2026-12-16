@@ -131,7 +131,9 @@ test('planning refuses new work at 12 before launch and retains results', async 
   const calls = evaluator(f);
   const review = () => f.request('planning.review', { artifact: 'brief', configuration: reviewConfig });
   await answer(f, await scope(f, 'planning:brief'));
+  assert.equal((await f.core.store.inspect()).schemaVersion, 1);
   await review();
+  assert.equal((await f.core.store.inspect()).schemaVersion, 2);
   await assert.rejects(review(), /hard ceiling/);
   await writeFile(join(f.home, 'brief.md'), '# Brief\n## Goal\nNew revision\n## Scope\nTests\n## Findings log\n');
   await assert.rejects(review(), /hard ceiling/);
@@ -551,7 +553,11 @@ test('two non-goal planning refusals bind different prompts before a human answe
     await assert.rejects(f.request('planning.review', { artifact: 'brief', configuration: reviewConfig }), /reached round 6/);
     return scope(f, 'planning:brief');
   };
-  const b = await propose('B'), c = await propose('C');
+  const b = await propose('B');
+  await writeFile(join(f.home, 'brief.md'), '# Brief\n## Goal\nC\n## Scope\nTests\n## Findings log\n');
+  for (const choice of ['continue', 'split', 'redesign']) await assert.rejects(answer(f, b, choice), /Stale/);
+  assert.equal((await scope(f, 'planning:brief')).round, 6);
+  const c = await propose('C');
   assert.notEqual(b.prompt.subject, c.prompt.subject);
   await assert.rejects(answer(f, b), /Stale/);
   assert.equal(launches.length, 0);
@@ -621,7 +627,11 @@ test('a clear planning recovery retires the stale next-round refusal from status
   events.push({ type: 'ROUND_CONTINUATION', hash: 'no', payload: { epoch: 0, reviewScope: scope, round: 6, outcome: 'hand-back', kind: 'incomplete', reason: 'stale evidence', revision: '6' } });
   events.push({ type: 'PLANNING_REVIEWED', hash: 'ok', payload: { slot: { round: 5, revision: '5', epoch: 0, scope },
     roundPolicy: ROUND_POLICY, artifact: 'spec', subject: '5', outcome: 'PASS', result: { outcome: 'PASS', findings: [] } } });
-  const status = await reviewBudget({ store: { json: async ref => ref } }, project(events), events, { goal: true });
+  const { AGENT_DECISION_RULE } = await import('../../plugin-src/shared/resources/protocol/current/goal.js');
+  events.at(-1).payload.result.agentDecisions = { rule: AGENT_DECISION_RULE, entries: [] };
+  const core = { context: { featureHome: '/nonexistent' }, commitments: async () => ({ subject: '5', docs: {} }),
+    store: { json: async ref => ref } };
+  const status = await reviewBudget(core, project(events), events, { goal: true });
   assert.equal(status.scopes[0].prompt, null);
   assert.equal(status.scopes[0].planningOutcome, 'PASS');
   assert.doesNotMatch(status.advice.join(' '), /stale evidence/);

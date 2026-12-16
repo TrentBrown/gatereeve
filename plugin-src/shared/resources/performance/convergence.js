@@ -344,10 +344,19 @@ function boundaryRounds(instances) {
 }
 
 // A pair references its final result. Reconstruct only the protocol's
-// bounded attempt sequence (initial, optional transient retry, optional
-// repair). A fresh initial result replaces the previous sequence, even
+// bounded attempt sequence (automatic retry and repair, or a human
+// recovery). A fresh initial result replaces the previous sequence, even
 // when the previous result was a standalone rejection with no pair.
 const attemptKey = row => JSON.stringify([workflowKey(row), row.reviewScope, row.round, row.provider]);
+function continuesAttempt(previous, row) {
+  if (!previous) return false;
+  if (row.attempt === 'repair') return previous.reviewerStatus === 'verdict-rejected'
+    && ['initial', 'transient-retry'].includes(previous.attempt);
+  if (previous.attempt !== 'initial') return false;
+  if (row.attempt === 'recovery') return previous.reviewerStatus !== 'completed';
+  return row.attempt === 'transient-retry' && previous.reviewerStatus === 'provider-failed';
+}
+
 function earlierAttempts(rows) {
   const pending = new Map(), attempts = new Map();
   const relevant = rows.filter(row => boundaryRow(row) && row.provider && row.reference
@@ -359,10 +368,7 @@ function earlierAttempts(rows) {
       continue;
     }
     const previous = pending.get(key);
-    const retry = row.attempt === 'transient-retry' && previous?.reviewerStatus === 'provider-failed' && previous.attempt === 'initial';
-    const repair = row.attempt === 'repair' && previous?.reviewerStatus === 'verdict-rejected'
-      && ['initial', 'transient-retry'].includes(previous.attempt);
-    if (retry || repair) attempts.set(resultKey(row), [resultKey(previous), ...(attempts.get(resultKey(previous)) ?? [])]);
+    if (continuesAttempt(previous, row)) attempts.set(resultKey(row), [resultKey(previous), ...(attempts.get(resultKey(previous)) ?? [])]);
     pending.set(key, row);
   }
   return attempts;

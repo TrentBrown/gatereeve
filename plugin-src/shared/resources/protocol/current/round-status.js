@@ -1,7 +1,8 @@
-import { decisionDigest, pairPins, pairHold } from './one-pair.js';
+import { describePairHold } from './pair-recovery.js';
+import { decisionDigest, pairPins, pairHold, spentRevision } from './one-pair.js';
 import { identity, requireThat } from './contracts.js';
 import { needsBoundedGrant, continuationOutcome, GOAL_ROUND_CAP } from './goal-continuation-rule.js';
-import { planningSchedule } from './delegation.js';
+import { planningStatus } from './planning-status.js';
 import { terminalReview } from './round-admission.js';
 import { scopeRounds } from './round-continuation.js';
 import { HANDBACK_AT, NARROW_FROM, ROUND_CHOICES, ROUND_LIMIT, ROUND_POLICY, attemptCount, attemptLimit, attemptsSpent,
@@ -21,10 +22,14 @@ function promptTarget(state, entry, row) {
   return { nextRevision, nextRound, recovery, reserved };
 }
 function decisionEvidence(state, entry, row) {
-  return { attempts: row.attempts, recent: row.recent ?? null, authority: state.dials?.autonomy?.event ?? null,
+  return { ...(row.planningEvidence ? { planning: row.planningEvidence } : {}), attempts: row.attempts, recent: row.recent ?? null, authority: state.dials?.autonomy?.event ?? null,
     assessment: entry.revisions.at(-1)?.event ?? null, continuation: row.continuation?.event ?? null,
     recovery: row.recovery ?? null, outcome: row.planningOutcome ?? null };
 }
+function stalePlanning(row, nextRevision) {
+  return row.scope.startsWith('planning:') && (!row.planningSubject || nextRevision && nextRevision !== row.planningSubject);
+}
+
 function roundPrompt(state, entry, row, decisions) {
   const { scope, round } = entry;
   const revision = entry.revisions.at(-1)?.revision ?? null;
@@ -35,6 +40,9 @@ function roundPrompt(state, entry, row, decisions) {
   const subject = identity({ pair, evidence: decisionEvidence(state, entry, row),
     nextRevision, run: state.runId ?? null, scope, epoch: scopeEpoch(state, scope), nextRound, round, revision,
     candidate: scope.startsWith('planning:') ? null : state.candidate?.hash ?? null });
+  if (stalePlanning(row, nextRevision))
+    return { subject, nextRound: null, nextRevision: null, choices: ROUND_CHOICES.slice(1),
+      question: 'Planning inputs changed or cannot be read. Restore the proposed documents, request a current proposal, split or redesign.' };
   if (needsRevision) return { subject, nextRound, nextRevision, choices: ROUND_CHOICES.slice(1),
     question: `Propose a specific revision for ${scope} round ${nextRound} before granting a pair, or split or redesign.` };
   const choices = nextRound === null ? ROUND_CHOICES.slice(1) : ROUND_CHOICES;
@@ -119,17 +127,6 @@ function outstandingRisk(row, latest) {
     : 'Incomplete evidence. The outstanding blocking count is unknown.';
 }
 
-async function planningOutcome(core, state, row) {
-  const current = state.reviewScopes[row.scope]?.revisions.at(-1);
-  const cited = state.planningReviews.find(item => item.event === current?.event);
-  if (row.attempts.next || !cited || !row.recent.at(-1)?.complete) return 'UNAVAILABLE';
-  try {
-    const schedule = await planningSchedule(core, state, cited.artifact, cited, await core.store.json(cited.result));
-    return schedule.handBack ? 'UNAVAILABLE' : schedule.outcome;
-  }
-  catch { return 'UNAVAILABLE'; }
-}
-
 // A completed recovery can supersede the last recorded refusal. Report the
 // live policy without writing or granting permission on a status read.
 function refreshRefusal(row, rounds, goal) {
@@ -175,22 +172,17 @@ export async function reviewBudget(core, state, events, options = {}) {
   for (const row of status.scopes) {
     const rounds = await scopeRounds(core, state, events, row.scope);
     const hold = pairHold(state, row.scope, decisions);
+    row.spentRevision = spentRevision(state, row);
     if (!hold) refreshRefusal(row, rounds, options.goal);
     row.recent = rounds.slice(-2);
     const latest = row.recent.at(-1);
     if (attemptsSpent(state, row.scope, row.round) && !latest?.complete) row.exhausted = true;
     row.risk = outstandingRisk(row, latest);
-    if (row.scope.startsWith('planning:')) row.planningOutcome = await planningOutcome(core, state, row);
+    if (row.scope.startsWith('planning:')) await planningStatus(core, state, row);
     row.recovery = recoveryRevision(state, row, latest);
     row.prompt = requestedPrompt(state, budgetScope(state, row.scope), row, options.goal, decisions);
     explainStop(state, row, latest);
-    if (hold) {
-      row.pending = null;
-      row.recovery = null;
-      row.handBack = hold;
-      const subject = identity({ run: state.runId, scope: row.scope, hold, journal: events.at(-1)?.hash ?? null });
-      row.prompt = { subject, nextRound: null, nextRevision: null, choices: ['split', 'redesign'], question: hold };
-    }
+    if (hold) describePairHold(row, state, decisions, hold, events.at(-1).hash);
   }
   status.advice = status.scopes.flatMap(row => budgetAdvice(row, options));
   return status;

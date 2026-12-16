@@ -1,3 +1,5 @@
+import { recoverReview } from './recover-review.js';
+import { projectRecovery } from './pair-recovery.js';
 import { RUN_STORE_DIRECTORY } from './run-store.js';
 import { basename, resolve } from 'node:path';
 import { projectWorkflow } from '../../performance/workflow-projection.js';
@@ -24,7 +26,7 @@ import { OUTSIDE_MERGE, reconcileOutsideMerge, recordOutsideMerge, closeOnOutsid
 import { captureStanding, applyStanding, standingValidity, standingReleaseRefusal, qualifyingDecisions, requireUnexpired, deliveryBranches } from './authorization.js';
 import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } from './follow-ups.js';
 import { publishReview, requirePublishedReview } from './publication.js';
-import { selectReviewers, executeBoundaryReviews, boundaryReviews, pairWaiverReport } from './boundary-review.js';
+import { selectReviewers, executeBoundaryReviews, outcomeRow, boundaryReviews, pairWaiverReport } from './boundary-review.js';
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
 import { countRound, closeScope, recordRoundDecision, recordAttempt, scopeEpoch, planningScope, boundaryScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
 import { projectPlanningRequest, planningRequests, noteAmendment, projectContinuation, retainedRounds, projectStart, sliceIntegrated } from './round-replay.js';
@@ -193,7 +195,9 @@ export function project(events, retained = planningRequests(events)) {
       case 'JOB_STARTED': projectStart(state, event, retained.get(event.hash)); break;
       case 'JOB_ABANDONED': state.jobs[value.jobId] = { ...state.jobs[value.jobId], abandoned: { reason: value.reason, sequence: event.sequence } }; break;
       case 'JOB_OUTCOME_READY': state.jobs[value.jobId] = { ...state.jobs[value.jobId], ready: value }; break;
-      case 'JOB_FINISHED': state.jobs[value.jobId] = { ...state.jobs[value.jobId], ...value, finishedSequence: event.sequence, finished: true }; state.results.push(...value.results); break;
+      case 'JOB_FINISHED':
+        projectRecovery(state, state.jobs[value.jobId], value, event.recordedAt);
+        state.jobs[value.jobId] = { ...state.jobs[value.jobId], ...value, finishedSequence: event.sequence, finished: true }; state.results.push(...value.results); break;
       case 'MILESTONE':
         if (value.name === 'acceptance') state.phase = 'ACCEPTING';
         if (value.name === 'completion') { state.phase = 'COMPLETE'; state.sourceCleanup = { status: 'pending', errors: [{ reason: 'Completion recorded; owned source reference release has not been reconciled.' }] }; }
@@ -1617,6 +1621,11 @@ export class CurrentCore {
     if (['CANDIDATE', 'READY'].includes(type)) await this.assertContext();
     const active = await this.store.active();
     requireThat(active.runId === state.runId, 'Active run changed');
+    const recovery = type === 'JOB_FINISHED' && state.jobs[payload.jobId]?.recovery;
+    if (recovery) {
+      const attempt = { kind: 'recovery', status: 'fulfilled', value: { results: payload.results } };
+      payload = { ...payload, recovered: await outcomeRow(this, recovery.provider, [attempt]) };
+    }
     const event = await this.store.append(state.runId, state.eventCount, type, payload, operation);
     // A managed workload reports no mutation as successful before the host
     // acknowledges the authoritative generation. This also retains JOB_STARTED
@@ -1766,6 +1775,7 @@ export class CurrentCore {
       case 'delegation.apply': return applyDelegation(this, input, operation);
       case 'planning.review': return reviewPlanning(this, input, operation);
       case 'review.select': return selectReviewers(this, input, operation);
+      case 'review.recover': return recoverReview(this, input, operation);
       case 'review.execute': return executeBoundaryReviews(this, input, operation);
       case 'review.adjudicate': return adjudicateReview(this, input, operation);
       case 'spec.validate': return this.validateSpec(operation);

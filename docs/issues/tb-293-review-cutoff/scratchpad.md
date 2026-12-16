@@ -76,3 +76,32 @@ A reservation stays outstanding across candidate changes until both independent 
 
 **Alternatives considered:**
 A check only at launch let stale proof pass. A global ban on assessments would affect unrelated scopes. Limit the restriction to an outstanding pair in its own boundary scope.
+
+## [5] Recover one unavailable reviewer on the original revision
+
+**Answered by:** human
+
+**Confidence:** HIGH
+
+**Reversibility:** The reviewer launch is spent. The original timeout, completed peer and recovery receipt remain in the same journal.
+
+**Blast Radius:** The failed Codex assessment in feature round seven.
+
+Trent authorized a retry if worthwhile. The first attempt reached report validation and timed out after 15 minutes. I used one 30-minute window with the original candidate, review input and provider. Claude retained its original verdict. The retry returned a substantive report. This permission does not authorize another pair.
+
+## [6] Bind live planning answers separately from completed review proof
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** The code is local. A store that records a planning start requires a compatible reader thereafter.
+
+**Blast Radius:** Planning status, review admission, delivery guidance and reporting for recovery attempts.
+
+A planning prompt includes current document and decision fingerprints. Admission binds the exact prepared candidate. After both reports arrive, the original publication and current content identity determine applicability. A fresh preparation of unchanged content keeps the evidence and cannot spend the grant again. The first planning start protects the store in the same transaction as the new event.
+
+**Triggered by:** Round seven found stale planning answers, a lost PASS on re-preparation, an older reader replacing the run, and delivery advice recommending unavailable actions.
+
+**Alternatives considered:**
+Reopening both reviewer slots repeats completed work. A separate recovery ledger could diverge from the durable job claim. The existing start event consumes one extra provider attempt and its finish updates the original pair in the reporting projection.

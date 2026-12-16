@@ -78,8 +78,8 @@ function checkInputs(state, events, grant, start, launch) {
     requireThat(!Object.values(state.jobs).some(job => !job.finished && !job.abandoned), 'Finish outstanding jobs before starting the approved pair.');
     return;
   }
-  requireThat(start.event === launch.round && launch.attempt === 'initial',
-    'Only the two reserved initial jobs may launch. No retries or repairs.');
+  requireThat(start.event === launch.round && (launch.attempt === 'initial' || launch.attempt === 'recovery' && launch.recovery),
+    'Only reserved jobs or an explicitly approved provider recovery may launch.');
   // A faster peer may finish before the second job is admitted. Only its
   // progress belongs to the frozen pair. No unrelated result may slip in.
   const index = events.findIndex(row => row.hash === start.event);
@@ -95,11 +95,17 @@ export async function admitPair(core, { state, events }, slot, launch) {
   requireThat(launch, 'This decision permits one pair through review.execute only, never an individual gate.');
   requireThat(grant.nextRevision === slot.revision && grant.pair.candidate === state.candidate?.hash
     && grant.pair.selection === state.reviewerSelection?.event && grant.pair.autonomy === state.dials.autonomy.event
-    && grant.pair.version === PAIR_VERSION && grant.pair.park === (state.lastPark ?? null) && !state.park && !state.paused,
+    && grant.pair.version === PAIR_VERSION && (launch.recovery || grant.pair.park === (state.lastPark ?? null)) && !state.park && !state.paused,
     'One pair requires the approved candidate, selection and active goal. Inspect the current scope.');
   requireThat(launch.begin ? !start : Boolean(start), 'One pair already spent or missing its reservation.');
   checkInputs(state, events, grant, start, launch);
   requireThat(grant.pair.decisions === await decisionDigest(core, state), 'Agent decisions changed after approval.');
+}
+
+export function spentRevision(state, row) {
+  const grant = pairGrant(state, row);
+  if (grant && complete(publication(state, pairStart(state, grant)))) return grant.nextRevision;
+  return null;
 }
 
 export function checkPairEvidence(state, schedule, members) {
@@ -111,7 +117,7 @@ export function checkPairEvidence(state, schedule, members) {
   const grant = pairGrant(state, schedule);
   if (!grant) return;
   const pair = publication(state, pairStart(state, grant));
-  const matches = complete(pair) && state.candidate?.hash === grant.pair.candidate && pair.selection === grant.pair.selection
+  const matches = complete(pair) && schedule.revision === grant.nextRevision && pair.selection === grant.pair.selection
     && pair.candidate.hash === grant.pair.candidate && pair.roundPolicy.revision === grant.nextRevision
     && members.every(({ reviewer, ref }) => pair.outcomes.some(row => row.provider === reviewer.provider && row.results[0].hash === ref?.hash));
   if (!matches) for (const member of members) member.qualification ??= 'Missing complete results from the authorized pair.';
