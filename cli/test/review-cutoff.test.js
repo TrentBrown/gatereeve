@@ -131,7 +131,7 @@ test('planning refuses new work at 12 before launch and retains results', async 
   const calls = evaluator(f);
   const review = () => f.request('planning.review', { artifact: 'brief', configuration: reviewConfig });
   await answer(f, await scope(f, 'planning:brief'));
-  assert.equal((await f.core.store.inspect()).schemaVersion, 1);
+  assert.equal((await f.core.store.inspect()).schemaVersion, 2);
   await review();
   assert.equal((await f.core.store.inspect()).schemaVersion, 2);
   await assert.rejects(review(), /hard ceiling/);
@@ -634,6 +634,9 @@ test('a clear planning recovery retires the stale next-round refusal from status
     roundPolicy: ROUND_POLICY, artifact: 'spec', subject: '5', outcome: 'PASS', result: { outcome: 'PASS', findings: [] } } });
   const { AGENT_DECISION_RULE } = await import('../../plugin-src/shared/resources/protocol/current/goal.js');
   events.at(-1).payload.result.agentDecisions = { rule: AGENT_DECISION_RULE, entries: [] };
+  const mandate = { goal: "Fixture goal", constraints: [] };
+  events[0].payload.dials.autonomy.mandate = mandate;
+  Object.assign(events.at(-1).payload.result, { mandate, mandateAssessment: { outcome: "PASS" } });
   const core = { context: { featureHome: '/nonexistent' }, commitments: async () => ({ subject: '5', docs: {} }),
     store: { json: async ref => ref } };
   const status = await reviewBudget(core, project(events), events, { goal: true });
@@ -734,4 +737,86 @@ test('a failed publication of a legacy repair shares the initial request, includ
     ...(ref.hash.includes('repair') ? { attempt: 'repair', activity: { startedAt: '2', output: {} } } : {}) } : ref };
   const state = project(events, await retainedRounds(store, events));
   assert.equal(roundStatus(state).scopes[0].attempts.current, 1);
+});
+
+test('supervised runs start fenced and earlier stores need a checked resume even with no planning review', async t => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { DATABASE_NAME } = await import('../../plugin-src/shared/resources/protocol/current/workflow-database.js');
+  const f = await late(t, 12);
+  const { state, events } = await f.core.state();
+  const input = { runId: state.runId, implementers: state.implementers, reviewUpgrade: human };
+  const db = new DatabaseSync(join(f.core.store.area, DATABASE_NAME));
+  t.after(() => db.close());
+  const version = () => db.prepare('PRAGMA user_version').get().user_version;
+  assert.equal(version(), 2);
+  db.exec("DELETE FROM metadata WHERE key='review-admission'; PRAGMA user_version=1");
+  assert.equal((await f.request('status')).reviewUpgradeRequired, true);
+  assert.equal(version(), 1);
+  await assert.rejects(f.request('review.execute'), /Upgrade all clients/);
+  await assert.rejects(f.request('run.resume-current', { ...input, runId: 'replacement' }), /active run/);
+  await assert.rejects(f.core.store.upgradeReviews(state, 'stale', human), /changed during upgrade/);
+  db.exec("INSERT INTO jobs(id,claimed) VALUES ('orphan',1)");
+  await assert.rejects(f.request('run.resume-current', input), /outstanding job/);
+  db.exec("DELETE FROM jobs WHERE id='orphan'");
+  db.exec("CREATE TRIGGER fault BEFORE INSERT ON metadata WHEN NEW.key='review-admission' BEGIN SELECT RAISE(ABORT,'interruption'); END;");
+  await assert.rejects(f.request('run.resume-current', input), /interruption/);
+  assert.equal(version(), 1);
+  db.exec('DROP TRIGGER fault');
+  await f.request('run.resume-current', input);
+  assert.equal(version(), 2);
+  assert.deepEqual((await f.core.state()).events, events);
+  assert.equal((await scope(f)).round, 12);
+  assert.throws(() => assertRoundOpen(state, 'slice', 'new'), /hard ceiling/);
+});
+
+test('loss of input or verdict cannot reopen a completed individual final review', async () => {
+  const { retainedRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-replay.js');
+  const { checkAdmission } = await import('../../plugin-src/shared/resources/protocol/current/round-admission.js');
+  const { reviewBudget } = await import('../../plugin-src/shared/resources/protocol/current/round-status.js');
+  const events = [];
+  const push = (type, payload) => events.push({ type, payload, sequence: events.length + 1, hash: 'e' + events.length });
+  const slot = round => ({ round, revision: 'r' + round, scope: 'slice', epoch: 0 });
+  push('STARTED', { optionalGates: [], dials: { autonomy: { value: 'supervised' } } });
+  for (let round = 1; round <= 12; round++) {
+    if (round > 6) push('DECIDED', { kind: 'review-rounds', choice: 'continue', reviewScope: 'slice', round: round - 1, nextRound: round });
+    for (const provider of ['codex', 'claude-code']) {
+      const jobId = provider + round;
+      const input = { roundPolicy: slot(round), configuration: { provider, reviewerSelection: 'selected' } };
+      push('JOB_STARTED', { jobId, input, gates: ['review'], slot: slot(round) });
+      if (provider === 'codex') push('ROUND_COUNTED', { reserved: true, roundPolicy: slot(round) });
+      push('JOB_FINISHED', { jobId, results: [{ gate: 'review', outcome: provider === 'codex' ? 'FAIL' : 'PASS' }] });
+    }
+  }
+  for (const missing of [null, events[1].payload.input, events.at(-2).payload.input, events.at(-1).payload.results[0]]) {
+    const core = { store: { json: async ref => { if (ref === missing) throw Error('lost'); return ref; } } };
+    const state = project(events, await retainedRounds(core.store, events));
+    const row = (await reviewBudget(core, state, events)).scopes[0];
+    assert.equal(row.recent.at(-1).complete, !missing);
+    assert.equal(row.recovery, null);
+    await assert.rejects(checkAdmission(core, { state, events }, slot(12)), /hard ceiling/);
+  }
+});
+
+test('an exhausted design PASS from delegated work cannot authorize a new mandate', async () => {
+  const { planningStatus } = await import('../../plugin-src/shared/resources/protocol/current/planning-status.js');
+  const scope = 'planning:design', subject = 'd', documents = { 'design.md': { hash: subject } };
+  const core = { store: { json: async ref => ref, fingerprint: async name => {
+    if (documents[name]) return documents[name];
+    throw Object.assign(Error('missing'), { code: 'ENOENT' });
+  } } };
+  const result = { outcome: 'PASS', findings: [] };
+  const entry = { scope, round: 12, revisions: [{ round: 12, revision: subject, event: 'e' }],
+    decisions: [{ round: 11, nextRound: 12, choice: 'continue' }] };
+  const autonomy = { value: 'delegated' };
+  const state = { dialHistory: [], reviewScopes: { [scope]: entry }, dials: { autonomy, rigor: { value: 'full' } },
+    planningReviews: [{ event: 'e', artifact: 'design', documents, subject, result, outcome: 'PASS' }] };
+  const row = { scope, recent: [{ round: 12, complete: true }], attempts: { next: 0 } };
+  await planningStatus(core, state, row);
+  assert.equal(row.planningOutcome, 'PASS');
+  Object.assign(autonomy, { value: 'mandated', mandate: { goal: 'new' } });
+  await planningStatus(core, state, row);
+  assert.equal(row.planningOutcome, 'UNAVAILABLE');
+  Object.assign(result, { mandate: autonomy.mandate, mandateAssessment: { outcome: 'PASS' } });
+  await planningStatus(core, state, row);
+  assert.equal(row.planningOutcome, 'PASS');
 });

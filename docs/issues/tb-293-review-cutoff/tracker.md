@@ -25,3 +25,9 @@ The independent offline recheck of 802f64cb confirmed all four original repairs,
 Round seven on `22010ec0` completed after one explicitly authorized Codex recovery. The original Claude assessment and Codex outage remain recorded. The six open findings comprise one recovery gap and five issues with planning freshness, proof identity, older readers and delivery guidance. The previous round had eight blockers.
 
 The local repairs cover all six cases. Focused checks include concurrent requests, a repeated outage, retained peer evidence, the final-round ceiling, stale planning answers and goal decisions, re-preparation, delivery guidance and reporting across a recovery. Independent verification of the repairs remains outstanding.
+
+Round eight on `35cc17fb` closed the six round-seven findings and returned eight blockers. The design review reproduced the seven Codex cases and confirmed the four reporting suites were missing from the governed receipt. The existing supervised and goal budgets remain unchanged.
+
+The repairs protect supervised stores from creation and require an explicit compatibility transition for legacy stores (F64). Replay now considers journal publication order and preserves completed individual reviews at the ceiling (F65–66). Regression tests cover a reserved final revision, flat positive counts, current mandate assessment and provider-specific recovery instructions (F67–70). The local verification plan includes all four reporting suites (Claude F6). The documentation distinguishes unused historical approval from invalidated current approval (advisory F7).
+
+In disposable stores, rc.47 and the previous candidate refused to read, claim or append after the upgrade. A legacy writer that won a concurrent append invalidated the upgrade preflight. The new reader retained all twelve rounds. The existing live store and installed clients have no compatibility change. A fresh independent review still needs separate authorization.

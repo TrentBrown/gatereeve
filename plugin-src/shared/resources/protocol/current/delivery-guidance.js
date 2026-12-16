@@ -1,3 +1,4 @@
+import { UPGRADE_REQUIRED } from './workflow-database.js';
 // Delivery guidance chosen by the run's recorded state (issue #220).
 //
 // `status` and `next` name the delivery procedure for the pinned candidate and
@@ -101,6 +102,7 @@ function reviewStop(row) {
   return step('review-handback', row.handBack ?? row.prompt.question, null, { prompt: row.prompt, recent: row.recent });
 }
 function heldReview(row, candidate) {
+  if (row?.reserved && row.reserved !== contentIdentity(candidate)) return true;
   if (row?.recovery && row.recovery === contentIdentity(candidate)) return false;
   return row && (row.exhausted || row.handBack || row.prompt && !row.pending);
 }
@@ -114,7 +116,7 @@ async function reviewOrCiStop(ctx, mode, missing) {
   // failure no longer applies (review F4).
   if (mode === 'hosted' && !pastRequirements(mode, ctx.state, ctx.candidate)) {
     ctx.ci = await ciVerification(ctx.core, ctx.acceptance, ctx.candidate);
-    if (ctx.ci.failed && budget?.exhausted) return reviewStop(budget);
+    if (ctx.ci.failed && heldReview(budget, ctx.candidate)) return reviewStop(budget);
     if (ctx.ci.failed) return step('ci-failed', 'Hosted CI failed on this candidate: fix locally as a new candidate, run one paired delta round on the fix, then push and rerun CI. For a failure attributed to a flaky job, record a rerun of hosted CI as a new ci Verification on the same head.',
       await repairRun(ctx));
   }
@@ -168,6 +170,7 @@ async function deliveryCore(core, data, { events = [], entry, cwd, issue = null 
   // A recorded park, with or without a candidate, waits for the human's run.continue.
   // A run closed by an outside merge (issue #199) has nothing left to deliver.
   if (data.closure) return { ...result, next: step('closed', closureText(data.closure)) };
+  if (data.reviewUpgradeRequired) return { ...result, next: step('review-upgrade', UPGRADE_REQUIRED) };
   if (data.park) return { ...result, next: step('parked', 'The run is parked: wait for the human\'s answer and run.continue (in a Warren-managed workload the host asks it); do not record another park.') };
   const planningStop = pendingPlanningStop(data, events);
   if (planningStop) return { ...result, next: reviewStop(planningStop) };

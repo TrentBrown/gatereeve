@@ -36,7 +36,7 @@ export async function checkAdmission(core, { state, events }, slot, launch = nul
 // A lost result can make evidence incomplete. It cannot reopen a completed
 // review. Both admission and guidance use the journal as a second witness.
 export function terminalReview(state, scope, latest) {
-  if (latest?.complete) return true;
+  if (latest?.complete || latest?.recoveryClosed) return true;
   const revision = state.reviewScopes[scope]?.revisions.at(-1);
   if (!revision) return false;
   if (scope.startsWith('planning:'))

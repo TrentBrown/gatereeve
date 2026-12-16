@@ -51,7 +51,7 @@ function roundPrompt(state, entry, row, decisions) {
 }
 
 function promptQuestion({ scope, round }, { nextRound, recovery, reserved }, pair) {
-  return pair ? `Authorize one pair for ${scope} round ${nextRound} only, without retries? This upgrades the store and blocks older clients.`
+  return pair ? `Authorize one pair for ${scope} round ${nextRound} only, without retries? Older clients cannot use this store.`
     : round >= ROUND_LIMIT ? cutoff(scope, round)
     : recovery ? `Review scope ${scope} has used ${round} of ${ROUND_LIMIT} rounds. Recover only ${reserved} or stop, split or redesign.`
     : nextRound === null ? `Review scope ${scope} has used ${round} of ${ROUND_LIMIT} rounds. Attempts exhausted. Stop, split or redesign?`
@@ -94,7 +94,8 @@ function scopeStatus(state, entry, goal) {
   const exhausted = !remaining || attemptsSpent(state, scope, round + 1);
   const pending = exhausted ? null : humanRoundDecision(state, scope, round + 1, proposed(state, entry));
   const handBack = roundHandBack(state, scope, round, goal, revision);
-  const row = { scope, round, band: band(assessmentRound(state, scope, round)), remaining, exhausted, pending,
+  const reserved = state.reviewReservations?.[scope];
+  const row = { scope, round, ...(reserved ? { reserved } : {}), band: band(assessmentRound(state, scope, round)), remaining, exhausted, pending,
     attempts: { limit: attemptLimit(scope), current: attemptCount(state, scope, round), next: attemptCount(state, scope, round + 1) },
     decision: roundDecision(state, scope, round, revision), handBack };
   if (latest) row.continuation = continuationStatus(latest);
@@ -131,12 +132,17 @@ function outstandingRisk(row, latest) {
 // live policy without writing or granting permission on a status read.
 function refreshRefusal(row, rounds, goal) {
   const prior = row.continuation;
-  if (!goal || row.pending || prior?.outcome !== 'hand-back' || prior.round !== row.round + 1) return;
-  const live = continuationOutcome(rounds, prior.round);
-  if (live.outcome === 'continue') {
+  if (!goal || row.pending || row.exhausted || row.round + 1 < HANDBACK_AT) return;
+  // Evaluate at publication, before the worker spends time on another fix.
+  // Keep the historical decision distinct from advice about a future revision.
+  const next = continuationOutcome(rounds, row.round + 1);
+  if (next.outcome === 'hand-back' && rounds.at(-1)?.blocking > 0 && !row.handBack)
+    row.handBack = `Stop before repairs. ${next.reason}. Park for a human decision.`;
+  if (prior?.outcome !== 'hand-back' || prior.round !== row.round + 1) return;
+  if (next.outcome === 'continue') {
     delete row.continuation;
   } else {
-    row.continuation = { ...prior, kind: live.kind, reason: live.reason };
+    row.continuation = { ...prior, kind: next.kind, reason: next.reason };
   }
 }
 function budgetAdvice(row, options) {
@@ -160,7 +166,7 @@ function explainStop(state, row, latest) {
   } else if (row.exhausted) {
     const recovery = row.recovery ? ' Only bounded recovery of this unfinished revision is possible.' : '';
     const lost = row.round === ROUND_LIMIT && !latest?.complete && terminalReview(state, row.scope, latest);
-    row.handBack = `${row.prompt.question} ${row.risk}${recovery}${lost ? ' Restore the retained evidence for the completed review.' : ''}`;
+    row.handBack = `${row.prompt.question} ${row.risk}${recovery}${lost ? ' Restore the retained evidence before assessing this review.' : ''}`;
   }
 }
 

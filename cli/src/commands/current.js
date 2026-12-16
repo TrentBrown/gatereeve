@@ -78,7 +78,11 @@ async function run(options, operation, input = {}, detail = {}) {
   return result.data;
 }
 const revisionLabel = revision => revision ? ` on revision ${revision}` : '';
-function* reviewLines({ rounds, delivery }) {
+function* recoveryLines(options = []) {
+  for (const option of options)
+    yield `  review.recover — ${option.provider} round ${option.round} only, with fresh human approval — subject ${option.subject}`;
+}
+export function* reviewLines({ rounds, delivery }) {
   for (const row of rounds?.scopes ?? []) {
     yield `Review ${row.scope} — ${row.round} of ${rounds.limit} rounds used, ${row.remaining} remaining`;
     yield `  Attempts used — current round ${row.attempts.current}, next round ${row.attempts.next}, limit ${row.attempts.limit} per round`;
@@ -86,6 +90,7 @@ function* reviewLines({ rounds, delivery }) {
     const details = row.exhausted ? [row.handBack] : [row.risk, row.handBack];
     for (const detail of details.filter(Boolean)) yield `  ${detail}`;
     if (row.pending) yield `  Authorized for round ${row.pending.nextRound} only` + revisionLabel(row.pending.nextRevision);
+    yield* recoveryLines(row.providerRecovery);
     if (row.prompt) yield `  ${row.exhausted ? '' : row.prompt.question} --review-scope ${row.scope} --subject ${row.prompt.subject}`;
   }
   if (delivery?.next) yield `Next — ${delivery.next.label}`;

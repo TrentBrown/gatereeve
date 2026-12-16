@@ -1,3 +1,4 @@
+import { identity } from './contracts.js';
 import { planningScope } from './round-policy.js';
 
 async function failedPlanning(store, hash, reason) {
@@ -118,4 +119,12 @@ export function planningRequests(events, evidence = new Map()) {
     else if (legacyResult(event) || proof?.report.failedAttempt) finishRequest(ledger, event, proof);
   }
   return facts;
+}
+
+// Only the assessment of the active mandate can supply a planning verdict.
+export function mandateVerdict(state, result) {
+  const current = state.dials.autonomy.mandate;
+  const outcome = result.mandateAssessment?.outcome;
+  if (!current || !result.mandate || identity(current) !== identity(result.mandate)) return null;
+  return ['PASS', 'FAIL'].includes(outcome) ? outcome : null;
 }

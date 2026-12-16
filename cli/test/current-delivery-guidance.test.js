@@ -635,3 +635,62 @@ test('a spent pair points to repair, not a second launch on the same review inpu
   row.spentRevision = identity('prior revision');
   assert.equal((await status(core, data)).next.operation, 'review.execute');
 });
+
+async function blockedBoundary() {
+  const { contentIdentity } = await import('../../plugin-src/shared/resources/protocol/current/evidence.js');
+  const core = fakeCore();
+  const candidate = await core.store.json({ hash: CANDIDATE });
+  Object.assign(candidate, { contract: 'test', featureId: 'topic', criteria: [], requirements: {} });
+  Object.assign(candidate.repositories[0], { identity: 'app', objectFormat: 'sha1', baseFiles: [], files: [], targetFiles: [] });
+  const data = recorded({ acceptance: { allowed: false, missing: ['review: changes requested'] } });
+  return { core, data, revision: contentIdentity(candidate) };
+}
+
+test('a final reservation permits only its original revision in both guidance and admission', async () => {
+  const { reviewBudget } = await import('../../plugin-src/shared/resources/protocol/current/round-status.js');
+  const { assertRoundOpen } = await import('../../plugin-src/shared/resources/protocol/current/round-policy.js');
+  const { core, data, revision } = await blockedBoundary();
+  const scope = 'feature-final';
+  const entry = { scope, round: 11, revisions: [{ round: 11, revision: 'A' }],
+    decisions: [{ round: 11, nextRound: 12, choice: 'continue' }], continuations: [] };
+  for (const reserved of [identity('B'), revision]) {
+    const state = { ...data, reviewScopes: { [scope]: entry }, reviewReservations: { [scope]: reserved },
+      reviewAttempts: { [scope]: { 12: 1 } }, jobs: {}, boundaryReviewHistory: [] };
+    data.rounds = await reviewBudget(core, state, []);
+    const { next } = await status(core, data);
+    if (reserved === revision) {
+      assert.doesNotThrow(() => assertRoundOpen(state, scope, revision));
+      assert.equal(next.operation, 'review.execute');
+    } else {
+      assert.throws(() => assertRoundOpen(state, scope, revision), /reserved for recovery/);
+      assert.equal(next.step, 'review-handback');
+      assert.match(next.label, /Recover only/);
+    }
+  }
+});
+
+test('a spent goal pair with flat blockers stops before another repair or proposal', async () => {
+  const { reviewBudget } = await import('../../plugin-src/shared/resources/protocol/current/round-status.js');
+  const { core, data, revision } = await blockedBoundary();
+  data.dials.autonomy = { value: 'goal', event: 'grant' };
+  const scope = 'feature-final', providers = ['codex', 'claude-code'];
+  const revisions = [6, 7].map(round => ({ round, revision: round === 7 ? revision : 'prior', event: 'e' + round }));
+  const decisions = [{ choice: 'continue', round: 6, nextRound: 7, nextRevision: revision, event: 'approval', pair: { version: 2 } }];
+  const jobs = {};
+  for (const r of revisions) for (const provider of providers) {
+    const sequence = Object.keys(jobs).length + 1;
+    const slot = { scope, epoch: 0, round: r.round, revision: r.revision };
+    const input = { roundPolicy: slot, configuration: { provider, reviewerSelection: 'selected' } };
+    const fail = provider === 'codex';
+    const report = { gate: 'review', outcome: fail ? 'FAIL' : 'PASS', findings: fail ? [{ id: 'x', blocking: true, severity: 'high' }] : [] };
+    jobs[sequence] = { slot, sequence, gates: ['review'], finished: true, input, results: [report] };
+  }
+  const outcomes = providers.map(provider => ({ provider, status: 'completed', results: [{}] }));
+  const state = { ...data, results: [], jobs, reviewRounds: [{ event: 'start', pairGrant: 'approval' }],
+    boundaryReviewHistory: [{ round: 'start', outcomes }], reviewScopes: { [scope]: { scope, round: 7, revisions, decisions, continuations: [] } } };
+  data.rounds = await reviewBudget({ store: { json: async ref => ref } }, state, [], { goal: true });
+  assert.deepEqual(data.rounds.scopes[0].recent.map(row => row.blocking), [1, 1]);
+  const { next } = await status(core, data);
+  assert.equal(next.step, 'review-handback');
+  assert.match(next.label, /Stop before repairs.*stopped going down/);
+});

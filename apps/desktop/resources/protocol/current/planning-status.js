@@ -1,5 +1,6 @@
 import { identity } from './contracts.js';
-import { isGoal, planningDecisions, planningSchedule, planningSubject } from './delegation.js';
+import { mandateVerdict } from './planning-replay.js';
+import { isAutonomous, isGoal, planningDecisions, planningSchedule, planningSubject } from './delegation.js';
 
 // The journal describes the proposal, but an edit can precede the next
 // journal event. Fingerprint the same documents the planning review reads.
@@ -7,7 +8,7 @@ async function currentInputs(core, state, scope) {
   const artifact = scope.slice('planning:'.length);
   const { subject, documents } = await planningSubject(core, state, artifact, false);
   const decisions = isGoal(state) ? await planningDecisions(core, state) : null;
-  return { subject, documents, decisions };
+  return { subject, documents, decisions, mandate: state.dials.autonomy.mandate ?? null };
 }
 
 async function outcome(core, state, row, current) {
@@ -15,6 +16,8 @@ async function outcome(core, state, row, current) {
   const cited = state.planningReviews.find(item => item.event === revision?.event);
   if (row.attempts.next || !cited || !row.recent.at(-1)?.complete || cited.subject !== current.subject) return 'UNAVAILABLE';
   const result = await core.store.json(cited.result);
+  if (isAutonomous(state) && mandateVerdict(state, result) !== 'PASS')
+    return 'UNAVAILABLE';
   if (current.decisions && identity(result.agentDecisions ?? null) !== current.decisions) return 'UNAVAILABLE';
   if (cited.documents && identity(cited.documents) !== identity(current.documents)) return 'UNAVAILABLE';
   const schedule = await planningSchedule(core, state, cited.artifact, cited, result);

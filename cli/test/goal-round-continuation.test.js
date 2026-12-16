@@ -566,3 +566,17 @@ test('a planning recovery withdraws every choice on the previous prompt, includi
   assert.equal((await budget()).attempts.current, 2);
   assert.equal((await f.core.state()).state.reviewScopeHistory.length, 0);
 });
+
+test('overlapping reports follow publication order and incomplete work holds convergence', async () => {
+  const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
+  const core = fakeCore({ a: reviewInput(4, 'codex'), b: reviewInput(4, 'claude-code'),
+    c: reviewInput(5, 'codex'), d: reviewInput(5, 'claude-code'), pass: passReport, fail: failReport });
+  const job = (sequence, finishedSequence, input, verdict) => ({ gates: ['review'], sequence, finishedSequence,
+    input: ref(input), finished: Boolean(finishedSequence), results: verdict ? [ref(verdict)] : [] });
+  const jobs = { prev: job(1, 2, 'a', 'fail'), peer: job(3, 4, 'b', 'pass'), earlier: job(5, 10, 'c', 'fail'),
+    later: job(6, 7, 'c', 'pass'), other: job(8, 9, 'd', 'pass') };
+  const rows = () => scopeRounds(core, boundaryState(jobs), [], 'slice');
+  assert.deepEqual((await rows()).map(row => row.blocking), [1, 1]);
+  jobs.earlier = job(5, undefined, 'c');
+  assert.equal((await rows()).at(-1).complete, false);
+});

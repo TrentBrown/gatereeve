@@ -15,6 +15,7 @@ import { patternInputs } from './pattern-inputs.js';
 import { randomUUID } from 'node:crypto';
 import { ID, CONTRACT, PHASES, GATES, MILESTONES, ENFORCEMENT, DIALS, LOWERING_REFUSED, DELEGATED_AUTHORITY, AUTONOMOUS_AUTHORITY, startDial, dialChange, automaticDial, requireThat, identity, digest,
   identifier, text, decision, gate, authority, decisionHas, waiverFor, waiverPolicyAllows, latestImplementation, currentAuthorityDecisions, currentDesignApproval, unattendedValue, normalizedDial, autonomyAlias, decisionQuestion } from './contracts.js';
+import { UPGRADE_REQUIRED } from './workflow-database.js';
 import { CurrentStore } from './store.js';
 import { requirements, sourceCandidate, assertSourceIsolation, checkCandidate, checkSource, contentIdentity, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
 import { validatePlanning, assertPlanningProof, planningBinding, grandfatheredSpecification } from './planning.js';
@@ -388,6 +389,16 @@ export class CurrentCore {
     } catch (error) { await prepared.rollback?.(); throw error; }
   }
   async resume(input, operation) {
+    if (input.reviewUpgrade !== undefined) {
+      // An upgrade never falls back to fresh activation, including on corruption.
+      const { state, events } = await this.state();
+      requireThat(input.runId === state.runId && identity(input.implementers) === identity(state.implementers),
+        'Upgrade must name the active run and preserve its implementing contexts.');
+      requireThat(Object.keys(input).every(key => ['runId', 'implementers', 'reviewUpgrade'].includes(key)),
+        'Submit the store upgrade separately from other changes.');
+      await this.store.upgradeReviews(state, events.at(-1).hash, authority(input.reviewUpgrade));
+      return this.inspect();
+    }
     let active = null, replacement = null;
     try {
       active = await this.store.active();
@@ -1593,7 +1604,7 @@ export class CurrentCore {
     let followUps;
     try { followUps = followUpSummary(await followUpRecords(this)); }
     catch (error) { followUps = { records: [], unavailable: [error.message], undecided: [], openHigh: [], defaults: [], counts: { byStatus: {}, bySeverity: {} }, next: `Follow-ups unavailable: ${error.message}` }; }
-    return { ...state, followUps, temporaryViews: await viewStatus(this.store), commitments, standingAuthorizations, delegation: delegationStatus(this, state),
+    return { ...state, reviewUpgradeRequired: await this.store.reviewUpgradeRequired(), followUps, temporaryViews: await viewStatus(this.store), commitments, standingAuthorizations, delegation: delegationStatus(this, state),
       codeHealth: codeHealthStatus(state),
       rounds: await reviewBudget(this, state, events, { light: lightRun(state), goal: isGoal(state) }), historyGaps: await this.historyGaps(state, memo), obligations: GATES.filter(item => requiredGate(state, item)),
       enforcement: ENFORCEMENT, ...await (async () => { const milestones = await Promise.all(MILESTONES.map(name => this.check(name, null, memo)));
@@ -1734,6 +1745,8 @@ export class CurrentCore {
     if (mutating) { await this.assertContext(); await this.store.activationHead({ repair: true }); }
     if (request.operation === 'database.inspect') return this.store.inspect();
     if (request.operation === 'database.history') return this.store.history(input);
+    if (mutating && !(request.operation === 'run.resume-current' && input.reviewUpgrade !== undefined))
+      requireThat(!await this.store.reviewUpgradeRequired(), UPGRADE_REQUIRED);
     if (request.operation === 'run.resume-current') return this.resume(input, operation);
     // Restore exact retained copies and record completed original jobs before
     // current candidate/phase preflight; neither action invents a passed check.

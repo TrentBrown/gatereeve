@@ -68,18 +68,24 @@ Names under `stores/` that start with `.` are never stores.
 
   `origin.json` is added. A migrated store may also carry what its old folder
   held, for example an earlier-layout database or a `.gitignore`.
-- The first planning review start or revision-specific pair approval sets SQLite
-  `user_version` to 2 and records `metadata.review-admission` in the same
-  transaction as that event. Reading the store alone leaves it at its
-  existing version. The database name, table layout and contract stay the
-  same. The `one-pair/2` marker distinguishes approvals that include agent
-  decisions. The current reader accepts earlier `one-pair/1` stores and
-  upgrades their marker on a fresh approval. Verified job abandonment
-  settles the pending claim and retains its original job ID against reuse.
-  The change applies to every run in this store. Upgrade all clients
-  that use it before starting a planning review or approving a pair. Older clients such as rc.47 will refuse
-  access, including resumption. Use a compatible client to continue and
-  preserve the original store. Never reset the version or remove the marker.
+- A fresh database sets SQLite `user_version` to 2 and
+  `metadata.review-admission` to `{"admission":"review-cutoff/1"}` in the
+  creation transaction. The same guard covers supervised work with human
+  planning approvals, delegated and goal work, and Warren. The file name,
+  table layout and export contract remain unchanged.
+- Earlier current/8 stores (version 1, `one-pair/1` and `one-pair/2`) can be
+  inspected. Before switching, finish or abandon outstanding jobs using the
+  original client, stop the old writers and confirm all clients for the
+  feature support the new marker. Obtain the human's approval for the
+  irreversible compatibility change. Call `run.resume-current` with just
+  the existing `runId`, unchanged `implementers` and `reviewUpgrade`
+  containing the observed human authority. This grants no review or resume
+  from a park. The new client validates the journal and checks its tip,
+  active identity and unsettled claims under the write lock. The upgrade
+  records the authority and tip in metadata and preserves every event.
+  A failed transaction leaves the old format intact. Older clients,
+  including rc.47, cannot reopen the protected database. Never reset the
+  marker, change the version by hand or replace the existing run.
 - `storeKey` is the lowercase hex SHA-256 of the UTF-8 bytes of
   `repositoryKey + "/" + featureId`, with no trailing newline.
 

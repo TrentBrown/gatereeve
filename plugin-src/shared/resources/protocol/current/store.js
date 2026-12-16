@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { lstat, open, mkdir, readdir, link, unlink, realpath } from 'node:fs/promises';
 import { join, resolve, relative, sep, dirname, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { database, protectPairDecision, projectEvent, historyRow, inspectDatabase, earlierActivation } from './workflow-database.js';
+import { database, reviewUpgradeRequired, projectEvent, historyRow, inspectDatabase, earlierActivation } from './workflow-database.js';
 import { CONTRACT, HASH, canonical, digest, identity, identifier, requireThat } from './contracts.js';
 
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -98,13 +98,9 @@ async function publish(root, path, bytes) {
 // (issue #173): run-area paths spelled `.gatereeve-current/<rest>` resolve to
 // `<area>/<rest>` wherever the store lives.
 function guardReviewWrite(db, type, payload, spend, recovery) {
-  // Earlier projectors replace a run on an unknown planning start.
-  // Refuse those clients before they can read the active pointer.
-  if (type === 'PLANNING_REVIEW_STARTED') protectPairDecision(db);
   if (spend || recovery || (type === 'DECIDED' && payload.pair)) {
     requireThat(!outstandingClaim(db),
       'One pair requires settlement of all outstanding job claims.');
-    if (!spend && !recovery) protectPairDecision(db);
   }
 }
 
@@ -248,6 +244,21 @@ export class CurrentStore {
   async activationHead() {
     const value = await database(this.area, false, db => db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? null);
     return value ? { bytes: Buffer.from(value), hash: digest(Buffer.from(value)) } : this.legacyActivation();
+  }
+  async reviewUpgradeRequired() {
+    return database(this.area, false, db => reviewUpgradeRequired(db));
+  }
+  async upgradeReviews(state, tip, authority) {
+    requireThat(!Object.values(state.jobs).some(job => !job.finished && !job.abandoned),
+      'Finish or abandon pending jobs with the original client before upgrading.');
+    return database(this.area, true, () => undefined, db => {
+      const active = JSON.parse(db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? 'null');
+      const last = db.prepare('SELECT body FROM events WHERE run_id=? ORDER BY sequence DESC LIMIT 1').get(state.runId);
+      requireThat(active?.runId === state.runId && last && JSON.parse(last.body).hash === tip,
+        'Workflow changed during upgrade. Inspect the current run and try again.');
+      requireThat(!outstandingClaim(db), 'Settle outstanding job claims before upgrading.');
+      db.prepare("INSERT INTO metadata VALUES ('review-upgrade',?)").run(canonical({ runId: state.runId, tip, authority }));
+    });
   }
   async active() {
     const value = await database(this.area, false, db => db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? null);

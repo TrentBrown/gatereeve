@@ -29,7 +29,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `run.set-dial` | `dial: rigor|autonomy`, `value`, `actor: human|agent`, `reason`, `authority` (required for `human`, forbidden for `agent`). Raising rigor or returning to supervised is open to either actor. Rigor never falls within a run: to work light, start a new light run on a new topic branch; this run and its evidence stay retained. Asking for `light` on a light run reports that it is already light Delegating (`autonomy: delegated`) is human-only, must name the run (`runId`) and needs the release branch observed as protected (see Delegated autonomy) |
 | `planning.review` | `artifact: design|spec|brief`, `configuration: {provider, model, reasoningEffort?}`; an independent fresh-context review of the planning artifact, recorded as `PLANNING_REVIEWED` with its exact subject. A delegated planning decision cites a PASS |
 | `delegation.apply` | `action`: the exact prepared `SLICE` merge action into the integration branch. Under delegation only: records `accept` + `authorize-merge` with the `delegated-evaluator` authority when every required gate PASSes and the review summary is published |
-| `run.resume-current` | Same run identity; optional `planning.design` and `planning.implementation` observed human decisions. Establishes current authority without interpreting old journals. When nothing is retained to resume (no current run and no earlier activation), it starts a fresh run under the `run.start` workspace rules, including `workspace`; resuming an existing run or activation refuses `workspace` and writes nothing |
+| `run.resume-current` | For a [store upgrade](RUN-STORES.md#store), supply only the existing `runId`, `implementers` and observed human authority as `reviewUpgrade`. Otherwise use the same run identity with optional `planning.design` and `planning.implementation` observed human decisions. Establishes current authority without interpreting old journals. When nothing is retained to resume (no current run and no earlier activation), it starts a fresh run under the `run.start` workspace rules, including `workspace`; resuming an existing run or activation refuses `workspace` and writes nothing |
 | `human.decide` | See decisions below |
 | `decision.ask` | `kind`, optional `subject`, `question` (at most 500 characters): record that a decision question is being presented to the human, as a `DECISION_PENDING` event with `asked: true`. It carries no authority and is not a pending decision; metrics measure the human's wait from it to the human-confirmed answer of the same kind |
 | `spec.validate` | Run trusted spec lint after the model's semantic review of AC, rubric and boundary feasibility |
@@ -689,8 +689,9 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
   support the [store upgrade](RUN-STORES.md#store). A continue binds the
   candidate, reviewer selection, goal authority, latest park, evidence and
   agent-authored decisions. A later park or change to those inputs invalidates
-  unused permission. Older goal approvals without those bindings can still
-  explain completed work. Get a fresh answer for an unspent continuation.
+  unused permission. An older client’s unused
+  approval without those bindings requires a fresh answer. A stale current
+  approval cannot be reused or replaced. Stop, split or redesign.
   Supply a stable operation ID to `review.execute`. The start record spends
   both positions before either launch, even if no result is counted. No
   individual launch, automatic retry, format repair or reused report can
@@ -702,7 +703,9 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
   independent assessments in that boundary scope. Ordinary verification
   stays available. A new result from outside the pair before either job
   starts prevents that launch. Normal acceptance checks still apply.
-- A published unavailable result may offer `providerRecovery`. Get explicit
+- A published unavailable result may offer `providerRecovery`. Use its
+  provider and subject for recovery. The scope prompt has a different
+  subject for split or redesign. Get explicit
   human approval for that provider, revision and round before using
   `review.recover`. The retained report inputs must match except for a
   1,800-second timeout. A started job spends the extra attempt even on
@@ -713,8 +716,10 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
   run, round *r* of a scope with 6 ≤ *r* ≤ 10 (`GOAL_ROUND_CAP`) continues
   without the human while the review converges. A report's open blocking
   count is its non-low findings flagged `blocking` plus its `present`
-  dispositions of earlier non-low blocking findings. Each provider's latest
-  report in a round is its perspective, whatever its outcome: a boundary
+  dispositions of earlier non-low blocking findings. Use journal publication order
+  for each provider's latest report, including overlapping jobs. Pending
+  jobs leave convergence unproven. Lost inputs or results can prevent
+  qualification but never reopen a completed final round. For example, a boundary
   round is complete when at least two providers report and every latest
   report is PASS or FAIL, a planning round when its latest review is PASS or
   FAIL; a complete round's count is the sum over those reports. Before round

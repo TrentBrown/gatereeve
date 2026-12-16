@@ -171,7 +171,7 @@ test('competing identical and distinct requests cannot spend a pair twice', asyn
   assert.equal(state.reviewScopes[scope].round, 7);
 });
 
-test('approval upgrades only the same store and a legacy contract cannot be mistaken for a fresh activation', async t => {
+test('approval preserves the protected store and a legacy contract cannot be mistaken for a fresh activation', async t => {
   const f = await held(t);
   const store = f.core.store;
   const before = await store.events('run-one');
@@ -183,14 +183,14 @@ test('approval upgrades only the same store and a legacy contract cannot be mist
     assert.deepEqual(await store.events('run-one'), before);
     fault.exec('DROP TRIGGER fault');
   } finally { fault.close(); }
-  assert.equal((await store.inspect()).schemaVersion, 1);
+  assert.equal((await store.inspect()).schemaVersion, 2);
   await f.answer();
   assert.equal((await store.inspect()).schemaVersion, 2);
   assert.deepEqual((await store.events('run-one')).slice(0, before.length), before);
   const db = new DatabaseSync(path);
   try {
     assert.equal(db.prepare("SELECT value FROM metadata WHERE key='contract'").get().value, 'gatereeve/current/8');
-    assert.equal(JSON.parse(db.prepare("SELECT value FROM metadata WHERE key='review-admission'").get().value).admission, 'one-pair/2');
+    assert.equal(JSON.parse(db.prepare("SELECT value FROM metadata WHERE key='review-admission'").get().value).admission, 'review-cutoff/1');
     db.exec('PRAGMA user_version = 1');
   } finally { db.close(); }
   await assert.rejects(store.activationHead(), /Unsupported workflow database contract/);
@@ -227,11 +227,11 @@ test('unpublished results never open the next revision on a zero count', async t
   assert.equal((await budget(f)).round, 7);
 });
 
-test('outstanding SQLite claim blocks approval and leaves the old store readable', async t => {
+test('outstanding SQLite claim blocks approval without exposing the store to older clients', async t => {
   const f = await held(t);
   assert.equal(await f.core.store.claimJob('orphan'), true);
   await assert.rejects(f.answer(), /outstanding job claims/);
-  assert.equal((await f.core.store.inspect()).schemaVersion, 1);
+  assert.equal((await f.core.store.inspect()).schemaVersion, 2);
   assert.equal((await budget(f)).round, 6);
 });
 
@@ -381,6 +381,7 @@ async function retainOldGrant(f) {
 test('a prior writer’s unused grant needs a fresh answer and cannot be used as an individual launch', async t => {
   const f = await held(t);
   await retainOldGrant(f);
+  await f.request('run.resume-current', { runId: 'run-one', implementers: ['implementer-one'], reviewUpgrade: human });
   const calls = await restart(f);
   await assert.rejects(f.request('gate.execute', individual), /cannot start round 7/);
   const row = await budget(f);
@@ -412,6 +413,7 @@ test('a decision edited after the reservation cannot enter either reviewer packe
 test('an unused old goal grant cannot override a fresh supervised answer after handback', async t => {
   const f = await held(t);
   await retainOldGrant(f);
+  await f.request('run.resume-current', { runId: 'run-one', implementers: ['implementer-one'], reviewUpgrade: human });
   const calls = await restart(f);
   await f.request('run.set-dial', { dial: 'autonomy', value: 'supervised', actor: 'human',
     authority: human, reason: 'Return control to the fixture operator' });
@@ -440,6 +442,10 @@ async function interruptedPair(t, count = 6, extra = {}) {
   assert.equal(row.round, count + 1);
   assert.deepEqual(row.providerRecovery.map(o => o.provider), ['claude-code']);
   const { provider, subject } = row.providerRecovery[0];
+  const { reviewLines } = await import("../src/commands/current.js");
+  const lines = [...reviewLines({ rounds: { limit: 12, scopes: [row] } })];
+  assert.ok(lines.some(line => line.includes("review.recover") && line.includes(provider) && line.includes(subject)));
+  assert.notEqual(row.prompt.subject, subject);
   return { f, first, approval: { provider, subject, authority: human } };
 }
 

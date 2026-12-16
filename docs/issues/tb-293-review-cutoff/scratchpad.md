@@ -105,3 +105,20 @@ A planning prompt includes current document and decision fingerprints. Admission
 
 **Alternatives considered:**
 Reopening both reviewer slots repeats completed work. A separate recovery ledger could diverge from the durable job claim. The existing start event consumes one extra provider attempt and its finish updates the original pair in the reporting projection.
+
+## [7] Protect every review scope before the first launch
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** The implementation is local. Upgrading an earlier store intentionally excludes older writers and requires compatible clients thereafter. Existing stores stay readable without an upgrade.
+
+**Blast Radius:** Current workflow database, CLI, Desktop, plugins, Warren admission, planning and delivery.
+
+A fresh store binds the cutoff contract at creation. Require an explicit resume of an idle legacy store, compare the verified journal tip under the write lock and retain its history. A new marker also excludes intermediate clients with different replay rules. Determine finality from recorded attempts separately from proof quality. Use publication order for competing results, and project the next action from the same rules used for admission. Keep stale current pair grants closed as tested. This change cannot grant a new review.
+
+**Triggered by:** Round eight and the disposable design review demonstrated that supervised runs could skip protection, lost evidence could reopen a completed round, and advice could disagree with permission.
+
+**Alternatives considered:**
+Protecting only the last answer leaves older clients a window. Upgrading on status would change a store during inspection. Inferring an unused slot from missing proof could repeat completed work.

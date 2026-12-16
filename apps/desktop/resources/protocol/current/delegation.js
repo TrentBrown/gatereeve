@@ -1,3 +1,4 @@
+import { mandateVerdict } from './planning-replay.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -508,8 +509,7 @@ export async function delegatedPlanningAuthority(core, state, value) {
   requireThat(result.kind === 'planning-review' && result.contract === CONTRACT && result.runId === state.runId && result.artifact === artifact
     && result.subject === value.subject && ['PASS', ...(autonomous || schedule.outcome === 'PASS' ? ['FAIL'] : [])].includes(result.outcome) && result.reviewContract === planningReviewContract(artifact, raisedFromLight(state))
     && !state.implementers.includes(result.evaluator?.contextId), 'The cited planning review is not a qualifying independent PASS');
-  if (autonomous) requireThat(result.mandate && identity(result.mandate) === identity(delegation.mandate)
-    && ['PASS', 'FAIL'].includes(result.mandateAssessment?.outcome), 'The independent planning review must assess the fixed human mandate');
+  if (autonomous) requireThat(mandateVerdict(state, result), 'The independent planning review must assess the fixed human mandate');
   // A goal planning decision needs a review that assessed the current agent
   // decision entries (spec AC6): not one from before a raise to goal or before
   // a later agent entry.

@@ -7,4 +7,4 @@
 - [x] P3. Present actionable handback and align policy guidance.
 - [ ] P4. Verify locally, review and check hosted delivery.
 
-Round seven is complete. The six repairs still require independent review before delivery.
+Round eight is complete. Local corrections and expanded verification address the findings. Independent closure requires a separate decision on round nine.

@@ -118,3 +118,19 @@ export function assessmentRevisions(state, scope, round) {
   const offset = round - assessmentRound(state, scope, round);
   return offset ? revisions.filter(row => row.round > offset) : revisions;
 }
+
+// A review job's place: its input, provider and round, and whether it is a
+// selection-tagged review of this scope and epoch. Null when its input is
+// unreadable.
+function outsideScope(job, scope, epoch) {
+  if (job.slot) return job.slot.scope !== scope || job.slot.epoch !== epoch;
+  return job.gaps && job.gaps[scope] !== epoch;
+}
+export async function placeJob(store, job, scope, epoch) {
+  if (outsideScope(job, scope, epoch)) return { counted: false };
+  const input = await retained(store, job.input);
+  if (!input) return null;
+  const policy = job.slot ?? input.roundPolicy;
+  return { input, provider: input.configuration?.provider ?? 'unknown', round: policy?.round,
+    counted: Boolean(policy && input.configuration?.reviewerSelection && policy.scope === scope && (policy.epoch ?? 0) === epoch) };
+}

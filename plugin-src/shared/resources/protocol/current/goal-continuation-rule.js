@@ -22,6 +22,9 @@ export function openBlocking(report, known = new Map()) {
   return open.size;
 }
 const completeReport = report => Boolean(report) && ['PASS', 'FAIL'].includes(report.outcome) && !report.unvalidatedVerdict && !report.invalidVerdictContract;
+export function completedProviders(rows) {
+  return new Set(rows.filter(row => completeReport(row.report)).map(row => row.provider)).size >= 2;
+}
 // One round's evidence from each provider's latest report in it (its
 // perspective, whatever the outcome). `reports`: [{provider, report, blocking?}]
 // in run order; `report` null when unreadable; `blocking`, when given, is the
