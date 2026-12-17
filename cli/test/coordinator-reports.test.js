@@ -86,6 +86,31 @@ test('a due t3 report displaces next until report.record confirms it; a new targ
   assert.equal(moved.delivery.next.report.threadId, 'thread-2');
 });
 
+test('a human decision with authorize-merge as an action clears the unsent question and restores next', async t => {
+  const f = await fixture(t, { report: { target: 't3:thread-1' } });
+  const before = (await snapshot(f)).delivery.next;
+  const subject = identity({ candidate: 'test candidate' });
+  const { event } = await f.request('decision.ask', {
+    kind: 'authorize-merge', subject, question: 'Authorize the merge?',
+  }, 'ask-merge');
+  const key = `question:${event.hash}`;
+  const pending = (await snapshot(f)).delivery;
+  assert.equal(pending.report.reports.find(item => item.key === key)?.due, true);
+  assert.equal(pending.next.step, 'report');
+  assert.equal(pending.next.report.key, key);
+  assert.deepEqual(pending.next.then, before);
+
+  await append(f, 'DECIDED', {
+    kind: 'accept', subject, actions: ['authorize-merge'], authority: human,
+    reason: 'The candidate is ready.', consequences: 'Accept and authorize merge.',
+  }, 'accept-and-authorize');
+
+  const answered = (await snapshot(f)).delivery;
+  assert.deepEqual(answered.report.reports, [], 'the unsent question stops holding');
+  assert.deepEqual(answered.next, before);
+  await assert.rejects(f.request('report.record', { key }, 'stale-question'), /is not due/u);
+});
+
 test('a warren target is never sent: before binding it confirms held false, after a matching binding held true, and a mismatch stops for the human', async t => {
   const f = await fixture(t, { report: { target: 'warren:crd_0123456789ab' } });
   const before = (await snapshot(f)).delivery.next.step;

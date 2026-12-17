@@ -73,6 +73,32 @@ test('several holding states are all listed in the stated order, none hiding ano
   assert.deepEqual(answered, [], 'a human decision of the asked kind answers the question');
 });
 
+test('combined answers close matching asks and preserve kind, subject, authority and order checks', () => {
+  const otherSubject = 'sha256:' + 'd'.repeat(64);
+  const ask = (id, kind, subject) => ev('DECISION_PENDING', id, {
+    asked: true, decision: { kind, subject }, question: 'Proceed?',
+  });
+  const answer = (id, kind, authority, actions) => ev('DECIDED', id, {
+    kind, subject: C, authority: { kind: authority }, actions,
+  });
+  const current = events => holdingReports({ state: base(), events, next: null, candidate: null, goal: null }).map(row => row.key);
+  const events = [
+    ask('primary', 'accept', C),
+    ask('action', 'authorize-merge', C),
+    ask('unscoped', 'authorize-merge'),
+    ask('wrong-subject', 'authorize-merge', otherSubject),
+    ask('other-kind', 'approve-design', C),
+    ask('evaluator-only', 'authorize-implementation', C),
+    answer('evaluator', 'amend', 'autonomous-evaluator', ['authorize-implementation']),
+    answer('combined', 'accept', 'human-confirmed', ['authorize-merge']),
+    ask('later', 'authorize-merge', C),
+  ];
+  assert.deepEqual(current(events), ['question:wrong-subject', 'question:other-kind', 'question:evaluator-only', 'question:later']);
+
+  const direct = answer('direct', 'authorize-merge', 'human-confirmed');
+  assert.deepEqual(current([...events, direct]), ['question:wrong-subject', 'question:other-kind', 'question:evaluator-only']);
+});
+
 test('report text never carries a local path, host name or secret', () => {
   const blockers = ['Log at /Users/someone/work/run.log, ~/notes/x.md and docs/issues/feature/scratchpad.md failed',
     'host playpen.tail1234.ts.net and 100.64.1.7 and https://console.internal.example:8090/runs/1 and api.example.com unreachable',
