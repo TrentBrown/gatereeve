@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { countedMerge } from './outside-merge.js';
 import { configuredGit } from './authorization.js';
 import { parseTarget } from './coordination-state.js';
+import { decisionHas } from './contracts.js';
 import { render, step } from './delivery-render.js';
 import { hostRedactor, environmentSecrets } from './warren-questions.js';
 
@@ -37,7 +38,7 @@ function asks(events) {
     if (event.type === 'DECIDED' && event.payload.authority?.kind === 'human-confirmed')
       for (let index = open.length - 1; index >= 0; index -= 1) {
         const asked = open[index].payload.decision;
-        if (asked.kind === event.payload.kind && (!asked.subject || asked.subject === event.payload.subject)) open.splice(index, 1);
+        if (decisionHas(event.payload, asked.kind) && (!asked.subject || asked.subject === event.payload.subject)) open.splice(index, 1);
       }
   }
   return open;
