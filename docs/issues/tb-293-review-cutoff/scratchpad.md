@@ -122,3 +122,22 @@ A fresh store binds the cutoff contract at creation. Require an explicit resume 
 
 **Alternatives considered:**
 Protecting only the last answer leaves older clients a window. Upgrading on status would change a store during inspection. Inferring an unused slot from missing proof could repeat completed work.
+
+## [8] Separate repair instructions from permission to launch a review
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Local changes to guidance, receipt checks, CLI input and tests. No schema change or new decision type.
+
+**Blast Radius:** Planning and boundary status, delegated approval, CLI resumption and Desktop inspection tests.
+
+When the goal pauses before a revision exists, describe how a human can authorize repair work by resuming the parked run. Keep the review decision tied to a specific proposal. Read the evaluator receipt through the same helper in planning status and approval. Let the protocol supply default gates when the CLI has no whiteboard flag. Check both Desktop views against a newly created store.
+
+**Triggered by:** Round nine identified misleading handback guidance, a rejected isolated CLI upgrade, missing planning evidence and two untested Desktop version assumptions.
+
+**Alternatives considered:**
+A generic continuation could authorize a review before its revision is known. Accepting extra upgrade fields would weaken the existing isolation check. A staging-only test cannot exercise the two views.

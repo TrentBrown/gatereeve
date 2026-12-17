@@ -631,7 +631,7 @@ test('a clear planning recovery retires the stale next-round refusal from status
   for (let i = 1; i <= 5; i++) events.push({ type: 'ROUND_COUNTED', hash: 'charge' + i, payload: { roundPolicy: { scope, revision: String(i) } } });
   events.push({ type: 'ROUND_CONTINUATION', hash: 'no', payload: { epoch: 0, reviewScope: scope, round: 6, outcome: 'hand-back', kind: 'incomplete', reason: 'stale evidence', revision: '6' } });
   events.push({ type: 'PLANNING_REVIEWED', hash: 'ok', payload: { slot: { round: 5, revision: '5', epoch: 0, scope },
-    roundPolicy: ROUND_POLICY, artifact: 'spec', subject: '5', outcome: 'PASS', result: { outcome: 'PASS', findings: [] } } });
+    roundPolicy: ROUND_POLICY, artifact: 'spec', subject: '5', outcome: 'PASS', result: { outcome: 'PASS', findings: [], receipt: {} } } });
   const { AGENT_DECISION_RULE } = await import('../../plugin-src/shared/resources/protocol/current/goal.js');
   events.at(-1).payload.result.agentDecisions = { rule: AGENT_DECISION_RULE, entries: [] };
   const mandate = { goal: "Fixture goal", constraints: [] };
@@ -804,7 +804,7 @@ test('an exhausted design PASS from delegated work cannot authorize a new mandat
     if (documents[name]) return documents[name];
     throw Object.assign(Error('missing'), { code: 'ENOENT' });
   } } };
-  const result = { outcome: 'PASS', findings: [] };
+  const result = { outcome: 'PASS', findings: [], receipt: { hash: 'receipt' } };
   const entry = { scope, round: 12, revisions: [{ round: 12, revision: subject, event: 'e' }],
     decisions: [{ round: 11, nextRound: 12, choice: 'continue' }] };
   const autonomy = { value: 'delegated' };
@@ -813,10 +813,42 @@ test('an exhausted design PASS from delegated work cannot authorize a new mandat
   const row = { scope, recent: [{ round: 12, complete: true }], attempts: { next: 0 } };
   await planningStatus(core, state, row);
   assert.equal(row.planningOutcome, 'PASS');
+  const read = core.store.json;
+  core.store.json = async ref => {
+    if (ref === result.receipt) throw Error('receipt lost');
+    return read(ref);
+  };
+  await planningStatus(core, state, row);
+  assert.equal(row.planningOutcome, 'UNAVAILABLE');
+  core.store.json = read;
   Object.assign(autonomy, { value: 'mandated', mandate: { goal: 'new' } });
   await planningStatus(core, state, row);
   assert.equal(row.planningOutcome, 'UNAVAILABLE');
   Object.assign(result, { mandate: autonomy.mandate, mandateAssessment: { outcome: 'PASS' } });
   await planningStatus(core, state, row);
   assert.equal(row.planningOutcome, 'PASS');
+});
+
+test('flat planning counts pause repairs without claiming round six is exhausted or granting it', async () => {
+  const { reviewBudget, bindRoundDecision } = await import('../../plugin-src/shared/resources/protocol/current/round-status.js');
+  const scope = 'planning:spec';
+  const events = [{ type: 'STARTED', hash: 'grant', payload: { optionalGates: [], dials: { autonomy: { value: 'goal' } } } }];
+  for (let round = 1; round <= 5; round++) {
+    const revision = String(round);
+    events.push({ type: 'ROUND_COUNTED', hash: 'charge' + round, payload: { roundPolicy: { scope, revision } } });
+    const result = { outcome: 'FAIL', findings: [{ id: 'a', blocking: true, severity: 'high' }] };
+    events.push({ type: 'PLANNING_REVIEWED', hash: 'review' + round, payload: { slot: { round, revision, epoch: 0, scope },
+      roundPolicy: ROUND_POLICY, artifact: 'spec', subject: revision, outcome: 'FAIL', result } });
+  }
+  const core = { context: { featureHome: '/nonexistent' }, commitments: async () => ({ subject: '5', docs: {} }),
+    store: { json: async ref => ref } };
+  const budget = await reviewBudget(core, project(events), events, { goal: true });
+  const row = budget.scopes[0];
+  assert.equal(row.exhausted, false);
+  assert.equal(row.attempts.next, 0);
+  assert.match(row.handBack, /stopped going down/);
+  assert.match(row.prompt.question, /authorize repairs/i);
+  assert.doesNotMatch(row.prompt.question, /exhausted/i);
+  assert.deepEqual(row.prompt.choices, ['split', 'redesign']);
+  assert.throws(() => bindRoundDecision(budget, { reviewScope: scope, subject: row.prompt.subject, authority: human, choice: 'continue' }), /authorize repairs/i);
 });

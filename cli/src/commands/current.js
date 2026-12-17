@@ -170,7 +170,7 @@ export function currentCommands() {
       .option('--report-title <title>', 'Title line of each report (default: the feature ID)');
     workspaceOptions(item);
     runCommand.addCommand(item.action(async options => run(options, `run.${action}`, { ...(options.choices ? await readJsonFile(options.choices) : {}), implementers: options.implementer,
-      optionalGates: options.whiteboard ? ['whiteboard'] : [], ...(options.planning ? { planning: await readJsonFile(options.planning) } : {}),
+      ...(options.whiteboard ? { optionalGates: ['whiteboard'] } : {}), ...(options.planning ? { planning: await readJsonFile(options.planning) } : {}),
       ...(options.sliceDelivery ? { sliceDelivery: options.sliceDelivery } : {}),
       ...(options.reportTarget !== undefined || options.reportTitle !== undefined ? { report: { target: options.reportTarget ?? null, ...(options.reportTitle !== undefined ? { title: options.reportTitle } : {}) } } : {}),
       ...(workspaceInput(options) ? { workspace: workspaceInput(options) } : {}) })));

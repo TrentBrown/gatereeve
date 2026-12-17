@@ -669,13 +669,13 @@ test('a final reservation permits only its original revision in both guidance an
   }
 });
 
-test('a spent goal pair with flat blockers stops before another repair or proposal', async () => {
+for (const counted of [5, 7, 10]) test('flat blockers pause before a repair or proposal after round ' + counted, async () => {
   const { reviewBudget } = await import('../../plugin-src/shared/resources/protocol/current/round-status.js');
   const { core, data, revision } = await blockedBoundary();
   data.dials.autonomy = { value: 'goal', event: 'grant' };
   const scope = 'feature-final', providers = ['codex', 'claude-code'];
-  const revisions = [6, 7].map(round => ({ round, revision: round === 7 ? revision : 'prior', event: 'e' + round }));
-  const decisions = [{ choice: 'continue', round: 6, nextRound: 7, nextRevision: revision, event: 'approval', pair: { version: 2 } }];
+  const revisions = [counted - 1, counted].map(round => ({ round, revision: round === counted ? revision : 'prior', event: 'e' + round }));
+  const decisions = counted === 5 ? [] : [{ choice: 'continue', round: counted - 1, nextRound: counted, nextRevision: revision, event: 'approval', pair: { version: 2 } }];
   const jobs = {};
   for (const r of revisions) for (const provider of providers) {
     const sequence = Object.keys(jobs).length + 1;
@@ -686,11 +686,17 @@ test('a spent goal pair with flat blockers stops before another repair or propos
     jobs[sequence] = { slot, sequence, gates: ['review'], finished: true, input, results: [report] };
   }
   const outcomes = providers.map(provider => ({ provider, status: 'completed', results: [{}] }));
-  const state = { ...data, results: [], jobs, reviewRounds: [{ event: 'start', pairGrant: 'approval' }],
-    boundaryReviewHistory: [{ round: 'start', outcomes }], reviewScopes: { [scope]: { scope, round: 7, revisions, decisions, continuations: [] } } };
+  const state = { ...data, results: [], jobs, reviewRounds: [{ event: 'start', pairGrant: decisions[0]?.event }],
+    boundaryReviewHistory: [{ round: 'start', outcomes }], reviewScopes: { [scope]: { scope, round: counted, revisions, decisions, continuations: [] } } };
   data.rounds = await reviewBudget({ store: { json: async ref => ref } }, state, [], { goal: true });
   assert.deepEqual(data.rounds.scopes[0].recent.map(row => row.blocking), [1, 1]);
+  const row = data.rounds.scopes[0];
+  assert.match(row.prompt.question, /authorize repairs/i);
+  assert.doesNotMatch(row.prompt.question, /exhausted|propose a specific/i);
+  assert.equal(row.prompt.nextRound, null);
+  assert.deepEqual(row.prompt.choices, ['split', 'redesign']);
   const { next } = await status(core, data);
   assert.equal(next.step, 'review-handback');
-  assert.match(next.label, /Stop before repairs.*stopped going down/);
+  assert.match(next.label, /Stop before repairs/);
+  if (counted < 10) assert.match(next.label, /stopped going down/);
 });

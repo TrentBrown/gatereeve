@@ -169,3 +169,28 @@ test('CLI binds review-rounds to the exact scope prompt from status', async t =>
   assert.equal(result.event.payload.nextRound, 11);
   assert.equal((await invoke('status')).rounds.scopes[0].pending.nextRound, 11);
 });
+
+test('CLI upgrades an idle legacy store in isolation and forwards explicit conflicting options', async t => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { DATABASE_NAME } = await import('../../plugin-src/shared/resources/protocol/current/workflow-database.js');
+  const f = await currentFixture(t);
+  const runId = 'upgrade-cli';
+  assert.ok((await f.request('run.start', { runId, implementers: ['fixture'] }, 'start')).ok);
+  const db = new DatabaseSync(join(f.core.store.area, DATABASE_NAME));
+  t.after(() => db.close());
+  db.exec("DELETE FROM metadata WHERE key='review-admission'; PRAGMA user_version=1");
+  const choices = join(f.root, 'upgrade.json');
+  const reviewUpgrade = { kind: 'human-confirmed', instruction: 'Upgrade this test store.', context: 'Fixture' };
+  await writeFile(choices, JSON.stringify({ runId, reviewUpgrade }));
+  const args = [cli, 'run', 'resume-current', '--cwd', f.repo, '--implementer', 'fixture', '--choices', choices, '--json'];
+  const before = (await f.core.state()).events;
+  await assert.rejects(exec(process.execPath, [...args, '--whiteboard']), error => {
+    assert.match(JSON.parse(error.stdout).error.message, /upgrade separately/);
+    return true;
+  });
+  assert.equal(await f.core.store.reviewUpgradeRequired(), true);
+  const { stdout } = await exec(process.execPath, args);
+  assert.equal(JSON.parse(stdout).data.reviewUpgradeRequired, false);
+  assert.equal(await f.core.store.reviewUpgradeRequired(), false);
+  assert.deepEqual((await f.core.state()).events, before);
+});

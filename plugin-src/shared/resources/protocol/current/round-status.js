@@ -16,10 +16,13 @@ function promptTarget(state, entry, row) {
   const { scope, round } = entry;
   const nextRevision = proposed(state, entry, row.continuation ? entry.continuations.at(-1) : null);
   const reserved = round === ROUND_LIMIT - 1 && state.reviewReservations?.[scope];
-  const canContinue = !row.pending && (round >= HANDBACK_AT || nextRevision);
+  // A convergence pause can precede the first proposal. Only a human
+  // resumption can reopen repairs. It grants no round or reviewer slot.
+  const beforeRepair = state.dials?.autonomy?.value === 'goal' && row.handBack && !row.exhausted && !nextRevision;
+  const canContinue = !beforeRepair && !row.pending && (round >= HANDBACK_AT || nextRevision);
   const recovery = reserved && humanRoundDecision(state, scope, ROUND_LIMIT, reserved) && !attemptsSpent(state, scope, ROUND_LIMIT);
   const nextRound = canContinue && !recovery && round < ROUND_LIMIT && !attemptsSpent(state, scope, round + 1) ? round + 1 : null;
-  return { nextRevision, nextRound, recovery, reserved };
+  return { nextRevision, nextRound, recovery, reserved, beforeRepair };
 }
 function decisionEvidence(state, entry, row) {
   return { ...(row.planningEvidence ? { planning: row.planningEvidence } : {}), attempts: row.attempts, recent: row.recent ?? null, authority: state.dials?.autonomy?.event ?? null,
@@ -50,7 +53,8 @@ function roundPrompt(state, entry, row, decisions) {
     question: promptQuestion(entry, target, pair) };
 }
 
-function promptQuestion({ scope, round }, { nextRound, recovery, reserved }, pair) {
+function promptQuestion({ scope, round }, { nextRound, recovery, reserved, beforeRepair }, pair) {
+  if (beforeRepair) return `Review scope ${scope} paused after round ${round}. Authorize repairs only by resuming the parked run, or stop, split or redesign. Reassess review permission on the revised work.`;
   return pair ? `Authorize one pair for ${scope} round ${nextRound} only, without retries? Older clients cannot use this store.`
     : round >= ROUND_LIMIT ? cutoff(scope, round)
     : recovery ? `Review scope ${scope} has used ${round} of ${ROUND_LIMIT} rounds. Recover only ${reserved} or stop, split or redesign.`

@@ -489,6 +489,14 @@ function indentColumns(line) {
   return columns;
 }
 
+// Status and the approval writer require the same retained evidence.
+export async function planningProof(core, cited) {
+  const result = await core.store.json(cited.result);
+  requireThat(result.receipt, 'The cited planning review has no receipt');
+  await core.store.json(result.receipt);
+  return result;
+}
+
 // Qualify a delegated planning decision; returns the recorded citation.
 export async function delegatedPlanningAuthority(core, state, value) {
   const autonomous = value.authority.kind === AUTONOMOUS_AUTHORITY;
@@ -501,7 +509,7 @@ export async function delegatedPlanningAuthority(core, state, value) {
   const cited = reviews.find(item => item.event === value.authority.evaluation);
   requireThat(cited, `Delegated ${value.kind} needs an independent ${artifact} review of this exact ${artifact === 'design' ? 'design' : 'commitment'} identity (run planning.review with artifact ${artifact}) and must cite its event`);
   requireThat(reviews.at(-1).event === cited.event, `A later ${artifact} review of the same identity supersedes the cited PASS`);
-  const result = await core.store.json(cited.result);
+  const result = await planningProof(core, cited);
   const schedule = await planningSchedule(core, state, artifact, cited, result);
   requireThat(!schedule.handBack, schedule.handBack ?? '');
   requireThat(schedule.outcome === 'PASS' || autonomous && cited.outcome === 'FAIL' && value.authority.judgment,
@@ -545,7 +553,6 @@ export async function delegatedPlanningAuthority(core, state, value) {
   // A raised run's review must have checked the commitments against the delegated brief.
   requireThat(!raisedFromLight(state) || cited.documents['brief.md']?.hash === (await delegatedBrief(core, state)).hash,
     'This run was raised from light rigor; the cited review must include the delegated brief (run planning.review again)');
-  await core.store.json(result.receipt);
   await documentsCurrent(core, state, cited.documents);
   return { kind: value.authority.kind, basis: judgment ? 'autonomous-judgment' : 'planning-review', ...(judgment ? { judgment } : {}),
     delegation: { event: delegation.event, at: delegation.at, authority: delegation.authority },

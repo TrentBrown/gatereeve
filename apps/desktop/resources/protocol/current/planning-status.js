@@ -1,6 +1,6 @@
 import { identity } from './contracts.js';
 import { mandateVerdict } from './planning-replay.js';
-import { isAutonomous, isGoal, planningDecisions, planningSchedule, planningSubject } from './delegation.js';
+import { isAutonomous, isGoal, planningDecisions, planningProof, planningSchedule, planningSubject } from './delegation.js';
 
 // The journal describes the proposal, but an edit can precede the next
 // journal event. Fingerprint the same documents the planning review reads.
@@ -15,7 +15,7 @@ async function outcome(core, state, row, current) {
   const revision = state.reviewScopes[row.scope]?.revisions.at(-1);
   const cited = state.planningReviews.find(item => item.event === revision?.event);
   if (row.attempts.next || !cited || !row.recent.at(-1)?.complete || cited.subject !== current.subject) return 'UNAVAILABLE';
-  const result = await core.store.json(cited.result);
+  const result = await planningProof(core, cited);
   if (isAutonomous(state) && mandateVerdict(state, result) !== 'PASS')
     return 'UNAVAILABLE';
   if (current.decisions && identity(result.agentDecisions ?? null) !== current.decisions) return 'UNAVAILABLE';
