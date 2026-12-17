@@ -1,6 +1,6 @@
 import { identity } from './contracts.js';
-import { mandateVerdict } from './planning-replay.js';
-import { isAutonomous, isGoal, planningDecisions, planningProof, planningSchedule, planningSubject } from './delegation.js';
+import { mandateVerdict, planningProof } from './planning-replay.js';
+import { isAutonomous, isGoal, planningDecisions, planningSchedule, planningSubject } from './delegation.js';
 
 // The journal describes the proposal, but an edit can precede the next
 // journal event. Fingerprint the same documents the planning review reads.

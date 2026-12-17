@@ -12,13 +12,16 @@ function proposed(state, entry, latest = entry.continuations?.at(-1)) {
   if (entry.round === ROUND_LIMIT - 1 && state.reviewReservations?.[entry.scope]) return state.reviewReservations[entry.scope];
   return latest?.round === entry.round + 1 && latest.outcome === 'hand-back' ? latest.revision ?? null : null;
 }
+// A convergence pause can precede the first proposal. Resuming for
+// repairs grants no review or reviewer slot.
+function pausedForRepair(state, row, nextRevision) {
+  return state.dials?.autonomy?.value === 'goal' && Boolean(row.handBack) && !row.exhausted && !nextRevision;
+}
 function promptTarget(state, entry, row) {
   const { scope, round } = entry;
   const nextRevision = proposed(state, entry, row.continuation ? entry.continuations.at(-1) : null);
   const reserved = round === ROUND_LIMIT - 1 && state.reviewReservations?.[scope];
-  // A convergence pause can precede the first proposal. Only a human
-  // resumption can reopen repairs. It grants no round or reviewer slot.
-  const beforeRepair = state.dials?.autonomy?.value === 'goal' && row.handBack && !row.exhausted && !nextRevision;
+  const beforeRepair = pausedForRepair(state, row, nextRevision);
   const canContinue = !beforeRepair && !row.pending && (round >= HANDBACK_AT || nextRevision);
   const recovery = reserved && humanRoundDecision(state, scope, ROUND_LIMIT, reserved) && !attemptsSpent(state, scope, ROUND_LIMIT);
   const nextRound = canContinue && !recovery && round < ROUND_LIMIT && !attemptsSpent(state, scope, round + 1) ? round + 1 : null;

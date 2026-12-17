@@ -1,4 +1,4 @@
-import { mandateVerdict } from './planning-replay.js';
+import { mandateVerdict, planningProof } from './planning-replay.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -487,14 +487,6 @@ function indentColumns(line) {
     else break;
   }
   return columns;
-}
-
-// Status and the approval writer require the same retained evidence.
-export async function planningProof(core, cited) {
-  const result = await core.store.json(cited.result);
-  requireThat(result.receipt, 'The cited planning review has no receipt');
-  await core.store.json(result.receipt);
-  return result;
 }
 
 // Qualify a delegated planning decision; returns the recorded citation.

@@ -1,5 +1,13 @@
-import { identity } from './contracts.js';
+import { identity, requireThat } from './contracts.js';
 import { planningScope } from './round-policy.js';
+
+// Status and the approval writer require the same retained evidence.
+export async function planningProof(core, cited) {
+  const result = await core.store.json(cited.result);
+  requireThat(result.receipt, 'The cited planning review has no receipt');
+  await core.store.json(result.receipt);
+  return result;
+}
 
 async function failedPlanning(store, hash, reason) {
   try {
