@@ -31,7 +31,8 @@ import { selectReviewers, executeBoundaryReviews, outcomeRow, boundaryReviews, p
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
 import { countRound, closeScope, recordRoundDecision, recordAttempt, scopeEpoch, planningScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
 import { projectPlanningRequest, planningRequests, noteAmendment, projectContinuation, retainedRounds, projectStart, sliceIntegrated } from './round-replay.js';
-import { bindRoundDecision, matchesPairRevision, reviewBudget } from './round-status.js';
+import { matchesPairRevision } from './one-pair.js';
+import { bindRoundDecision, reviewBudget } from './round-status.js';
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
 import { parkGoal, readyRecord, everyRepositoryPublished, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { evaluateTripwires, describeHits, hitKey } from './tripwires.js';

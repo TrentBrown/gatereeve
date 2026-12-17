@@ -1,6 +1,8 @@
 // An approval is evidence for a counted round. Only the reservation writer
 // can spend it, and publication (even of a FAIL) ends the wait for both reports.
 import { identity, requireThat } from './contracts.js';
+import { contentIdentity } from './evidence.js';
+import { boundaryScope, ROUND_CHOICES } from './round-policy.js';
 import { agentDecisions } from './goal.js';
 import { needsBoundedGrant, PAIR_VERSION } from './goal-continuation-rule.js';
 
@@ -12,6 +14,22 @@ export function pairPins(state, scope, nextRevision, nextRound, decisions) {
   if (!nextRound || !nextRevision || !needsBoundedGrant(state, scope)) return null;
   return { version: PAIR_VERSION, candidate: state.candidate?.hash ?? null, selection: state.reviewerSelection?.event ?? null,
     autonomy: state.dials.autonomy.event, park: state.lastPark ?? null, evidence: identity(state.results), decisions };
+}
+
+export function matchesPairRevision(candidate, scope, revision) {
+  return boundaryScope(candidate) === scope && contentIdentity(candidate) === revision;
+}
+
+export async function currentPairPrompt(core, state, row, prompt) {
+  if (!prompt?.pair) return prompt;
+  try {
+    const candidate = await core.store.json(state.candidate);
+    if (matchesPairRevision(candidate, row.scope, prompt.nextRevision)) return prompt;
+  } catch { /* Missing candidate evidence cannot support approval. */ }
+  row.handBack = row.reserved ? 'Restore the reserved revision before requesting approval, or split or redesign.'
+    : 'Request a fresh proposal for the current revision with review.execute before granting a pair, or split or redesign.';
+  return { subject: identity({ stale: prompt.subject }), nextRound: null, nextRevision: null,
+    choices: ROUND_CHOICES.slice(1), question: row.handBack };
 }
 
 export function pairGrant(state, { scope, round }) {
