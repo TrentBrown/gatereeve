@@ -32,4 +32,9 @@ export async function planningStatus(core, state, row) {
     row.planningEvidence = identity(current);
     row.planningOutcome = await outcome(core, state, row, current);
   } catch { /* Unreadable documents or results cannot supply a current PASS. */ }
+  // A complete report may no longer authorize these documents. A changed
+  // document can use the next slot, but stale proof cannot refill this one.
+  const same = !row.planningSubject || row.planningSubject === row.recent.at(-1)?.revision;
+  if (same && row.planningOutcome === 'UNAVAILABLE' && row.attempts.current >= row.attempts.limit)
+    row.exhausted = true;
 }

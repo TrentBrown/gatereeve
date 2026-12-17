@@ -851,4 +851,43 @@ test('flat planning counts pause repairs without claiming round six is exhausted
   assert.doesNotMatch(row.prompt.question, /exhausted/i);
   assert.deepEqual(row.prompt.choices, ['split', 'redesign']);
   assert.throws(() => bindRoundDecision(budget, { reviewScope: scope, subject: row.prompt.subject, authority: human, choice: 'continue' }), /authorize repairs/i);
+  const replay = () => reviewBudget(core, project(events), events, { goal: true });
+  events.push({ type: 'RESUMED', hash: 'ordinary', payload: { authority: human } });
+  assert.match((await replay()).scopes[0].handBack, /Stop before repairs/);
+  events.push({ type: 'PARKED', hash: 'park', payload: {} }, { type: 'RESUMED', hash: 'resume', payload: { authority: human } });
+  const resumed = (await replay()).scopes[0];
+  assert.equal(resumed.repairResume, 'resume');
+  assert.equal(resumed.prompt.nextRound, null);
+  assert.doesNotMatch(resumed.prompt.question, /park|authorize repairs/i);
+  assert.match(resumed.prompt.question, /planning.review/);
+  events.push({ type: 'ROUND_CONTINUATION', hash: 'proposal', payload: { epoch: 0, reviewScope: scope, round: 6,
+    outcome: 'hand-back', kind: 'not-converging', reason: 'Counts unchanged', revision: '6' } });
+  core.commitments = async () => ({ subject: '6', docs: {} });
+  const proposed = (await replay()).scopes[0];
+  assert.equal(proposed.prompt.nextRevision, '6');
+  assert.ok(proposed.prompt.choices.includes('continue'));
+  assert.equal(proposed.repairResume, undefined);
+});
+
+test('held clean planning evidence can be settled after a new goal grant without a repair pause', async () => {
+  const { reviewBudget, bindRoundDecision } = await import('../../plugin-src/shared/resources/protocol/current/round-status.js');
+  const { AGENT_DECISION_RULE } = await import('../../plugin-src/shared/resources/protocol/current/goal.js');
+  const scope = 'planning:spec', mandate = { goal: 'Fixture', constraints: [] };
+  const autonomy = { value: 'goal', mandate };
+  const events = [{ type: 'STARTED', hash: 'grant', payload: { optionalGates: [], dials: { autonomy } } }];
+  for (let i = 1; i <= 6; i++) events.push({ type: 'ROUND_COUNTED', hash: 'charge' + i, payload: { roundPolicy: { scope, revision: String(i) } } });
+  const result = { outcome: 'PASS', findings: [], receipt: {}, mandate, mandateAssessment: { outcome: 'PASS' },
+    agentDecisions: { rule: AGENT_DECISION_RULE, entries: [] } };
+  events.push({ type: 'PLANNING_REVIEWED', hash: 'ok', payload: { slot: { round: 6, revision: '6', epoch: 0, scope },
+    roundPolicy: ROUND_POLICY, artifact: 'spec', subject: '6', outcome: 'PASS', result } });
+  events.push({ type: 'DIAL_SET', hash: 'renewal', payload: { ...autonomy, dial: 'autonomy', actor: 'human', previous: 'goal' } });
+  const core = { context: { featureHome: '/nonexistent' }, commitments: async () => ({ subject: '6', docs: {} }), store: { json: async ref => ref } };
+  const budget = await reviewBudget(core, project(events), events, { goal: true });
+  const row = budget.scopes[0];
+  assert.match(row.handBack, /reached round 6/);
+  assert.equal(row.repairPause, undefined);
+  assert.doesNotMatch(row.prompt.question, /authorize repairs/i);
+  const answer = { reviewScope: scope, subject: row.prompt.subject, authority: human, choice: 'continue' };
+  bindRoundDecision(budget, answer);
+  assert.equal(answer.round, 6);
 });

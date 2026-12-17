@@ -136,6 +136,13 @@ test('a goal planning decision cites only a review that assessed the current age
   assert.equal(await specOutcome(), 'PASS');
   await writeFile(join(f.home, 'scratchpad.md'), '# Scratchpad\n\n## Late choice\n\n**Answered by:** agent\n\nPicked a default.\n');
   assert.equal(await specOutcome(), 'UNAVAILABLE');
+  const stale = await snapshot(f);
+  const stopped = stale.rounds.scopes.find(r => r.scope === 'planning:spec');
+  assert.equal(stopped.attempts.current, 2);
+  assert.equal(stopped.exhausted, true);
+  assert.equal(stale.delivery.next.step, 'review-handback');
+  assert.match(stale.delivery.next.label, /attempts exhausted/i);
+  assert.equal(stale.delivery.next.operation, null);
   await assert.rejects(amend(raised.event.hash, fresh.event.hash, 'amend-stale-entry'), /did not assess the current agent decision entries/u);
   // New agent decisions invalidate authority without replenishing this document's attempts.
   await assert.rejects(review('review-goal-unchanged'), /exhausted its 2 attempts/);
@@ -145,6 +152,7 @@ test('a goal planning decision cites only a review that assessed the current age
   const assessed = await review('review-goal-current');
   const amended = await amend(raised.event.hash, assessed.event.hash, 'amend-current');
   assert.equal(amended.event.payload.authority.kind, 'autonomous-evaluator');
+  assert.notEqual((await snapshot(f)).delivery.next.step, 'review-handback');
   assert.ok(mandated.event);
 });
 

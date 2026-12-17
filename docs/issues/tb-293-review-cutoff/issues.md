@@ -7,4 +7,4 @@
 - [x] P3. Present actionable handback and align policy guidance.
 - [ ] P4. Verify locally, review and check hosted delivery.
 
-Round nine is complete. Focused local tests cover the four repairs. Full verification, independent closure and hosted CI remain open.
+Round ten is complete. Repairs and local verification only. A separate human decision is required before round eleven.

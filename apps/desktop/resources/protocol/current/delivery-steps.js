@@ -94,7 +94,7 @@ export async function ciVerification(core, acceptance, candidate) {
 
 function planningBlocked(row) {
   if (!row) return false;
-  if (row.handBack && !row.exhausted) return true;
+  if (row.repairResume || row.handBack && !row.exhausted) return true;
   if (row.exhausted) return row.planningOutcome !== 'PASS' || row.attempts.next >= row.attempts.limit;
   // A final reservation offers recovery of one revision, never preparation.
   if (row.recovery && row.pending && row.prompt) return true;

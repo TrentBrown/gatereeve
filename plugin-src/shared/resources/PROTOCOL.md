@@ -683,6 +683,12 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
   No continue is available at 12. A human `run.continue` clears a park
   separately and grants no review round. Adjudication stays refused from 6.
   In a Warren-managed workload park without a PR and let the host ask.
+- A pause for repairs precedes a proposal. After a human resumes the
+  parked run, `review-repair` guides the worker through the authorized
+  changes and verification. The resume event changes the prompt. It
+  grants no review attempt. Once a proposed revision has its own
+  handback, answer that new prompt. A held planning result can still
+  require a qualification decision without any repair.
 - When a goal boundary has stopped on a proposed revision, a scope prompt
   with `pair` offers one attempt by each selected reviewer. Refresh the
   subject after parking. Before answering, ensure all clients of this store

@@ -14,7 +14,7 @@ import { eligibleResidualRisk } from '../../plugin-src/shared/resources/protocol
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { roundDecision, roundHandBack, refuseLateAdjudication, assertRoundOpen, ROUND_POLICY } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
 import { continuationOutcome, openBlocking, roundEvidence, GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY } from '../../plugin-src/shared/resources/protocol/current/goal-continuation-rule.js';
-import { fixture, human, evaluator, reviewConfig } from './helpers/lightweight-fixture.js';
+import { fixture, human, evaluator, reviewConfig, openPr } from './helpers/lightweight-fixture.js';
 import { selection } from './helpers/paired-review-fixture.js';
 import { revise, seedRounds, reviewers } from './helpers/round-fixture.js';
 
@@ -352,7 +352,27 @@ test('R2: a non-converging goal scope hands back before any reviewer launches an
   await seedRounds(f, 3);
   await round(f, 'r4', { codex: [finding('app.js')] });
   await round(f, 'r5', { codex: [finding('app.js')], 'claude-code': [finding('other.js')] });
+  const { currentSnapshot } = await import('../../plugin-src/shared/resources/protocol/current/adapter.js');
+  const inspect = () => currentSnapshot(f.context, {}, { entryPoints: { adapter: 'adapter.js', cli: null } });
+  const paused = await inspect();
+  assert.equal(paused.delivery.next.step, 'review-handback');
+  const reason = 'Pause before repairing this slice.';
+  openPr(f, 'topic', f.release, f.base, reason);
+  const question = { question: 'Repair the slice?', reasonClass: 'authority',
+    options: [{ id: 'repair', label: 'Repair', consequences: 'Local fixes only', authorizes: { kind: 'remedy', text: 'Local repairs only' } }],
+    recommended: { option: 'repair', reason: 'Fix the findings.' } };
+  await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: [reason], evidence: ['Flat or rising counts'], question }, 'pause-slice');
+  assert.equal((await inspect()).delivery.next.step, 'parked');
+  await f.request('run.continue', { authority: { ...human, instruction: 'Repair this slice only.' } }, 'resume-slice');
+  const resumed = await inspect();
+  assert.equal(resumed.delivery.next.step, 'review-repair');
+  assert.equal(resumed.delivery.next.operation, null);
+  assert.doesNotMatch(resumed.rounds.advice.join(' '), /Stop before repairs/);
+  assert.notEqual(resumed.rounds.scopes[0].prompt.subject, paused.rounds.scopes[0].prompt.subject);
   await revise(f, { 'app.js': 'export const answer = 42; // r6\n' }, 'r6');
+  const changed = await inspect();
+  assert.equal(changed.delivery.next.step, 'review-repair');
+  assert.match(changed.delivery.next.label, /proposal/i);
   const launches = reviewers(f, resolving);
   await assert.rejects(f.request('review.execute', {}, 'review-r6'),
     /cannot start round 6: findings stopped going down: 1 open blocking findings in round 4, 2 in round 5\. A goal run records goal\.park/u);
@@ -364,6 +384,10 @@ test('R2: a non-converging goal scope hands back before any reviewer launches an
   await assert.rejects(f.request('review.execute', {}, 'review-r6-again'), /findings stopped going down/u);
   assert.equal((await continuations(f)).length, 1);
   assert.match((await f.request('status')).rounds.advice.join('\n'), /Goal continuation of slice round 6: findings stopped going down/u);
+  const proposed = await inspect();
+  assert.equal(proposed.delivery.next.step, 'review-handback');
+  assert.ok(proposed.rounds.scopes[0].prompt.choices.includes('continue'));
+  assert.doesNotMatch(proposed.delivery.next.label, /Stop before repairs/);
   // The human may answer the park although round 6 has not started.
   await f.request('human.decide', { kind: 'review-rounds', reviewScope: 'slice', choice: 'continue', subject: (await f.request('status')).rounds.scopes[0].prompt.subject,
     authority: { ...human, instruction: 'Continue the review.' }, reason: 'Goal park at round 6', consequences: 'Rounds continue' }, 'human-continue');

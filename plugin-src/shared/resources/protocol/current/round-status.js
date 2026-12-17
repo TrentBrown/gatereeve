@@ -1,7 +1,7 @@
 import { describePairHold } from './pair-recovery.js';
 import { decisionDigest, pairPins, pairHold, spentRevision } from './one-pair.js';
 import { identity, requireThat } from './contracts.js';
-import { needsBoundedGrant, pausedForRepair, continuationOutcome, GOAL_ROUND_CAP } from './goal-continuation-rule.js';
+import { needsBoundedGrant, projectRepairPause, GOAL_ROUND_CAP } from './goal-continuation-rule.js';
 import { planningStatus } from './planning-status.js';
 import { terminalReview } from './round-admission.js';
 import { scopeRounds } from './round-continuation.js';
@@ -16,14 +16,13 @@ function promptTarget(state, entry, row) {
   const { scope, round } = entry;
   const nextRevision = proposed(state, entry, row.continuation ? entry.continuations.at(-1) : null);
   const reserved = round === ROUND_LIMIT - 1 && state.reviewReservations?.[scope];
-  const beforeRepair = pausedForRepair(state, row, nextRevision);
-  const canContinue = !beforeRepair && !row.pending && (round >= HANDBACK_AT || nextRevision);
+  const canContinue = !row.repairPause && !row.pending && (round >= HANDBACK_AT || nextRevision);
   const recovery = reserved && humanRoundDecision(state, scope, ROUND_LIMIT, reserved) && !attemptsSpent(state, scope, ROUND_LIMIT);
   const nextRound = canContinue && !recovery && round < ROUND_LIMIT && !attemptsSpent(state, scope, round + 1) ? round + 1 : null;
-  return { nextRevision, nextRound, recovery, reserved, beforeRepair };
+  return { nextRevision, nextRound, recovery, reserved, repairPause: row.repairPause };
 }
 function decisionEvidence(state, entry, row) {
-  return { ...(row.planningEvidence ? { planning: row.planningEvidence } : {}), attempts: row.attempts, recent: row.recent ?? null, authority: state.dials?.autonomy?.event ?? null,
+  return { ...(row.repairResume ? { resumed: row.repairResume } : {}), ...(row.planningEvidence ? { planning: row.planningEvidence } : {}), attempts: row.attempts, recent: row.recent ?? null, authority: state.dials?.autonomy?.event ?? null,
     assessment: entry.revisions.at(-1)?.event ?? null, continuation: row.continuation?.event ?? null,
     recovery: row.recovery ?? null, outcome: row.planningOutcome ?? null };
 }
@@ -51,8 +50,8 @@ function roundPrompt(state, entry, row, decisions) {
     question: promptQuestion(entry, target, pair) };
 }
 
-function promptQuestion({ scope, round }, { nextRound, recovery, reserved, beforeRepair }, pair) {
-  if (beforeRepair) return `Review scope ${scope} paused after round ${round}. Authorize repairs only by resuming the parked run, or stop, split or redesign. Reassess review permission on the revised work.`;
+function promptQuestion({ scope, round }, { nextRound, recovery, reserved, repairPause }, pair) {
+  if (repairPause) return repairPause;
   return pair ? `Authorize one pair for ${scope} round ${nextRound} only, without retries? Older clients cannot use this store.`
     : round >= ROUND_LIMIT ? cutoff(scope, round)
     : recovery ? `Review scope ${scope} has used ${round} of ${ROUND_LIMIT} rounds. Recover only ${reserved} or stop, split or redesign.`
@@ -85,7 +84,7 @@ function continuationStatus({ round, outcome, kind, reason, policy, event }) {
 
 function requestedPrompt(state, entry, row, goal, decisions) {
   const waiting = row.continuation?.round === row.round + 1 && row.continuation.outcome === 'hand-back';
-  const needsDecision = row.handBack || row.round >= (goal ? GOAL_ROUND_CAP : HANDBACK_AT) || waiting;
+  const needsDecision = row.handBack || row.repairPause || row.round >= (goal ? GOAL_ROUND_CAP : HANDBACK_AT) || waiting;
   return row.exhausted || (!row.pending && needsDecision) || state.reviewReservations?.[entry.scope] ? roundPrompt(state, entry, row, decisions) : null;
 }
 function scopeStatus(state, entry, goal) {
@@ -130,23 +129,6 @@ function outstandingRisk(row, latest) {
     : 'Incomplete evidence. The outstanding blocking count is unknown.';
 }
 
-// A completed recovery can supersede the last recorded refusal. Report the
-// live policy without writing or granting permission on a status read.
-function refreshRefusal(row, rounds, goal) {
-  const prior = row.continuation;
-  if (!goal || row.pending || row.exhausted || row.round + 1 < HANDBACK_AT) return;
-  // Evaluate at publication, before the worker spends time on another fix.
-  // Keep the historical decision distinct from advice about a future revision.
-  const next = continuationOutcome(rounds, row.round + 1);
-  if (next.outcome === 'hand-back' && rounds.at(-1)?.blocking > 0 && !row.handBack)
-    row.handBack = `Stop before repairs. ${next.reason}. Park for a human decision.`;
-  if (prior?.outcome !== 'hand-back' || prior.round !== row.round + 1) return;
-  if (next.outcome === 'continue') {
-    delete row.continuation;
-  } else {
-    row.continuation = { ...prior, kind: next.kind, reason: next.reason };
-  }
-}
 function budgetAdvice(row, options) {
   const advice = scopeAdvice(row, options.light, options.goal);
   if (row.exhausted) advice.push(row.handBack);
@@ -172,6 +154,10 @@ function explainStop(state, row, latest) {
   }
 }
 
+function canPauseForRepairs(state, row, goal) {
+  return goal && row.round + 1 >= HANDBACK_AT && !state.unplacedReviews?.[row.scope];
+}
+
 // Derive the same handback after a restart without writing on status reads.
 export async function reviewBudget(core, state, events, options = {}) {
   const status = roundStatus(state, options);
@@ -181,12 +167,13 @@ export async function reviewBudget(core, state, events, options = {}) {
     const rounds = await scopeRounds(core, state, events, row.scope);
     const hold = pairHold(state, row.scope, decisions);
     row.spentRevision = spentRevision(state, row);
-    if (!hold) refreshRefusal(row, rounds, options.goal);
     row.recent = rounds.slice(-2);
     const latest = row.recent.at(-1);
     if (attemptsSpent(state, row.scope, row.round) && !latest?.complete) row.exhausted = true;
     row.risk = outstandingRisk(row, latest);
     if (row.scope.startsWith('planning:')) await planningStatus(core, state, row);
+    if (!hold && canPauseForRepairs(state, row, options.goal))
+      projectRepairPause(row, rounds, events, state.reviewScopes[row.scope]);
     row.recovery = recoveryRevision(state, row, latest);
     row.prompt = requestedPrompt(state, budgetScope(state, row.scope), row, options.goal, decisions);
     explainStop(state, row, latest);

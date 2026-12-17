@@ -700,3 +700,39 @@ for (const counted of [5, 7, 10]) test('flat blockers pause before a repair or p
   assert.match(next.label, /Stop before repairs/);
   if (counted < 10) assert.match(next.label, /stopped going down/);
 });
+
+test('a clean tenth review allows delivery but a CI failure needs a repair pause before a proposal', async () => {
+  const { reviewBudget } = await import('../../plugin-src/shared/resources/protocol/current/round-status.js');
+  const { core, data, revision } = await blockedBoundary();
+  const scope = 'feature-final';
+  const slot = { scope, epoch: 0, round: 10, revision };
+  const entry = { scope, round: 10, revisions: [{ round: 10, revision, event: 'ten' }],
+    decisions: [{ choice: 'continue', round: 9, nextRound: 10, nextRevision: revision, pair: { version: 2 } }], continuations: [] };
+  const jobs = ['codex', 'claude-code'].map((provider, index) => ({
+    slot, sequence: index + 1, gates: ['review'], finished: true, results: [{ gate: 'review', outcome: 'PASS', findings: [] }],
+    input: { roundPolicy: slot, configuration: { provider, reviewerSelection: 'selected' } },
+  }));
+  data.dials.autonomy = { value: 'goal', event: 'grant' };
+  const state = { ...data, results: [], jobs, reviewScopes: { [scope]: entry }, reviewRounds: [], boundaryReviewHistory: [] };
+  const events = [{ type: 'ROUND_COUNTED', hash: 'ten', payload: { roundPolicy: slot } }];
+  const budget = () => reviewBudget({ store: { json: async ref => ref } }, state, events, { goal: true });
+  data.rounds = await budget();
+  assert.equal(data.rounds.scopes[0].recent[0].blocking, 0);
+  data.milestones[0].missing = [HOSTED_CI];
+  assert.equal((await status(core, data)).next.step, 'push');
+  const report = { hash: identity('report') }, runner = { hash: identity('runner') };
+  const ci = fakeCore({ results: { [report.hash]: { outcome: 'FAIL', runner },
+    [runner.hash]: { validation: { kind: 'ci', runs: [{ alias: 'app', head: HEAD }] } } } });
+  data.milestones[0].missing = ['verification: FAIL'];
+  data.milestones[0].outcomes = [{ id: 'verification', result: report }];
+  const stopped = (await status(ci, data)).next;
+  assert.equal(stopped.step, 'review-handback');
+  assert.match(stopped.label, /park.*repair/i);
+  assert.doesNotMatch(stopped.label, /propose a specific revision/);
+  events.push({ type: 'PARKED', hash: 'park', payload: {} }, { type: 'RESUMED', hash: 'resume', payload: { authority: { kind: 'human-confirmed' } } });
+  data.rounds = await budget();
+  const resumed = (await status(ci, data)).next;
+  assert.equal(resumed.step, 'review-repair');
+  assert.equal(resumed.operation, null);
+  assert.match(resumed.label, /proposal/);
+});

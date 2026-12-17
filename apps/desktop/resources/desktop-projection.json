@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:b85ebb59d4161c365efcb6ff8f18ec7dfe98b1376b9983f3b1d75c24436eed4f",
+  "protocolHash": "sha256:0c4195198a41ec85f202b82c92c32454f22bb2556da6772f5729d2fd5ec796c8",
   "contract": "gatereeve/current/8",
   "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
   "files": [
@@ -87,8 +87,8 @@
     },
     {
       "path": "current/delivery-guidance.js",
-      "size": 13015,
-      "sha256": "f17c93909e8b4567d8bd5c3246a4be678ba5c536c069b86cb3fc9a0f29457b53"
+      "size": 13116,
+      "sha256": "eb09bb1804a243527e7ad7c41aff93c187f78a93bd9f09841068e19fceb65a74"
     },
     {
       "path": "current/delivery-hosted.js",
@@ -107,8 +107,8 @@
     },
     {
       "path": "current/delivery-steps.js",
-      "size": 8987,
-      "sha256": "a4d030dad88f705e77d12311e208148c5aea814ff731068f4dc8bc577f665e51"
+      "size": 9007,
+      "sha256": "980c260aeafdd809b22c36abeed94f61b114c051a4dc35f4bc35f39f6d48f73f"
     },
     {
       "path": "current/delivery.js",
@@ -182,8 +182,8 @@
     },
     {
       "path": "current/goal-continuation-rule.js",
-      "size": 5575,
-      "sha256": "95deb432a905d4e2d8831903542a1bc65df63858e08c4b6da78820cc8eada461"
+      "size": 8073,
+      "sha256": "9f73d3ba114c8e16784b78b436fa4250a0ba4220ea4205923f7ca6b01bdc7d67"
     },
     {
       "path": "current/goal.js",
@@ -257,8 +257,8 @@
     },
     {
       "path": "current/planning-status.js",
-      "size": 1995,
-      "sha256": "d4a20f6ed69af1e6d45f7b91a7894c1dc53a998d565738a23ad504fa70526d8b"
+      "size": 2363,
+      "sha256": "58dfc0a36c5057a3a700785384645454ca855579683960f85a93c9eaddda8394"
     },
     {
       "path": "current/planning.js",
@@ -357,8 +357,8 @@
     },
     {
       "path": "current/round-status.js",
-      "size": 12592,
-      "sha256": "bac5e3653f6e471ca6bab88ed0c92864721d1ce4075be7bf762432c5b9298b54"
+      "size": 11723,
+      "sha256": "a0d845aab3396d41572de31060b1f43abd87e62a1ca0d7328fc632b2b3378edd"
     },
     {
       "path": "current/rubric-lifecycle.js",

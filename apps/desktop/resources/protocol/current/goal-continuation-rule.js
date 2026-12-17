@@ -67,8 +67,48 @@ export function historicalGrant(state, scope, row) {
   return row.historicalOnly || (needsBoundedGrant(state, scope) && row.pair?.version !== PAIR_VERSION);
 }
 
-// A convergence pause can precede the first proposal. Resuming for
-// repairs grants no review or reviewer slot.
-export function pausedForRepair(state, row, nextRevision) {
-  return state.dials?.autonomy?.value === 'goal' && Boolean(row.handBack) && !row.exhausted && !nextRevision;
+const invalidatesResume = new Set(['DIAL_SET', 'ROUND_COUNTED', 'PLANNING_REVIEW_STARTED', 'REVIEW_ROUND_STARTED']);
+
+// A human resumption changes guidance only. Never turn a bare RESUMED,
+// a park from an earlier round, or an old grant into permission to review.
+function repairResume(events, assessment) {
+  if (!assessment) return null;
+  const start = events.findLastIndex(event => event.hash === assessment);
+  const park = events.findLastIndex(event => event.type === 'PARKED');
+  if (start < 0 || park <= start) return null;
+  const later = events.slice(start + 1);
+  if (later.some(event => invalidatesResume.has(event.type))) return null;
+  if (events.slice(park + 1).some(event => ['PLANNING_REVIEWED', 'BOUNDARY_REVIEWED'].includes(event.type))) return null;
+  const resume = events.slice(park + 1).find(event => event.type === 'RESUMED');
+  return resume?.payload.authority?.kind === 'human-confirmed' ? resume.hash : null;
+}
+
+function repairAdvice(row, next, events, entry) {
+  const resumed = repairResume(events, entry.revisions.at(-1)?.event);
+  if (resumed) {
+    row.repairResume = resumed;
+    const action = row.scope.startsWith('planning:') ? 'planning.review' : 'review.execute';
+    return `Follow the human resumption instructions for ${row.scope}. If repairs were authorized, verify the changed revision and submit its proposal with ${action}. A separate decision is required before review.`;
+  }
+  if (row.recent.at(-1)?.blocking === 0)
+    return `If changes are needed after round ${row.round}, park for a human repair decision before editing. A separate review decision is required.`;
+  row.handBack = `Stop before repairs. ${next.reason}. Park for a human decision.`;
+  return `Review scope ${row.scope} paused after round ${row.round}. Authorize repairs only by resuming the parked run, or stop, split or redesign. Reassess review permission on the revised work.`;
+}
+
+// A held assessment, a pause before edits, and a proposed next revision
+// need different answers. Recompute the policy after same-round recovery.
+export function projectRepairPause(row, rounds, events, entry) {
+  if (row.pending || row.exhausted) return;
+  const next = continuationOutcome(rounds, row.round + 1);
+  const prior = row.continuation;
+  if (prior?.outcome === 'hand-back' && prior.round === row.round + 1) {
+    if (next.outcome === 'continue') delete row.continuation;
+    else row.continuation = { ...prior, kind: next.kind, reason: next.reason };
+    return;
+  }
+  const latest = rounds.at(-1);
+  if (row.handBack || !latest?.complete || next.outcome !== 'hand-back') return;
+  const cappedBoundary = next.kind === 'cap' && !row.scope.startsWith('planning:');
+  if (latest.blocking > 0 || cappedBoundary) row.repairPause = repairAdvice(row, next, events, entry);
 }

@@ -106,7 +106,11 @@ last approval, an amendment must pin it before milestones pass.
   If incomplete from round 5, recover that same revision within the attempt
   budget before changing source. Park on persistent incompleteness, flat
   positive or rising counts, or after 10 when further work is needed.
-  A human `review-rounds` continue permits one next round. Recheck policy
+  When a human resumes a parked run for repairs, follow that instruction
+  once. Check `review-repair` guidance and verify the revised work. Do not
+  park again for the same pause or treat resumption as review permission.
+  Stop at the limit of the human instruction. A `review-rounds` continue
+  permits one next round. Recheck policy
   afterwards. Rounds 11 and 12 each require a separate decision. At 12
   only bounded completion of an unfinished same-revision review is allowed.
   A clean final result may qualify normally. If blocked or out of attempts,

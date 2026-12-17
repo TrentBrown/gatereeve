@@ -99,6 +99,7 @@ function pastRequirements(mode, data, candidate) {
   return candidate.repositories.every(repo => countedMerge(data, repo.alias));
 }
 function reviewStop(row) {
+  if (row.repairResume) return step('review-repair', row.repairPause, null, { recent: row.recent });
   return step('review-handback', row.handBack ?? row.prompt.question, null, { prompt: row.prompt, recent: row.recent });
 }
 function heldReview(row, candidate) {

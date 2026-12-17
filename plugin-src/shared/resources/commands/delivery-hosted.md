@@ -22,7 +22,12 @@ repository). The steps, in order:
    Verification on the identical tree; a passing receipt for the same
    repository covers each consumed code-health receipt (PROTOCOL.md, Code
    health).
-4. **`ci-failed`.** If hosted CI fails, check the review budget first. At exhaustion stop and hand back before repairs. Otherwise fix locally as a new candidate, run one
+4. **`ci-failed`.** If hosted CI fails, check the review budget first. At the
+   automatic limit, park for a human repair decision before editing even
+   when the last review was clean. After resumption, follow the scope of
+   that decision. A review beyond the automatic limit still requires
+   separate approval. At exhaustion stop and hand back before repairs.
+   When permitted, fix locally as a new candidate, run one
    paired delta round on the fix, then push and rerun CI. A failure you
    attribute to a flaky job may instead be rerun and recorded as a new `ci`
    Verification on the same head.

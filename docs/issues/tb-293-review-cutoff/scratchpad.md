@@ -141,3 +141,22 @@ When the goal pauses before a revision exists, describe how a human can authoriz
 
 **Alternatives considered:**
 A generic continuation could authorize a review before its revision is known. Accepting extra upgrade fields would weaken the existing isolation check. A staging-only test cannot exercise the two views.
+
+## [9] Preserve the boundary between repair guidance and review permission
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Local guidance reads the existing journal. No format change or new grant is required.
+
+**Blast Radius:** Planning, boundary delivery, CI repair instructions and goal prompts.
+
+Use a recorded park and human resumption after the current assessment to change the repair advice. Keep the next review behind its own decision. A held planning result remains distinct from a repair pause. Check current planning qualification before using a complete report to clear an exhausted attempt budget.
+
+**Triggered by:** Round ten exposed a repeated pause after resumption, stale planning approval, a CI failure after clean review at the automatic cap and a held planning result after renewed authority.
+
+**Alternatives considered:**
+Inferring permission from the wording of a human answer could expand its scope. Reusing an old approval for new work would undermine the round limit. A new persistent grant is unnecessary for guidance.
