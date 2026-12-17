@@ -29,9 +29,9 @@ import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } fr
 import { publishReview, requirePublishedReview } from './publication.js';
 import { selectReviewers, executeBoundaryReviews, outcomeRow, boundaryReviews, pairWaiverReport } from './boundary-review.js';
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
-import { countRound, closeScope, recordRoundDecision, recordAttempt, scopeEpoch, planningScope, boundaryScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
+import { countRound, closeScope, recordRoundDecision, recordAttempt, scopeEpoch, planningScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
 import { projectPlanningRequest, planningRequests, noteAmendment, projectContinuation, retainedRounds, projectStart, sliceIntegrated } from './round-replay.js';
-import { bindRoundDecision, reviewBudget } from './round-status.js';
+import { bindRoundDecision, matchesPairRevision, reviewBudget } from './round-status.js';
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
 import { parkGoal, readyRecord, everyRepositoryPublished, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { evaluateTripwires, describeHits, hitKey } from './tripwires.js';
@@ -634,7 +634,7 @@ export class CurrentCore {
       if (value.pair) {
         requireThat(state.candidate && state.reviewerSelection, 'Prepare the candidate and select reviewers before approving one pair.');
         const candidate = await this.store.json(state.candidate);
-        requireThat(boundaryScope(candidate) === value.reviewScope && contentIdentity(candidate) === value.nextRevision,
+        requireThat(matchesPairRevision(candidate, value.reviewScope, value.nextRevision),
           'Stale pair proposal. Request review of the current revision before answering.');
       }
     } else if (value.kind === 'authorize-standing') {

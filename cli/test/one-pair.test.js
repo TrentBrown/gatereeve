@@ -210,6 +210,35 @@ test('a new verification result makes the old prompt and unspent permission stal
   assert.equal(calls(), 0);
 });
 
+test('a changed candidate needs a fresh proposal before it can receive a pair', async t => {
+  const f = await held(t);
+  const calls = pairedAdapters(f);
+  const first = (await budget(f)).prompt;
+  const head = await branchWith(f, 'topic', 'export const answer = 42; // changed proposal\n');
+  await candidate(f, 'FEATURE', head, 'replacement');
+  await f.request('candidate.ready', {});
+  await f.request('gate.execute', { gates: ['dependency-scan'] });
+  await verifyAgain(f);
+  const stale = (await budget(f)).prompt;
+  assert.deepEqual(stale.choices, ['split', 'redesign']);
+  assert.equal(stale.pair, undefined);
+  assert.equal(stale.nextRevision, null);
+  assert.match(stale.question, /propos.*current revision/i);
+  const { currentSnapshot } = await import('../../plugin-src/shared/resources/protocol/current/adapter.js');
+  const { delivery } = await currentSnapshot(f.context, {}, { entryPoints: { adapter: 'adapter.js', cli: null } });
+  assert.equal(delivery.next.step, 'review-handback');
+  assert.equal(delivery.next.label, stale.question);
+  await assert.rejects(f.answer(first.subject), /stale/i);
+  await assert.rejects(f.answer(stale.subject), /propos.*current revision/i);
+  await refused(f);
+  const fresh = (await budget(f)).prompt;
+  assert.notEqual(fresh.nextRevision, first.nextRevision);
+  assert.notEqual(fresh.subject, stale.subject);
+  await f.answer();
+  assert.equal((await budget(f)).pending.nextRevision, fresh.nextRevision);
+  assert.equal(calls(), 0);
+});
+
 test('unpublished results never open the next revision on a zero count', async t => {
   const f = await held(t);
   await f.answer();

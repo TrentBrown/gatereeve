@@ -69,22 +69,39 @@ export function historicalGrant(state, scope, row) {
 
 const invalidatesResume = new Set(['DIAL_SET', 'ROUND_COUNTED', 'PLANNING_REVIEW_STARTED', 'REVIEW_ROUND_STARTED']);
 
+// A retry can publish another assessment without another charge. Only
+// starts settled for this same round before the park belong to its history.
+function settledStarts(events, entry) {
+  const revision = entry.revisions.at(-1).revision;
+  const starts = new Set();
+  for (const { type, payload } of events) {
+    if (type !== 'BOUNDARY_REVIEWED') continue;
+    const slot = payload.roundPolicy;
+    if (slot?.scope === entry.scope && slot.round === entry.round && slot.revision === revision)
+      starts.add(payload.round);
+  }
+  return starts;
+}
+
 // A human resumption changes guidance only. Never turn a bare RESUMED,
 // a park from an earlier round, or an old grant into permission to review.
-function repairResume(events, assessment) {
+function repairResume(events, entry) {
+  const assessment = entry.revisions.at(-1)?.event;
   if (!assessment) return null;
   const start = events.findLastIndex(event => event.hash === assessment);
   const park = events.findLastIndex(event => event.type === 'PARKED');
   if (start < 0 || park <= start) return null;
+  const settled = settledStarts(events.slice(start + 1, park), entry);
   const later = events.slice(start + 1);
-  if (later.some(event => invalidatesResume.has(event.type))) return null;
+  if (later.some(event => invalidatesResume.has(event.type) &&
+    !(event.type === 'REVIEW_ROUND_STARTED' && settled.has(event.hash)))) return null;
   if (events.slice(park + 1).some(event => ['PLANNING_REVIEWED', 'BOUNDARY_REVIEWED'].includes(event.type))) return null;
   const resume = events.slice(park + 1).find(event => event.type === 'RESUMED');
   return resume?.payload.authority?.kind === 'human-confirmed' ? resume.hash : null;
 }
 
 function repairAdvice(row, next, events, entry) {
-  const resumed = repairResume(events, entry.revisions.at(-1)?.event);
+  const resumed = repairResume(events, entry);
   if (resumed) {
     row.repairResume = resumed;
     const action = row.scope.startsWith('planning:') ? 'planning.review' : 'review.execute';

@@ -160,3 +160,22 @@ Use a recorded park and human resumption after the current assessment to change 
 
 **Alternatives considered:**
 Inferring permission from the wording of a human answer could expand its scope. Reusing an old approval for new work would undermine the round limit. A new persistent grant is unnecessary for guidance.
+
+## [10] Match recovery and approval to the reviewed revision
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Local projection changes only. The journal format and round counts are unchanged.
+
+**Blast Radius:** Resume guidance, paired review prompts and validation of human answers.
+
+Recognize a retry before the pause only when a published assessment links it to the same scope, round and revision. Keep unfinished starts and later activity disqualifying. Use the same scope and content check when offering and accepting a pair decision. If the candidate changed, ask for a fresh proposal. Preserve any reservation for the final round.
+
+**Triggered by:** Round eleven exposed a repeated pause after recovery and an approval question for an obsolete revision.
+
+**Alternatives considered:**
+Ignoring all starts before a pause would hide unfinished work. Automatically moving a proposal to the new revision would weaken the link between the assessed work and the human decision.

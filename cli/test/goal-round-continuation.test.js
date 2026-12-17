@@ -347,11 +347,7 @@ test('R2: a converging goal scope records a continue for round 6 that qualifies 
   assert.equal((await f.core.state()).state.reviewScopes.slice.round, 7);
 });
 
-test('R2: a non-converging goal scope hands back before any reviewer launches and uses no round; a human continue then resumes it', async t => {
-  const f = await goalRun(t);
-  await seedRounds(f, 3);
-  await round(f, 'r4', { codex: [finding('app.js')] });
-  await round(f, 'r5', { codex: [finding('app.js')], 'claude-code': [finding('other.js')] });
+async function resumeForRepair(f) {
   const { currentSnapshot } = await import('../../plugin-src/shared/resources/protocol/current/adapter.js');
   const inspect = () => currentSnapshot(f.context, {}, { entryPoints: { adapter: 'adapter.js', cli: null } });
   const paused = await inspect();
@@ -369,6 +365,42 @@ test('R2: a non-converging goal scope hands back before any reviewer launches an
   assert.equal(resumed.delivery.next.operation, null);
   assert.doesNotMatch(resumed.rounds.advice.join(' '), /Stop before repairs/);
   assert.notEqual(resumed.rounds.scopes[0].prompt.subject, paused.rounds.scopes[0].prompt.subject);
+  return inspect;
+}
+
+test('a recovered fifth round accepts a later repair resumption without granting review', async t => {
+  const f = await goalRun(t);
+  await seedRounds(f, 3);
+  const findings = { codex: [finding('app.js')] };
+  await round(f, 'r4', findings);
+  await round(f, 'r5', findings, { unavailable: 'claude-code' });
+  reviewers(f, { findings, ...resolving });
+  await f.request('review.execute', {}, 'recover-fifth');
+  const inspect = await resumeForRepair(f);
+  const { rounds } = await inspect();
+  const row = rounds.scopes.find(item => item.scope === 'slice');
+  assert.equal(row.round, 5);
+  assert.deepEqual(row.recent.map(item => item.blocking), [1, 1]);
+  assert.equal(row.attempts.next, 0);
+  assert.deepEqual(row.prompt.choices, ['split', 'redesign']);
+  // Only the published recovery belongs to the pre-park assessment.
+  const { reviewBudget } = await import('../../plugin-src/shared/resources/protocol/current/round-status.js');
+  const { state, events } = await f.core.state();
+  const recovery = events.findLast(e => e.type === 'BOUNDARY_REVIEWED');
+  const unfinished = events.filter(e => e !== recovery);
+  const later = [...events, { type: 'REVIEW_ROUND_STARTED', hash: 'new-start', payload: {} }];
+  for (const history of [unfinished, later]) {
+    const replay = await reviewBudget(f.core, state, history, { goal: true });
+    assert.equal(replay.scopes.find(item => item.scope === 'slice').repairResume, undefined);
+  }
+});
+
+test('R2: a non-converging goal scope hands back before any reviewer launches and uses no round; a human continue then resumes it', async t => {
+  const f = await goalRun(t);
+  await seedRounds(f, 3);
+  await round(f, 'r4', { codex: [finding('app.js')] });
+  await round(f, 'r5', { codex: [finding('app.js')], 'claude-code': [finding('other.js')] });
+  const inspect = await resumeForRepair(f);
   await revise(f, { 'app.js': 'export const answer = 42; // r6\n' }, 'r6');
   const changed = await inspect();
   assert.equal(changed.delivery.next.step, 'review-repair');

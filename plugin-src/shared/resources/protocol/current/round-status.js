@@ -1,12 +1,13 @@
 import { describePairHold } from './pair-recovery.js';
 import { decisionDigest, pairPins, pairHold, spentRevision } from './one-pair.js';
+import { contentIdentity } from './evidence.js';
 import { identity, requireThat } from './contracts.js';
 import { needsBoundedGrant, projectRepairPause, GOAL_ROUND_CAP } from './goal-continuation-rule.js';
 import { planningStatus } from './planning-status.js';
 import { terminalReview } from './round-admission.js';
 import { scopeRounds } from './round-continuation.js';
 import { HANDBACK_AT, NARROW_FROM, ROUND_CHOICES, ROUND_LIMIT, ROUND_POLICY, attemptCount, attemptLimit, attemptsSpent,
-  assessmentRound, band, budgetScope, cutoff, humanRoundDecision, roundDecision, roundHandBack, scopeEpoch } from './round-policy.js';
+  assessmentRound, band, boundaryScope, budgetScope, cutoff, humanRoundDecision, roundDecision, roundHandBack, scopeEpoch } from './round-policy.js';
 
 function proposed(state, entry, latest = entry.continuations?.at(-1)) {
   if (entry.round === ROUND_LIMIT - 1 && state.reviewReservations?.[entry.scope]) return state.reviewReservations[entry.scope];
@@ -87,6 +88,24 @@ function requestedPrompt(state, entry, row, goal, decisions) {
   const needsDecision = row.handBack || row.repairPause || row.round >= (goal ? GOAL_ROUND_CAP : HANDBACK_AT) || waiting;
   return row.exhausted || (!row.pending && needsDecision) || state.reviewReservations?.[entry.scope] ? roundPrompt(state, entry, row, decisions) : null;
 }
+
+export function matchesPairRevision(candidate, scope, revision) {
+  return boundaryScope(candidate) === scope && contentIdentity(candidate) === revision;
+}
+
+async function livePrompt(core, state, row, goal, decisions) {
+  const prompt = requestedPrompt(state, budgetScope(state, row.scope), row, goal, decisions);
+  if (!prompt?.pair) return prompt;
+  try {
+    const candidate = await core.store.json(state.candidate);
+    if (matchesPairRevision(candidate, row.scope, prompt.nextRevision)) return prompt;
+  } catch { /* Missing candidate evidence cannot support approval. */ }
+  row.handBack = row.reserved ? 'Restore the reserved revision before requesting approval, or split or redesign.'
+    : 'Request a fresh proposal for the current revision with review.execute before granting a pair, or split or redesign.';
+  return { subject: identity({ stale: prompt.subject }), nextRound: null, nextRevision: null,
+    choices: ROUND_CHOICES.slice(1), question: row.handBack };
+}
+
 function scopeStatus(state, entry, goal) {
   const { scope, round } = entry;
   const revision = entry.revisions.at(-1)?.revision ?? null;
@@ -175,7 +194,7 @@ export async function reviewBudget(core, state, events, options = {}) {
     if (!hold && canPauseForRepairs(state, row, options.goal))
       projectRepairPause(row, rounds, events, state.reviewScopes[row.scope]);
     row.recovery = recoveryRevision(state, row, latest);
-    row.prompt = requestedPrompt(state, budgetScope(state, row.scope), row, options.goal, decisions);
+    row.prompt = await livePrompt(core, state, row, options.goal, decisions);
     explainStop(state, row, latest);
     if (hold) describePairHold(row, state, decisions, hold, events.at(-1).hash);
   }

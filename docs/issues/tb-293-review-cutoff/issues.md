@@ -7,4 +7,4 @@
 - [x] P3. Present actionable handback and align policy guidance.
 - [ ] P4. Verify locally, review and check hosted delivery.
 
-Round ten is complete. Repairs and local verification only. A separate human decision is required before round eleven.
+Round eleven is complete. Only local repairs and verification are authorized. Round twelve requires a separate human decision.
