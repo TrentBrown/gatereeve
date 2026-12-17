@@ -1,7 +1,7 @@
 import { describePairHold } from './pair-recovery.js';
 import { decisionDigest, pairPins, pairHold, spentRevision } from './one-pair.js';
 import { identity, requireThat } from './contracts.js';
-import { needsBoundedGrant, continuationOutcome, GOAL_ROUND_CAP } from './goal-continuation-rule.js';
+import { needsBoundedGrant, pausedForRepair, continuationOutcome, GOAL_ROUND_CAP } from './goal-continuation-rule.js';
 import { planningStatus } from './planning-status.js';
 import { terminalReview } from './round-admission.js';
 import { scopeRounds } from './round-continuation.js';
@@ -11,11 +11,6 @@ import { HANDBACK_AT, NARROW_FROM, ROUND_CHOICES, ROUND_LIMIT, ROUND_POLICY, att
 function proposed(state, entry, latest = entry.continuations?.at(-1)) {
   if (entry.round === ROUND_LIMIT - 1 && state.reviewReservations?.[entry.scope]) return state.reviewReservations[entry.scope];
   return latest?.round === entry.round + 1 && latest.outcome === 'hand-back' ? latest.revision ?? null : null;
-}
-// A convergence pause can precede the first proposal. Resuming for
-// repairs grants no review or reviewer slot.
-function pausedForRepair(state, row, nextRevision) {
-  return state.dials?.autonomy?.value === 'goal' && Boolean(row.handBack) && !row.exhausted && !nextRevision;
 }
 function promptTarget(state, entry, row) {
   const { scope, round } = entry;

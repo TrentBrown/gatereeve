@@ -66,3 +66,9 @@ export function needsBoundedGrant(state, scope) {
 export function historicalGrant(state, scope, row) {
   return row.historicalOnly || (needsBoundedGrant(state, scope) && row.pair?.version !== PAIR_VERSION);
 }
+
+// A convergence pause can precede the first proposal. Resuming for
+// repairs grants no review or reviewer slot.
+export function pausedForRepair(state, row, nextRevision) {
+  return state.dials?.autonomy?.value === 'goal' && Boolean(row.handBack) && !row.exhausted && !nextRevision;
+}

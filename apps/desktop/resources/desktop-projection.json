@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:6d562ded1feaa2b2725a15dd5b7a5c90307baee64f80e94777ad6d556e0c9f54",
+  "protocolHash": "sha256:b85ebb59d4161c365efcb6ff8f18ec7dfe98b1376b9983f3b1d75c24436eed4f",
   "contract": "gatereeve/current/8",
   "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
   "files": [
@@ -182,8 +182,8 @@
     },
     {
       "path": "current/goal-continuation-rule.js",
-      "size": 5288,
-      "sha256": "7c5ccc7917d91b2b713856380147f5ee1dcf18b43461eb28f2265d8dfe5568b3"
+      "size": 5575,
+      "sha256": "95deb432a905d4e2d8831903542a1bc65df63858e08c4b6da78820cc8eada461"
     },
     {
       "path": "current/goal.js",
@@ -357,8 +357,8 @@
     },
     {
       "path": "current/round-status.js",
-      "size": 12854,
-      "sha256": "afaf4e7e2bc71e2ec441c2b3cc8daf289a0fd5961b3011d9f6201a06c527e052"
+      "size": 12592,
+      "sha256": "bac5e3653f6e471ca6bab88ed0c92864721d1ce4075be7bf762432c5b9298b54"
     },
     {
       "path": "current/rubric-lifecycle.js",
