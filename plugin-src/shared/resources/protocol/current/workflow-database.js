@@ -13,6 +13,22 @@ export const DATABASE_NAME = `workflow.sqlite.${CONTRACT.replace(/^gatereeve\//u
 // preserve activation provenance on explicit resumption; never written.
 export const EARLIER_DATABASE_NAMES = Object.freeze(['workflow.sqlite.current-7', 'workflow.sqlite']);
 const VERSION = 1;
+const PAIRED_VERSION = 2;
+const LEGACY_PAIR_MARKER = canonical({ admission: 'one-pair/1' });
+const PAIR_MARKER = canonical({ admission: 'one-pair/2' });
+
+const CUTOFF_MARKER = canonical({ admission: 'review-cutoff/1' });
+const admission = db => db.prepare("SELECT value FROM metadata WHERE key='review-admission'").get()?.value;
+const protectedStore = db => admission(db) === CUTOFF_MARKER;
+export const reviewUpgradeRequired = db => !protectedStore(db);
+export const UPGRADE_REQUIRED = 'Upgrade all clients, settle outstanding work, then use run.resume-current with runId, implementers and human reviewUpgrade authority.';
+
+// The compatibility boundary belongs to the database, independent of which
+// review or delegation paths the feature will use. Keep the export contract.
+function protectReviews(db) {
+  db.exec('PRAGMA user_version = ' + PAIRED_VERSION);
+  db.prepare("INSERT OR REPLACE INTO metadata VALUES ('review-admission',?)").run(CUTOFF_MARKER);
+}
 export const WORKFLOW_SCHEMA = `
 CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE events(run_id TEXT NOT NULL, sequence INTEGER NOT NULL, operation_id TEXT NOT NULL, body TEXT NOT NULL,
@@ -23,6 +39,23 @@ CREATE TABLE history(id TEXT PRIMARY KEY, run_id TEXT NOT NULL, kind TEXT NOT NU
  source TEXT NOT NULL, body TEXT NOT NULL) STRICT;
 CREATE INDEX history_run_kind ON history(run_id,kind,recorded_at);
 PRAGMA user_version = 1;`;
+
+function checkVersion(db, write) {
+  let version = db.prepare('PRAGMA user_version').get().user_version;
+  if (version === 0 && write) {
+    requireThat(!db.prepare("SELECT name FROM sqlite_master WHERE type='table'").get(), 'Unrecognized workflow database');
+    db.exec(WORKFLOW_SCHEMA);
+    db.prepare('INSERT INTO metadata VALUES (?,?)').run('contract', CONTRACT);
+    protectReviews(db);
+    version = PAIRED_VERSION;
+  }
+  requireThat(version === VERSION || version === PAIRED_VERSION, 'Unsupported workflow database schema; no automatic migration');
+  const meta = db.prepare('SELECT value FROM metadata WHERE key=?');
+  requireThat(meta.get('contract')?.value === CONTRACT, 'Unsupported workflow database contract; preserve it and explicitly start a new workflow');
+  const marker = meta.get('review-admission')?.value;
+  requireThat(version === PAIRED_VERSION ? [LEGACY_PAIR_MARKER, PAIR_MARKER, CUTOFF_MARKER].includes(marker) : marker === undefined,
+    'Unsupported workflow database contract for review admission. Restore the intact store.');
+}
 
 // Each operation owns a short connection/transaction. No connection is retained
 // across model or test execution, and inspection never creates an absent store.
@@ -42,7 +75,7 @@ export async function checkDatabaseSidecar(path, stat=lstat){
   }
   requireThat(false,'Concurrent update: workflow database sidecar is changing; retry the current operation');
 }
-export async function database(directory, write, fn) {
+export async function database(directory, write, fn, upgrade = null) {
   if (!directory) {
     requireThat(!write, 'No run store exists for this feature; start a run first (run.start)');
     return null;
@@ -84,15 +117,12 @@ export async function database(directory, write, fn) {
       }
     }
     try {
-      let version = db.prepare('PRAGMA user_version').get().user_version;
-      if (version === 0 && write) {
-        requireThat(!db.prepare("SELECT name FROM sqlite_master WHERE type='table'").get(), 'Unrecognized workflow database');
-        db.exec(WORKFLOW_SCHEMA);
-        db.prepare('INSERT INTO metadata VALUES (?,?)').run('contract', CONTRACT);
-        version = VERSION;
+      checkVersion(db, write);
+      if (write && !protectedStore(db)) {
+        requireThat(upgrade, UPGRADE_REQUIRED);
+        upgrade(db);
+        protectReviews(db);
       }
-      requireThat(version === VERSION, 'Unsupported workflow database schema; no automatic migration');
-      requireThat(db.prepare('SELECT value FROM metadata WHERE key=?').get('contract')?.value === CONTRACT, 'Unsupported workflow database contract; preserve it and explicitly start a new workflow');
       const value = fn(db);
       requireThat(!value || typeof value.then !== 'function', 'Workflow transactions must not await external work');
       if (write) db.exec('COMMIT');
@@ -118,7 +148,7 @@ export async function inspectDatabase(directory) {
   if (!directory) return { path: null, exists: false, state: 'missing', recovery: 'Start or explicitly resume a fresh workflow; missing history grants no authority.' };
   const path = join(directory, DATABASE_NAME);
   try {
-    const value = await database(directory, false, db => ({ schemaVersion: VERSION, contract: CONTRACT,
+    const value = await database(directory, false, db => ({ reviewUpgradeRequired: !protectedStore(db), schemaVersion: db.prepare('PRAGMA user_version').get().user_version, contract: CONTRACT,
       integrity: db.prepare('PRAGMA quick_check').get().quick_check,
       active: JSON.parse(db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? 'null'),
       events: db.prepare('SELECT COUNT(*) AS count FROM events').get().count,

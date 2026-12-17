@@ -25,7 +25,7 @@ test('current view shows milestone blockers, preserved verdicts, exceptions and 
   assert.ok(database, 'selected workflow remains inspectable with measurement disabled');
   assert.deepEqual(JSON.parse(database.querySelector('pre').textContent), snapshot.database);
   assert.equal(snapshot.database.integrity, 'ok');
-  assert.equal(snapshot.database.schemaVersion, 1);
+  assert.equal(snapshot.database.schemaVersion, 2);
   assert.match(elements.milestones.textContent, /Implementation.*Blocked/s);
   assert.match(elements['module-settings-list'].textContent, /Independent acceptance assessment/);
   assert.doesNotMatch(elements['module-settings-list'].textContent, /Run after|dependsOn|before/);

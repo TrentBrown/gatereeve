@@ -534,3 +534,205 @@ test('a managed goal FEATURE with an open high parks without a PR before handoff
   const early = await status(core, recorded({ autonomy: 'goal', warren, candidate: false, park: { pr: null, blockers: ['clarify'] } }));
   assert.deepEqual([early.next.step, early.next.command], ['parked', null]);
 });
+
+test('spent review budget replaces repair guidance while clean delivery remains available', async () => {
+  const budget = { scope: 'feature-final', exhausted: true, handBack: 'Stop, split or redesign', recent: [], prompt: { nextRound: null } };
+  const rounds = { scopes: [budget] };
+  const blocked = await status(fakeCore(), recorded({ rounds, acceptance: { missing: ['review: FAIL'] } }));
+  assert.equal(blocked.next.step, 'review-handback');
+  assert.equal(blocked.next.operation, null);
+  assert.deepEqual(blocked.next.prompt, budget.prompt);
+  const clean = await status(fakeCore(), recorded({ rounds, acceptance: { missing: [HOSTED_CI] } }));
+  assert.equal(clean.next.step, 'push');
+});
+
+test('a prior clear planning verdict cannot mask an exhausted changed revision after amendment', async () => {
+  const budget = { scope: 'planning:spec', exhausted: true, handBack: 'Stop, split or redesign',
+    recent: [{ complete: true, blocking: 0 }], attempts: { next: 2, limit: 2 }, prompt: { nextRound: null } };
+  for (const candidate of [false, true]) {
+    const result = await status(fakeCore(), { ...recorded({ candidate, rounds: { scopes: [budget] } }), phase: 'SPECIFYING' });
+    assert.equal(result.next.step, 'review-handback');
+  }
+});
+
+test('a human hold preempts another boundary launch and a planning FAIL with zero blockers still stops', async () => {
+  const held = { scope: 'feature-final', handBack: 'Human decision needed', prompt: { nextRound: 7 } };
+  const result = await status(fakeCore(), recorded({ rounds: { scopes: [held] }, acceptance: { missing: ['review: UNAVAILABLE'] } }));
+  assert.equal(result.next.step, 'review-handback');
+  assert.equal(result.next.operation, null);
+  const row = { ...held, scope: 'planning:design', exhausted: true, recent: [{ complete: true, blocking: 0 }],
+    planningOutcome: 'FAIL', attempts: { next: 0, limit: 2 } };
+  const planning = await status(fakeCore(), recorded({ candidate: false, phase: 'DESIGNING', rounds: { scopes: [row] } }));
+  assert.equal(planning.next.step, 'review-handback');
+});
+
+test('a pending early planning handback stops candidate preparation before round six', async () => {
+  const row = { scope: 'planning:design', round: 5, handBack: null, prompt: { question: 'Choose how to proceed' },
+    planningOutcome: 'FAIL', continuation: { outcome: 'hand-back', round: 6, kind: 'not-converging' } };
+  const planning = await status(fakeCore(), recorded({ candidate: false, phase: 'DESIGNING', rounds: { scopes: [row] } }));
+  assert.equal(planning.next.step, 'review-handback');
+  assert.equal(planning.next.label, row.prompt.question);
+  assert.equal(planning.next.operation, null);
+});
+
+test('a held planning PASS and an exhausted pre-amendment review both preempt preparation', async () => {
+  const row = { scope: 'planning:spec', round: 6, handBack: 'Human decision required', prompt: { question: 'Continue?' }, planningOutcome: 'PASS' };
+  const inspect = async (phase, budget, events = []) => (await status(fakeCore(), recorded({ candidate: false, phase, rounds: { scopes: [budget] } }), events)).next.step;
+  assert.equal(await inspect('PLANNING', row), 'review-handback');
+  const exhausted = { ...row, planningOutcome: 'UNAVAILABLE', exhausted: true, attempts: { next: 2, limit: 2 } };
+  const events = [{ type: 'DECIDED', payload: { kind: 'authorize-implementation' } },
+    { type: 'PLANNING_REVIEW_STARTED', payload: { slot: { scope: row.scope } } }];
+  assert.equal(await inspect('IMPLEMENTING', exhausted, events), 'review-handback');
+  events.push({ type: 'DECIDED', payload: { kind: 'amend', actions: ['authorize-implementation'] } });
+  assert.equal(await inspect('IMPLEMENTING', exhausted, events), 'prepare');
+});
+
+test('legacy planning activity after authorization triggers the same exhausted stop', async () => {
+  const row = { scope: 'planning:spec', exhausted: true, planningOutcome: 'UNAVAILABLE', handBack: 'Stop before repairs', attempts: { current: 2, next: 0, limit: 2 } };
+  const events = [{ type: 'DECIDED', payload: { kind: 'authorize-implementation' } },
+    { type: 'PLANNING_REVIEWED', payload: { artifact: 'spec', outcome: 'UNAVAILABLE' } }];
+  const result = await status(fakeCore(), recorded({ phase: 'IMPLEMENTING', candidate: false, rounds: { scopes: [row] } }), events);
+  assert.equal(result.next.step, 'review-handback');
+});
+
+test('design stays active after approval when later design work stalls during specification or planning', async () => {
+  const row = { scope: 'planning:design', exhausted: true, handBack: 'Stop before repairs',
+    planningOutcome: 'UNAVAILABLE', attempts: { current: 2, next: 0, limit: 2 } };
+  for (const phase of ['SPECIFYING', 'PLANNING']) {
+    const data = recorded({ phase, candidate: false, rounds: { scopes: [row] } });
+    const events = [{ type: 'DECIDED', payload: { kind: 'approve-design' } }];
+    assert.equal((await status(fakeCore(), data, events)).next.step, 'prepare');
+    events.push({ type: 'PLANNING_REVIEW_STARTED', payload: { slot: { scope: row.scope } } });
+    assert.equal((await status(fakeCore(), data, events)).next.step, 'review-handback');
+  }
+});
+
+test('an automatic cap and a reserved final recovery stop planning before candidate preparation', async () => {
+  const cap = { scope: 'planning:design', round: 10, exhausted: false, planningOutcome: 'FAIL',
+    prompt: { question: 'Authorize 11 only?' } };
+  const reservation = { ...cap, round: 11, planningOutcome: 'UNAVAILABLE', recovery: 'B',
+    prompt: { question: 'Recover only B or stop' }, pending: { nextRound: 12 } };
+  for (const row of [cap, reservation]) {
+    const data = recorded({ phase: 'DESIGNING', autonomy: 'goal', candidate: false, rounds: { scopes: [row] } });
+    const { next } = await status(fakeCore(), data);
+    assert.equal(next.step, 'review-handback');
+    assert.equal(next.label, row.prompt.question);
+  }
+});
+
+test('a spent pair points to repair, not a second launch on the same review input', async () => {
+  const { contentIdentity } = await import('../../plugin-src/shared/resources/protocol/current/evidence.js');
+  const core = fakeCore();
+  const candidate = await core.store.json({ hash: CANDIDATE });
+  Object.assign(candidate, { contract: 'test', featureId: 'topic', criteria: [], requirements: {} });
+  Object.assign(candidate.repositories[0], { identity: 'app', objectFormat: 'sha1', baseFiles: [], files: [], targetFiles: [] });
+  const row = { scope: 'feature-final', spentRevision: contentIdentity(candidate) };
+  const data = recorded({ acceptance: { allowed: false, missing: ['review: changes requested'] } });
+  data.rounds = { scopes: [row] };
+  const result = await status(core, data);
+  assert.equal(result.next.step, 'review-repair');
+  assert.notEqual(result.next.operation, 'review.execute');
+  row.spentRevision = identity('prior revision');
+  assert.equal((await status(core, data)).next.operation, 'review.execute');
+});
+
+async function blockedBoundary() {
+  const { contentIdentity } = await import('../../plugin-src/shared/resources/protocol/current/evidence.js');
+  const core = fakeCore();
+  const candidate = await core.store.json({ hash: CANDIDATE });
+  Object.assign(candidate, { contract: 'test', featureId: 'topic', criteria: [], requirements: {} });
+  Object.assign(candidate.repositories[0], { identity: 'app', objectFormat: 'sha1', baseFiles: [], files: [], targetFiles: [] });
+  const data = recorded({ acceptance: { allowed: false, missing: ['review: changes requested'] } });
+  return { core, data, revision: contentIdentity(candidate) };
+}
+
+test('a final reservation permits only its original revision in both guidance and admission', async () => {
+  const { reviewBudget } = await import('../../plugin-src/shared/resources/protocol/current/round-status.js');
+  const { assertRoundOpen } = await import('../../plugin-src/shared/resources/protocol/current/round-policy.js');
+  const { core, data, revision } = await blockedBoundary();
+  const scope = 'feature-final';
+  const entry = { scope, round: 11, revisions: [{ round: 11, revision: 'A' }],
+    decisions: [{ round: 11, nextRound: 12, choice: 'continue' }], continuations: [] };
+  for (const reserved of [identity('B'), revision]) {
+    const state = { ...data, reviewScopes: { [scope]: entry }, reviewReservations: { [scope]: reserved },
+      reviewAttempts: { [scope]: { 12: 1 } }, jobs: {}, boundaryReviewHistory: [] };
+    data.rounds = await reviewBudget(core, state, []);
+    const { next } = await status(core, data);
+    if (reserved === revision) {
+      assert.doesNotThrow(() => assertRoundOpen(state, scope, revision));
+      assert.equal(next.operation, 'review.execute');
+    } else {
+      assert.throws(() => assertRoundOpen(state, scope, revision), /reserved for recovery/);
+      assert.equal(next.step, 'review-handback');
+      assert.match(next.label, /Recover only/);
+    }
+  }
+});
+
+for (const counted of [5, 7, 10]) test('flat blockers pause before a repair or proposal after round ' + counted, async () => {
+  const { reviewBudget } = await import('../../plugin-src/shared/resources/protocol/current/round-status.js');
+  const { core, data, revision } = await blockedBoundary();
+  data.dials.autonomy = { value: 'goal', event: 'grant' };
+  const scope = 'feature-final', providers = ['codex', 'claude-code'];
+  const revisions = [counted - 1, counted].map(round => ({ round, revision: round === counted ? revision : 'prior', event: 'e' + round }));
+  const decisions = counted === 5 ? [] : [{ choice: 'continue', round: counted - 1, nextRound: counted, nextRevision: revision, event: 'approval', pair: { version: 2 } }];
+  const jobs = {};
+  for (const r of revisions) for (const provider of providers) {
+    const sequence = Object.keys(jobs).length + 1;
+    const slot = { scope, epoch: 0, round: r.round, revision: r.revision };
+    const input = { roundPolicy: slot, configuration: { provider, reviewerSelection: 'selected' } };
+    const fail = provider === 'codex';
+    const report = { gate: 'review', outcome: fail ? 'FAIL' : 'PASS', findings: fail ? [{ id: 'x', blocking: true, severity: 'high' }] : [] };
+    jobs[sequence] = { slot, sequence, gates: ['review'], finished: true, input, results: [report] };
+  }
+  const outcomes = providers.map(provider => ({ provider, status: 'completed', results: [{}] }));
+  const state = { ...data, results: [], jobs, reviewRounds: [{ event: 'start', pairGrant: decisions[0]?.event }],
+    boundaryReviewHistory: [{ round: 'start', outcomes }], reviewScopes: { [scope]: { scope, round: counted, revisions, decisions, continuations: [] } } };
+  data.rounds = await reviewBudget({ store: { json: async ref => ref } }, state, [], { goal: true });
+  assert.deepEqual(data.rounds.scopes[0].recent.map(row => row.blocking), [1, 1]);
+  const row = data.rounds.scopes[0];
+  assert.match(row.prompt.question, /authorize repairs/i);
+  assert.doesNotMatch(row.prompt.question, /exhausted|propose a specific/i);
+  assert.equal(row.prompt.nextRound, null);
+  assert.deepEqual(row.prompt.choices, ['split', 'redesign']);
+  const { next } = await status(core, data);
+  assert.equal(next.step, 'review-handback');
+  assert.match(next.label, /Stop before repairs/);
+  if (counted < 10) assert.match(next.label, /stopped going down/);
+});
+
+test('a clean tenth review allows delivery but a CI failure needs a repair pause before a proposal', async () => {
+  const { reviewBudget } = await import('../../plugin-src/shared/resources/protocol/current/round-status.js');
+  const { core, data, revision } = await blockedBoundary();
+  const scope = 'feature-final';
+  const slot = { scope, epoch: 0, round: 10, revision };
+  const entry = { scope, round: 10, revisions: [{ round: 10, revision, event: 'ten' }],
+    decisions: [{ choice: 'continue', round: 9, nextRound: 10, nextRevision: revision, pair: { version: 2 } }], continuations: [] };
+  const jobs = ['codex', 'claude-code'].map((provider, index) => ({
+    slot, sequence: index + 1, gates: ['review'], finished: true, results: [{ gate: 'review', outcome: 'PASS', findings: [] }],
+    input: { roundPolicy: slot, configuration: { provider, reviewerSelection: 'selected' } },
+  }));
+  data.dials.autonomy = { value: 'goal', event: 'grant' };
+  const state = { ...data, results: [], jobs, reviewScopes: { [scope]: entry }, reviewRounds: [], boundaryReviewHistory: [] };
+  const events = [{ type: 'ROUND_COUNTED', hash: 'ten', payload: { roundPolicy: slot } }];
+  const budget = () => reviewBudget({ store: { json: async ref => ref } }, state, events, { goal: true });
+  data.rounds = await budget();
+  assert.equal(data.rounds.scopes[0].recent[0].blocking, 0);
+  data.milestones[0].missing = [HOSTED_CI];
+  assert.equal((await status(core, data)).next.step, 'push');
+  const report = { hash: identity('report') }, runner = { hash: identity('runner') };
+  const ci = fakeCore({ results: { [report.hash]: { outcome: 'FAIL', runner },
+    [runner.hash]: { validation: { kind: 'ci', runs: [{ alias: 'app', head: HEAD }] } } } });
+  data.milestones[0].missing = ['verification: FAIL'];
+  data.milestones[0].outcomes = [{ id: 'verification', result: report }];
+  const stopped = (await status(ci, data)).next;
+  assert.equal(stopped.step, 'review-handback');
+  assert.match(stopped.label, /park.*repair/i);
+  assert.doesNotMatch(stopped.label, /propose a specific revision/);
+  events.push({ type: 'PARKED', hash: 'park', payload: {} }, { type: 'RESUMED', hash: 'resume', payload: { authority: { kind: 'human-confirmed' } } });
+  data.rounds = await budget();
+  const resumed = (await status(ci, data)).next;
+  assert.equal(resumed.step, 'review-repair');
+  assert.equal(resumed.operation, null);
+  assert.match(resumed.label, /proposal/);
+});

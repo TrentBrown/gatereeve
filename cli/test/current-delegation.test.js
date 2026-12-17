@@ -4,7 +4,7 @@ import './helpers/private-scratch.js';
 // SLICE delivery, hand-back triggers, and tripwires under delegation.
 import assert from 'node:assert/strict';
 import { isolatedTests } from './helpers/isolated-tests.js';
-import { writeFile } from 'node:fs/promises';
+import { appendFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DELEGATED_AUTHORITY } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { briefScope } from '../../plugin-src/shared/resources/protocol/current/delegation.js';
@@ -84,6 +84,9 @@ test('delegated planning decisions need a qualifying independent PASS and are re
   assert.equal(designFail.event.payload.outcome, 'FAIL');
   await assert.rejects(delegated(f, 'approve-design', design.hash, delegation, designFail.event.hash, 'cites-fail'), /is FAIL, not PASS/);
   await assert.rejects(delegated(f, 'approve-design', design.hash, delegation, designPass.event.hash, 'superseded'), /later design review of the same identity supersedes/);
+  await assert.rejects(review(f, 'design', 'unchanged-third-review'), /exhausted its 2 attempts/);
+  await appendFile(join(f.home, 'design.md'), '\nThe export is a constant, with no runtime state.\n');
+  const revised = await f.core.store.capture('design.md');
   // A reviewer that is an implementing context does not qualify.
   evaluator(f, { contextId: 'implementer-one' });
   await assert.rejects(review(f, 'design', 'implementer-review'), /inherited an implementing context/);
@@ -94,7 +97,7 @@ test('delegated planning decisions need a qualifying independent PASS and are re
   const approved = await review(f, 'design', 'design-review-pass');
   assert.equal(runs[0].stage.id, 'planning-review'); assert.equal(runs[0].input.artifact, 'design');
   assert.deepEqual(runs[0].input.documents.map(item => item.path), ['requirements/design.md', 'requirements/interview.md']);
-  const designDecision = await delegated(f, 'approve-design', design.hash, delegation, approved.event.hash);
+  const designDecision = await delegated(f, 'approve-design', revised.hash, delegation, approved.event.hash);
   const authority = designDecision.event.payload.authority;
   assert.equal(authority.kind, 'delegated-evaluator'); assert.equal(authority.basis, 'planning-review');
   assert.equal(authority.delegation.event, delegation); assert.equal(authority.delegation.authority.instruction, 'Finish run-one yourself and give me a PR.');

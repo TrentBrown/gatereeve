@@ -1,3 +1,4 @@
+import { mandateVerdict, planningProof } from './planning-replay.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -12,8 +13,10 @@ import { runPlanningAttempts, retainFailedPlanningAttempt } from './planning-att
 import { HIGH_CAPABILITY_PROFILE, AGENT_WORKFLOW_PROTOCOL_VERSION, validateEvaluatorCapability } from '../agent-workflow.js';
 import { createCodexAgentAdapter, createClaudeCodeAgentAdapter } from '../local-agent-adapters.js';
 import { allowedRunOutcome } from './autonomous.js';
+import { assessmentRevisions, openEvidence } from './round-replay.js';
+import { checkAdmission, countReviewRound } from './round-admission.js';
 import { evaluateContinuation } from './round-continuation.js';
-import { ROUND_POLICY, planningScope, roundOf, scheduledRound, currentRevision, scheduledBlocking, roundHandBack, refuseLateAdjudication, countReviewRound, assertRoundOpen, NARROW_FROM } from './round-policy.js';
+import { assessmentRound, ROUND_POLICY, planningScope, scheduledRound, currentRevision, scheduledBlocking, roundHandBack, refuseLateAdjudication, assertSlot, scopeEpoch, NARROW_FROM } from './round-policy.js';
 
 // Planning reviews follow the round schedule (spec AC6): from round 4 only
 // high findings and medium regressions (findings on a document the previous
@@ -23,7 +26,7 @@ export async function planningSchedule(core, state, artifact, cited, result) {
   // Only the scope's latest revision keeps its counted round; a restored
   // earlier document revision is the next round (no hand-back bypass).
   const scope = planningScope(artifact), round = scheduledRound(state, scope, cited.subject);
-  const revisions = state.reviewScopes?.[scope]?.revisions ?? [];
+  const revisions = assessmentRevisions(state, scope, round);
   const reviewAt = row => row ? state.planningReviews.find(item => item.event === row.event) : null;
   // A round-1 finding has no previous fix, so it is never a regression.
   // The previous round's documents come from its completed review, or from the
@@ -38,9 +41,13 @@ export async function planningSchedule(core, state, artifact, cited, result) {
   // is judged afresh.
   // Every completed planning review of the scope counts, retries of one
   // revision included, each in the round it belonged to when it was recorded.
-  const roundFor = review => revisions.findLast(row => row.revision === review.subject && (!row.at || !review.at || row.at <= review.at)) ?? null;
+  const roundFor = review => review.assessment
+    ? revisions.find(row => row.round === review.assessment.round)
+    : revisions.findLast(row => row.revision === review.subject && (!row.at || !review.at || row.at <= review.at));
   const firstRaised = new Map();
-  for (const review of state.planningReviews.filter(item => item.artifact === artifact && item.event !== cited.event)) {
+  for (const review of openEvidence(state, scope, 'planningReviews')) {
+    if (review.event === cited.event) break;
+    if (review.artifact !== artifact) continue;
     const row = roundFor(review);
     if (!row) continue;
     let earlier; try { earlier = await core.store.json(review.result); } catch { continue; }
@@ -54,8 +61,10 @@ export async function planningSchedule(core, state, artifact, cited, result) {
   // A cited review of an earlier revision is measured against the last counted round.
   const current = currentRevision(state, scope, cited.subject) ? revisions.find(row => row.event === cited.event) ?? { round } : { round };
   const regression = finding => firstRaised.get(finding.id) ?? (round !== null && changedSince(current, cited.documents, finding.document.replace(/^requirements\//u, '')));
-  const blockers = result.findings.filter(finding => scheduledBlocking(finding, { round, regression: regression(finding) }));
-  const outcome = result.outcome === 'FAIL' && round !== null && round >= NARROW_FROM && !blockers.length
+  const assessed = assessmentRound(state, scope, round);
+  const blockers = result.findings.filter(finding => scheduledBlocking(finding, { round: assessed, regression: regression(finding) }));
+  const outcome = result.outcome === 'FAIL' && (!result.mandateAssessment || result.mandateAssessment.outcome === 'PASS')
+    && assessed !== null && assessed >= NARROW_FROM && !blockers.length
     && result.findings.some(finding => finding.blocking) ? 'PASS' : result.outcome;
   return { round, blockers, outcome, handBack: roundHandBack(state, scope, round, isGoal(state), cited.subject) };
 }
@@ -176,31 +185,36 @@ export const raisedFromLight = state => state.dials.rigor.value === 'full' && st
 export const planningReviewRule = (artifact, raised) => raised && artifact !== 'brief' ? `${PLANNING_ARTIFACTS[artifact].rule}\n${RAISED_RULE}` : PLANNING_ARTIFACTS[artifact].rule;
 export const planningReviewContract = (artifact, raised = false) => identity({ capabilityProfile: HIGH_CAPABILITY_PROFILE, providerContract: AGENT_WORKFLOW_PROTOCOL_VERSION, outputSchema, instructions, rule: planningReviewRule(artifact, raised) });
 // The brief last authorized while light, or the current brief when none was.
-async function delegatedBrief(core, state) {
+async function delegatedBrief(core, state, capture = true) {
   const authorized = state.decisions.findLast(item => decisionHas(item, 'authorize-implementation') && item.documents?.['brief.md']);
   if (authorized) return authorized.documents['brief.md'];
-  try { return await core.store.capture('brief.md'); }
+  try { return await core.store[capture ? 'capture' : 'fingerprint']('brief.md'); }
   catch (error) { if (error.code === 'ENOENT') throw new ContractError('This run was raised from light rigor; its brief.md is required for design and spec review'); throw error; }
+}
+
+export async function planningDecisions(core, state) {
+  return identity({ rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome, state) });
 }
 
 // The documents and subject a planning review binds: exactly what the cited
 // decision binds (design hash, or the implementation commitments subject).
-async function planningSubject(core, state, artifact) {
+export async function planningSubject(core, state, artifact, capture = true) {
+  const read = name => core.store[capture ? 'capture' : 'fingerprint'](name);
   const light = state.dials.rigor.value === 'light';
   if (artifact === 'brief') {
     requireThat(light, 'A brief review applies to a light run; review design and spec for a full run');
-    const current = await core.commitments({ state });
+    const current = await core.commitments({ state, capture });
     return { subject: current.subject, documents: current.docs };
   }
   requireThat(!light, `A ${artifact} review applies to a full run; a light run's planning commitment is the brief`);
-  const brief = raisedFromLight(state) ? { 'brief.md': await delegatedBrief(core, state) } : {};
+  const brief = raisedFromLight(state) ? { 'brief.md': await delegatedBrief(core, state, capture) } : {};
   if (artifact === 'design') {
-    const design = await core.store.capture('design.md');
+    const design = await read('design.md');
     const documents = { 'design.md': design };
-    try { documents['interview.md'] = await core.store.capture('interview.md'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    try { documents['interview.md'] = await read('interview.md'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     return { subject: design.hash, documents: { ...documents, ...brief } };
   }
-  const current = await core.commitments({ state });
+  const current = await core.commitments({ state, capture });
   return { subject: current.subject, documents: { ...current.docs, ...brief } };
 }
 // In a raised run the delegated brief is retained history, not a live document.
@@ -270,17 +284,25 @@ export async function reviewPlanning(core, input, operation) {
     const descriptor = await adapter.describe();
     requireThat(descriptor.provider === configuration.provider && descriptor.model === configuration.model && descriptor.reasoningEffort === reasoningEffort,
       'Evaluator descriptor differs from the requested provider, model or reasoning');
-    // A new revision past round 6 is not reviewed until the human decides,
-    // checked before any provider launches (spec AC6, issue #230).
-    await evaluateContinuation(core, planningScope(input.artifact), subject); // Goal round continuation (issue #230).
-    assertRoundOpen((await core.state()).state, planningScope(input.artifact), subject, isGoal(state));
+    const scope = planningScope(input.artifact);
+    const slot = { scope, revision: subject, epoch: scopeEpoch(state, scope), round: scheduledRound(state, scope, subject) ?? 1 };
+    await documentsCurrent(core, state, documents);
+    await evaluateContinuation(core, scope, subject);
+    const live = await core.state();
+    requireThat(live.state.runId === state.runId && !live.state.paused && identity(live.state.dials) === identity(state.dials)
+      && identity(live.state.decisions) === identity(state.decisions), 'Planning authority changed before review');
+    await checkAdmission(core, live, slot);
+    await documentsCurrent(core, live.state, documents);
+    // Each admitted invocation spends an attempt even if it is interrupted.
+    const start = await core.append(live.state, 'PLANNING_REVIEW_STARTED', { slot, request: operation.id },
+      { id: randomUUID(), hash: identity({ slot, operation }) });
     // The first attempt and at most one repair turn (#135).
     run = await runPlanningAttempts(core, { state, operation, artifact: input.artifact, configuration, reasoningEffort, subject, documents, adapter, descriptor,
       packet, instructions, outputSchema, viewRoot: view.root, validate: validateReview });
     const { result, normalized } = run;
     await documentsCurrent(core, state, documents);
     // The round is charged only for a substantive result: a valid output (#135).
-    await countReviewRound(core, planningScope(input.artifact), subject, null, documents);
+    await countReviewRound(core, slot, null, documents);
     const evaluator = { provider: descriptor.provider, model: descriptor.model, reasoningEffort, contextId: result.receipt.provider.contextId, freshContext: true, inheritedTurns: 0 };
     const activity = await run.capture.retain({ receipt: run.retained[0], output: run.retained[1] });
     const reference = await core.store.putJson({ contract: CONTRACT, kind: 'planning-review', runId: state.runId, featureId: state.featureId, activity,
@@ -289,7 +311,10 @@ export async function reviewPlanning(core, input, operation) {
       ...(normalized.length ? { normalized } : {}), ...(run.repairOf ? { repairOf: run.repairOf } : {}),
       summary: result.output.summary, findings: result.output.findings, ...(packet.mandate ? { mandate: packet.mandate, mandateAssessment: result.output.mandateAssessment } : {}),
       ...(packet.agentDecisions ? { agentDecisions: packet.agentDecisions } : {}), evaluator, receipt: run.retained[0], output: run.retained[1] });
-    const reviewed = await core.append((await core.state()).state, 'PLANNING_REVIEWED', { artifact: input.artifact, subject, documents, outcome: result.output.outcome, result: reference, evaluator, roundPolicy: ROUND_POLICY }, operation);
+    const current = (await core.state()).state;
+    assertSlot(current, slot);
+    requireThat(current.planningStarts?.[scope] === start.event.hash, 'A newer planning request superseded this assessment. Inspect the latest evidence.');
+    const reviewed = await core.append(current, 'PLANNING_REVIEWED', { start: start.event.hash, slot, artifact: input.artifact, subject, documents, outcome: result.output.outcome, result: reference, evaluator, roundPolicy: ROUND_POLICY }, operation);
     await run.capture.finish({ outcome: result.output.outcome });
     return reviewed;
   } catch (error) {
@@ -472,11 +497,11 @@ export async function delegatedPlanningAuthority(core, state, value) {
   requireThat(value.authority.delegation === delegation.event, 'Delegated authority must cite the current delegation event (status delegation.event)');
   const light = state.dials.rigor.value === 'light';
   const artifact = value.kind === 'approve-design' ? 'design' : light ? 'brief' : 'spec';
-  const reviews = state.planningReviews.filter(item => item.artifact === artifact && item.subject === value.subject);
+  const reviews = openEvidence(state, planningScope(artifact), 'planningReviews').filter(item => item.artifact === artifact && item.subject === value.subject);
   const cited = reviews.find(item => item.event === value.authority.evaluation);
   requireThat(cited, `Delegated ${value.kind} needs an independent ${artifact} review of this exact ${artifact === 'design' ? 'design' : 'commitment'} identity (run planning.review with artifact ${artifact}) and must cite its event`);
   requireThat(reviews.at(-1).event === cited.event, `A later ${artifact} review of the same identity supersedes the cited PASS`);
-  const result = await core.store.json(cited.result);
+  const result = await planningProof(core, cited);
   const schedule = await planningSchedule(core, state, artifact, cited, result);
   requireThat(!schedule.handBack, schedule.handBack ?? '');
   requireThat(schedule.outcome === 'PASS' || autonomous && cited.outcome === 'FAIL' && value.authority.judgment,
@@ -484,13 +509,11 @@ export async function delegatedPlanningAuthority(core, state, value) {
   requireThat(result.kind === 'planning-review' && result.contract === CONTRACT && result.runId === state.runId && result.artifact === artifact
     && result.subject === value.subject && ['PASS', ...(autonomous || schedule.outcome === 'PASS' ? ['FAIL'] : [])].includes(result.outcome) && result.reviewContract === planningReviewContract(artifact, raisedFromLight(state))
     && !state.implementers.includes(result.evaluator?.contextId), 'The cited planning review is not a qualifying independent PASS');
-  if (autonomous) requireThat(result.mandate && identity(result.mandate) === identity(delegation.mandate)
-    && ['PASS', 'FAIL'].includes(result.mandateAssessment?.outcome), 'The independent planning review must assess the fixed human mandate');
+  if (autonomous) requireThat(mandateVerdict(state, result), 'The independent planning review must assess the fixed human mandate');
   // A goal planning decision needs a review that assessed the current agent
   // decision entries (spec AC6): not one from before a raise to goal or before
   // a later agent entry.
-  if (isGoal(state)) requireThat(identity(result.agentDecisions ?? null)
-    === identity({ rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome, state) }),
+  if (isGoal(state)) requireThat(identity(result.agentDecisions ?? null) === await planningDecisions(core, state),
   'The cited planning review did not assess the current agent decision entries; run planning.review again');
   let judgment = null;
   if (autonomous && value.authority.judgment) {
@@ -522,7 +545,6 @@ export async function delegatedPlanningAuthority(core, state, value) {
   // A raised run's review must have checked the commitments against the delegated brief.
   requireThat(!raisedFromLight(state) || cited.documents['brief.md']?.hash === (await delegatedBrief(core, state)).hash,
     'This run was raised from light rigor; the cited review must include the delegated brief (run planning.review again)');
-  await core.store.json(result.receipt);
   await documentsCurrent(core, state, cited.documents);
   return { kind: value.authority.kind, basis: judgment ? 'autonomous-judgment' : 'planning-review', ...(judgment ? { judgment } : {}),
     delegation: { event: delegation.event, at: delegation.at, authority: delegation.authority },

@@ -39,6 +39,7 @@ async function run(options, operation, input = {}, detail = {}) {
     for (const dial of ['rigor', 'autonomy']) {
       console.log(`${dial === 'rigor' ? 'Rigor' : 'Autonomy'}: ${dials ? dials[dial] : `${defaults[dial]} (default for a new run)`}`);
     }
+    for (const line of reviewLines(result.data)) console.log(line);
     for (const line of goalLines(result.data.goal)) console.log(line);
     for (const milestone of result.data.milestones) {
       console.log(`${milestone.name}: ${milestone.historical ? (milestone.allowed ? 'recorded' : `recorded; ${milestone.missing.join('; ')}`) : milestone.allowed ? 'ready' : milestone.missing.join('; ')}`);
@@ -75,6 +76,24 @@ async function run(options, operation, input = {}, detail = {}) {
   } else console.log(JSON.stringify(result.data, null, 2));
   if (!result.ok) { const error = new Error(result.error.message); error.reported = true; throw error; }
   return result.data;
+}
+const revisionLabel = revision => revision ? ` on revision ${revision}` : '';
+function* recoveryLines(options = []) {
+  for (const option of options)
+    yield `  review.recover — ${option.provider} round ${option.round} only, with fresh human approval — subject ${option.subject}`;
+}
+export function* reviewLines({ rounds, delivery }) {
+  for (const row of rounds?.scopes ?? []) {
+    yield `Review ${row.scope} — ${row.round} of ${rounds.limit} rounds used, ${row.remaining} remaining`;
+    yield `  Attempts used — current round ${row.attempts.current}, next round ${row.attempts.next}, limit ${row.attempts.limit} per round`;
+    for (const item of row.recent ?? []) yield `  Round ${item.round} — ${item.complete ? item.blocking + ' blocking' : 'incomplete, blockers unknown'}`;
+    const details = row.exhausted ? [row.handBack] : [row.risk, row.handBack];
+    for (const detail of details.filter(Boolean)) yield `  ${detail}`;
+    if (row.pending) yield `  Authorized for round ${row.pending.nextRound} only` + revisionLabel(row.pending.nextRevision);
+    yield* recoveryLines(row.providerRecovery);
+    if (row.prompt) yield `  ${row.exhausted ? '' : row.prompt.question} --review-scope ${row.scope} --subject ${row.prompt.subject}`;
+  }
+  if (delivery?.next) yield `Next — ${delivery.next.label}`;
 }
 const collect = (value, values) => [...values, value];
 export const WATCH_INTERVAL_MS = 2000;
@@ -151,7 +170,7 @@ export function currentCommands() {
       .option('--report-title <title>', 'Title line of each report (default: the feature ID)');
     workspaceOptions(item);
     runCommand.addCommand(item.action(async options => run(options, `run.${action}`, { ...(options.choices ? await readJsonFile(options.choices) : {}), implementers: options.implementer,
-      optionalGates: options.whiteboard ? ['whiteboard'] : [], ...(options.planning ? { planning: await readJsonFile(options.planning) } : {}),
+      ...(options.whiteboard ? { optionalGates: ['whiteboard'] } : {}), ...(options.planning ? { planning: await readJsonFile(options.planning) } : {}),
       ...(options.sliceDelivery ? { sliceDelivery: options.sliceDelivery } : {}),
       ...(options.reportTarget !== undefined || options.reportTitle !== undefined ? { report: { target: options.reportTarget ?? null, ...(options.reportTitle !== undefined ? { title: options.reportTitle } : {}) } } : {}),
       ...(workspaceInput(options) ? { workspace: workspaceInput(options) } : {}) })));
@@ -259,6 +278,8 @@ export function currentCommands() {
     .option('--continue-with <action>', 'Action expressly included in this same instruction', collect, [])
     .option('--gate <id>', 'Named gate waived', collect, [])
     .option('--action <file>', 'Prepared merge action')
+    .option('--review-scope <name>', 'Review scope named by status.rounds (review-rounds only)')
+    .option('--choice <choice>', 'Authorize one next round (continue), split or redesign (review-rounds only)')
     .option('--scope <file>', 'Explicit standing authorization scope (authorize-standing only)')
     .option('--waiver-basis <file>', 'Whiteboard NON_BEHAVIORAL classification and retained evidence reference')
     .option('--previous-subject <hash>', 'Prior commitments for an amendment');
@@ -268,6 +289,8 @@ export function currentCommands() {
     ...(['waive', 'policy-amend'].includes(kind) ? { gates: options.gate } : {}),
     ...(options.action ? { action: await readJsonFile(options.action) } : {}),
     ...(options.scope ? { scope: await readJsonFile(options.scope) } : {}),
+    ...(options.reviewScope ? { reviewScope: options.reviewScope } : {}),
+    ...(options.choice ? { choice: options.choice } : {}),
     ...(options.waiverBasis ? { waiverBasis: await readJsonFile(options.waiverBasis) } : {}),
     ...(options.previousSubject ? { previousSubject: options.previousSubject } : {}) }));
   const delegatedDecision = command('decide-delegated', 'Under delegated autonomy, record a planning decision citing the delegation and an independent planning review PASS')

@@ -1,10 +1,13 @@
+import { pairGrant, checkPairEvidence } from './one-pair.js';
 import { identity, requireThat, autonomousValue } from './contracts.js';
 import { reviewerSelection, modelProvider } from './reviewer-selection.js';
 import { executeGates, consumedProof, changedPaths, findingSeverity, severityRank } from './execution.js';
 import { contentIdentity, checkCandidate } from './evidence.js';
 import { findingObligations, retainedReviewScope } from './review-findings.js';
-import { boundaryScope, scheduledRound, currentRevision, assertRoundOpen, scheduledBlocking, roundHandBack, roundDecision, NARROW_FROM, ROUND_POLICY, ROUND_CHARGE } from './round-policy.js';
+import { assessmentRound, boundaryScope, scheduledRound, currentRevision, assertSlot, scopeEpoch, scheduledBlocking, roundHandBack, roundDecision, NARROW_FROM, ROUND_POLICY, ROUND_CHARGE } from './round-policy.js';
 import { isGoal } from './delegation.js';
+import { assessmentRevisions, openEvidence } from './round-replay.js';
+import { checkAdmission } from './round-admission.js';
 import { evaluateContinuation } from './round-continuation.js';
 import { codeHealthRequired, codeHealthWaiver, consumedCodeHealth } from './code-health.js';
 import { checkClaims, scopeSweepRecords, sweptClassRegression } from './sweep-records.js';
@@ -15,8 +18,8 @@ import { checkClaims, scopeSweepRecords, sweptClassRegression } from './sweep-re
 // before it, keyed by that revision's candidate hash. A finding is a
 // regression of the previous fix when it is on such a path in the round it was
 // raised, and it keeps that status in later rounds until it is resolved.
-async function regressionPathsByCandidate(core, state, scope) {
-  const revisions = state.reviewScopes?.[scope]?.revisions ?? [], paths = new Map();
+async function regressionPathsByCandidate(core, revisions) {
+  const paths = new Map();
   for (const [index, row] of revisions.entries()) {
     const before = revisions[index - 1];
     if (!row.candidate || !before?.candidate) continue;
@@ -31,8 +34,9 @@ async function roundSchedule(core, state, candidate) {
   // the next round, so retained proof of an earlier revision cannot qualify
   // past the round 6 hand-back. Null only with no round under this policy.
   const scope = boundaryScope(candidate), round = scheduledRound(state, scope, contentIdentity(candidate));
-  const byCandidate = round !== null && round >= NARROW_FROM ? await regressionPathsByCandidate(core, state, scope) : new Map();
-  const revisions = state.reviewScopes?.[scope]?.revisions ?? [];
+  const assessed = assessmentRound(state, scope, round);
+  const revisions = assessmentRevisions(state, scope, round);
+  const byCandidate = assessed !== null && assessed >= NARROW_FROM ? await regressionPathsByCandidate(core, revisions) : new Map();
   const current = currentRevision(state, scope, contentIdentity(candidate)) ? revisions.at(-1)?.candidate?.hash : null;
   let regressionPaths = byCandidate.get(current) ?? new Set();
   // An uncounted revision's regressions are measured against the last counted one.
@@ -41,10 +45,10 @@ async function roundSchedule(core, state, candidate) {
   }
   // A finding of a class a fixed claim swept is a missed site, so a
   // regression of the previous fix, new or still present (issue #144).
-  const sweeps = round !== null && round >= NARROW_FROM ? await scopeSweepRecords(core, state, scope) : [];
-  return { scope, round, regressionPaths, handBack: roundHandBack(state, scope, round, isGoal(state), contentIdentity(candidate)),
+  const sweeps = round !== null && round >= NARROW_FROM ? await scopeSweepRecords(core, state, scope, revisions) : [];
+  return { scope, round, revision: contentIdentity(candidate), assessed, regressionPaths, handBack: roundHandBack(state, scope, round, isGoal(state), contentIdentity(candidate)),
     // `origin` is the candidate hash of the review that raised a prior finding.
-    blocks: (finding, prior, origin) => scheduledBlocking(finding, { round,
+    blocks: (finding, prior, origin) => scheduledBlocking(finding, { round: assessed,
       regression: sweptClassRegression(sweeps, finding, round)
         || (prior ? Boolean(origin && byCandidate.get(origin)?.has(finding.path)) : regressionPaths.has(finding.path)) }) };
 }
@@ -72,10 +76,10 @@ async function initialPeerReport(core, ref, selected, candidate) {
     && scope.contentIdentity === contentIdentity(candidate);
 }
 
-async function initialRound(core, state, selected, memo) {
-  const key = `initial-round:${state.runId}:${state.eventCount}:${selected.event}`;
+async function initialRound(core, state, selected, memo, scope) {
+  const key = `initial-round:${scope}:${state.runId}:${state.eventCount}:${selected.event}`;
   if (!memo.has(key)) memo.set(key, (async () => {
-    for (const round of state.boundaryReviewHistory) {
+    for (const round of openEvidence(state, scope, 'boundaryReviewHistory')) {
       if (round.selection !== selected.event || !round.round || round.outcomes.length !== 2) continue;
       const started = state.reviewRounds.find(event => event.event === round.round);
       if (!started || started.selection !== selected.event) continue;
@@ -159,10 +163,11 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
   const selected = state.reviewerSelection;
   requireThat(selected?.selection?.reviewers?.length === 2, 'Two boundary reviewers must be selected (review.select)');
   const schedule = await roundSchedule(core, state, candidate);
+  const results = openEvidence(state, schedule.scope, 'results');
   const members = [];
   for (const reviewer of selected.selection.reviewers) {
     let found = null;
-    for (const ref of [...state.results].reverse()) {
+    for (const ref of [...results].reverse()) {
       let report, inputs;
       try {
         report = await core.store.json(ref);
@@ -201,7 +206,7 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
         const demotedRows = raised.filter(finding => demoted.includes(finding.id));
         const explained = demotedRows.length > 0
           && ['criteria', 'dimensions', 'coverageDecisions'].every(key => (result[key] ?? []).every(row => row.outcome === 'PASS'));
-        const outcome = result.outcome === 'FAIL' && schedule.round >= NARROW_FROM && explained && !obligations.materialFindings.length
+        const outcome = result.outcome === 'FAIL' && schedule.assessed >= NARROW_FROM && explained && !obligations.materialFindings.length
           && !obligations.unreconciledFindings.length && result.coverage?.complete === true && !result.coverage.limitations?.length
           && (!result.mandateAssessment || result.mandateAssessment.outcome === 'PASS') ? 'PASS' : result.outcome;
         if (result.outcome !== 'UNAVAILABLE' && !await consumedReceipts(core, inputs)) qualification ??= 'The consumed Verification has no runner receipt on the candidate tree';
@@ -225,7 +230,7 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
   // Rounds 4-5: a concurrent peer FAIL that the schedule demotes to PASS is not
   // newer blocking evidence against this member's PASS. Only that exact peer
   // is excused: any other later review result keeps the qualification.
-  if (schedule.round !== null && schedule.round >= NARROW_FROM) for (const member of members) {
+  if (schedule.round !== null && schedule.assessed >= NARROW_FROM) for (const member of members) {
     if (!member.ref || !member.qualification?.startsWith('Newer blocking review requires')) continue;
     const peer = members.find(other => other !== member && other.ref);
     if (!peer || peer.result.outcome !== 'FAIL' || peer.outcome !== 'PASS' || peer.qualification) continue;
@@ -240,10 +245,11 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
   }
   const contexts = members.map(member => member.receipt.evaluator?.contextId).filter(Boolean);
   requireThat(new Set(contexts).size === contexts.length, 'Boundary reviewers must use separate fresh contexts');
-  const initial = await initialRound(core, state, selected, memo);
-  requireThat(initial || allowIncomplete || state.boundaryReviewHistory.some(round => round.selection === selected.event && round.round),
+  const initial = await initialRound(core, state, selected, memo, schedule.scope);
+  requireThat(initial || allowIncomplete || openEvidence(state, schedule.scope, 'boundaryReviewHistory').some(round => round.selection === selected.event && round.round),
     'A coordinated independent initial review round is required (review.execute); serial individual reviews cannot establish it');
   if (!initial) for (const member of members) member.qualification ??= 'Coordinated initial independence is not established';
+  checkPairEvidence(state, schedule, members);
   const effective = member => member.outcome ?? member.result.outcome;
   const outcome = members.some(member => effective(member) === 'FAIL') ? 'FAIL'
     : members.every(member => effective(member) === 'PASS' && !member.qualification) ? 'PASS' : 'UNAVAILABLE';
@@ -353,14 +359,21 @@ export async function executeBoundaryReviews(core, input, operation) {
   requireThat(state.candidate, 'Prepare a candidate first');
   const reviewed = await core.store.json(state.candidate);
   const roundPolicy = { policy: ROUND_POLICY, scope: boundaryScope(reviewed), revision: contentIdentity(reviewed) };
-  assertRoundOpen(state, roundPolicy.scope, roundPolicy.revision, isGoal(state));
+  roundPolicy.epoch = scopeEpoch(state, roundPolicy.scope);
+  roundPolicy.round = scheduledRound(state, roundPolicy.scope, roundPolicy.revision) ?? 1;
+  let round = currentView.events.find(event => event.operation.id === begin.id);
+  // An interrupted publication may already have both results. Reconnect
+  // existing jobs even at the ceiling. New jobs still need live admission.
+  const grant = pairGrant(state, roundPolicy);
+  const reconnect = Boolean(round?.payload.pairGrant);
+  if (!round) await checkAdmission(core, currentView, roundPolicy, { begin: true });
+  else requireThat(round.payload.pairGrant === grant?.event, 'Interrupted review belongs to another authorization.');
   // Fail fast (issue #140): the verification precondition applies to every
   // reviewer equally, so check it once before the round starts. A refusal
   // appends nothing and charges no round.
   await consumedProof(core, state, await checkCandidate(core.store, core.context, state.candidate, { live: state.phase !== 'INTEGRATED' }),
     { gates: ['review'], consumed: input.consumed });
-  const initialEstablished = Boolean(await initialRound(core, state, selected, new Map()));
-  let round = currentView.events.find(event => event.operation.id === begin.id);
+  const initialEstablished = Boolean(await initialRound(core, state, selected, new Map(), roundPolicy.scope));
   if (!round) {
     let historyState = state;
     const withheld = [];
@@ -381,14 +394,16 @@ export async function executeBoundaryReviews(core, input, operation) {
     // Context can contain historical losses. Retain its exact bytes without
     // promoting every old reference into a new mandatory proof dependency.
     const baseline = await core.store.put(JSON.stringify({ kind: 'boundary-review-baseline', state: historyState }));
-    round = (await core.append(state, 'REVIEW_ROUND_STARTED', { baseline, withheld, candidate: state.candidate, selection: selected.event }, begin)).event;
+    round = (await core.append(state, 'REVIEW_ROUND_STARTED', { baseline, withheld,
+      ...(grant ? { pairGrant: grant.event, request: operation.id } : {}), candidate: state.candidate, selection: selected.event }, begin)).event;
   }
   requireThat(round.operation.hash === begin.hash && round.payload.candidate.hash === state.candidate?.hash
     && round.payload.selection === selected.event, 'The interrupted review round belongs to different inputs; select a new operation');
   const retained = await core.store.json(round.payload.baseline);
   requireThat(retained.kind === 'boundary-review-baseline' && retained.state.runId === state.runId, 'Invalid retained review baseline');
+  assertSlot(retained.state, roundPolicy);
   const baseline = { state: retained.state, events: currentView.events, round: round.hash,
-    initialEstablished };
+    initialEstablished, onePair: Boolean(grant) };
   // Each reviewer's attempts in this round, in order: the first execution, at
   // most one transient retry and at most one repair turn. A rejected attempt
   // ends the sequence. The row is classified across all of them (issue #140).
@@ -408,7 +423,15 @@ export async function executeBoundaryReviews(core, input, operation) {
         return reference ? { reference, verdict: await core.store.json(reference) } : null;
       } catch (reason) { tried.push({ status: 'rejected', reason, kind }); return null; }
     };
-    let last = await attempt('initial', request, { id: `review_${identity([operation.id, slot]).slice(7)}`, hash: identity({ operation, request }) });
+    const initial = { id: `review_${identity([operation.id, slot]).slice(7)}`, hash: identity({ operation, request }) };
+    if (reconnect) {
+      const event = currentView.events.find(row => row.type === 'JOB_FINISHED' && row.operation.id === initial.id);
+      requireThat(event && event.operation.hash === initial.hash && event.payload.jobId === identity({ run: state.runId, operation: initial }).slice(7),
+        'One pair spent. A retained result is missing. Do not relaunch either reviewer.');
+      return [{ status: 'fulfilled', value: { event }, kind: 'initial' }];
+    }
+    let last = await attempt('initial', request, initial);
+    if (grant) return tried;
     // One automatic retry of a transient provider failure (issue #140). Like
     // the repair turn it shares the round's baseline, so it is not a round.
     if (last && transientFailure(last.verdict)) {
@@ -426,7 +449,8 @@ export async function executeBoundaryReviews(core, input, operation) {
   const current = (await core.state()).state;
   requireThat(current.candidate?.hash === state.candidate?.hash && current.reviewerSelection?.event === selected.event,
     'Candidate or reviewer selection changed during boundary execution; results remain retained');
+  assertSlot(current, roundPolicy);
   const rows = await Promise.all(attempts.map((tried, slot) => outcomeRow(core, selected.selection.reviewers[slot].provider, tried)));
-  return core.append(current, 'BOUNDARY_REVIEWED', { candidate: state.candidate, selection: selected.event, round: round.hash, roundPolicy,
+  return core.append(current, 'BOUNDARY_REVIEWED', { reserved: true, candidate: state.candidate, selection: selected.event, round: round.hash, roundPolicy,
     roundCharge: ROUND_CHARGE, outcomes: rows }, operation);
 }

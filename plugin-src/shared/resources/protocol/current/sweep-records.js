@@ -81,22 +81,30 @@ export function claimRecords(claims, history, round) {
 }
 
 // Records in the inputs of earlier boundary reviews of revisions that belong to
-// the open review scope. A closed scope (integration, split, amendment) has no
+// the open review scope. A closed scope (integration, split, redesign) has no
 // entry, and a later scope of the same name has a later epoch, so a closed
 // scope's records are not carried.
-export async function scopeSweepRecords(core, state, scope) {
-  const revisions = new Set((state.reviewScopes?.[scope]?.revisions ?? []).map(row => row.revision)), epoch = scopeEpoch(state, scope);
-  if (!revisions.size) return [];
+function activeSlot(slot, scope, epoch, revisions) {
+  return slot?.scope === scope && slot.epoch === epoch && revisions.some(row => row.revision === slot.revision
+    && (!row.round || !slot.round || row.round === slot.round));
+}
+const scopeRevisions = (state, scope) => state.reviewScopes?.[scope]?.revisions ?? [];
+export async function scopeSweepRecords(core, state, scope, revisions = scopeRevisions(state, scope)) {
+  const epoch = scopeEpoch(state, scope);
+  if (!revisions.length) return [];
   const records = [], inputs = new Set();
+  const slots = new Map(Object.values(state.jobs ?? {}).map(job => [job.input?.hash, job.slot]));
   for (const ref of state.results) {
-    let input;
+    let input, inputHash;
     try {
       const report = await core.store.json(ref);
       if (report.gate !== 'review' || !report.input || inputs.has(report.input.hash)) continue;
-      inputs.add(report.input.hash);
+      inputHash = report.input.hash;
+      inputs.add(inputHash);
       input = await core.store.json(report.input);
     } catch { continue; } // An unreadable review contributes no record.
-    if (input.roundPolicy?.scope !== scope || input.roundPolicy.epoch !== epoch || !revisions.has(input.roundPolicy.revision)) continue;
+    const slot = slots.get(inputHash) ?? input.roundPolicy;
+    if (!activeSlot(slot, scope, epoch, revisions)) continue;
     records.push(...(input.sweepRecords?.records ?? []));
   }
   return uniqueRecords(records);

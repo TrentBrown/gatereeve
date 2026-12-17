@@ -1,8 +1,9 @@
 import './helpers/private-scratch.js';
 // Round policy (spec AC6, rubric R6; interview D7, D14, D23): one counter per
-// review scope, rounds counted for substantive results (#135), reset only by a human amendment,
+// review scope, rounds counted for substantive results (#135), preserved across amendments,
 // the three schedule bands, the round 6 hand-back, planning and light runs.
 import assert from 'node:assert/strict';
+import { roundStatus } from '../../plugin-src/shared/resources/protocol/current/round-status.js';
 import { test } from 'node:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,7 +12,7 @@ import { boundaryReviews } from '../../plugin-src/shared/resources/protocol/curr
 import { eligibleResidualRisk } from '../../plugin-src/shared/resources/protocol/current/autonomous.js';
 import { DELEGATED_AUTHORITY } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
-import { scheduledBlocking, roundHandBack, roundStatus, ROUND_POLICY, countRound, roundOf, currentRevision, recordRoundDecision } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
+import { scheduledBlocking, roundHandBack, ROUND_POLICY, countRound, roundOf, currentRevision, recordRoundDecision } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
 import { fixture, human, evaluator, reviewConfig, delegate, candidate } from './helpers/lightweight-fixture.js';
 import { retainedContractQualifies, REVIEW_CONTRACT_VERSION } from '../../plugin-src/shared/resources/protocol/current/execution.js';
 import { planningSchedule } from '../../plugin-src/shared/resources/protocol/current/delegation.js';
@@ -48,7 +49,7 @@ function journal(rigor = 'full') {
   return { events, event, reviewed };
 }
 
-test('one counter per scope: revisions count once, legacy rounds do not, a human amendment resets and integration closes the slice', () => {
+test('one counter per scope: revisions count once, legacy rounds do not, amendments preserve spend and integration closes the slice', () => {
   const { events, event, reviewed } = journal();
   reviewed('slice', 1, false); // Executed before this policy: not counted (spec AC11).
   reviewed('slice', 1); reviewed('slice', 1); reviewed('slice', 2); reviewed('feature-final', 3);
@@ -63,14 +64,18 @@ test('one counter per scope: revisions count once, legacy rounds do not, a human
   assert.equal(state.reviewScopes.slice.round, 2, 'neither an autonomous amendment nor a full-rigor authorization resets rounds');
   event('DECIDED', { kind: 'amend', subject: H(22), authority: human, reason: 'Human-approved amendment', consequences: 'y' });
   state = project(events);
-  assert.deepEqual(state.reviewScopes, {}, 'a human-approved amendment resets every scope');
-  assert.deepEqual(state.reviewScopeHistory.map(row => [row.scope, row.round, row.closed.reason]), [['slice', 2, 'amendment'], ['feature-final', 1, 'amendment'], ['planning:spec', 2, 'amendment']]);
+  assert.equal(state.reviewScopes.slice.round, 2);
+  assert.equal(state.reviewScopes['planning:spec'].round, 2);
+  assert.deepEqual(state.reviewScopeHistory, []);
   reviewed('slice', 4); reviewed('feature-final', 5);
-  event('INTEGRATED', { repository: 'app', candidate: { hash: H(4) } });
+  event('CANDIDATE', { hash: H(4) });
+  event('INTEGRATED', { scope: 'SLICE', repository: 'app', repositories: ['app', 'other'], candidate: { hash: H(4) } });
+  assert.equal(project(events).reviewScopes.slice.round, 3, 'the first merge leaves the slice open');
+  event('INTEGRATED', { scope: 'SLICE', repository: 'other', repositories: ['app', 'other'], candidate: { hash: H(4) } });
   reviewed('slice', 6);
   state = project(events);
   assert.equal(state.reviewScopes.slice.round, 1, 'the next slice PR after integration is a new scope');
-  assert.equal(state.reviewScopes['feature-final'].round, 1);
+  assert.equal(state.reviewScopes['feature-final'].round, 2);
 });
 
 test('a round in which every outcome was refused is not counted; earlier events replay unchanged (issue #140)', () => {
@@ -91,19 +96,19 @@ test('a round in which every outcome was refused is not counted; earlier events 
   assert.deepEqual(state.boundaryReviewHistory.map(row => row.outcomes), events.filter(item => item.type === 'BOUNDARY_REVIEWED').map(item => item.payload.outcomes),
     'Every row, including its exact result references, is projected unchanged');
 });
-test('a light run resets rounds only when the human re-authorizes a changed brief', () => {
+test('a light run preserves rounds when the human re-authorizes a changed brief', () => {
   const { events, event, reviewed } = journal('light');
   event('DECIDED', { kind: 'authorize-implementation', subject: H(1), authority: human, reason: 'x', consequences: 'y' });
   reviewed('slice', 1); reviewed('slice', 2);
   event('DECIDED', { kind: 'authorize-implementation', subject: H(1), authority: human, reason: 'Same brief', consequences: 'y' });
   assert.equal(project(events).reviewScopes.slice.round, 2);
   event('DECIDED', { kind: 'authorize-implementation', subject: H(2), authority: human, reason: 'Changed brief', consequences: 'y' });
-  assert.deepEqual(project(events).reviewScopes, {});
+  assert.equal(project(events).reviewScopes.slice.round, 2);
 });
 
 test('round 6 hands back: goal runs park and adjudication is refused', () => {
   const state = { reviewScopes: { slice: { scope: 'slice', round: 6, revisions: [], decisions: [] } } };
-  assert.match(roundHandBack(state, 'slice', 6, false), /not qualifying until the human records continue or split .*amendment, or a waiver/);
+  assert.match(roundHandBack(state, 'slice', 6, false), /not qualifying until the human records continue or split or redesign/);
   assert.match(roundHandBack(state, 'slice', 6, true), /goal run records goal\.park/);
   assert.equal(roundHandBack(state, 'slice', 5, false), null);
   const status = roundStatus(state, { goal: true });
@@ -111,7 +116,7 @@ test('round 6 hands back: goal runs park and adjudication is refused', () => {
   assert.match(status.advice.join('\n'), /goal\.park/);
   assert.throws(() => eligibleResidualRisk({ members: [{}, {}], initialEstablished: true, round: { round: 6 } }), /Adjudication at round 6 is refused/);
   state.reviewScopes.slice.decisions.push({ choice: 'continue', round: 6, event: 'decision' });
-  assert.equal(roundHandBack(state, 'slice', 7, false), null, 'a recorded continue covers later rounds');
+  assert.match(roundHandBack(state, 'slice', 7, false), /reached round 7/);
 });
 
 async function lightRun(t) {
@@ -193,7 +198,8 @@ test('round 6 is not qualifying until the human records continue; a seventh revi
   assert.equal(review.satisfied, false);
   assert.match((await f.request('status')).rounds.advice.join('\n'), /reached round 6/);
   const { state } = await f.core.state();
-  const decide = (choice, operationId, subject = state.candidate.hash) => f.request('human.decide', { kind: 'review-rounds', reviewScope: 'slice', choice, subject,
+  const prompt = (await f.request('status')).rounds.scopes[0].prompt;
+  const decide = (choice, operationId, subject = prompt.subject) => f.request('human.decide', { kind: 'review-rounds', reviewScope: 'slice', choice, subject,
     authority: { ...human, instruction: `Round 6: ${choice}.` }, reason: 'Hand-back at round 6', consequences: 'Rounds continue under the round 4-5 band' }, operationId);
   await assert.rejects(decide('stop', 'bad-choice'), /Choose continue or split/);
   await assert.rejects(f.request('human.decide', { kind: 'review-rounds', reviewScope: 'slice', choice: 'continue', subject: state.candidate.hash,
@@ -349,7 +355,7 @@ test('a planning review that fails at the provider charges no round (#135)', asy
   f.core.runtime.evaluator = { async describe() { return { provider: 'codex', model: 'fixture', reasoningEffort: 'high' }; },
     async runStage() { throw Object.assign(new Error('codex timed out'), { code: 'AGENT_PROVIDER_TIMEOUT' }); } };
   await assert.rejects(f.request('planning.review', { artifact: 'brief', configuration: reviewConfig }, 'brief-timeout'), /timed out/);
-  assert.deepEqual((await f.request('status')).rounds.scopes.map(row => [row.scope, row.round]), []);
+  assert.deepEqual((await f.request('status')).rounds.scopes.map(row => [row.scope, row.round]), [['planning:brief', 0]]);
 });
 
 test('a result retained from an earlier review contract keeps its qualification (AC11)', () => {

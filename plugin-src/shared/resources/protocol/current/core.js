@@ -1,3 +1,5 @@
+import { recoverReview } from './recover-review.js';
+import { projectRecovery } from './pair-recovery.js';
 import { RUN_STORE_DIRECTORY } from './run-store.js';
 import { basename, resolve } from 'node:path';
 import { projectWorkflow } from '../../performance/workflow-projection.js';
@@ -13,6 +15,7 @@ import { patternInputs } from './pattern-inputs.js';
 import { randomUUID } from 'node:crypto';
 import { ID, CONTRACT, PHASES, GATES, MILESTONES, ENFORCEMENT, DIALS, LOWERING_REFUSED, DELEGATED_AUTHORITY, AUTONOMOUS_AUTHORITY, startDial, dialChange, automaticDial, requireThat, identity, digest,
   identifier, text, decision, gate, authority, decisionHas, waiverFor, waiverPolicyAllows, latestImplementation, currentAuthorityDecisions, currentDesignApproval, unattendedValue, normalizedDial, autonomyAlias, decisionQuestion } from './contracts.js';
+import { UPGRADE_REQUIRED } from './workflow-database.js';
 import { CurrentStore } from './store.js';
 import { requirements, sourceCandidate, assertSourceIsolation, checkCandidate, checkSource, contentIdentity, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
 import { validatePlanning, assertPlanningProof, planningBinding, grandfatheredSpecification } from './planning.js';
@@ -24,9 +27,12 @@ import { OUTSIDE_MERGE, reconcileOutsideMerge, recordOutsideMerge, closeOnOutsid
 import { captureStanding, applyStanding, standingValidity, standingReleaseRefusal, qualifyingDecisions, requireUnexpired, deliveryBranches } from './authorization.js';
 import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } from './follow-ups.js';
 import { publishReview, requirePublishedReview } from './publication.js';
-import { selectReviewers, executeBoundaryReviews, boundaryReviews, pairWaiverReport } from './boundary-review.js';
+import { selectReviewers, executeBoundaryReviews, outcomeRow, boundaryReviews, pairWaiverReport } from './boundary-review.js';
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
-import { countRound, resetRounds, closeScope, recordRoundDecision, recordContinuation, latestContinuation, planningScope, roundStatus, HANDBACK_AT, ROUND_CHOICES, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
+import { countRound, closeScope, recordRoundDecision, recordAttempt, scopeEpoch, planningScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
+import { projectPlanningRequest, planningRequests, noteAmendment, projectContinuation, retainedRounds, projectStart, sliceIntegrated } from './round-replay.js';
+import { matchesPairRevision } from './one-pair.js';
+import { bindRoundDecision, reviewBudget } from './round-status.js';
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
 import { parkGoal, readyRecord, everyRepositoryPublished, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { evaluateTripwires, describeHits, hitKey } from './tripwires.js';
@@ -92,7 +98,10 @@ export function workflowObservation(input) {
   return { ...input, authority: authority(input.authority) };
 }
 
-export function project(events) {
+async function projectRetained(store, events) {
+  return project(events, await retainedRounds(store, events));
+}
+export function project(events, retained = planningRequests(events)) {
   requireThat(events[0]?.type === 'STARTED', 'Current run is not initialized');
   const first = events[0].payload;
   const state = { contract: CONTRACT, runId: events[0].runId, featureId: first.featureId,
@@ -124,10 +133,7 @@ export function project(events) {
       case 'VALIDATION_FAILED': state.validationFailures.push(value); state.specValidation = null; break;
       case 'DECIDED':
         state.pendingDecisions = state.pendingDecisions.filter(item => item.operation.id !== value.requestId);
-        // Only a human-approved amendment resets review rounds (spec AC6). A
-        // light run amends by re-authorizing a changed brief.
-        if (value.authority?.kind === 'human-confirmed' && (value.kind === 'amend' || (value.kind === 'authorize-implementation'
-          && state.dials.rigor.value === 'light' && latestImplementation(state) && latestImplementation(state).subject !== value.subject))) resetRounds(state, event.hash);
+        noteAmendment(state, value);
         if (value.kind === 'review-rounds') recordRoundDecision(state, value, event.hash);
         state.decisions.push({ ...value, event: event.hash });
         projectCodeHealth(state, value, event.hash);
@@ -150,7 +156,7 @@ export function project(events) {
         // returned a contract-valid verdict (#135); earlier events keep their rule.
         if (value.roundPolicy && (value.roundCharge === ROUND_CHARGE ? value.outcomes?.some(row => SUBSTANTIVE_ROWS.includes(row.status))
           : !(value.outcomes?.length && value.outcomes.every(row => row.status === 'refused'))))
-          countRound(state, value.roundPolicy.scope, value.roundPolicy.revision, { candidate: value.candidate, event: event.hash, at: event.recordedAt });
+          countRound(state, value.roundPolicy.scope, value.roundPolicy.revision, { reserved: Boolean(value.reserved), candidate: value.candidate, event: event.hash, at: event.recordedAt });
         break;
       case 'REVIEW_ADJUDICATED': state.adjudications.push({ ...value, event: event.hash, at: event.recordedAt }); break;
       case 'SOURCE_PREPARING': state.sourcePreparations.push(value); state.sourcePreparationStatus[value.id] = { status: 'preparing', reason: 'Preparation has not published a candidate; owned references are retained for retry.' }; break;
@@ -164,33 +170,46 @@ export function project(events) {
       case 'PLANNING_REVIEWED': state.planningReviews.push({ ...value, at: event.recordedAt, event: event.hash });
         if (value.roundPolicy) {
           const scope = planningScope(value.artifact);
-          countRound(state, scope, value.subject, { event: event.hash, at: event.recordedAt });
+          projectPlanningRequest(state, retained.get(event.hash ?? event));
+          countRound(state, scope, value.subject, { reserved: Boolean(value.slot), event: event.hash, at: event.recordedAt });
           // A round counted at review start points at the completed review.
           const row = state.reviewScopes[scope]?.revisions.at(-1);
-          if (row?.revision === value.subject) row.event = event.hash;
+          if (row?.revision === value.subject) {
+            row.event = event.hash;
+            state.planningReviews.at(-1).assessment = { round: row.round, epoch: scopeEpoch(state, scope) };
+          }
         }
         break;
       // The round of a review counted when it started (spec AC6).
       // A goal continuation evaluation of one round (issue #230).
-      case 'ROUND_CONTINUATION': recordContinuation(state, value, event.hash); break;
-      case 'ROUND_COUNTED': countRound(state, value.roundPolicy.scope, value.roundPolicy.revision, { ...(value.candidate ? { candidate: value.candidate } : {}), ...(value.documents ? { documents: value.documents } : {}), event: event.hash, at: event.recordedAt }); break;
+      case 'ROUND_CONTINUATION': projectContinuation(state, value, event.hash); break;
+      case 'ROUND_COUNTED':
+        projectPlanningRequest(state, retained.get(event.hash ?? event));
+        countRound(state, value.roundPolicy.scope, value.roundPolicy.revision, { reserved: Boolean(value.reserved), ...(value.candidate ? { candidate: value.candidate } : {}), ...(value.documents ? { documents: value.documents } : {}), event: event.hash, at: event.recordedAt }); break;
       case 'READY': state.ready = true; break;
       case 'TRANSITION_RECORDED': state.transition = value; break;
       case 'ACTION_CLAIMED': state.actions[value.id] = { ...value, running: true }; break;
       case 'ACTION_RELEASED': if (state.actions[value.id]?.owner === value.owner) state.actions[value.id].running = false; break;
-      case 'JOB_STARTED': state.jobs[value.jobId] = { ...value, sequence: event.sequence, finished: false }; break;
+      case 'PLANNING_REVIEW_STARTED':
+        recordAttempt(state, value.slot);
+        (state.planningStarts ??= {})[value.slot.scope] = event.hash;
+        break;
+      case 'JOB_STARTED': projectStart(state, event, retained.get(event.hash)); break;
       case 'JOB_ABANDONED': state.jobs[value.jobId] = { ...state.jobs[value.jobId], abandoned: { reason: value.reason, sequence: event.sequence } }; break;
       case 'JOB_OUTCOME_READY': state.jobs[value.jobId] = { ...state.jobs[value.jobId], ready: value }; break;
-      case 'JOB_FINISHED': state.jobs[value.jobId] = { ...state.jobs[value.jobId], ...value, finishedSequence: event.sequence, finished: true }; state.results.push(...value.results); break;
+      case 'JOB_FINISHED':
+        projectRecovery(state, state.jobs[value.jobId], value, event.recordedAt);
+        state.jobs[value.jobId] = { ...state.jobs[value.jobId], ...value, finishedSequence: event.sequence, finished: true }; state.results.push(...value.results); break;
       case 'MILESTONE':
         if (value.name === 'acceptance') state.phase = 'ACCEPTING';
         if (value.name === 'completion') { state.phase = 'COMPLETE'; state.sourceCleanup = { status: 'pending', errors: [{ reason: 'Completion recorded; owned source reference release has not been reconciled.' }] }; }
         break;
       case 'INTEGRATED': state.integrated = value; state.integrations[value.repository] = value; state.externalBlocker = null; state.phase = 'INTEGRATED';
-        closeScope(state, 'slice', 'integrated', event.hash); closeOnOutsideMerge(state, event); break; // The next slice PR is a new review scope.
+        if (sliceIntegrated(state, value.scope ? value : retained.get(event.hash))) closeScope(state, 'slice', 'integrated', event.hash);
+        closeOnOutsideMerge(state, event); break; // The next slice PR is a new review scope.
       // Issue #199: a PR merged outside GateReeve, recorded as ungoverned; it may close the run.
       // Once the whole slice is merged its review scope ends; the next slice is a new scope.
-      case OUTSIDE_MERGE: recordOutsideMerge(state, value, event); if (deliveryMerged(state)) closeScope(state, 'slice', 'integrated', event.hash); closeOnOutsideMerge(state, event); break;
+      case OUTSIDE_MERGE: recordOutsideMerge(state, value, event); if (value.delivery?.scope === 'SLICE' && deliveryMerged(state)) closeScope(state, 'slice', 'integrated', event.hash); closeOnOutsideMerge(state, event); break;
       case 'LOCAL_SLICE_INTEGRATED':
         state.localSlices.push({ ...value, event: event.hash, at: event.recordedAt });
         state.phase = 'INTEGRATED'; state.externalBlocker = null;
@@ -202,8 +221,8 @@ export function project(events) {
         // even if recording the hand-back itself failed.
         if (state.dials.autonomy.value === 'delegated') state.delegationBlocked = state.dials.autonomy.event;
         break; }
-      case 'OBSERVATION': break; // Agent memory; never grants authority.
-      case 'WARREN_REVIEW_INTENT': break; // Scoped host transport request, not a gate outcome.
+      case 'OBSERVATION': projectPlanningRequest(state, retained.get(event.hash ?? event)); break; // Agent memory; never grants authority.
+      case 'WARREN_REVIEW_INTENT': projectPlanningRequest(state, retained.get(event.hash ?? event)); break; // Scoped host transport request, not a gate outcome.
       case 'WARREN_DELIVERY_READY': state.warrenHandoff={...value,event:event.hash,at:event.recordedAt}; break;
       // The verified Warren admission this run executes under (issue #220).
       case 'WARREN_ADMITTED': state.warren={...value,event:event.hash,at:event.recordedAt}; break;
@@ -222,7 +241,7 @@ export function project(events) {
       }
       case 'PAUSED': state.paused = true; break;
       case 'RESUMED': state.paused = false; state.park = null; break;
-      case 'PARKED': state.park = { ...value, at: event.recordedAt, event: event.hash }; break;
+      case 'PARKED': state.lastPark = event.hash; state.park = { ...value, at: event.recordedAt, event: event.hash }; break;
       case 'GOAL_READY': state.goalReady = { ...value, at: event.recordedAt, event: event.hash }; break;
       // Follow-up records and decisions (issue #148) are read by follow-ups.js
       // from the journal; they carry no phase or authority state.
@@ -310,7 +329,7 @@ export class CurrentCore {
     const active = await this.store.active();
     requireThat(active, 'No current run; use run.start or run.resume-current. Old journals are retained, not replayed.');
     const events = await this.store.events(active.runId);
-    const state = project(events);
+    const state = await projectRetained(this.store, events);
     requireThat(state.featureId === this.context.featureId, 'Current feature identity changed');
     return { state, events };
   }
@@ -371,6 +390,16 @@ export class CurrentCore {
     } catch (error) { await prepared.rollback?.(); throw error; }
   }
   async resume(input, operation) {
+    if (input.reviewUpgrade !== undefined) {
+      // An upgrade never falls back to fresh activation, including on corruption.
+      const { state, events } = await this.state();
+      requireThat(input.runId === state.runId && identity(input.implementers) === identity(state.implementers),
+        'Upgrade must name the active run and preserve its implementing contexts.');
+      requireThat(Object.keys(input).every(key => ['runId', 'implementers', 'reviewUpgrade'].includes(key)),
+        'Submit the store upgrade separately from other changes.');
+      await this.store.upgradeReviews(state, events.at(-1).hash, authority(input.reviewUpgrade));
+      return this.inspect();
+    }
     let active = null, replacement = null;
     try {
       active = await this.store.active();
@@ -523,7 +552,8 @@ export class CurrentCore {
   }
   async decide(input, operation) {
     let value = decision(input);
-    let { state } = await this.state();
+    const snapshot = await this.state();
+    let { state } = snapshot;
     let admission = null;
     const delegated = [DELEGATED_AUTHORITY, AUTONOMOUS_AUTHORITY].includes(value.authority.kind);
     // Any amendment under delegation changes approved scope: hand back (AC5).
@@ -601,20 +631,13 @@ export class CurrentCore {
       value.hits = [...new Set(evaluation.hits.map(hitKey))].sort();
       value.candidate = state.candidate;
     } else if (value.kind === 'review-rounds') {
-      // Round 6 hand-back (spec AC6): the human continues or splits; amend and
-      // waive are their own decisions. Never delegated or autonomous.
-      requireThat(value.authority.kind === 'human-confirmed', 'A review-rounds decision needs an observed human instruction');
-      requireThat(ROUND_CHOICES.includes(value.choice), `Choose ${ROUND_CHOICES.join(' or ')} (amend and waive are separate decisions)`);
-      const scope = state.reviewScopes[value.reviewScope];
-      // In a goal run the continuation policy refuses to start a handed-back
-      // round, so the human may answer before it starts (issue #230); the
-      // decision then names that round.
-      const handedBack = scope && state.dials.autonomy.value === 'goal' && scope.round < HANDBACK_AT
-        ? latestContinuation(state, value.reviewScope, scope.round + 1) : null;
-      requireThat(scope && (scope.round >= HANDBACK_AT || handedBack?.outcome === 'hand-back'), `Review scope ${value.reviewScope} has not reached round ${HANDBACK_AT}`);
-      value.round = scope.round >= HANDBACK_AT ? scope.round : handedBack.round;
-      const subject = value.reviewScope.startsWith('planning:') ? scope.revisions.at(-1).revision : state.candidate?.hash;
-      requireThat(value.subject === subject, `A review-rounds decision binds the scope's current revision (subject ${subject})`);
+      bindRoundDecision(await reviewBudget(this, state, snapshot.events, { goal: isGoal(state) }), value);
+      if (value.pair) {
+        requireThat(state.candidate && state.reviewerSelection, 'Prepare the candidate and select reviewers before approving one pair.');
+        const candidate = await this.store.json(state.candidate);
+        requireThat(matchesPairRevision(candidate, value.reviewScope, value.nextRevision),
+          'Stale pair proposal. Request review of the current revision before answering.');
+      }
     } else if (value.kind === 'authorize-standing') {
       value = await captureStanding(this, state, value);
     } else if (value.kind === 'revoke-standing') {
@@ -1560,7 +1583,7 @@ export class CurrentCore {
     return gaps;
   }
   async inspect() {
-    const { state } = await this.state();
+    const { state, events } = await this.state();
     let commitments = null;
     try { commitments = await this.commitments({ capture: false, state }); } catch { /* Missing docs are reported by milestone checks. */ }
     const memo = new Map();
@@ -1582,9 +1605,9 @@ export class CurrentCore {
     let followUps;
     try { followUps = followUpSummary(await followUpRecords(this)); }
     catch (error) { followUps = { records: [], unavailable: [error.message], undecided: [], openHigh: [], defaults: [], counts: { byStatus: {}, bySeverity: {} }, next: `Follow-ups unavailable: ${error.message}` }; }
-    return { ...state, followUps, temporaryViews: await viewStatus(this.store), commitments, standingAuthorizations, delegation: delegationStatus(this, state),
+    return { ...state, reviewUpgradeRequired: await this.store.reviewUpgradeRequired(), followUps, temporaryViews: await viewStatus(this.store), commitments, standingAuthorizations, delegation: delegationStatus(this, state),
       codeHealth: codeHealthStatus(state),
-      rounds: roundStatus(state, { light: lightRun(state), goal: isGoal(state) }), historyGaps: await this.historyGaps(state, memo), obligations: GATES.filter(item => requiredGate(state, item)),
+      rounds: await reviewBudget(this, state, events, { light: lightRun(state), goal: isGoal(state) }), historyGaps: await this.historyGaps(state, memo), obligations: GATES.filter(item => requiredGate(state, item)),
       enforcement: ENFORCEMENT, ...await (async () => { const milestones = await Promise.all(MILESTONES.map(name => this.check(name, null, memo)));
         return { milestones, goal: goalStatus(state, milestones, isGoal(state) ? await agentDecisions(this.context.featureHome, state) : [], followUps) }; })() };
   }
@@ -1610,13 +1633,18 @@ export class CurrentCore {
     if (['CANDIDATE', 'READY'].includes(type)) await this.assertContext();
     const active = await this.store.active();
     requireThat(active.runId === state.runId, 'Active run changed');
+    const recovery = type === 'JOB_FINISHED' && state.jobs[payload.jobId]?.recovery;
+    if (recovery) {
+      const attempt = { kind: 'recovery', status: 'fulfilled', value: { results: payload.results } };
+      payload = { ...payload, recovered: await outcomeRow(this, recovery.provider, [attempt]) };
+    }
     const event = await this.store.append(state.runId, state.eventCount, type, payload, operation);
     // A managed workload reports no mutation as successful before the host
     // acknowledges the authoritative generation. This also retains JOB_STARTED
     // and candidate pins before an external evaluator or delivery effect.
     await this.runtime.warrenCheckpoint?.flush(this);
     // Return the state produced by this event, never a later concurrent mutation.
-    return { event, state: project((await this.store.events(state.runId)).slice(0, event.sequence)) };
+    return { event, state: await projectRetained(this.store, (await this.store.events(state.runId)).slice(0, event.sequence)) };
   }
   async reconcileCompletedJobs() {
     let { state } = await this.state();
@@ -1718,6 +1746,8 @@ export class CurrentCore {
     if (mutating) { await this.assertContext(); await this.store.activationHead({ repair: true }); }
     if (request.operation === 'database.inspect') return this.store.inspect();
     if (request.operation === 'database.history') return this.store.history(input);
+    if (mutating && !(request.operation === 'run.resume-current' && input.reviewUpgrade !== undefined))
+      requireThat(!await this.store.reviewUpgradeRequired(), UPGRADE_REQUIRED);
     if (request.operation === 'run.resume-current') return this.resume(input, operation);
     // Restore exact retained copies and record completed original jobs before
     // current candidate/phase preflight; neither action invents a passed check.
@@ -1734,7 +1764,7 @@ export class CurrentCore {
         if (existing.type === 'LOCAL_SLICE_INTEGRATED' || existing.type === 'LOCAL_SLICE_REFERENCE') {
           await readLocalSlice(this, { checkpoint: existing.type === 'LOCAL_SLICE_INTEGRATED' ? existing.payload.id : existing.payload.checkpoint });
         }
-        const current=project(await this.store.events(active.runId));
+        const current=await projectRetained(this.store, await this.store.events(active.runId));
         // A binding replay is refused outside the scoped workload, as a new one is.
         if(existing.type==='WARREN_ADMITTED')requireThat(this.runtime.warrenCheckpoint&&this.runtime.warrenReview,'Warren binding requires the scoped admitted workload');
         if(existing.type==='WARREN_DELIVERY_READY'){
@@ -1759,6 +1789,7 @@ export class CurrentCore {
       case 'delegation.apply': return applyDelegation(this, input, operation);
       case 'planning.review': return reviewPlanning(this, input, operation);
       case 'review.select': return selectReviewers(this, input, operation);
+      case 'review.recover': return recoverReview(this, input, operation);
       case 'review.execute': return executeBoundaryReviews(this, input, operation);
       case 'review.adjudicate': return adjudicateReview(this, input, operation);
       case 'spec.validate': return this.validateSpec(operation);

@@ -127,16 +127,32 @@ test('a goal planning decision cites only a review that assessed the current age
   const review = (id) => f.request('planning.review', { artifact: 'spec', configuration: { provider: 'codex', model: 'fixture' } }, id);
   const amend = (delegation, evaluation, id) => f.request('human.decide', { kind: 'amend', subject: current, previousSubject: prior, actions: ['authorize-implementation'],
     reason: 'In-mandate simplification', consequences: 'Refresh evidence', authority: { kind: 'autonomous-evaluator', delegation, evaluation } }, id);
-  const current = (await f.core.commitments()).subject;
+  let current = (await f.core.commitments()).subject;
   const beforeRaise = await review('review-mandated');
   const raised = await grant(f, 'goal', 'goal');
   await assert.rejects(amend(raised.event.hash, beforeRaise.event.hash, 'amend-stale-raise'), /did not assess the current agent decision entries/u);
   const fresh = await review('review-goal');
+  const specOutcome = async () => (await f.request('status')).rounds.scopes.find(r => r.scope === 'planning:spec').planningOutcome;
+  assert.equal(await specOutcome(), 'PASS');
   await writeFile(join(f.home, 'scratchpad.md'), '# Scratchpad\n\n## Late choice\n\n**Answered by:** agent\n\nPicked a default.\n');
+  assert.equal(await specOutcome(), 'UNAVAILABLE');
+  const stale = await snapshot(f);
+  const stopped = stale.rounds.scopes.find(r => r.scope === 'planning:spec');
+  assert.equal(stopped.attempts.current, 2);
+  assert.equal(stopped.exhausted, true);
+  assert.equal(stale.delivery.next.step, 'review-handback');
+  assert.match(stale.delivery.next.label, /attempts exhausted/i);
+  assert.equal(stale.delivery.next.operation, null);
   await assert.rejects(amend(raised.event.hash, fresh.event.hash, 'amend-stale-entry'), /did not assess the current agent decision entries/u);
+  // New agent decisions invalidate authority without replenishing this document's attempts.
+  await assert.rejects(review('review-goal-unchanged'), /exhausted its 2 attempts/);
+  const spec = join(f.home, 'spec.md');
+  await writeFile(spec, (await readFile(spec, 'utf8')) + '\nThe default export has no configuration switch.\n');
+  current = (await f.core.commitments()).subject;
   const assessed = await review('review-goal-current');
   const amended = await amend(raised.event.hash, assessed.event.hash, 'amend-current');
   assert.equal(amended.event.payload.authority.kind, 'autonomous-evaluator');
+  assert.notEqual((await snapshot(f)).delivery.next.step, 'review-handback');
   assert.ok(mandated.event);
 });
 

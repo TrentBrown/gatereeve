@@ -1,14 +1,24 @@
+import { placeJob } from './round-replay.js';
+import { outstandingPair } from './one-pair.js';
 import { identity } from './contracts.js';
-import { HANDBACK_AT, currentRevision, humanRoundDecision, latestContinuation, scopeEpoch } from './round-policy.js';
-import { GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY, GOAL_CONTINUATION_RULE, roundEvidence, continuationOutcome, openBlocking } from './goal-continuation-rule.js';
+import { HANDBACK_AT, ROUND_LIMIT, currentRevision, humanRoundDecision, latestContinuation, scopeEpoch } from './round-policy.js';
+import { GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY, GOAL_CONTINUATION_RULE, completedProviders, roundEvidence, continuationOutcome, openBlocking } from './goal-continuation-rule.js';
 
 // Goal round continuation (issue #230): before a review of a new revision
 // starts round 6 or later of a scope in a goal run, evaluate the policy over
 // the scope's retained reviews and record the outcome as ROUND_CONTINUATION.
 
-// The counted round a review belongs to: the latest round of its revision
-// counted no later than the review.
-const roundOfReview = (entry, revision, at) => entry.revisions.findLast(item => item.revision === revision && (!item.at || !at || item.at <= at)) ?? null;
+// An uncharged restoration of an earlier document belongs to its admitted
+// slot. It must never rewrite the baseline that counted that document before.
+function planningRow(entry, attempt, at, epoch) {
+  const slot = attempt.slot;
+  if (slot?.round) {
+    if ((slot.epoch ?? 0) !== epoch) return null;
+    return entry.revisions.find(row => row.round === slot.round && row.revision === attempt.subject);
+  }
+  const latest = entry.revisions.findLast(item => !item.at || !at || item.at <= at);
+  return latest?.revision === attempt.subject ? latest : null;
+}
 const readJson = async (core, ref) => { try { return await core.store.json(ref); } catch { return null; } };
 // A journal-linked object known only by its hash (as `read activity` reads it).
 async function readLinked(core, hash) {
@@ -62,61 +72,80 @@ function boundaryCount(report, known) {
   if (!known) return hasPresent(report) ? null : openBlocking(report, new Map());
   return openBlocking(report, known);
 }
-// A review job's place: its input, provider and round, and whether it is a
-// selection-tagged review of this scope and epoch. Null when its input is
-// unreadable.
-async function placeJob(core, job, scope, epoch) {
-  const input = await readJson(core, job.input);
-  if (!input) return null;
-  const policy = input.roundPolicy;
-  return { input, provider: input.configuration?.provider ?? 'unknown', round: policy?.round,
-    counted: Boolean(policy && input.configuration?.reviewerSelection && policy.scope === scope && (policy.epoch ?? 0) === epoch) };
+// Qualification inspects published reports newest first. Fold them in the
+// same journal order for convergence. An outstanding job is still uncertain.
+function publication(job) {
+  return job.finishedSequence ?? job.abandoned?.sequence ?? (job.finished === false ? Infinity : job.sequence);
 }
-// Boundary reviews by their recorded jobs, in run order: a job's own input
-// names its round, provider and the history it was given, so each report is
-// counted against exactly the definitions its reviewer saw (a retry or repair
-// turn shares its round's baseline). An unreadable result counts as an
-// incomplete report, as does a job that ended without a result. A review job
-// whose input is unreadable cannot be placed in a round, so no convergence can
-// be shown at all.
+
 async function boundaryRounds(core, state, scope) {
   const entry = state.reviewScopes[scope], epoch = scopeEpoch(state, scope);
   const reports = new Map();
   let unplaced = false;
-  const jobs = Object.values(state.jobs ?? {}).filter(job => job.gates?.includes('review') && (job.finished || job.abandoned)).sort((a, b) => a.sequence - b.sequence);
-  for (const job of jobs) {
-    const placed = await placeJob(core, job, scope, epoch);
+  const jobs = Object.values(state.jobs ?? {}).filter(job => job.gates?.includes('review'));
+  for (const job of jobs.sort((a, b) => publication(a) - publication(b))) {
+    const placed = await placeJob(core.store, job, scope, epoch);
     if (!placed) { unplaced = true; continue; }
     if (!placed.counted) continue;
+    const revision = placed.input.roundPolicy?.revision;
+    if (revision && entry.revisions.find(row => row.round === placed.round)?.revision !== revision) continue;
     const known = await historyDefinitions(core, placed.input.history);
     if (!reports.has(placed.round)) reports.set(placed.round, []);
-    for (const report of await reviewResults(core, job)) reports.get(placed.round).push({ provider: placed.provider, report, blocking: boundaryCount(report, known) });
+    for (const report of await reviewResults(core, job)) {
+      reports.get(placed.round).push({ provider: placed.provider, report, blocking: boundaryCount(report, known),
+        missing: !report && Boolean(job.results?.length) });
+    }
   }
-  return entry.revisions.map(row => unplaced ? { round: row.round, revision: row.revision, complete: false, blocking: null }
-    : roundEvidence(row.round, row.revision, reports.get(row.round) ?? [], new Map(), 2));
+  const pending = outstandingPair(state, scope);
+  const incomplete = pending?.hold && pending.grant.nextRound;
+  return entry.revisions.map(({ round, revision }) => {
+    const rows = reports.get(round) ?? [];
+    const result = roundEvidence(round, revision, rows, new Map(), 2);
+    // Loss of a retained object can revoke proof, never refund a final slot.
+    // Two individual verdicts also close it without a BOUNDARY_REVIEWED event.
+    if (round === ROUND_LIMIT && (unplaced || rows.some(row => row.missing) || completedProviders(rows)))
+      result.recoveryClosed = true;
+    if (unplaced || round === incomplete) Object.assign(result, { complete: false, blocking: null });
+    return result;
+  });
 }
+
 // A planning round is its latest attempt (one reviewer): a completed review
 // (PLANNING_REVIEWED) or a launched attempt that ended without one (its
 // retained failed-attempt record, linked by an artifact observation), which
 // counts as incomplete.
 async function planningAttempt(core, event, artifact) {
+  if (event.type === 'PLANNING_REVIEW_STARTED' && event.payload.slot.scope === `planning:${artifact}`)
+    return { slot: event.payload.slot, subject: event.payload.slot.revision, report: null };
+  if (event.type === 'WARREN_REVIEW_INTENT' && event.payload.kind === 'planning-review')
+    return event.payload.artifact === artifact ? { subject: event.payload.subject, report: null } : null;
   if (event.type === 'PLANNING_REVIEWED')
-    return event.payload.artifact === artifact ? { subject: event.payload.subject, report: await readJson(core, event.payload.result) } : null;
+    return event.payload.artifact === artifact ? { slot: event.payload.slot, subject: event.payload.subject, report: await readJson(core, event.payload.result) } : null;
   if (event.type !== 'OBSERVATION' || event.payload?.kind !== 'artifact') return null;
-  for (const link of event.payload.links ?? []) {
+  return failedReport(core, event.payload.links, artifact);
+}
+async function failedReport(core, links, artifact) {
+  for (const link of links ?? []) {
     const attempt = await readLinked(core, link);
-    if (attempt?.kind === 'planning-review' && attempt.failedAttempt === true && attempt.artifact === artifact) return { subject: attempt.subject, report: null };
+    if (attempt?.kind === 'planning-review' && !attempt.reserved && attempt.failedAttempt === true && attempt.artifact === artifact) return { subject: attempt.subject, report: null };
   }
   return null;
 }
+function latestRequest(starts, event, round) {
+  if (event.type === 'PLANNING_REVIEW_STARTED') starts.set(round, event);
+  const latest = starts.get(round);
+  if (!latest || event.type !== 'PLANNING_REVIEWED') return true;
+  if (event.payload.start) return event.payload.start === latest.hash;
+  return latest.payload.request === event.operation?.id;
+}
 async function planningRounds(core, state, events, scope) {
   const entry = state.reviewScopes[scope], artifact = scope.slice('planning:'.length);
-  const rounds = collector();
+  const rounds = collector(), epoch = scopeEpoch(state, scope), starts = new Map();
   for (const event of events) {
     const attempt = await planningAttempt(core, event, artifact);
-    const row = attempt ? roundOfReview(entry, attempt.subject, event.recordedAt) : null;
+    const row = attempt ? planningRow(entry, attempt, event.recordedAt, epoch) : null;
     // One reviewer per planning review: it saw every earlier review.
-    if (row) rounds.add(row.round, attempt.report);
+    if (row && latestRequest(starts, event, row.round)) rounds.add(row.round, attempt.report);
     else if (attempt) rounds.learn(attempt.report);
   }
   return entry.revisions.map(row => roundEvidence(row.round, row.revision, rounds.reports.get(row.round) ?? [], new Map(), 1));
@@ -129,14 +158,22 @@ export async function scopeRounds(core, state, events, scope) {
 const decisive = row => identity({ revision: row.revision, outcome: row.outcome, kind: row.kind, compared: row.evidence?.compared ?? null, autonomy: row.autonomy });
 // The round a new `revision` would start under the goal policy, or null when
 // the policy does not apply (not goal, no open scope, a re-review, before
-// round 6, or a human review-rounds decision covers the scope).
+// round 6, or a human decision covers that next round).
 function pendingRound(state, scope, revision) {
   const entry = state.reviewScopes?.[scope];
-  if (state.dials?.autonomy?.value !== 'goal' || !entry || currentRevision(state, scope, revision) || humanRoundDecision(state, scope)) return null;
-  return entry.round + 1 >= HANDBACK_AT ? entry.round + 1 : null;
+  if (state.reviewReservations?.[scope] && state.reviewReservations[scope] !== revision) return null;
+  if (!entry || entry.round >= ROUND_LIMIT || currentRevision(state, scope, revision)) return null;
+  const round = entry.round + 1;
+  if (round < HANDBACK_AT || humanRoundDecision(state, scope, round, revision)) return null;
+  if (state.dials.autonomy.value === 'goal') return round;
+  return round > HANDBACK_AT ? round : null;
 }
 async function evaluation(core, { state, events }, scope, revision, round) {
-  const result = continuationOutcome(await scopeRounds(core, state, events, scope), round);
+  const hold = outstandingPair(state, scope)?.hold;
+  const result = hold ? { outcome: 'hand-back', kind: 'publication', reason: hold, compared: [] }
+    : state.dials.autonomy.value === 'goal'
+    ? continuationOutcome(await scopeRounds(core, state, events, scope), round)
+    : { outcome: 'hand-back', kind: 'proposal', reason: 'This revision requires a human decision', compared: [] };
   return { reviewScope: scope, epoch: scopeEpoch(state, scope), round, revision, outcome: result.outcome, kind: result.kind, reason: result.reason,
     policy: { id: GOAL_CONTINUATION_POLICY, cap: GOAL_ROUND_CAP, rule: GOAL_CONTINUATION_RULE }, evidence: { compared: result.compared },
     autonomy: state.dials.autonomy.event };

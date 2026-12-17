@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { lstat, open, mkdir, readdir, link, unlink, realpath } from 'node:fs/promises';
 import { join, resolve, relative, sep, dirname, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { database, projectEvent, historyRow, inspectDatabase, earlierActivation } from './workflow-database.js';
+import { database, reviewUpgradeRequired, projectEvent, historyRow, inspectDatabase, earlierActivation } from './workflow-database.js';
 import { CONTRACT, HASH, canonical, digest, identity, identifier, requireThat } from './contracts.js';
 
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -97,6 +97,23 @@ async function publish(root, path, bytes) {
 // retention, view ownership and metrics). `area` is the run store directory
 // (issue #173): run-area paths spelled `.gatereeve-current/<rest>` resolve to
 // `<area>/<rest>` wherever the store lives.
+function guardReviewWrite(db, type, payload, spend, recovery) {
+  if (spend || recovery || (type === 'DECIDED' && payload.pair)) {
+    requireThat(!outstandingClaim(db),
+      'One pair requires settlement of all outstanding job claims.');
+  }
+}
+
+// Retain the claim as a permanent deduplication key. Only an abandonment
+// matching a prior start in the same run can settle a result-free claim.
+function outstandingClaim(db) {
+  return db.prepare(`SELECT 1 FROM jobs j WHERE j.claimed=1 AND j.body IS NULL AND NOT EXISTS (
+    SELECT 1 FROM events s JOIN events a ON a.run_id=s.run_id AND a.sequence>s.sequence
+    WHERE json_extract(s.body,'$.type')='JOB_STARTED' AND json_extract(s.body,'$.payload.jobId')=j.id
+      AND json_extract(a.body,'$.type')='JOB_ABANDONED' AND json_extract(a.body,'$.payload.jobId')=j.id
+  ) LIMIT 1`).get();
+}
+
 export class CurrentStore {
   constructor(home, area = join(home, AREA), resolved = null) { this.home = home; this.area = area; this.resolved = resolved; }
   static async forContext(context, { mode = 'read', runtime = {} } = {}) {
@@ -228,6 +245,21 @@ export class CurrentStore {
     const value = await database(this.area, false, db => db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? null);
     return value ? { bytes: Buffer.from(value), hash: digest(Buffer.from(value)) } : this.legacyActivation();
   }
+  async reviewUpgradeRequired() {
+    return database(this.area, false, db => reviewUpgradeRequired(db));
+  }
+  async upgradeReviews(state, tip, authority) {
+    requireThat(!Object.values(state.jobs).some(job => !job.finished && !job.abandoned),
+      'Finish or abandon pending jobs with the original client before upgrading.');
+    return database(this.area, true, () => undefined, db => {
+      const active = JSON.parse(db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? 'null');
+      const last = db.prepare('SELECT body FROM events WHERE run_id=? ORDER BY sequence DESC LIMIT 1').get(state.runId);
+      requireThat(active?.runId === state.runId && last && JSON.parse(last.body).hash === tip,
+        'Workflow changed during upgrade. Inspect the current run and try again.');
+      requireThat(!outstandingClaim(db), 'Settle outstanding job claims before upgrading.');
+      db.prepare("INSERT INTO metadata VALUES ('review-upgrade',?)").run(canonical({ runId: state.runId, tip, authority }));
+    });
+  }
   async active() {
     const value = await database(this.area, false, db => db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? null);
     if (!value) {
@@ -252,6 +284,17 @@ export class CurrentStore {
       requireThat(first && JSON.parse(first.body).type === 'STARTED', 'Cannot activate an incomplete run');
       const existing = db.prepare("SELECT value FROM metadata WHERE key='active'").get();
       requireThat(!existing || JSON.parse(existing.value).runId === runId || (expectedActive && digest(Buffer.from(existing.value)) === expectedActive), 'Another current run is already active');
+      // A damaged activation may be replaced only if it cannot strand a
+      // review budget. Check the independent history projection in the same
+      // transaction as activation, including when active metadata was lost.
+      if (!existing || JSON.parse(existing.value).runId !== runId) {
+        const reviewed = db.prepare(`SELECT 1 FROM history WHERE run_id <> ? AND source = 'protocol'
+          AND (json_extract(body, '$.type') IN ('ROUND_COUNTED','BOUNDARY_REVIEWED','PLANNING_REVIEWED','PLANNING_REVIEW_STARTED')
+            OR (json_extract(body, '$.type') = 'WARREN_REVIEW_INTENT' AND json_extract(body, '$.kind') = 'planning-review')
+            OR (kind = 'observation' AND json_extract(body, '$.outcome') = 'UNAVAILABLE' AND json_extract(body, '$.reason') LIKE 'Planning review %attempt (%) ended without a review record%')
+            OR (kind = 'execution-start' AND EXISTS (SELECT 1 FROM json_each(history.body, '$.gates') WHERE value = 'review'))) LIMIT 1`).get(runId);
+        requireThat(!reviewed, 'Cannot replace a retained review budget. Restore the feature journal and resume the current run.');
+      }
       const value = { contract: CONTRACT, runId, ...(previous ? { previous } : {}) };
       db.prepare("INSERT INTO metadata(key,value) VALUES ('active',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(canonical(value));
       return value;
@@ -313,9 +356,16 @@ export class CurrentStore {
     requireThat(HASH.test(operation.hash), 'Operation must bind its request');
     return database(this.area, true, db => {
       const found = db.prepare('SELECT body FROM events WHERE run_id=? AND operation_id=?').get(runId, operation.id);
+      // Two identical callers may both have seen an unused grant. Only
+      // the actual writer may dispatch. Later reconnection reads results.
+      const spend = type === 'REVIEW_ROUND_STARTED' && payload.pairGrant;
+      const recovery = type === 'JOB_STARTED' && payload.recovery;
+      requireThat(!recovery || !found, 'Recovery attempt already reserved.');
+      requireThat(!spend || !found, 'One pair already spent. Reconnect the original review operation.');
       if (found) { const event = JSON.parse(found.body); requireThat(event.operation.hash === operation.hash, 'Operation identity reused for different input'); return event; }
       const previous = db.prepare('SELECT sequence,body FROM events WHERE run_id=? ORDER BY sequence DESC LIMIT 1').get(runId);
       requireThat((previous?.sequence ?? 0) === expected, 'Concurrent update; inspect current state and retry the same operation');
+      guardReviewWrite(db, type, payload, spend, recovery);
       const event = { contract: CONTRACT, runId, sequence: expected + 1, previous: previous ? JSON.parse(previous.body).hash : null,
         type, payload, operation, recordedAt: new Date().toISOString() };
       const record = { ...event, hash: identity(event) };

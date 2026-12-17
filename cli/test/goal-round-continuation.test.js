@@ -4,6 +4,7 @@ import './helpers/private-scratch.js';
 // blocking findings go down; supervised, delegated and mandated runs keep the
 // round-6 hand-back.
 import assert from 'node:assert/strict';
+import { roundStatus } from '../../plugin-src/shared/resources/protocol/current/round-status.js';
 import { test } from 'node:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,9 +12,9 @@ import { project } from '../../plugin-src/shared/resources/protocol/current/core
 import { boundaryReviews } from '../../plugin-src/shared/resources/protocol/current/boundary-review.js';
 import { eligibleResidualRisk } from '../../plugin-src/shared/resources/protocol/current/autonomous.js';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
-import { roundDecision, roundHandBack, roundStatus, refuseLateAdjudication, assertRoundOpen, ROUND_POLICY } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
+import { roundDecision, roundHandBack, refuseLateAdjudication, assertRoundOpen, ROUND_POLICY } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
 import { continuationOutcome, openBlocking, roundEvidence, GOAL_ROUND_CAP, GOAL_CONTINUATION_POLICY } from '../../plugin-src/shared/resources/protocol/current/goal-continuation-rule.js';
-import { fixture, human, evaluator, reviewConfig } from './helpers/lightweight-fixture.js';
+import { fixture, human, evaluator, reviewConfig, openPr } from './helpers/lightweight-fixture.js';
 import { selection } from './helpers/paired-review-fixture.js';
 import { revise, seedRounds, reviewers } from './helpers/round-fixture.js';
 
@@ -25,6 +26,7 @@ const incomplete = round => ({ round, revision: `rev-${round}`, complete: false,
 test('R1: the continuation rule continues while open blocking findings go down, up to round 10', () => {
   assert.equal(GOAL_ROUND_CAP, 10);
   const rule = (rounds, round) => continuationOutcome(rounds, round);
+  assert.equal(rule([complete(4, 0), complete(5, 0)], 6).kind, 'clear');
   // Count 0 in the previous round continues, with or without an earlier round.
   assert.deepEqual([rule([complete(5, 0)], 6).outcome, rule([complete(5, 0)], 6).kind], ['continue', 'clear']);
   assert.match(rule([complete(5, 0)], 6).reason, /round 5 has no open blocking findings/u);
@@ -91,7 +93,7 @@ function goalState({ autonomy = 'goal', round = 6, continuation = null, decision
 }
 const continued = (round = 6, extra = {}) => ({ reviewScope: 'slice', epoch: 0, round, outcome: 'continue', kind: 'converging', reason: 'went down', policy: { id: GOAL_CONTINUATION_POLICY, cap: 10 }, autonomy: 'grant', event: 'c', ...extra });
 
-test('R2/R3: a continue covers only its own round, only under the goal grant that recorded it; a human continue covers every later round', () => {
+test('R2/R3: a continue covers only its own round, only under the goal grant that recorded it; a human continue expires', () => {
   const state = goalState({ continuation: continued(6, { revision: 'r' }) });
   assert.equal(roundDecision(state, 'slice', 6).policy, GOAL_CONTINUATION_POLICY);
   assert.equal(roundHandBack(state, 'slice', 6, true, 'r'), null, 'the continued round 6 qualifies for the revision it evaluated');
@@ -107,10 +109,9 @@ test('R2/R3: a continue covers only its own round, only under the goal grant tha
     assert.equal(roundDecision(left, 'slice', 6), null, autonomy);
     assert.match(roundHandBack(left, 'slice', 6, false), /not qualifying until the human records continue or split/u, autonomy);
   }
-  // A human decision covers every later round and wins over a policy hand-back.
-  const human = goalState({ round: 7, continuation: continued(7, { outcome: 'hand-back', kind: 'not-converging' }), decisions: [{ choice: 'continue', round: 6, event: 'h' }] });
+  const human = goalState({ round: 7, decisions: [{ choice: 'continue', round: 6, nextRound: 7, event: 'h' }] });
   assert.equal(roundDecision(human, 'slice', 7).event, 'h');
-  assert.equal(roundHandBack(human, 'slice', 9, true), null);
+  assert.match(roundHandBack(human, 'slice', 9, true), /reached round 9/u);
   // A goal run may not start round 7 without a decision for round 7.
   assert.throws(() => assertRoundOpen(goalState({ continuation: continued(6) }), 'slice', 'new', true), /cannot start round 7: no goal continuation was recorded for round 7.*goal\.park/u);
   assert.doesNotThrow(() => assertRoundOpen(goalState({ continuation: continued(7, { revision: 'new' }) }), 'slice', 'new', true));
@@ -259,6 +260,8 @@ test('R1/F1: a launched planning attempt that failed after a completed review le
   const events = [reviewed('doc-4', 'sha256:p4', '2026-12-06T00:00:02Z'), reviewed('doc-5', 'sha256:p5', '2026-12-06T00:00:04Z')];
   const rows = async (list, local = {}) => (await scopeRounds(fakeCore(objects, local), state, list, 'planning:spec')).map(row => [row.round, row.complete, row.blocking]);
   assert.deepEqual(await rows(events), [[4, true, 2], [5, true, 1]]);
+  const interrupted = { type: 'PLANNING_REVIEW_STARTED', recordedAt: '2026-12-06T00:00:05Z', payload: { slot: { scope: 'planning:spec', revision: 'doc-5' } } };
+  assert.deepEqual(await rows([...events, interrupted]), [[4, true, 2], [5, false, null]]);
   const failed = { kind: 'planning-review', failedAttempt: true, artifact: 'spec', subject: 'doc-5', outcome: 'UNAVAILABLE' };
   const observation = { type: 'OBSERVATION', recordedAt: '2026-12-06T00:00:05Z', payload: { kind: 'artifact', outcome: 'UNAVAILABLE', links: ['sha256:attempt'] } };
   assert.deepEqual(await rows([...events, observation], { 'sha256:attempt': failed }), [[4, true, 2], [5, false, null]]);
@@ -344,12 +347,64 @@ test('R2: a converging goal scope records a continue for round 6 that qualifies 
   assert.equal((await f.core.state()).state.reviewScopes.slice.round, 7);
 });
 
+async function resumeForRepair(f) {
+  const { currentSnapshot } = await import('../../plugin-src/shared/resources/protocol/current/adapter.js');
+  const inspect = () => currentSnapshot(f.context, {}, { entryPoints: { adapter: 'adapter.js', cli: null } });
+  const paused = await inspect();
+  assert.equal(paused.delivery.next.step, 'review-handback');
+  const reason = 'Pause before repairing this slice.';
+  openPr(f, 'topic', f.release, f.base, reason);
+  const question = { question: 'Repair the slice?', reasonClass: 'authority',
+    options: [{ id: 'repair', label: 'Repair', consequences: 'Local fixes only', authorizes: { kind: 'remedy', text: 'Local repairs only' } }],
+    recommended: { option: 'repair', reason: 'Fix the findings.' } };
+  await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: [reason], evidence: ['Flat or rising counts'], question }, 'pause-slice');
+  assert.equal((await inspect()).delivery.next.step, 'parked');
+  await f.request('run.continue', { authority: { ...human, instruction: 'Repair this slice only.' } }, 'resume-slice');
+  const resumed = await inspect();
+  assert.equal(resumed.delivery.next.step, 'review-repair');
+  assert.equal(resumed.delivery.next.operation, null);
+  assert.doesNotMatch(resumed.rounds.advice.join(' '), /Stop before repairs/);
+  assert.notEqual(resumed.rounds.scopes[0].prompt.subject, paused.rounds.scopes[0].prompt.subject);
+  return inspect;
+}
+
+test('a recovered fifth round accepts a later repair resumption without granting review', async t => {
+  const f = await goalRun(t);
+  await seedRounds(f, 3);
+  const findings = { codex: [finding('app.js')] };
+  await round(f, 'r4', findings);
+  await round(f, 'r5', findings, { unavailable: 'claude-code' });
+  reviewers(f, { findings, ...resolving });
+  await f.request('review.execute', {}, 'recover-fifth');
+  const inspect = await resumeForRepair(f);
+  const { rounds } = await inspect();
+  const row = rounds.scopes.find(item => item.scope === 'slice');
+  assert.equal(row.round, 5);
+  assert.deepEqual(row.recent.map(item => item.blocking), [1, 1]);
+  assert.equal(row.attempts.next, 0);
+  assert.deepEqual(row.prompt.choices, ['split', 'redesign']);
+  // Only the published recovery belongs to the pre-park assessment.
+  const { reviewBudget } = await import('../../plugin-src/shared/resources/protocol/current/round-status.js');
+  const { state, events } = await f.core.state();
+  const recovery = events.findLast(e => e.type === 'BOUNDARY_REVIEWED');
+  const unfinished = events.filter(e => e !== recovery);
+  const later = [...events, { type: 'REVIEW_ROUND_STARTED', hash: 'new-start', payload: {} }];
+  for (const history of [unfinished, later]) {
+    const replay = await reviewBudget(f.core, state, history, { goal: true });
+    assert.equal(replay.scopes.find(item => item.scope === 'slice').repairResume, undefined);
+  }
+});
+
 test('R2: a non-converging goal scope hands back before any reviewer launches and uses no round; a human continue then resumes it', async t => {
   const f = await goalRun(t);
   await seedRounds(f, 3);
   await round(f, 'r4', { codex: [finding('app.js')] });
   await round(f, 'r5', { codex: [finding('app.js')], 'claude-code': [finding('other.js')] });
+  const inspect = await resumeForRepair(f);
   await revise(f, { 'app.js': 'export const answer = 42; // r6\n' }, 'r6');
+  const changed = await inspect();
+  assert.equal(changed.delivery.next.step, 'review-repair');
+  assert.match(changed.delivery.next.label, /proposal/i);
   const launches = reviewers(f, resolving);
   await assert.rejects(f.request('review.execute', {}, 'review-r6'),
     /cannot start round 6: findings stopped going down: 1 open blocking findings in round 4, 2 in round 5\. A goal run records goal\.park/u);
@@ -361,17 +416,24 @@ test('R2: a non-converging goal scope hands back before any reviewer launches an
   await assert.rejects(f.request('review.execute', {}, 'review-r6-again'), /findings stopped going down/u);
   assert.equal((await continuations(f)).length, 1);
   assert.match((await f.request('status')).rounds.advice.join('\n'), /Goal continuation of slice round 6: findings stopped going down/u);
+  const proposed = await inspect();
+  assert.equal(proposed.delivery.next.step, 'review-handback');
+  assert.ok(proposed.rounds.scopes[0].prompt.choices.includes('continue'));
+  assert.doesNotMatch(proposed.delivery.next.label, /Stop before repairs/);
   // The human may answer the park although round 6 has not started.
-  await f.request('human.decide', { kind: 'review-rounds', reviewScope: 'slice', choice: 'continue', subject: state.candidate.hash,
+  await f.request('human.decide', { kind: 'review-rounds', reviewScope: 'slice', choice: 'continue', subject: (await f.request('status')).rounds.scopes[0].prompt.subject,
     authority: { ...human, instruction: 'Continue the review.' }, reason: 'Goal park at round 6', consequences: 'Rounds continue' }, 'human-continue');
   ({ state } = await f.core.state());
   assert.deepEqual(state.reviewScopes.slice.decisions.map(row => [row.choice, row.round]), [['continue', 6]]);
+  reviewers(f, { findings: { codex: [finding('app.js'), finding('other.js')], 'claude-code': [finding('app.js')] }, ...resolving });
   await f.request('review.execute', {}, 'review-r6-after-human');
   assert.equal((await f.core.state()).state.reviewScopes.slice.round, 6);
-  // The human continue covers later rounds; no further evaluation is recorded.
-  await round(f, 'r7', { codex: [finding('app.js')] });
-  await round(f, 'r8');
-  assert.equal((await continuations(f)).length, 1);
+  // Re-evaluate immediately. The count rose after the human grant (#292).
+  await revise(f, { 'app.js': 'export const answer = 42; // r7\n' }, 'r7');
+  const next = reviewers(f, resolving);
+  await assert.rejects(f.request('review.execute', {}, 'review-r7'), /cannot start round 7/);
+  assert.equal(next(), 0);
+  assert.equal((await continuations(f)).length, 2);
 });
 
 test('R2: an incomplete round 5 names its recovery; a same-revision re-review completes it and the next attempt continues', async t => {
@@ -391,6 +453,12 @@ test('R2: an incomplete round 5 names its recovery; a same-revision re-review co
   await git(f.repo, ['checkout', '-q', 'HEAD~1']);
   await candidate(f, 'SLICE', (await git(f.repo, ['rev-parse', 'HEAD'])).trim(), 'candidate-r5-again');
   assert.equal(identity((await f.core.state()).state.candidate.hash) !== null, true);
+  const { deliveryStatus } = await import('../../plugin-src/shared/resources/protocol/current/delivery-guidance.js');
+  await f.request('candidate.ready', {}, 'ready-restored');
+  const restored = await f.request('status');
+  const delivery = await deliveryStatus(f.core, restored, { events: (await f.core.state()).events,
+    entry: { cli: '/usr/local/bin/gatereeve' }, cwd: f.repo });
+  assert.equal(delivery.next.operation, 'review.execute', delivery.next.label);
   reviewers(f, resolving);
   await f.request('review.execute', {}, 'review-r5-again');
   assert.equal((await f.core.state()).state.reviewScopes.slice.round, 5, 'a same-revision re-review uses no round');
@@ -423,7 +491,7 @@ test('R2: a goal planning scope continues while its single-review rounds converg
   const f = await fixture(t, { rigor: 'light', authorize: false, autonomy: goal });
   evaluator(f, { planning: 'FAIL' });
   // Planning findings: round 4 has two blocking findings, round 5 one, then round 6 continues.
-  const counts = [2, 2, 2, 2, 1, 0, 0];
+  const counts = [2, 2, 2, 2, 1, 0, 1];
   let call = 0;
   const run = f.core.runtime.evaluator.runStage;
   f.core.runtime.evaluator.runStage = async request => {
@@ -458,6 +526,14 @@ test('R2: a goal planning scope continues while its single-review rounds converg
   await review(7);
   assert.deepEqual((await f.core.state()).state.reviewScopes['planning:brief'].continuations.map(row => [row.round, row.outcome, row.kind]), [[6, 'continue', 'converging'], [7, 'continue', 'clear']]);
   await assert.rejects(judge('judge-7'), /Adjudication at round 7 is refused/u);
+  await assert.rejects(review(8), /cannot start round 8/);
+  const prompt = (await f.request('status')).rounds.scopes.find(item => item.scope === 'planning:brief').prompt;
+  await f.request('human.decide', { kind: 'review-rounds', reviewScope: 'planning:brief', choice: 'redesign', subject: prompt.subject,
+    authority: { ...human, instruction: 'Redesign the brief.' }, reason: 'Change of scope', consequences: 'New assessment required' });
+  // Restore the seventh commitment before citing its closed assessment.
+  const brief = join(f.home, 'brief.md');
+  await writeFile(brief, (await readFile(brief, 'utf8')).replace('- planning round 8 note\n', ''));
+  await assert.rejects(judge('judge-old-7'), /needs an independent brief review/);
 });
 
 test('R3: supervised, delegated and mandated runs keep the round-6 hand-back and record no continuation', async t => {
@@ -490,7 +566,7 @@ test('R2: past round 10 a goal scope is refused at the entry point with the cap 
   assert.deepEqual(state.reviewScopes.slice.continuations.map(row => [row.round, row.outcome, row.kind]), [[11, 'hand-back', 'cap']]);
 });
 
-test('R3: after a goal hand-back, a human re-authorization of a changed brief resets the rounds, and a review waiver is still accepted', async t => {
+test('R3: after a goal hand-back, a human re-authorization of a changed brief keeps the rounds, and a review waiver is still accepted', async t => {
   const f = await goalRun(t);
   await seedRounds(f, 3);
   await round(f, 'r4', { codex: [finding('app.js')] });
@@ -503,15 +579,60 @@ test('R3: after a goal hand-back, a human re-authorization of a changed brief re
   const waived = await f.request('human.decide', { kind: 'waive', gates: ['review'], subject: state.candidate.hash,
     authority: { ...human, instruction: 'Waive the review for this candidate.' }, reason: 'Accept the residual review risk', consequences: 'Acceptance without a qualifying review' }, 'waive-review');
   assert.ok(waived.state.decisions.some(row => row.kind === 'waive' && row.gates.includes('review')));
-  // The light run's amendment: the human re-authorizes a changed brief, which resets every scope.
+  // The light run's amendment: the human re-authorizes a changed brief, without resetting spend.
   const brief = join(f.home, 'brief.md');
   await writeFile(brief, (await readFile(brief, 'utf8')).replace('app.js only.', 'app.js and other.js only.'));
   await f.request('human.decide', { kind: 'authorize-implementation', subject: (await f.core.commitments()).subject,
     authority: { ...human, instruction: 'The changed brief is right.' }, reason: 'Changed scope', consequences: 'Rounds restart' }, 'reauthorize');
   ({ state } = await f.core.state());
-  assert.deepEqual(state.reviewScopes, {}, 'every scope was reset');
-  await revise(f, { 'app.js': 'export const answer = 42; // after reset\n' }, 'reset');
-  reviewers(f, resolving);
-  await f.request('review.execute', {}, 'review-after-reset');
-  assert.equal((await f.core.state()).state.reviewScopes.slice.round, 1);
+  assert.equal(state.reviewScopes.slice.round, 5);
+  await revise(f, { 'app.js': 'export const answer = 42; // after amendment\n' }, 'amended');
+  await assert.rejects(f.request('review.execute', {}, 'review-after-amendment'), /findings stopped going down/u);
+});
+
+test('a planning recovery withdraws every choice on the previous prompt, including redesign', async t => {
+  const f = await fixture(t, { rigor: 'light', authorize: false, autonomy: goal });
+  const { sha256Digest } = await import('../../plugin-src/shared/resources/protocol/agent-workflow.js');
+  evaluator(f);
+  const run = f.core.runtime.evaluator.runStage;
+  let calls = 0;
+  f.core.runtime.evaluator.runStage = async request => {
+    const result = await run(request);
+    if (++calls === 5) result.output.outcome = 'UNAVAILABLE';
+    result.output.mandateAssessment = { outcome: 'PASS', evidence: 'Within mandate' };
+    result.receipt.digests.output = sha256Digest(result.output);
+    return result;
+  };
+  const review = async n => {
+    await writeFile(join(f.home, 'brief.md'), '# Brief\n## Goal\nBrief ' + n + '\n## Scope\nTests\n## Findings log\n');
+    return f.request('planning.review', { artifact: 'brief', configuration: reviewConfig });
+  };
+  for (let i = 1; i <= 5; i++) await review(i);
+  await assert.rejects(review(6), /cannot start round 6/);
+  const budget = async () => (await f.request('status')).rounds.scopes[0];
+  const { prompt, scope } = await budget();
+  assert.ok(prompt.subject);
+  await review(5);
+  assert.equal((await budget()).prompt, null);
+  for (const choice of ['continue', 'split', 'redesign']) {
+    await assert.rejects(f.request('human.decide', { kind: 'review-rounds', choice, reviewScope: scope, subject: prompt.subject,
+      authority: human, reason: 'Delayed response', consequences: 'Scope decision' }), /Stale/);
+  }
+  assert.equal((await budget()).round, 5);
+  assert.equal((await budget()).attempts.current, 2);
+  assert.equal((await f.core.state()).state.reviewScopeHistory.length, 0);
+});
+
+test('overlapping reports follow publication order and incomplete work holds convergence', async () => {
+  const { scopeRounds } = await import('../../plugin-src/shared/resources/protocol/current/round-continuation.js');
+  const core = fakeCore({ a: reviewInput(4, 'codex'), b: reviewInput(4, 'claude-code'),
+    c: reviewInput(5, 'codex'), d: reviewInput(5, 'claude-code'), pass: passReport, fail: failReport });
+  const job = (sequence, finishedSequence, input, verdict) => ({ gates: ['review'], sequence, finishedSequence,
+    input: ref(input), finished: Boolean(finishedSequence), results: verdict ? [ref(verdict)] : [] });
+  const jobs = { prev: job(1, 2, 'a', 'fail'), peer: job(3, 4, 'b', 'pass'), earlier: job(5, 10, 'c', 'fail'),
+    later: job(6, 7, 'c', 'pass'), other: job(8, 9, 'd', 'pass') };
+  const rows = () => scopeRounds(core, boundaryState(jobs), [], 'slice');
+  assert.deepEqual((await rows()).map(row => row.blocking), [1, 1]);
+  jobs.earlier = job(5, undefined, 'c');
+  assert.equal((await rows()).at(-1).complete, false);
 });

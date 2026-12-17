@@ -234,6 +234,14 @@ continues through round 10 as long as each round has fewer open blocking
 findings than the one before (or none), and records each continuation in the
 run (`ROUND_CONTINUATION`, shown in `status.rounds`). It parks when findings
 stop going down, or after round 10. Supervised runs still stop at round 6.
+A human continuation permits one next round. Rounds 11 and 12 each require
+separate decisions. Every scope stops at **12 counted rounds**. Use the
+scope's `prompt.subject` from `status.rounds` for the `review-rounds`
+decision (CLI flags `--review-scope` and `--choice`). A clean final review can qualify. An unfinished final review may
+recover only on the same revision within the attempt budget. Otherwise
+preserve the findings and stop before repairs. Decide whether to stop,
+split or redesign. Restarting or editing requirements preserves the budget.
+Only start a new scope for genuinely different work approved by the human.
 
 The agent does not decide how a qualified candidate is delivered. GateReeve's
 `status` (and `next`) reports `delivery`: the procedure for this run, chosen from

@@ -735,3 +735,51 @@ test('#201: later passage in the waived round preserves the original fail streak
     assert.equal(roundsMeasure(cohort(rows, { until: at(2) })).waivesAfterFailStreak.length, 0);
   }
 });
+
+test('an incremental provider recovery updates the original pair and retains the outage', async t => {
+  const events = journal().slice(0, 4);
+  const retained = objects();
+  retained.get(H(22)).evaluator = null;
+  retained.get(H(52)).attempt = 'recovery';
+  const core = syntheticCore(events, '/runs/recovery', retained), store = await metricsStore(t);
+  await projectWorkflow(core, store);
+  const before = await localRows(store);
+  const review = rows => rows.filter(row => row.check === 'boundary-reviewer');
+  assert.equal(review(before).length, 2);
+  const pair = events.at(-1);
+  const recovered = { provider: 'claude-code', results: [{ hash: H(50) }], status: 'completed' };
+  const outcomes = pair.payload.outcomes.map(row => row.provider === recovered.provider ? recovered : row);
+  events.push({ hash: 'recovery', type: 'JOB_FINISHED', sequence: 5, recordedAt: '2026-11-27T00:00:05Z',
+    payload: { jobId: 'later', results: recovered.results, recovered } });
+  core.state = async () => ({ events, state: { runId: 'run', jobs: { later: { recovery: { publication: pair.hash } } },
+    boundaryReviewHistory: [{ event: pair.hash, outcomes, recoveredAt: events.at(-1).recordedAt }] } });
+  await projectWorkflow(core, store);
+  const after = await localRows(store);
+  assert.equal(await store.captureIncomplete(), false);
+  assert.deepEqual(review(after).map(r => r.id).sort(), review(before).map(r => r.id).sort());
+  assert.equal(review(after).find(r => r.provider === recovered.provider).outcome, 'PASS');
+  assert.deepEqual(after.filter(row => row.check === 'BOUNDARY_REVIEWED').map(row => row.observedAt), [events.at(-1).recordedAt]);
+  assert.ok(after.some(row => row.reference === H(50) && row.attempt === 'recovery'));
+  assert.ok(after.some(row => row.reference === H(20) && row.outcome === 'UNAVAILABLE' && row.provider === null));
+  assert.deepEqual(review(after).find(r => r.provider === recovered.provider).links, [H(20)]);
+});
+
+test('a human recovery and its original outage stay in one convergence window', () => {
+  const pair = pairRow('w1', 'slice', 1, 'PASS', 6);
+  const attempt = (minute, reference, kind, reviewerStatus) => row({ kind: 'artifact', check: 'review', reviewScope: 'slice',
+    round: 1, provider: 'codex', observedAt: at(minute), reference, attempt: kind, reviewerStatus });
+  const rows = [attempt(1, H(801), 'initial', 'provider-failed'), counter('w1', 'slice', 1, 2),
+    attempt(5, pair[1].reference, 'recovery', 'completed'), ...pair];
+  assert.deepEqual(cohort(rows, { until: at(1) }), rows);
+  assert.deepEqual(cohort(rows, { since: at(2) }), []);
+});
+
+test('a timeout without an evaluator follows the exact recovery link across a date boundary', () => {
+  const pair = pairRow('w1', 'slice', 1, 'PASS', 6);
+  const prior = row({ kind: 'artifact', check: 'review', reviewScope: 'slice', round: 1,
+    provider: null, observedAt: at(3), reference: H(807), reviewerStatus: 'provider-failed' });
+  pair[1].links = [prior.reference];
+  const rows = [counter('w1', 'slice', 1, 1), prior, ...pair];
+  assert.deepEqual(cohort(rows, { since: at(2) }), []);
+  assert.deepEqual(cohort(rows, { until: at(1) }), rows);
+});

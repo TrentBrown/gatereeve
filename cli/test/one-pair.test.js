@@ -1,0 +1,566 @@
+import './helpers/private-scratch.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { delimiter, join } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
+import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
+import { humanRoundDecision, recordRoundDecision } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
+import { DatabaseSync } from 'node:sqlite';
+import { DATABASE_NAME } from '../../plugin-src/shared/resources/protocol/current/workflow-database.js';
+import { BASE_CONFIG, fakeTools } from './helpers/code-health-fixture.js';
+import { CurrentCore } from '../../plugin-src/shared/resources/protocol/current/core.js';
+import { branchWith, candidate, fixture, human, openPr, reviewConfig } from './helpers/lightweight-fixture.js';
+import { pairedAdapters, selection } from './helpers/paired-review-fixture.js';
+import { seedRounds } from './helpers/round-fixture.js';
+
+const scope = 'feature-final';
+const budget = async f => (await f.request('status')).rounds.scopes.find(row => row.scope === scope);
+const individual = { gates: ['review'], configuration: reviewConfig };
+async function prepared(t, codeHealth) {
+  if (codeHealth) {
+    const previous = process.env.PATH;
+    process.env.PATH = fakeTools().directory + delimiter + previous;
+    t.after(() => { process.env.PATH = previous; });
+  }
+  const files = codeHealth ? { '.habit-hooks/config.toml': BASE_CONFIG, '.habit-hooks/gatereeve/config.toml': 'sensors = []\n' } : {};
+  const f = await fixture(t, { rigor: 'full', integration: 'main', codeHealth, files });
+  await f.request('run.set-dial', { dial: 'autonomy', value: 'goal', actor: 'human', runId: 'run-one',
+    authority: human, reason: 'Fixture mandate', mandate: { goal: 'Export answer.', constraints: ['Keep the public name.'] } });
+  const head = await branchWith(f, 'topic', 'export const answer = 42;\n');
+  await candidate(f, 'FEATURE', head);
+  openPr(f, 'topic', 'main', head, 'Blocked.\n- Review needs a decision.\n');
+  await f.request('candidate.ready', {});
+  await f.request('gate.execute', { gates: ['dependency-scan'] });
+  const proof = await f.request('gate.execute', { gates: ['verification'], configuration: {
+    validation: { kind: 'alternative', reason: 'Local fixture', scope: 'The approved criterion' },
+    checks: [{ repository: 'app', command: process.execPath, args: ['-e', 'process.exit(0)'], purpose: 'Fixture verification' },
+      ...(codeHealth ? [{ repository: 'app', command: 'node', args: [], purpose: 'code-health' }] : [])] } });
+  f.proof = proof.event.payload.results;
+  await f.request('review.select', selection());
+  f.firstHead = head;
+  return f;
+}
+
+async function held(t, codeHealth = false) {
+  const f = await prepared(t, codeHealth);
+  await seedRounds(f, 6, scope);
+  return refused(f);
+}
+
+async function refused(f) {
+  await assert.rejects(f.request('review.execute', {}), /cannot start round 7/);
+  const { prompt } = await budget(f);
+  assert.equal(prompt.nextRound, 7);
+  assert.equal(prompt.pair.version, 2);
+  f.answer = (subject = prompt.subject) => f.request('human.decide', { kind: 'review-rounds', reviewScope: scope, choice: 'continue',
+    subject, authority: { ...human, instruction: 'One pair for this revision only.' },
+    reason: 'One attempt per reviewer', consequences: 'No retry' });
+  return f;
+}
+
+async function park(f) {
+  const question = { question: 'Allow another review?', reasonClass: 'judgment',
+    options: [{ id: 'retry', label: 'Review', consequences: 'One pair', authorizes: { kind: 'retry' } }],
+    recommended: { option: 'retry', reason: 'Review the fixes.' } };
+  await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: ['Review needs a decision.'],
+    evidence: ['Six rounds charged.'], question });
+}
+
+async function restart(f) {
+  const core = await CurrentCore.at(f.context);
+  core.runtime.gh = f.core.runtime.gh;
+  f.core = core;
+  f.request = (operation, input = {}, operationId) => core.execute({ operation, input, operationId });
+  return pairedAdapters(f);
+}
+
+test('a held goal boundary admits one pair only and recovered PASS qualifies for normal acceptance', async t => {
+  const f = await held(t, true);
+  await park(f);
+  await f.answer((await budget(f)).prompt.subject);
+  const calls = pairedAdapters(f);
+  await assert.rejects(f.request('review.execute', {}), /active goal/iu);
+  await f.request('run.continue', { authority: human });
+  await assert.rejects(f.request('gate.execute', individual), /one pair/iu);
+  const pair = await f.request('review.execute', {}, 'seventh');
+  assert.equal(calls(), 2);
+  const again = await restart(f);
+  assert.equal((await f.request('review.execute', {}, 'seventh')).event.hash, pair.event.hash);
+  await assert.rejects(f.request('review.execute', {}, 'again'), /spent/iu);
+  assert.equal(again(), 0);
+  const context = await f.request('gate.execute', { gates: ['context'] });
+  const consumed = [...f.proof, ...pair.event.payload.outcomes.flatMap(o => o.results), ...context.event.payload.results];
+  await f.request('gate.execute', { gates: ['packet'], consumed });
+  const check = await f.request('milestone.check', { name: 'acceptance' });
+  assert.ok(check.allowed, JSON.stringify(check.missing));
+  await f.request('milestone.pass', { name: 'acceptance' });
+});
+
+test('a failed publication reconnects both exact results without another job', async t => {
+  const f = await held(t, true);
+  await park(f);
+  await f.answer((await budget(f)).prompt.subject);
+  const calls = pairedAdapters(f);
+  await assert.rejects(f.request('review.execute', {}), /active goal/iu);
+  await f.request('run.continue', { authority: human });
+  const append = f.core.append.bind(f.core);
+  f.core.append = async (state, type, ...args) => {
+    if (type === 'BOUNDARY_REVIEWED') throw new Error('publication interrupted');
+    return append(state, type, ...args);
+  };
+  await assert.rejects(f.request('review.execute', {}, 'interrupted'), /publication interrupted/);
+  assert.equal(calls(), 2);
+  const later = await restart(f);
+  const review = async () => (await f.request('milestone.check', { name: 'acceptance' })).outcomes.find(row => row.id === 'review');
+  assert.equal((await review()).satisfied, false);
+  assert.deepEqual((await budget(f)).prompt.choices, ['split', 'redesign']);
+  await assert.rejects(f.request('review.execute', {}, 'fresh'), /spent/iu);
+  const result = await f.request('review.execute', {}, 'interrupted');
+  assert.deepEqual(result.event.payload.outcomes.map(row => row.status), ['completed', 'completed']);
+  assert.equal((await review()).satisfied, true);
+  assert.equal(later(), 0);
+  assert.equal((await budget(f)).round, 7);
+});
+
+test('losing the process after reservation consumes both positions even before the first job', async t => {
+  const f = await held(t);
+  await f.answer();
+  const append = f.core.append.bind(f.core);
+  f.core.append = async (...args) => {
+    const saved = await append(...args);
+    if (args[1] === 'REVIEW_ROUND_STARTED') throw new Error('process lost');
+    return saved;
+  };
+  await assert.rejects(f.request('review.execute', {}, 'lost'), /process lost/);
+  const later = await restart(f);
+  for (const id of ['lost', 'other']) await assert.rejects(f.request('review.execute', {}, id), /spent/iu);
+  await assert.rejects(f.request('gate.execute', individual), /one pair/iu);
+  await assert.rejects(f.answer(), /stale/iu);
+  const row = await budget(f);
+  assert.equal(row.round, 6);
+  assert.deepEqual(row.prompt.choices, ['split', 'redesign']);
+  assert.equal(later(), 0);
+});
+
+test('an unavailable peer cannot cause automatic retry, reuse, or partial acceptance', async t => {
+  const f = await held(t);
+  await f.answer();
+  const calls = pairedAdapters(f, { unavailable: 'claude-code' });
+  const result = await f.request('review.execute', {}, 'partial');
+  assert.equal(calls(), 2);
+  assert.deepEqual(result.event.payload.outcomes.map(o => o.attempts.length), [1, 1]);
+  const later = await restart(f);
+  assert.equal((await budget(f)).round, 7);
+  await assert.rejects(f.request('review.execute', {}), /spent/iu);
+  const check = await f.request('milestone.check', { name: 'acceptance' });
+  assert.equal(check.allowed, false);
+  assert.equal(check.outcomes.find(o => o.id === 'review').satisfied, false);
+  assert.equal(later(), 0);
+});
+
+test('competing identical and distinct requests cannot spend a pair twice', async t => {
+  const f = await held(t);
+  await f.answer();
+  const calls = pairedAdapters(f, { overlap: true });
+  const results = await Promise.allSettled(['same', 'same', 'other'].map(id => f.request('review.execute', {}, id)));
+  assert.ok(results.some(r => r.status === 'fulfilled'), results.map(r => r.reason?.message).join(', '));
+  const { state } = await f.core.state();
+  assert.equal(state.reviewRounds.filter(row => row.pairGrant).length, 1);
+  assert.equal(calls(), 2);
+  assert.equal(state.reviewScopes[scope].round, 7);
+});
+
+test('approval preserves the protected store and a legacy contract cannot be mistaken for a fresh activation', async t => {
+  const f = await held(t);
+  const store = f.core.store;
+  const before = await store.events('run-one');
+  const path = join(store.area, DATABASE_NAME);
+  const fault = new DatabaseSync(path);
+  try {
+    fault.exec("CREATE TRIGGER fault BEFORE INSERT ON events WHEN json_extract(NEW.body, '$.type') = 'DECIDED' BEGIN SELECT RAISE(ABORT,'simulated loss'); END;");
+    await assert.rejects(f.answer(), /simulated loss/);
+    assert.deepEqual(await store.events('run-one'), before);
+    fault.exec('DROP TRIGGER fault');
+  } finally { fault.close(); }
+  assert.equal((await store.inspect()).schemaVersion, 2);
+  await f.answer();
+  assert.equal((await store.inspect()).schemaVersion, 2);
+  assert.deepEqual((await store.events('run-one')).slice(0, before.length), before);
+  const db = new DatabaseSync(path);
+  try {
+    assert.equal(db.prepare("SELECT value FROM metadata WHERE key='contract'").get().value, 'gatereeve/current/8');
+    assert.equal(JSON.parse(db.prepare("SELECT value FROM metadata WHERE key='review-admission'").get().value).admission, 'review-cutoff/1');
+    db.exec('PRAGMA user_version = 1');
+  } finally { db.close(); }
+  await assert.rejects(store.activationHead(), /Unsupported workflow database contract/);
+  await assert.rejects(f.core.resume({ runId: 'replacement', implementers: ['another'] }, {}), /Unsupported workflow database contract/);
+});
+
+test('a new verification result makes the old prompt and unspent permission stale', async t => {
+  const f = await held(t);
+  await f.answer();
+  const calls = pairedAdapters(f);
+  await f.request('gate.execute', { gates: ['verification'], configuration: {
+    validation: { kind: 'alternative', reason: 'More local checks', scope: 'Fixture' },
+    checks: [{ repository: 'app', command: process.execPath, args: ['-e', 'process.exit(0)'], purpose: 'Additional check' }] } });
+  await assert.rejects(f.answer(), /stale/i);
+  await assert.rejects(f.request('review.execute', {}), /evidence changed/iu);
+  assert.deepEqual((await budget(f)).prompt.choices, ['split', 'redesign']);
+  assert.equal(calls(), 0);
+});
+
+test('a changed candidate needs a fresh proposal before it can receive a pair', async t => {
+  const f = await held(t);
+  const calls = pairedAdapters(f);
+  const first = (await budget(f)).prompt;
+  const head = await branchWith(f, 'topic', 'export const answer = 42; // changed proposal\n');
+  await candidate(f, 'FEATURE', head, 'replacement');
+  await f.request('candidate.ready', {});
+  await f.request('gate.execute', { gates: ['dependency-scan'] });
+  await verifyAgain(f);
+  const stale = (await budget(f)).prompt;
+  assert.deepEqual(stale.choices, ['split', 'redesign']);
+  assert.equal(stale.pair, undefined);
+  assert.equal(stale.nextRevision, null);
+  assert.match(stale.question, /propos.*current revision/i);
+  const { currentSnapshot } = await import('../../plugin-src/shared/resources/protocol/current/adapter.js');
+  const { delivery } = await currentSnapshot(f.context, {}, { entryPoints: { adapter: 'adapter.js', cli: null } });
+  assert.equal(delivery.next.step, 'review-handback');
+  assert.equal(delivery.next.label, stale.question);
+  await assert.rejects(f.answer(first.subject), /stale/i);
+  await assert.rejects(f.answer(stale.subject), /propos.*current revision/i);
+  await refused(f);
+  const fresh = (await budget(f)).prompt;
+  assert.notEqual(fresh.nextRevision, first.nextRevision);
+  assert.notEqual(fresh.subject, stale.subject);
+  await f.answer();
+  assert.equal((await budget(f)).pending.nextRevision, fresh.nextRevision);
+  assert.equal(calls(), 0);
+});
+
+test('unpublished results never open the next revision on a zero count', async t => {
+  const f = await held(t);
+  await f.answer();
+  const calls = pairedAdapters(f);
+  const append = f.core.append.bind(f.core);
+  f.core.append = async (state, type, ...args) => {
+    if (type === 'BOUNDARY_REVIEWED') throw new Error('lost publication');
+    return append(state, type, ...args);
+  };
+  await assert.rejects(f.request('review.execute', {}, 'unpublished'), /lost publication/);
+  const head = await branchWith(f, 'topic', 'export const answer = 42; // later revision\n');
+  await candidate(f, 'FEATURE', head, 'later-candidate');
+  await assert.rejects(f.request('review.execute', {}, 'next'), /One pair spent/);
+  assert.equal(calls(), 2);
+  assert.equal((await budget(f)).round, 7);
+});
+
+test('outstanding SQLite claim blocks approval without exposing the store to older clients', async t => {
+  const f = await held(t);
+  assert.equal(await f.core.store.claimJob('orphan'), true);
+  await assert.rejects(f.answer(), /outstanding job claims/);
+  assert.equal((await f.core.store.inspect()).schemaVersion, 2);
+  assert.equal((await budget(f)).round, 6);
+});
+
+test('a park invalidates older prompts and a later park invalidates unused authority', async t => {
+  const f = await held(t, true);
+  const calls = pairedAdapters(f);
+  await park(f);
+  await assert.rejects(f.answer(), /stale/iu);
+  await f.answer((await budget(f)).prompt.subject);
+  await f.request('run.continue', { authority: human });
+  await park(f);
+  await f.request('run.continue', { authority: human });
+  await assert.rejects(f.request('review.execute', {}), /active goal/iu);
+  assert.equal(calls(), 0);
+});
+
+async function verifyAgain(f) {
+  return f.request('gate.execute', { gates: ['verification'], configuration: {
+    validation: { kind: 'alternative', reason: 'Local fixture', scope: 'A second check' },
+    checks: [{ repository: 'app', command: process.execPath, args: ['-e', 'process.exit(0)'], purpose: 'Extra evidence' }] } });
+}
+
+test('restoring a passing revision cannot hide an unpublished pair in convergence or acceptance', async t => {
+  const f = await prepared(t, false);
+  const calls = pairedAdapters(f);
+  const first = await f.request('review.execute', {}, 'first');
+  const context = await f.request('gate.execute', { gates: ['context'] });
+  const consumed = [...f.proof, ...first.event.payload.outcomes.flatMap(o => o.results), ...context.event.payload.results];
+  await f.request('gate.execute', { gates: ['packet'], consumed });
+  assert.equal((await f.request('milestone.check', { name: 'acceptance' })).allowed, true);
+  await seedRounds(f, 5, scope);
+  const next = await branchWith(f, 'topic', 'export const answer = 42; // new revision\n');
+  await candidate(f, 'FEATURE', next, 'new');
+  await f.request('candidate.ready', {});
+  await f.request('gate.execute', { gates: ['dependency-scan'] });
+  await verifyAgain(f);
+  await refused(f);
+  await f.answer();
+  const append = f.core.append.bind(f.core);
+  f.core.append = async (state, type, ...args) => {
+    if (type === 'BOUNDARY_REVIEWED') throw new Error('lost publication');
+    return append(state, type, ...args);
+  };
+  await assert.rejects(f.request('review.execute', {}, 'unpublished'), /lost publication/);
+  assert.equal(calls(), 4);
+  assert.equal((await git(f.repo, ['remote', 'get-url', 'origin'])).trim(), join(f.root, 'host.git'));
+  await git(f.repo, ['checkout', '-B', 'topic', f.firstHead]);
+  await git(f.repo, ['push', '--force', 'origin', 'HEAD:refs/heads/topic']);
+  await candidate(f, 'FEATURE', f.firstHead, 'restore');
+  await f.request('candidate.ready', {});
+  await assert.rejects(f.request('review.execute', {}, 'eighth'), /One pair spent/);
+  const row = await budget(f);
+  assert.equal(row.continuation.outcome, 'hand-back');
+  assert.equal(row.recent.at(-1).complete, false);
+  assert.match(row.handBack, /unpublished.*No relaunch/);
+  const check = await f.request('milestone.check', { name: 'acceptance' });
+  assert.equal(check.allowed, false);
+  assert.equal(check.outcomes.find(o => o.id === 'review').satisfied, false);
+  await assert.rejects(f.request('milestone.pass', { name: 'acceptance' }));
+  assert.equal(calls(), 4);
+});
+
+test('edits to agent decisions invalidate both a question and an unspent answer', async t => {
+  const f = await held(t, true);
+  const calls = pairedAdapters(f);
+  const edit = text => writeFile(join(f.home, 'scratchpad.md'), `# Decisions\n\n## Approach\n\n**Answered by:** agent\n\n${text}\n`);
+  await edit('First decision');
+  await assert.rejects(f.answer(), /stale/i);
+  await f.answer((await budget(f)).prompt.subject);
+  await edit('New decision');
+  await assert.rejects(f.request('review.execute', {}), /decisions changed/i);
+  assert.deepEqual((await budget(f)).prompt.choices, ['split', 'redesign']);
+  assert.equal(calls(), 0);
+});
+
+test('a new verification after reservation stops both initial jobs without reopening the pair', async t => {
+  const f = await held(t);
+  await f.answer();
+  const calls = pairedAdapters(f);
+  const append = f.core.append.bind(f.core);
+  f.core.append = async (state, type, ...args) => {
+    const saved = await append(state, type, ...args);
+    if (type === 'REVIEW_ROUND_STARTED') await verifyAgain(f);
+    return saved;
+  };
+  const pair = await f.request('review.execute', {}, 'late-evidence');
+  for (const outcome of pair.event.payload.outcomes) assert.match(outcome.reason, /evidence changed after reservation/);
+  await assert.rejects(f.request('review.execute', {}, 'other'), /spent/i);
+  assert.equal(calls(), 0);
+});
+
+test('a pending pair blocks supplemental jobs, while completed publication releases the restriction', async t => {
+  const f = await held(t);
+  await f.answer();
+  const calls = pairedAdapters(f);
+  const assess = gate => f.request('gate.execute', { gates: [gate], configuration: reviewConfig });
+  for (const gate of ['code', 'spec', 'judge']) await assert.rejects(assess(gate), /No extra reviewer jobs/);
+  assert.equal(calls(), 0);
+  await f.request('review.execute', {}, 'only');
+  assert.equal(calls(), 2);
+  await assess('code');
+  assert.equal(calls(), 3);
+});
+
+test('a confirmed abandonment settles a claim without making its job launchable again', async t => {
+  const f = await held(t);
+  const { state } = await f.core.state();
+  const jobId = 'c'.repeat(64);
+  const job = { jobId, input: state.candidate, gates: ['verification'], owner: { processId: process.pid, processStartedAt: 'exited' } };
+  await f.core.append(state, 'JOB_STARTED', job, { id: 'start_' + jobId, hash: identity(job) });
+  assert.equal(await f.core.store.claimJob(jobId), true);
+  await f.request('job.abandon', { jobId, reason: 'Fixture process exited' });
+  const calls = await restart(f);
+  await f.answer((await budget(f)).prompt.subject);
+  await f.request('review.execute', {});
+  assert.equal(calls(), 2);
+  assert.equal(await f.core.store.claimJob(jobId), false);
+  assert.ok((await f.core.state()).state.jobs[jobId].abandoned);
+});
+
+test('an intermediate goal approval lacking current pins retains only historical qualification', async () => {
+  for (const pair of [undefined, { version: 1 }]) {
+    const entry = { round: 6, decisions: [], revisions: [] };
+    const state = { reviewScopes: { [scope]: entry }, dials: { autonomy: { value: 'goal' } } };
+    recordRoundDecision(state, { reviewScope: scope, choice: 'continue', round: 6, nextRound: 7, nextRevision: 'B', pair }, 'earlier');
+    assert.equal(humanRoundDecision(state, scope, 7, 'B'), null);
+    state.dials.autonomy.value = 'supervised';
+    assert.equal(humanRoundDecision(state, scope, 7, 'B'), null);
+    entry.round = 7;
+    entry.revisions.push({ round: 7, revision: 'B' });
+    assert.equal(humanRoundDecision(state, scope, 7, 'B').event, 'earlier');
+  }
+});
+
+async function retainOldGrant(f) {
+  const { prompt } = await budget(f);
+  const value = { kind: 'review-rounds', choice: 'continue', authority: human, reviewScope: scope,
+    round: 6, nextRound: 7, nextRevision: prompt.nextRevision, pair: { ...prompt.pair, version: 1 } };
+  delete value.pair.decisions;
+  await f.core.append((await f.core.state()).state, 'DECIDED', value, { id: 'old-decision', hash: identity(value) });
+  const db = new DatabaseSync(join(f.core.store.area, DATABASE_NAME));
+  try {
+    db.prepare("UPDATE metadata SET value=? WHERE key='review-admission'").run(JSON.stringify({ admission: 'one-pair/1' }));
+  } finally { db.close(); }
+}
+
+test('a prior writer’s unused grant needs a fresh answer and cannot be used as an individual launch', async t => {
+  const f = await held(t);
+  await retainOldGrant(f);
+  await f.request('run.resume-current', { runId: 'run-one', implementers: ['implementer-one'], reviewUpgrade: human });
+  const calls = await restart(f);
+  await assert.rejects(f.request('gate.execute', individual), /cannot start round 7/);
+  const row = await budget(f);
+  assert.equal(row.pending, null);
+  assert.equal(row.prompt.pair.version, 2);
+  await f.answer(row.prompt.subject);
+  await f.request('review.execute', {}, 'authorized');
+  assert.equal(calls(), 2);
+  assert.equal((await budget(f)).round, 7);
+});
+
+test('a decision edited after the reservation cannot enter either reviewer packet', async t => {
+  const f = await held(t, true);
+  await f.answer();
+  const calls = pairedAdapters(f);
+  const append = f.core.append.bind(f.core);
+  f.core.append = async (state, type, ...args) => {
+    const result = await append(state, type, ...args);
+    if (type === 'REVIEW_ROUND_STARTED')
+      await writeFile(join(f.home, 'scratchpad.md'), '# Decisions\n\n## Approach\n\n**Answered by:** agent\n\nLate change.\n');
+    return result;
+  };
+  const pair = await f.request('review.execute', {}, 'changed');
+  assert.equal(pair.event.payload.outcomes.length, 2);
+  for (const outcome of pair.event.payload.outcomes) assert.match(outcome.reason, /agent decisions/i);
+  assert.equal(calls(), 0);
+});
+
+test('an unused old goal grant cannot override a fresh supervised answer after handback', async t => {
+  const f = await held(t);
+  await retainOldGrant(f);
+  await f.request('run.resume-current', { runId: 'run-one', implementers: ['implementer-one'], reviewUpgrade: human });
+  const calls = await restart(f);
+  await f.request('run.set-dial', { dial: 'autonomy', value: 'supervised', actor: 'human',
+    authority: human, reason: 'Return control to the fixture operator' });
+  await assert.rejects(f.request('review.execute', {}), /round 7 only/);
+  assert.equal(calls(), 0);
+  const row = await budget(f);
+  assert.equal(row.pending, null);
+  await f.answer(row.prompt.subject);
+  const result = await f.request('review.execute', {}, 'supervised');
+  assert.deepEqual(result.event.payload.outcomes.map(o => o.status), ['completed', 'completed']);
+  assert.equal(calls(), 2);
+  assert.equal((await budget(f)).round, 7);
+});
+
+async function interruptedPair(t, count = 6, extra = {}) {
+  const f = await prepared(t, true);
+  await seedRounds(f, count, scope);
+  await assert.rejects(f.request('review.execute', {}), /cannot start round|round 12/i);
+  const prompt = (await budget(f)).prompt;
+  await f.request('human.decide', { kind: 'review-rounds', reviewScope: scope, choice: 'continue',
+    subject: prompt.subject, authority: human, reason: 'one pair', consequences: 'no retries' });
+  const calls = pairedAdapters(f, { unavailable: 'claude-code', ...extra });
+  const first = await f.request('review.execute', {}, 'original');
+  assert.equal(calls(), 2);
+  const row = await budget(f);
+  assert.equal(row.round, count + 1);
+  assert.deepEqual(row.providerRecovery.map(o => o.provider), ['claude-code']);
+  const { provider, subject } = row.providerRecovery[0];
+  const { reviewLines } = await import("../src/commands/current.js");
+  const lines = [...reviewLines({ rounds: { limit: 12, scopes: [row] } })];
+  assert.ok(lines.some(line => line.includes("review.recover") && line.includes(provider) && line.includes(subject)));
+  assert.notEqual(row.prompt.subject, subject);
+  return { f, first, approval: { provider, subject, authority: human } };
+}
+
+test('human recovery preserves a completed peer, repeats one unavailable assessment and qualifies in the same round', async t => {
+  const { f, first, approval } = await interruptedPair(t);
+  const calls = await restart(f);
+  for (const patch of [{ authority: undefined }, { provider: 'codex' }, { subject: 'stale' },
+    { originalInput: { configuration: { model: 'other' } } }]) {
+    await assert.rejects(f.request('review.recover', { ...approval, ...patch }));
+  }
+  assert.equal(calls(), 0);
+  const recovered = await f.request('review.recover', approval, 'recover-once');
+  assert.equal(calls(), 1);
+  const { state, events } = await f.core.state();
+  assert.equal(events.filter(e => e.type === 'REVIEW_ROUND_STARTED').length, 1);
+  assert.equal(state.reviewScopes[scope].round, 7);
+  assert.equal(state.reviewAttempts[scope][7], 3);
+  assert.equal(state.boundaryReviewHistory.length, 7);
+  const outcomes = state.boundaryReviewHistory.at(-1).outcomes;
+  assert.deepEqual(outcomes.find(o => o.provider === 'codex'), first.event.payload.outcomes.find(o => o.provider === 'codex'));
+  assert.deepEqual(outcomes.find(o => o.provider === approval.provider).attempts.map(a => a.kind), ['initial', 'recovery']);
+  assert.equal((await f.request('review.recover', approval, 'recover-once')).event.hash, recovered.event.hash);
+  await assert.rejects(f.request('review.recover', approval, 'another'));
+  await assert.rejects(f.request('review.execute', {}, 'new-pair'), /spent/i);
+  assert.equal(calls(), 1);
+  const context = await f.request('gate.execute', { gates: ['context'] });
+  const consumed = [...f.proof, ...outcomes.flatMap(o => o.results), ...context.event.payload.results];
+  await f.request('gate.execute', { gates: ['packet'], consumed });
+  const check = await f.request('milestone.check', { name: 'acceptance' });
+  assert.ok(check.allowed, JSON.stringify(check.missing));
+});
+
+test('changing the evidence after a failed pair invalidates recovery before launch', async t => {
+  const { f, approval } = await interruptedPair(t);
+  await verifyAgain(f);
+  const calls = await restart(f);
+  await assert.rejects(f.request('review.recover', approval), /stale recovery/);
+  assert.equal(calls(), 0);
+  assert.equal((await budget(f)).providerRecovery, undefined);
+});
+
+test('simultaneous requests and a second outage consume at most one new attempt, including after restart', async t => {
+  const { f, approval } = await interruptedPair(t);
+  const calls = pairedAdapters(f, { unavailable: approval.provider });
+  const attempts = await Promise.allSettled(['a', 'b'].map(id => f.request('review.recover', approval, id)));
+  assert.equal(attempts.filter(a => a.status === 'fulfilled').length, 1);
+  assert.equal(calls(), 1);
+  const next = await restart(f);
+  await assert.rejects(f.request('review.recover', approval, 'c'));
+  assert.equal(next(), 0);
+  const row = await budget(f);
+  assert.equal(row.providerRecovery, undefined);
+  assert.equal(row.round, 7);
+  assert.match(row.handBack, /spent/);
+});
+
+test('a recovery at twelve retains the peer failure and cannot open round thirteen', async t => {
+  const { f, approval, first } = await interruptedPair(t, 11, { blocking: ['codex'] });
+  const calls = await restart(f);
+  await f.request('review.recover', approval, 'last');
+  const { state } = await f.core.state();
+  const outcome = rows => rows.find(row => row.provider === 'codex');
+  assert.deepEqual(outcome(state.boundaryReviewHistory.at(-1).outcomes), outcome(first.event.payload.outcomes));
+  const status = await budget(f);
+  assert.equal(status.round, 12);
+  assert.equal(status.spentRevision, status.recent.at(-1).revision);
+  await assert.rejects(f.request('review.execute', {}, 'thirteen'));
+  assert.equal(calls(), 1);
+});
+
+test('a new candidate record for the same revision keeps a completed final pair, never a different revision', async t => {
+  const { f, approval } = await interruptedPair(t, 11);
+  await restart(f);
+  await f.request('review.recover', approval, 'recover-at-twelve');
+  const { state } = await f.core.state();
+  const { checkPairEvidence } = await import('../../plugin-src/shared/resources/protocol/current/one-pair.js');
+  const pair = state.boundaryReviewHistory.at(-1);
+  const members = pair.outcomes.map(row => ({ reviewer: { provider: row.provider }, ref: row.results[0] }));
+  await candidate(f, 'FEATURE', f.firstHead, 'fresh-record');
+  const { state: refreshed } = await f.core.state();
+  assert.notEqual(refreshed.candidate.hash, state.candidate.hash);
+  const { boundaryReviews } = await import('../../plugin-src/shared/resources/protocol/current/boundary-review.js');
+  const result = await boundaryReviews(f.core, refreshed, await f.core.store.json(refreshed.candidate));
+  assert.equal(result.outcome, 'PASS', result.summary);
+  checkPairEvidence(refreshed, pair.roundPolicy, members);
+  assert.ok(members.every(m => !m.qualification));
+  checkPairEvidence(refreshed, { ...pair.roundPolicy, revision: identity('new content') }, members);
+  assert.ok(members.every(m => m.qualification));
+});

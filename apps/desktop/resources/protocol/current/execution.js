@@ -21,7 +21,10 @@ import { newView } from './source-views.js';
 import { incorporatedDocuments, afterMergeCriteria } from './review-packet.js';
 import { localPath } from './store.js';
 import { assertSourceIsolation, checkCandidate, checkSource, contentIdentity, git, assertClean, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
-import { ROUND_POLICY, boundaryScope, scheduledRound, assertRoundOpen, countReviewRound, scopeEpoch, band as roundBand } from './round-policy.js';
+import { ROUND_POLICY, boundaryScope, scheduledRound, assertRoundOpen, scopeEpoch, band as roundBand } from './round-policy.js';
+import { openEvidence } from './round-replay.js';
+import { pairGrant, outstandingPair } from './one-pair.js';
+import { checkAdmission, countReviewRound } from './round-admission.js';
 import { evaluateContinuation } from './round-continuation.js';
 import { createCodexAgentAdapter, createClaudeCodeAgentAdapter, promptCharacters, MAX_PROMPT_CHARACTERS_LIMIT } from '../local-agent-adapters.js';
 import { fitHistory, writeHistoryIndex, HISTORY_PRIORITY } from './review-history.js';
@@ -1077,10 +1080,10 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   // A paired round shares one prior-history snapshot. A fast peer must never
   // become input to the other initial assessment during preparation. Live
   // authority and candidate checks still run before each job is admitted.
-  // An individual selection-tagged review evaluates the goal continuation
+  // An individual review evaluates the goal continuation
   // policy before round 6 or later starts (issue #230); review.execute did so
   // before its retained baseline.
-  if (!reviewBaseline && input?.gates?.includes?.('review') && input.configuration?.reviewerSelection) {
+  if (!reviewBaseline && input?.gates?.includes?.('review')) {
     const pending = (await core.state()).state.candidate;
     if (pending) { const reviewed = await core.store.json(pending); await evaluateContinuation(core, boundaryScope(reviewed), contentIdentity(reviewed)); }
   }
@@ -1272,15 +1275,16 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   // Goal runs hand every agent-answered decision to the boundary reviewers (spec AC6).
   const agentDecisionInput = state.dials.autonomy.value === 'goal' && role === 'independent'
     ? { agentDecisions: { rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome, state) } } : {};
-  // A boundary review (selection-tagged, from review.execute or an individual
+  // A boundary review (from review.execute or an individual
   // gate.execute) runs under the round policy: it is refused past round 6
   // without the human decision, and the reviewer is told its round, band and
   // the paths the previous round's fix changed (spec AC6).
   let roundPolicy = null;
-  if (input.gates.includes('review') && configuration.reviewerSelection) {
+  if (input.gates.includes('review')) {
     const scope = boundaryScope(candidate), revision = contentIdentity(candidate);
-    assertRoundOpen(state, scope, revision, state.dials.autonomy.value === 'goal');
+    if (!reviewBaseline) assertRoundOpen(state, scope, revision, state.dials.autonomy.value === 'goal');
     const round = scheduledRound(state, scope, revision) ?? 1;
+    requireThat(reviewBaseline || !pairGrant(state, { scope, round }), 'Approval permits one pair through review.execute only.');
     const revisions = state.reviewScopes?.[scope]?.revisions ?? [];
     const previous = revisions.at(-1)?.revision === revision ? revisions.at(-2) : revisions.at(-1);
     let regressionPaths = [];
@@ -1306,14 +1310,17 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     history: history.map(item => item.reference), historyGaps: missingHistory, reconsiderClosures: reconsiderClosures.filter(item => history.some(entry => entry.reviewerResult.findings?.some(finding => finding.id === item.id && entry.reviewerResult.gate === item.gate))), prior: input.prior ?? null,
     validUntil: configuration.validUntil ?? null, ...(dependencyScan ? { dependencyScan: { forceRescan: input.forceRescan === true } } : {}) };
   if (value.validUntil) requireThat(Number.isFinite(Date.parse(value.validUntil)) && Date.parse(value.validUntil) > Date.now(), 'Invalid external validity window');
+  if (reviewBaseline?.recovery) requireThat(identity(value) === reviewBaseline.recovery.expectedInput,
+    'Recovery inputs differ from the retained assessment.');
   const prepared = await core.store.putJson(value);
   // Reuse all requested verdicts only when each latest applicable result is
   // passing under these exact declared inputs. Never reach behind a later FAIL.
   // The dependency scan decides its own 24-hour reuse from its inputs and tool versions.
-  if (!input.prior && !input.repair && !dependencyScan) {
+  if (!input.prior && !input.repair && !dependencyScan && !reviewBaseline?.onePair) {
     const reusable = new Map(), ciQualified = new Set();
     const examined = new Set();
-    for (const ref of [...state.results].reverse()) {
+    const reusableResults = roundPolicy ? openEvidence(state, roundPolicy.scope, 'results') : [...state.results];
+    for (const ref of reusableResults.reverse()) {
       let result, previous;
       try { result = await core.store.json(ref); previous = await core.store.json(result.input); } catch { continue; }
       if (!input.gates.includes(result.gate) || examined.has(result.gate)) continue;
@@ -1380,7 +1387,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     return { status: 'UNAVAILABLE', jobId, reason: 'Prior execution outcome is uncertain. Inspect retained job evidence; do not automatically relaunch.' };
   }
   while (true) {
-    const starting = (await core.state()).state;
+    const live = await core.state(), starting = live.state;
     requireThat(starting.runId === state.runId && starting.candidate?.hash === state.candidate?.hash
       && identity(starting.decisions) === identity(state.decisions) && identity(starting.dials) === identity(state.dials)
       && ['IMPLEMENTING', 'ACCEPTING', 'INTEGRATED'].includes(starting.phase) && !starting.paused && !starting.delegationBlocked,
@@ -1388,7 +1395,14 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     try {
       // The owning process identity lets job.abandon verify the job can never finish (spec AC13).
       const owner = { processId: process.pid, processStartedAt: await processIdentity(process.pid) };
-      await core.append(starting, 'JOB_STARTED', { jobId, input: prepared, gates: input.gates, owner }, { id: `start_${jobId}`, hash: identity({ jobId, prepared }) });
+      if (!reviewBaseline && (role === 'independent' || role === 'assessment')) {
+        requireThat(!outstandingPair(starting, boundaryScope(candidate)), 'One pair outstanding. No extra reviewer jobs are permitted.');
+      }
+      const grant = roundPolicy && pairGrant(starting, roundPolicy);
+      const launch = grant && reviewBaseline ? { ...reviewBaseline, decisions: identity(agentDecisionInput.agentDecisions?.entries ?? null) } : reviewBaseline;
+      if (roundPolicy) await checkAdmission(core, live, roundPolicy, launch);
+      await core.append(starting, 'JOB_STARTED', { jobId, input: prepared, gates: input.gates, owner,
+        ...(grant ? { pairGrant: grant.event } : {}), ...(launch?.recovery ? { recovery: launch.recovery } : {}), ...(roundPolicy ? { slot: roundPolicy } : {}) }, { id: `start_${jobId}`, hash: identity({ jobId, prepared }) });
       break;
     } catch (error) { if (!error.message.startsWith('Concurrent update;')) throw error; }
   }
@@ -1415,7 +1429,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
       // contract-valid verdict, whatever its outcome. A provider failure, or
       // a verdict the contract rejected, charges nothing; a repair or retry
       // of the same revision shares its round.
-      if (roundPolicy && verdicts.some(verdict => !verdict.invalidVerdictContract)) await countReviewRound(core, roundPolicy.scope, contentIdentity(candidate), state.candidate);
+      if (roundPolicy && verdicts.some(verdict => verdict.gate === 'review' && !verdict.invalidVerdictContract)) await countReviewRound(core, roundPolicy, state.candidate);
     } else if (dependencyScan) {
       const scanned = await executeDependencyScan(core, state, candidate, { configuration, environment: runnerEnvironment,
         forceRescan: input.forceRescan === true, runCheck: runCheckProcess });

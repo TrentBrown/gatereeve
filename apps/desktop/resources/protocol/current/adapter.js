@@ -163,7 +163,7 @@ export async function currentSnapshot(context, options = {}, runtime = {}) {
     // current light candidate's tripwire hits (spec AC4, AC5).
     delegation: data?.delegation ?? null,
     // Goal autonomy: the native-goal condition and terminal state (spec AC2).
-    goal: data?.goal ?? null,
+    goal: data?.goal ?? null, rounds: data?.rounds ?? null,
     delivery: await snapshotDelivery(core, data, events, { entry, cwd }), // Issue #220.
     tripwires: data ? tripwireSummary(data) : null,
     blockers: reason ? [{ type: 'current-entry', message: reason }] : [...runBlockers(data), ...(data?.externalBlocker ? [{ type: 'external-blocker',

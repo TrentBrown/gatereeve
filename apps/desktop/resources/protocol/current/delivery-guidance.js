@@ -1,3 +1,4 @@
+import { UPGRADE_REQUIRED } from './workflow-database.js';
 // Delivery guidance chosen by the run's recorded state (issue #220).
 //
 // `status` and `next` name the delivery procedure for the pinned candidate and
@@ -7,8 +8,10 @@
 // local Git refs only; this module and its step modules make no network call.
 import { access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { contentIdentity } from './evidence.js';
+import { boundaryScope } from './round-policy.js';
 import { identity } from './contracts.js';
-import { step, prepareRun, requirementStep, localSliceNext, managedNext, ciVerification } from './delivery-steps.js';
+import { step, prepareRun, pendingPlanningStop, requirementStep, localSliceNext, managedNext, ciVerification } from './delivery-steps.js';
 import { quote } from './delivery-render.js';
 import { repairRun } from './delivery-prepare.js';
 import { hostedNext } from './delivery-hosted.js';
@@ -95,16 +98,36 @@ function pastRequirements(mode, data, candidate) {
   if (mode === 'warren-managed') return data.warrenHandoff?.candidate?.hash === hash;
   return candidate.repositories.every(repo => countedMerge(data, repo.alias));
 }
-async function nextStep(ctx, mode) {
-  if (mode === 'unsupported') return step('unsupported', ctx.reason);
-  const missing = (ctx.acceptance.missing ?? []).filter(item => !HOSTED_CI.some(pattern => pattern.test(item)));
+function reviewStop(row) {
+  if (row.repairResume) return step('review-repair', row.repairPause, null, { recent: row.recent });
+  return step('review-handback', row.handBack ?? row.prompt.question, null, { prompt: row.prompt, recent: row.recent });
+}
+function heldReview(row, candidate) {
+  if (row?.reserved && row.reserved !== contentIdentity(candidate)) return true;
+  if (row?.recovery && row.recovery === contentIdentity(candidate)) return false;
+  return row && (row.exhausted || row.handBack || row.prompt && !row.pending);
+}
+async function reviewOrCiStop(ctx, mode, missing) {
+  const budget = ctx.state.rounds?.scopes.find(row => row.scope === boundaryScope(ctx.candidate));
+  const needsReview = missing.some(item => item.startsWith('review:')) && !pastRequirements(mode, ctx.state, ctx.candidate);
+  if (needsReview && heldReview(budget, ctx.candidate)) return reviewStop(budget);
+  if (budget?.spentRevision && budget.spentRevision === contentIdentity(ctx.candidate) && needsReview)
+    return step('review-repair', 'The authorized pair is spent. Restore missing evidence or address the findings and prepare a changed revision before review.', null, { missing });
   // A delivery whose repositories are all merged is past CI: a historical
   // failure no longer applies (review F4).
   if (mode === 'hosted' && !pastRequirements(mode, ctx.state, ctx.candidate)) {
     ctx.ci = await ciVerification(ctx.core, ctx.acceptance, ctx.candidate);
+    if (ctx.ci.failed && heldReview(budget, ctx.candidate)) return reviewStop(budget);
     if (ctx.ci.failed) return step('ci-failed', 'Hosted CI failed on this candidate: fix locally as a new candidate, run one paired delta round on the fix, then push and rerun CI. For a failure attributed to a flaky job, record a rerun of hosted CI as a new ci Verification on the same head.',
       await repairRun(ctx));
   }
+  return null;
+}
+async function nextStep(ctx, mode) {
+  if (mode === 'unsupported') return step('unsupported', ctx.reason);
+  const missing = (ctx.acceptance.missing ?? []).filter(item => !HOSTED_CI.some(pattern => pattern.test(item)));
+  const stop = await reviewOrCiStop(ctx, mode, missing);
+  if (stop) return stop;
   const outsideWorkload = mode === 'warren-managed' && !ctx.executable;
   // A repository merged outside (#199) is done, but the live candidate check
   // still reads its checkout: keep it at the pinned head while the others deliver.
@@ -148,7 +171,10 @@ async function deliveryCore(core, data, { events = [], entry, cwd, issue = null 
   // A recorded park, with or without a candidate, waits for the human's run.continue.
   // A run closed by an outside merge (issue #199) has nothing left to deliver.
   if (data.closure) return { ...result, next: step('closed', closureText(data.closure)) };
+  if (data.reviewUpgradeRequired) return { ...result, next: step('review-upgrade', UPGRADE_REQUIRED) };
   if (data.park) return { ...result, next: step('parked', 'The run is parked: wait for the human\'s answer and run.continue (in a Warren-managed workload the host asks it); do not record another park.') };
+  const planningStop = pendingPlanningStop(data, events);
+  if (planningStop) return { ...result, next: reviewStop(planningStop) };
   if (!data.candidate) return { ...result, next: step('prepare', 'Prepare a pinned candidate from clean source: choose an offered variant (a SLICE may narrow the criteria to the rows it covers).', await prepareRun(ctx, scopes)) };
   if (!candidate) return { ...result, next: step('requirements', 'The pinned candidate record is unavailable; inspect status.') };
   return { ...result, next: await nextStep(ctx, selected.mode) };

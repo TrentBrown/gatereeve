@@ -181,12 +181,18 @@ export async function projectWorkflow(core, store = new MetricsStore()) {
     // Counted rounds by scope and revision, replayed like the dials: a paired
     // round's event names only its scope and revision (round-policy.js).
     const counted = new Map();
+    // Refresh only the affected pair under its original IDs. Both attempts
+    // keep their own JOB_FINISHED observations, including the original outage.
+    const refreshed = new Set(events.slice(stored?.recoveryLinks ? old.sequence : 0).flatMap(event =>
+      event.type === 'JOB_FINISHED' && event.payload.recovered
+        ? [state.jobs[event.payload.jobId]?.recovery?.publication] : []));
+    const pairs = new Map((state.boundaryReviewHistory ?? []).map(row => [row.event, row]));
     for (const [index, event] of events.entries()) {
       const value = event.payload ?? {};
       if (event.type === 'STARTED') for (const dial of Object.keys(DIAL_FIELDS)) dials[dial] = reportingDial(dial, value.dials?.[dial]?.value ?? DEFAULT_DIALS[dial]);
       if (event.type === 'DIAL_SET' && Object.hasOwn(DIAL_FIELDS, value.dial)) dials[value.dial] = reportingDial(value.dial, value.value);
       if (event.type === 'ROUND_COUNTED' && text(value.roundPolicy?.scope) && Number.isSafeInteger(value.after)) counted.set(`${value.roundPolicy.scope}\u0000${value.roundPolicy.revision}`, value.after + 1);
-      if (index < old.sequence) continue;
+      if (index < old.sequence && !refreshed.has(event.hash)) continue;
       if (index >= replayed && firstNew === null) firstNew = observations.length;
       const common = { ...base, id: `${source}:${event.hash}`, observedAt: event.recordedAt, kind: 'event', check: event.type, reference: event.hash,
         ...Object.fromEntries(Object.keys(DIAL_FIELDS).map(dial => [dial, DIAL_FIELDS[dial].includes(dials[dial]) ? dials[dial] : null])) };
@@ -232,7 +238,10 @@ export async function projectWorkflow(core, store = new MetricsStore()) {
         // One pair row per paired round and one row per reviewer with its
         // final attempt's status, so retries in one round count once (D5, D6).
         const members = [], reads = [];
-        for (const [slot, outcome] of (Array.isArray(value.outcomes) ? value.outcomes : []).entries()) {
+        const pair = pairs.get(event.hash);
+        const outcomes = pair?.outcomes ?? value.outcomes;
+        if (pair?.recoveredAt) common.observedAt = pair.recoveredAt;
+        for (const [slot, outcome] of (Array.isArray(outcomes) ? outcomes : []).entries()) {
           let read = null;
           if (outcome?.results?.[0]) try { read = await readResult(core, outcome.results[0]); } catch { /* unreadable: status only */ }
           reads.push(read);
@@ -240,14 +249,18 @@ export async function projectWorkflow(core, store = new MetricsStore()) {
         // The round the reviewers were given, else the counted round of this revision.
         const given = reads.map(read => read?.input.roundPolicy?.round).find(Number.isSafeInteger);
         const rounds = roundFields({ scope: value.roundPolicy?.scope, round: given ?? counted.get(`${value.roundPolicy?.scope}\u0000${value.roundPolicy?.revision}`) });
-        for (const [slot, outcome] of (Array.isArray(value.outcomes) ? value.outcomes : []).entries()) {
+        for (const [slot, outcome] of (Array.isArray(outcomes) ? outcomes : []).entries()) {
           const read = reads[slot];
+          // An outage receipt may have no evaluator identity. Keep the
+          // exact prior result on its reviewer row for cohort selection.
+          const prior = pair?.recoveredAt && value.outcomes[slot]?.results?.[0]?.hash;
           // The recorded final status wins: a reused retained result is
           // `refused` (no reviewer launched) although the result completed.
           const status = known(OUTCOME_STATUSES, outcome?.status) ?? (read ? resultStatus(read.result) : undefined);
           members.push({ status, outcome: read?.result.outcome ?? 'UNAVAILABLE' });
           observations.push(observation({ ...common, ...rounds, id: `${common.id}:reviewer:${slot}`, kind: 'artifact', check: 'boundary-reviewer',
             provider: text(outcome?.provider) ?? read?.receipt.evaluator?.provider ?? null, model: read?.receipt.evaluator?.model ?? null,
+            ...(prior && prior !== outcome.results?.[0]?.hash ? { links: [prior] } : {}),
             outcome: read?.result.outcome ?? 'UNAVAILABLE', reference: read ? outcome.results[0].hash : event.hash,
             ...(read ? reviewerFields(read.result) : {}), ...defined({ reviewerStatus: status }) }));
         }
@@ -275,7 +288,7 @@ export async function projectWorkflow(core, store = new MetricsStore()) {
     if (events[0]?.payload?.followUps === 1) observations.push(...await followUpRows(core, events, { base, source, workflow, latestBody, storedIds,
       pending: new Map(observations.filter(row => row.kind === 'finding').map(row => [row.id, row])) }));
     // The run store lives outside the feature home (issue #173); record where.
-    const body = { ...base, home: core.store.home, store: core.store.area, sequence: events.length, projection: PROJECTION_VERSION, projectId, featureId: await store.identity(core.context.featureId) };
+    const body = { ...base, home: core.store.home, store: core.store.area, sequence: events.length, recoveryLinks: true, projection: PROJECTION_VERSION, projectId, featureId: await store.identity(core.context.featureId) };
     store.transaction(db, () => {
       const current = db.prepare('SELECT body FROM reporting_workflows WHERE id=?').get(workflow);
       if (current && JSON.parse(current.body).projection === PROJECTION_VERSION && JSON.parse(current.body).sequence >= events.length) return;

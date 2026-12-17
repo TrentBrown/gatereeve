@@ -29,7 +29,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `run.set-dial` | `dial: rigor|autonomy`, `value`, `actor: human|agent`, `reason`, `authority` (required for `human`, forbidden for `agent`). Raising rigor or returning to supervised is open to either actor. Rigor never falls within a run: to work light, start a new light run on a new topic branch; this run and its evidence stay retained. Asking for `light` on a light run reports that it is already light Delegating (`autonomy: delegated`) is human-only, must name the run (`runId`) and needs the release branch observed as protected (see Delegated autonomy) |
 | `planning.review` | `artifact: design|spec|brief`, `configuration: {provider, model, reasoningEffort?}`; an independent fresh-context review of the planning artifact, recorded as `PLANNING_REVIEWED` with its exact subject. A delegated planning decision cites a PASS |
 | `delegation.apply` | `action`: the exact prepared `SLICE` merge action into the integration branch. Under delegation only: records `accept` + `authorize-merge` with the `delegated-evaluator` authority when every required gate PASSes and the review summary is published |
-| `run.resume-current` | Same run identity; optional `planning.design` and `planning.implementation` observed human decisions. Establishes current authority without interpreting old journals. When nothing is retained to resume (no current run and no earlier activation), it starts a fresh run under the `run.start` workspace rules, including `workspace`; resuming an existing run or activation refuses `workspace` and writes nothing |
+| `run.resume-current` | For a [store upgrade](RUN-STORES.md#store), supply only the existing `runId`, `implementers` and observed human authority as `reviewUpgrade`. Otherwise use the same run identity with optional `planning.design` and `planning.implementation` observed human decisions. Establishes current authority without interpreting old journals. When nothing is retained to resume (no current run and no earlier activation), it starts a fresh run under the `run.start` workspace rules, including `workspace`; resuming an existing run or activation refuses `workspace` and writes nothing |
 | `human.decide` | See decisions below |
 | `decision.ask` | `kind`, optional `subject`, `question` (at most 500 characters): record that a decision question is being presented to the human, as a `DECISION_PENDING` event with `asked: true`. It carries no authority and is not a pending decision; metrics measure the human's wait from it to the human-confirmed answer of the same kind |
 | `spec.validate` | Run trusted spec lint after the model's semantic review of AC, rubric and boundary feasibility |
@@ -45,6 +45,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `milestone.pass` | Record an allowed milestone; merge must use its protected action |
 | `merge.prepare` | `repository`, optional PR `number`, `method`; derive the exact source/target action, including `deliveryTarget: integration|release`, to present for authorization. Without `number` it selects the single open same-repository PR whose head is the checked-out delivery branch, and refuses none or several. The PR must be open; a draft and a PR ready for review are both accepted, and draft status is not part of the action (closed-PR delivery is retired; actions keep `keepClosed: false`). Rejects a PR whose candidate scope does not match its target (see Delivery targets). Without a workspace configuration it fails naming `workspace.configure` |
 | `review.select` | `observations`, exactly two `reviewers`, `reason`, optional developer `instruction` and replacement `previous` selection event. Record runtime discovery and daily-driver/high-effort choices after applying configured reviewer preferences |
+| `review.recover` | Retry one published unavailable provider once under fresh human authority. Supply `provider`, current `subject` from the scope’s `providerRecovery`, `authority` and the unchanged `originalInput` from `review.execute` (default `{}`). Use a new stable operation ID. |
 | `review.execute` | Run the selected pair in parallel; optional `consumed`, bounded `history`/`claims`, `coverageClaims`, per-provider `prior` and shared non-identity `configuration`. Requires a current passing verification: order `candidate.prepare` → `gate.execute ["verification"]` → `review.execute`; without one it refuses with `VERIFICATION_REQUIRED` and records nothing (see Paired review outcomes). Individual `gate.execute review` results alone do not satisfy acceptance |
 | `review.adjudicate` | Autonomous authority (`mandated` or `goal`) only: exact `candidate` hash and `pair` identity, complete material-finding `dispositions`, `reason`, retained `evidence`, optional `stopReason`; preserves original reviewer outcomes |
 | `review.publish` | `repository`, optional PR `number` (default: the single open PR from the delivery branch, as for `merge.prepare`); write the current independent `review` summary for the candidate head into a delimited section of the open PR's description and record `REVIEW_PUBLISHED` (repository, number, head, candidate, review). Idempotent; refuses without a current qualifying review result, on a closed PR, or when the PR head differs from the candidate head |
@@ -599,11 +600,37 @@ replay as recorded, where only an all-`refused` round was not counted. Only cons
 to an earlier revision is a new round, so the counter never moves backwards, and
 retained proof of an earlier revision is qualified under the scope's next round
 (it cannot pass the round 6 hand-back). Planning regression history reads every
-completed planning review of the scope, retries of one revision included. Only a
-human-approved amendment (`amend`, or in a light run a human re-authorization of a
-changed brief) resets the counters; observing a slice's integration closes its
-scope, so the next slice PR starts at round 1. Rounds executed before this policy
-are not counted. `status.rounds` shows each scope, its round and band, and advice.
+completed planning review of the scope, retries of one revision included.
+For a historical assessment, use the severity band and regression baseline
+of its original amendment period. Keep all charges in the cumulative budget.
+Match old planning charges to requests by operation, repair link and retained
+activity. A later request for the same document still spends an attempt.
+Changing agent decision entries invalidates an earlier assessment for goal
+approval without adding attempts to the document's slot.
+
+A scope has a hard ceiling of **12 counted rounds** in every autonomy.
+Restarting, switching autonomy or amending documents (including a new light
+authorization) preserves spend. Resume the same repository and feature ID.
+The active run excludes a second fresh run. Restore damaged review history
+before resuming. Do not move unfinished work to another feature, branch or
+store to reset its budget. A new feature ID denotes different work and needs
+an explicit human scope decision. GateReeve does not infer equivalent work
+between different features. Integration of every repository closes the slice. A human split or
+redesign closes only the named scope and records the decision. Describe the
+new work in the decision and update its requirements before reviewing it.
+Retain earlier findings, but obtain new review evidence for the new scope.
+Rounds executed before round-policy/1 are not counted.
+
+Read `status.rounds.scopes` before starting repairs. Each row shows the
+count, remaining rounds, attempts, band, pending permission and latest
+continuation. Every scope includes recent completion and open blocking
+counts. Missing evidence means unknown risk. At exhaustion the retained
+journal yields the same handback on repeated reads. A clean authorized final
+review can qualify normally. If blocked, preserve the branch, results and
+open findings. Stop before further fixes or reviewer launches and present
+the evidence and choices to stop, split or redesign. Goal workers record
+`goal.park` under their delivery procedure. Stopping leaves the scope intact.
+No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge.
 
 - Rounds 1-3: every in-scope finding with a failure scenario that is not low
   blocks (the reviewer's `blocking` flag).
@@ -641,29 +668,70 @@ are not counted. `status.rounds` shows each scope, its round and band, and advic
   round.
 - Low never blocks in any round, including a low regression. Findings without a
   severity (earlier contracts) read as `unrated` and block exactly as before.
-- Round 6: the review is not qualifying until the human records
-  `human.decide {kind:"review-rounds", reviewScope, choice:"continue"|"split",
-  subject}` (subject: the current candidate hash, or for a planning scope its
-  current document revision), an `amend`, or a `waive`. After continue, later
-  rounds keep the round 4-5 band; a split ends the scope, so each part starts at
-  round 1. A new revision is not reviewed past round
-  6 until then. In a goal run the goal round continuation below applies first;
-  when it hands back, the hand-back is `goal.park` with the PR and round
-  evidence; in a Warren-managed workload the park names no PR (`goal.park`
-  without `pr`; the host asks the human) and the agent ends (Delivery procedures). `review.adjudicate` (and autonomous planning judgment) at round 6 or
-  later is refused, in continued rounds too.
+- Round 6 in supervised, mandated and delegated runs holds qualification
+  for a human decision. The goal policy below applies before round 6 starts.
+  Use `human.decide` with `kind: "review-rounds"`, `reviewScope`, the exact
+  `prompt.subject` from the scope row, `choice` (`continue`, `split` or
+  `redesign`) and the usual observed human authority, reason and consequences.
+  The subject binds run, scope instance, current revision, boundary candidate
+  when applicable, proposed revision at handback, target round and the live
+  review evidence. All three choices expire when recovery withdraws the
+  question. Read status again before answering a changed prompt. A continue
+  settles a held result and authorizes **one next counted round**. Reapply
+  policy immediately afterwards. Old broad decisions preserve historical
+  qualification only. Rounds 11 and 12 each need separate human authority.
+  No continue is available at 12. A human `run.continue` clears a park
+  separately and grants no review round. Adjudication stays refused from 6.
+  In a Warren-managed workload park without a PR and let the host ask.
+- A pause for repairs precedes a proposal. After a human resumes the
+  parked run, `review-repair` guides the worker through the authorized
+  changes and verification. The resume event changes the prompt. It
+  grants no review attempt. Once a proposed revision has its own
+  handback, answer that new prompt. A held planning result can still
+  require a qualification decision without any repair.
+- When a goal boundary has stopped on a proposed revision, a scope prompt
+  with `pair` offers one attempt by each selected reviewer. Refresh the
+  subject after parking. Before answering, ensure all clients of this store
+  support the [store upgrade](RUN-STORES.md#store). A continue binds the
+  candidate, reviewer selection, goal authority, latest park, evidence and
+  agent-authored decisions. A later park or change to those inputs invalidates
+  unused permission. An older client’s unused
+  approval without those bindings requires a fresh answer. A stale current
+  approval cannot be reused or replaced. Stop, split or redesign.
+  Supply a stable operation ID to `review.execute`. The start record spends
+  both positions before either launch, even if no result is counted. No
+  individual launch, automatic retry, format repair or reused report can
+  fill a position. If publication was interrupted, reconnect with the same
+  request and ID to publish both saved results. With missing results,
+  preserve the evidence and stop for a scope decision. Until both reports
+  are published, an earlier passing revision cannot qualify or establish
+  convergence. While the pair is outstanding, GateReeve refuses extra
+  independent assessments in that boundary scope. Ordinary verification
+  stays available. A new result from outside the pair before either job
+  starts prevents that launch. Normal acceptance checks still apply.
+- A published unavailable result may offer `providerRecovery`. Use its
+  provider and subject for recovery. The scope prompt has a different
+  subject for split or redesign. Get explicit
+  human approval for that provider, revision and round before using
+  `review.recover`. The retained report inputs must match except for a
+  1,800-second timeout. A started job spends the extra attempt even on
+  interruption. Keep the original result and use the new outcome in that
+  same pair. The peer, round count, attempt budget and ceiling still apply.
+  If recovery fails or no option exists, preserve the evidence and stop.
 - Goal round continuation (`goal-round-continuation/1`, issue #230). In a goal
   run, round *r* of a scope with 6 ≤ *r* ≤ 10 (`GOAL_ROUND_CAP`) continues
   without the human while the review converges. A report's open blocking
   count is its non-low findings flagged `blocking` plus its `present`
-  dispositions of earlier non-low blocking findings. Each provider's latest
-  report in a round is its perspective, whatever its outcome: a boundary
+  dispositions of earlier non-low blocking findings. Use journal publication order
+  for each provider's latest report, including overlapping jobs. Pending
+  jobs leave convergence unproven. Lost inputs or results can prevent
+  qualification but never reopen a completed final round. For example, a boundary
   round is complete when at least two providers report and every latest
   report is PASS or FAIL, a planning round when its latest review is PASS or
   FAIL; a complete round's count is the sum over those reports. Before round
-  *r* starts (`review.execute`, an individual selection-tagged `gate.execute`
-  review or a planning review), with no human `review-rounds` decision for the
-  scope, GateReeve compares round *r*−1 with the latest complete round before
+  *r* starts (`review.execute`, an individual `gate.execute`
+  review or a planning review), with no human `review-rounds` decision for that
+  round, GateReeve compares round *r*−1 with the latest complete round before
   it and records `ROUND_CONTINUATION` `{reviewScope, epoch, round, revision,
   outcome, kind, reason, policy: {id, cap, rule}, evidence: {compared}, autonomy}`:
   `continue` (`clear` when round *r*−1 has no open blocking findings,
@@ -678,14 +746,14 @@ are not counted. `status.rounds` shows each scope, its round and band, and advic
   candidate content again if the source moved; it is the same round) and
   retry; park only if its reviews stay incomplete. For the other kinds the
   goal run parks; a human `review-rounds` decision is then accepted although
-  round 6 has not started, and it covers that round onward. `status.rounds`
+  round 6 has not started, and it covers only that round. `status.rounds`
   shows each scope's latest evaluation (`continuation`). Supervised, delegated
   and mandated runs keep the round-6 hand-back unchanged.
 
 A round is counted (`ROUND_COUNTED`) when the first review of a new revision
 returns a substantive result (a contract-valid verdict, whatever its
 outcome; #135), on every entry path: `review.execute`, an individual
-selection-tagged `gate.execute` review, or a planning review. A provider
+`gate.execute` review, or a planning review. A provider
 error, timeout, or malformed or contract-invalid output still invalid after
 the repair turn therefore uses no round. Rounds counted at review start by
 earlier versions replay unchanged (see Round charging). A new revision past round 6 is
@@ -693,7 +761,21 @@ refused without the human decision, except that in a goal run a round from 6
 to 10 also starts under the goal round continuation's `continue` for that
 round and revision, and a goal run's round 6 itself does not start without
 one. A review run under this policy records
-`roundPolicy` in its input.
+`roundPolicy` in its input. Individual reviews without the recorded selection
+cannot satisfy paired proof or establish convergence.
+
+A second limit covers uncharged attempts, including retained starts from
+earlier round-policy journals. Each
+round number allows up to 12 boundary job starts across paired and individual
+calls (two pairs including transient and repair turns), or two planning
+requests each with its existing single repair. Admission is recorded before
+launch. Changing revisions before a substantive result, interruption or
+provider failure does not replenish those attempts. At round 12 only an
+unfinished review of the same revision may recover within this limit, even
+when the first attempt returned no verdict. A
+completed FAIL ends launches just as a completed PASS does. Above 12 even
+same-revision recovery is refused. Exact operation replay can still read
+completed evidence.
 
 Every execution input records `reviewContractVersion`. A result retained from an
 earlier version keeps its recorded qualification on resume although the
@@ -1082,8 +1164,8 @@ revisions in the same open review scope. Each record has `findingId`, `classId`
 (from the claimed finding in retained history), `round` (the round that received
 the claim; null outside the round policy) and the six sweep fields. Records with
 equal content are carried once; a finding claimed fixed again in a later round
-keeps both records. When the scope closes (integration, split or an amendment
-reset), its records are no longer carried, including by a later scope of the
+keeps both records. An amendment preserves the sweep records. Once the
+scope closes (slice integration, split or redesign), they no longer apply to a later scope of the
 same name that reviews the same revision (its epoch differs). The guide tells reviewers to verify
 each record, to report a missed site with the record's `classId`, and that such
 a finding is a regression of the previous fix (see Round policy). GateReeve never
@@ -2016,7 +2098,7 @@ it, and a stated one may reword its `evidence`, but a valid stated
 result: a contract-valid reviewer verdict, whatever its outcome (a
 reviewer-reported UNAVAILABLE is recorded with reason `missing-evidence`).
 A planning review counts its round after a valid output, just before
-`PLANNING_REVIEWED`; a selection-tagged review (alone or in a pair) counts
+`PLANNING_REVIEWED`; a review (alone or in a pair) counts
 it after its verdicts are checked. Provider failures, timeouts and verdicts
 still invalid after the repair charge nothing, and a repair or retry of the
 same revision never adds a round. A `BOUNDARY_REVIEWED` recorded with
