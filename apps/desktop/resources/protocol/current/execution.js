@@ -643,6 +643,11 @@ function resolveCheck(core, state, candidate, declared) {
   requireThat(Array.isArray(check.args) && check.args.every(value => typeof value === 'string'), 'Check arguments must be strings');
   return { repository, check, pin: candidate.repositories.find(item => item.alias === check.repository) };
 }
+function verificationArtifacts(receipt) {
+  const media = (receipt.visuals ?? []).filter(capture => capture.approved).map(capture => capture.media);
+  return [receipt.stdout,receipt.stderr,...media];
+}
+
 async function commands(core, state, candidate, configuration, completion, environment, executionInput) {
   // A final ci Verification may carry no local checks (spec AC9); it then has no
   // receipt on the candidate tree and cannot be a review round's evidence.
@@ -1484,10 +1489,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
         ran.provenance.retainedCodeHealth=retained;
         ran.provenance.summary+='; Warren retained independently reviewed same-head code-health (not rerun)';
       }
-      for (const receipt of ran.receipts) {
-        artifacts.push(receipt.stdout, receipt.stderr);
-        for (const capture of receipt.visuals ?? []) if (capture.approved) artifacts.push(capture.media);
-      }
+      for (const receipt of ran.receipts) artifacts.push(...verificationArtifacts(receipt));
       const failures = ran.receipts.filter(item => item.termination).map(item => item.termination.reason);
       try {
         const observed = await executionEnvironment(core.context, candidate, configuration, true, process.env, { retainDiagnostics: true });

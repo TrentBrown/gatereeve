@@ -601,7 +601,9 @@ test('final handoff retains a pinned report and reuses advisory mutation evidenc
   assert.equal(refreshed.handoff.path, first.handoff.path);
   const { requirePublishedReview } = await import('../../plugin-src/shared/resources/protocol/current/publication.js');
   const action = await f.request('merge.prepare', { repository: 'app', number: 12 });
-  assert.equal((await requirePublishedReview(f.core, action)).review.hash, first.review.hash);
+  const checked = await requirePublishedReview(f.core,action);
+  assert.equal(checked.review.hash, first.review.hash);
+  assert.ok(checked.warnings.includes('Missing GitHub label risk:unknown'));
   assert.equal(first.handoff.mutation.counts.survived, 2);
   const markup = first.section;
   const stored = JSON.parse(await readFile(first.handoff.path, 'utf8'));

@@ -68,6 +68,14 @@ test('retained boundary and planning intents rebuild exactly on the host; native
         assert.match(await readFile(join(request.repositoryPath,'requirements/spec.md'),'utf8'),/Acceptance Criteria/);
       }
       const result=await base.runStage(request);
+      if(request.input.gates?.includes('review')){
+        const [pin]=request.input.risk.repositories;
+        assert.ok(pin.receipts.length);
+        result.output.verdicts[0].risk=JSON.stringify([{version:1,repository:pin.repository,policy:pin.policy.digest,
+          head:pin.head,purpose:'constant',focus:'consumers',reason:'no dependency change',visible:false,
+          confidence:'high',verification:'adequate',inherent:'low',residual:'low',protectedEffects:[],clearances:{},
+          decisions:[],expertise:[],dependencies:[],sequencing:[],visuals:[],assumptions:[],scenarios:[],none:'isolated fixture'}]);
+      }
       if(request.input.mandate){
         if(request.stage.id==='planning-review')result.output.mandateAssessment={outcome:'PASS',evidence:'Fixture mandate proof'};
         else for(const row of result.output.verdicts)row.mandateAssessment={outcome:'PASS',evidence:'Fixture mandate proof'};
@@ -162,6 +170,7 @@ test('retained boundary and planning intents rebuild exactly on the host; native
   const refs=pair.event.payload.outcomes.flatMap(row=>row.results??[]);
   assert.equal(refs.length,2,JSON.stringify(pair.event.payload.outcomes));
   for(const ref of refs){const verdict=await current().json(ref);assert.equal(verdict.outcome,'PASS',verdict.summary);}
+  for (const ref of refs) assert.equal(JSON.parse((await current().json(ref)).risk)[0].head,finalHead);
   await call('gate.execute',{gates:['context']},'context');
   await call('gate.execute',{gates:['packet'],consumed:[...local.event.payload.results,...refs]},'packet');
   const handoff=await call('warren.handoff',{},'feature-handoff');

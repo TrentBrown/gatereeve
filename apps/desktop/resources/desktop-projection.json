@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:d923e9ccff00e447a42f9c312f3e3327803295647c92bfcf09a1229e6d58e9c7",
+  "protocolHash": "sha256:a728d52c7b1dd640d66298ba819b116e866df6d072d5476b0a8ac26fceefa6f2",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -142,8 +142,8 @@
     },
     {
       "path": "current/execution.js",
-      "size": 143681,
-      "sha256": "3e6bda03ba485cea1ef772688d42e275b2f26b541ae191236819015009519a27"
+      "size": 143763,
+      "sha256": "d210cfa4332ed8729562a567476bd2d59e9b1e75f0eccc430e99f7a410dafa87"
     },
     {
       "path": "current/final-handoff.js",
@@ -378,7 +378,7 @@
     {
       "path": "current/risk-render.js",
       "size": 10911,
-      "sha256": "b5e63c2410e45963addc7854071f95bb2f24a2f4bcbb0aa064e671272df2488d"
+      "sha256": "82e408cb51294243262550c93d5ed9c93246a2ed6d35818ae6174df8f02b310a"
     },
     {
       "path": "current/risk-score.js",

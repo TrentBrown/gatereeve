@@ -19,8 +19,8 @@ const untrusted = value => text(value).replace(/[\\*_~|]/gu,'\\$&');
 function exceptionLines(report,lines) {
   for (const exception of report.exceptions) {
     lines.push('**'+text(exception.gate)+' waived** — '+text(exception.reason)
-      +(exception.consequences ? ' · '+untrusted(exception.consequences) : '')
       +(exception.findings?.length ? ' (findings '+exception.findings.map(text).join(', ')+')' : '')
+      +(exception.consequences ? ' · '+untrusted(exception.consequences) : '')
       +(exception.coverage.length ? ' · waived by human decision: '+exception.coverage.map(text).join(', ') : ''));
   }
 }

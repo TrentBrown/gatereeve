@@ -74,6 +74,7 @@ for (const rigor of ['light', 'full']) test(`${rigor}: an explicit human waiver 
     openPr(f, 'topic', f.integration, head);
     const published = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish');
     const explainer = published.section;
+    assert.match(explainer,/Browser checks did not run on this head/);
     assert.match(explainer, /waived by human decision: Verification has uncovered prior behavior/);
   }
 });
