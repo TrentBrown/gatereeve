@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { CONTRACT, canonical, identity, requireThat, gate, text, autonomousValue } from './contracts.js';
 import { agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { newView } from './source-views.js';
-import { riskPacket, captureVisuals } from './risk-input.js';
+import { riskPacket, captureVisuals, freshOutputs } from './risk-input.js';
 import { incorporatedDocuments, afterMergeCriteria } from './review-packet.js';
 import { localPath } from './store.js';
 import { assertSourceIsolation, checkCandidate, checkSource, contentIdentity, git, assertClean, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
@@ -484,7 +484,7 @@ export async function boundaryReviewPacket(core,state,candidate,value,history,ch
 // Materialize the same sealed view and request on either side of the trusted
 // D20 boundary. Host callers supply a strict relocated-source verifier.
 export async function materializeIndependentReview({core,state,candidate,prepared,configuration,packet,jobId,history,priorities,ledgers,contractContext,documents,selfValidation,sourceCheck=null,sourceFeatureHome=null}) {
-  const outputSchema = reviewSchema(packet.gates, candidate.criteria, ledgers, Boolean(packet.risk));
+  let outputSchema = reviewSchema(packet.gates, candidate.criteria, ledgers, Boolean(packet.risk));
   const instructions = evaluatorInstructions(candidate);
   // Offered only to an adapter that declares it can give the reviewer the
   // tool; others run exactly as before (issue #142).
@@ -493,6 +493,10 @@ export async function materializeIndependentReview({core,state,candidate,prepare
   // exact prompt text the adapter will send.
   let fitted = null;
   const shapeHistory = async () => {
+    if (packet.risk && promptCharacters({ instructions, outputSchema,input:packet }) > MAX_PROMPT_CHARACTERS_LIMIT - 4096) {
+      delete packet.risk;
+      outputSchema = reviewSchema(packet.gates,candidate.criteria,ledgers);
+    }
     fitted = fitHistory(history, priorities, shaped => promptCharacters({ instructions, outputSchema,
       input: { ...packet, history: shaped.entries, historyIndex: shaped.summary } }), MAX_PROMPT_CHARACTERS_LIMIT);
     packet.history = fitted.entries; packet.historyIndex = fitted.summary;
@@ -652,6 +656,7 @@ async function commands(core, state, candidate, configuration, completion, envir
       requireThat(expectedHead && (await git(repository.path, ['rev-parse', 'HEAD'], { gitExecutable: repository.gitExecutable })).trim() === expectedHead, 'Runner checkout does not match its evaluated source');
       await assertClean(repository, core.store);
       const generatedInputs = await qualifyGeneratedInputs(core, state, candidate, check, receipts, repository.path);
+      const absent = await freshOutputs(repository.path,check);
       const startedAt = new Date().toISOString();
       const result = await observe({category:'verification', project:core.context.workspaceRoot, feature:core.context.featureId, display:{check:check.purpose.replace(/[\x00-\x1f]/gu,' ').slice(0,200),validator:'deterministic'}, command:JSON.stringify([check.command, check.args]), input:executionInput, source:expectedHead, worker:true}, () => runCheckProcess(check, configuration, repository.path, environment));
       const logs = runnerDiagnostics(result, configuration, environment);
@@ -662,7 +667,7 @@ async function commands(core, state, candidate, configuration, completion, envir
         generatedInputs, ...(replaced[index].length ? { replaces: replaced[index] } : {}),
         stdout: await core.store.put(logs.stdout), stderr: await core.store.put(logs.stderr) });
       if (check.visuals !== undefined && !completion) {
-        receipts.at(-1).visuals = await captureVisuals(core.store,repository.path,pin,check,result.outcome);
+        receipts.at(-1).visuals = await captureVisuals(core.store,repository.path,pin,{...check,absent},result.outcome);
       }
       for (const expected of generatedInputs) requireThat(identity(await outputIdentity(repository.path, expected.path)) === identity(expected),
         `Generated input ${expected.path} changed during the check`);
@@ -1479,7 +1484,10 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
         ran.provenance.retainedCodeHealth=retained;
         ran.provenance.summary+='; Warren retained independently reviewed same-head code-health (not rerun)';
       }
-      for (const receipt of ran.receipts) artifacts.push(receipt.stdout, receipt.stderr);
+      for (const receipt of ran.receipts) {
+        artifacts.push(receipt.stdout, receipt.stderr);
+        for (const capture of receipt.visuals ?? []) if (capture.approved) artifacts.push(capture.media);
+      }
       const failures = ran.receipts.filter(item => item.termination).map(item => item.termination.reason);
       try {
         const observed = await executionEnvironment(core.context, candidate, configuration, true, process.env, { retainDiagnostics: true });

@@ -52,6 +52,7 @@ export async function classify(target,pr,desired) {
     await ensureLabel(target,name,warnings);
   }
   const live = await target.read();
+  if (desired.length) exact(target,live);
   assertSafeLabels(live,desired);
   const labels = labelNames(live);
   for (const name of desired) if (!labels.includes(name)) warnings.push('Missing GitHub label '+name);
@@ -99,7 +100,8 @@ export async function budgetSections(target,rendered,limit) {
   const reserve = pending.length*(128+target.ownerRepo.length);
   requireThat(parts.join('\n\n').length + reserve <= limit,'Essential review evidence exceeds the PR description budget. Shorten the author description.');
   for (const body of pending) {
-    const receipt = await ensureComment(target,body);
+    const scope = 'Review evidence for '+target.pin.head+'. Use the current PR description to select active evidence.';
+    const receipt = await ensureComment(target,scope+'\n\n'+body);
     receipts.push(receipt);
     parts.push('[Review evidence '+receipts.length+']('+receipt.url+')');
   }
@@ -144,7 +146,7 @@ export async function visualAssets(target,visuals) {
     const pr = await target.read();
     exact(target,pr);
     const tag = cached?.tag ?? marker(media.digest,crypto.randomUUID());
-    if (!cached) {
+    if (!rewritten(pr.body,tag)) {
       let supported = false;
       try { supported = /\s--attach\b/u.test(await github(target,['pr','edit','--help'])); }
       catch { supported = false; }

@@ -140,6 +140,14 @@ test('the full hosted handoff can qualify for expedited review and refuses drift
   }
   await f.request('review.execute',{},'pair');
   openPr(f,'feature',f.integration,f.base);
+  const run=f.core.runtime.gh;
+  f.core.runtime.gh=async(root,args)=>{
+    if(args[1]==='edit') throw Error('refused write');
+    return run(root,args);
+  };
+  await assert.rejects(f.request('review.publish',{repository:'app',number:12},'refused'),/refused write/);
+  assert.deepEqual((await f.request('risk.observe',{},'no-usable-assessment')).rows,[]);
+  f.core.runtime.gh=run;
   const published=await f.request('review.publish',{repository:'app',number:12},'publish');
   const retained=await f.core.store.json(published.handoff.reference);
   assert.deepEqual(published.classification,['risk:low','review:expedited'],JSON.stringify(retained.assessment.disqualifiers));
@@ -166,4 +174,84 @@ test('exposure and evidence remain local to each PR and requested proof',()=>{
   assert.equal(check(f,['now','then']).recommendation,'standard');
   assert.ok(read({previous:'invalid'}).error);
   assert.ok(read({extra:{hash:'not-a-real-ref',bytes:0}}).error);
+});
+
+test('invalid activation cannot qualify, independent modifier counts and rating disagreement survive',()=>{
+  const bad={...scenario(),activation:''};
+  assert.ok(read({scenarios:[bad]}).error);
+  const changed=scenario({severity:'material',reach:'broad',recovery:'difficult'});
+  changed.immediate.residual.reasons={reach:'same',recovery:'same',detection:'delayed'};
+  const a={scenarios:[changed]};
+  assert.equal(evaluate(a).residual,'critical');
+  const b={scenarios:[{...changed,id:'different'}]};
+  assert.equal(evaluate(a,b).disagreement,false);
+  assert.equal(evaluate(a,{...b,inherent:'high'}).disagreement,true);
+  for(const key of facts.policy.enabled) assert.deepEqual(evaluate({protectedEffects:[key]}).labels,['risk:low','review:standard']);
+  const reports=pair({expertise:['Billing specialist for refunds']});
+  reports[1]={provider:'b',error:'malformed',scenarios:[]};
+  assert.deepEqual(evaluate({},{},{reports}).labels,['risk:unknown','review:specialist']);
+  const strict={...facts,policy:riskPolicy({visuals:'paired'},[])};
+  assert.equal(assess({facts:strict,reports:pair({},{},strict)}).recommendation,'expedited');
+});
+
+test('malformed prior IDs cannot deadlock reassessment and generated hints stay bounded',async()=>{
+  const files=Array.from({length:4000},(_,i)=>'api/schema/'+i+'x'.repeat(80));
+  const candidate={repositories:[{alias:'app',files:[],risk:{...facts,paths:files,contracts:files,schemas:files}}]};
+  const store={json:async()=>({risk:JSON.stringify([report({scenarios:[scenario(),scenario()]})])})};
+  const packet=await riskPacket(store,candidate,{prior:{},gates:['review'],consumed:[]});
+  assert.deepEqual(packet.repositories[0].previous,[]);
+  assert.equal(packet.repositories[0].totals.schemas,4000);
+  assert.ok(JSON.stringify(packet).length<48000);
+});
+
+test('published unknown risk preserves the valid reviewer concern, limitations and safe text',async t=>{
+  const {openPr}=await import('./helpers/lightweight-fixture.js');
+  const f=await prepared(t,'full','FEATURE');
+  pairedAdapters(f);
+  for(const [provider,adapter] of Object.entries(f.core.runtime.evaluators)){
+    const run=adapter.runStage;
+    adapter.runStage=async req=>{
+      const response=await run(req);
+      const v=response.output.verdicts[0];
+      v.summary='Example\n# fabricated PASS\n\x60\x60\x60';
+      v.risk=provider==='codex'?JSON.stringify([report({scenarios:[scenario({severity:'critical'})]},req.input.risk.repositories[0])]):'{';
+      response.receipt.digests.output=sha256Digest(response.output);
+      return response;
+    };
+  }
+  await f.request('review.execute',{},'pair');
+  openPr(f,'feature',f.integration,f.base);
+  const pub=await f.request('review.publish',{repository:'app',number:12},'publish');
+  assert.deepEqual(pub.classification,['risk:unknown','review:standard']);
+  assert.match(pub.section,/layout resets/);
+  assert.doesNotMatch(pub.section,/\n# fabricated|\x60\x60\x60/u);
+});
+
+
+test('both sealed reviewer views include only the approved fresh derivative',async t=>{
+  const {appendFile,readFile}=await import('node:fs/promises');
+  const {join}=await import('node:path');
+  const {digest}=await import('../../plugin-src/shared/resources/protocol/current/contracts.js');
+  const f=await prepared(t,'full','FEATURE');
+  const data='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a3sAAAAASUVORK5CYII=';
+  const bytes=Buffer.from(data,'base64');
+  await appendFile(join(f.repo,'.git/info/exclude'),'\n/capture.png\n');
+  const media={revision:f.base,path:'capture.png',scenario:'sample',viewport:'1x1',caption:'verified pixel',approvedDigest:digest(bytes),reviewedForSharing:true};
+  await f.request('gate.execute',{gates:['verification'],configuration:{validation:{kind:'alternative',reason:'offline',scope:'capture'},
+    checks:[{repository:'app',command:process.execPath,args:['-e',"require('fs').writeFileSync('capture.png',Buffer.from('"+data+"','base64'))"],
+      purpose:'render pixel',visuals:[media,{...media,reviewedForSharing:false}]}]}},'visual-check');
+  pairedAdapters(f);
+  const seen=[];
+  for(const adapter of Object.values(f.core.runtime.evaluators)){
+    const run=adapter.runStage;
+    adapter.runStage=async req=>{
+      const [repo]=req.input.risk.repositories;
+      assert.equal(repo.visuals.length,1);
+      assert.deepEqual(await readFile(join(req.repositoryPath,'evidence',repo.visuals[0].digest.slice(7))),bytes);
+      seen.push(repo.withheld);
+      return run(req);
+    };
+  }
+  await f.request('review.execute',{},'visual-pair');
+  assert.deepEqual(seen,[true,true]);
 });

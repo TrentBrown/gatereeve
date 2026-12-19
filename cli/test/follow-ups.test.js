@@ -362,10 +362,10 @@ test('R5: filing creates a marked, backlinked issue in the follow-up\'s reposito
   openPr(f, 'topic', f.integration, head);
   const section = (await f.request('review.publish', { repository: 'app', number: 12 }, 'publish')).section;
   const followUpSection = section.slice(section.indexOf('**Follow-ups**'));
-  for (const [label, surface] of [['follow-ups.md', view], ['PR summary', followUpSection]])
+  for (const [label, surface] of [['follow-ups.md', view], ['PR summary', section]])
     for (const secret of [f.root, f.home, basename(f.root), state.runId, hostname(), 'Acme Corp', '/Users/someone', '/srv', other])
       assert.ok(!surface.includes(secret), `${label} must not contain ${secret}`);
-  assert.ok(view.includes('<redacted> import breaks') && followUpSection.includes('<redacted> import breaks'));
+  assert.ok(view.includes('<redacted> import breaks') && followUpSection.includes('&lt;redacted&gt; import breaks'));
   // A repository alias that is itself a listed client name is redacted on the public surfaces too.
   const { redactedRecords } = await import('../../plugin-src/shared/resources/protocol/current/follow-ups.js');
   f.core.sourceContext.repositories[1].followUpRedactions = ['tools'];

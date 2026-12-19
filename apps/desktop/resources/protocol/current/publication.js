@@ -1,3 +1,4 @@
+import { outsideMerged } from './outside-merge.js';
 import { digest, identity, requireThat, latestImplementation, currentDesignApproval } from './contracts.js';
 import { checkCandidate, briefBased } from './evidence.js';
 import { configuredGit } from './authorization.js';
@@ -13,7 +14,7 @@ import { finalHandoff, requireFinalHandoff, stageReport, savePublication } from 
 import { agentDecisions } from './goal.js';
 import { codeHealthStatus } from './code-health.js';
 import { currentDependencyScan, dependencyScanLines, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
-import { followUpRecords, followUpSummary, followUpLines, redactedRecords } from './follow-ups.js';
+import { followUpRecords, followUpSummary, followUpLines, redactedRecords, redactor } from './follow-ups.js';
 
 // The independent review summary is published into a delimited section of the
 // PR description (spec AC6/R9). The section is rendered deterministically from
@@ -43,7 +44,9 @@ const RAW_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu;
 const neutralize = text => text.replace(ESCAPED_CONTROL, '&#92;').replace(RAW_CONTROL, '\uFFFD');
 // Model-authored text cannot forge or close the delimited section.
 const inline = value => neutralize(normalize(value).replace(/<!--/gu, '&lt;!--').replace(/-->/gu, '--&gt;').replace(/\s+/gu, ' ').trim());
-const block = value => neutralize(normalize(value).replace(/<!--/gu, '&lt;!--').replace(/-->/gu, '--&gt;').trim());
+const block = value => neutralize(normalize(value)
+  .replace(/<!--/gu, '&lt;!--').replace(/-->/gu, '--&gt;').replace(/\n+/gu,' ')
+  .replace(/[\x60*~#@]/gu,c => '&#'+c.charCodeAt(0)+';').trim());
 
 // The latest review result that qualifies for the current candidate, whatever
 // its outcome: the same selection the acceptance gate makes. A newer
@@ -267,39 +270,52 @@ export async function branchPullRequest(core, alias) {
 
 async function publicationTarget(core,input) {
   const t = await reviewTarget(core,input);
-  const detail = t.section.slice(SUMMARY_START.length,-SUMMARY_END.length).trim();
-  return { ...t, store:core.store, run:core.runtime.gh ?? gh, withSummary,
+  const clean = redactor(core,t.state,t.pin.alias,t.ownerRepo.split('/')[1]);
+  const detail = clean(t.section.slice(SUMMARY_START.length,-SUMMARY_END.length).trim());
+  return { ...t, clean, store:core.store, run:core.runtime.gh ?? gh, withSummary,
     detail:redact(detail).replace(/<[^>\n]*>/gu,publicText)
       .replace(/\](?=\s*[\[(])/gu,'&#93;').replace(/(?:https?|file):\/\/(?!github\.com\/)[^\s)]+/giu,'[external reference]').replace(/(?:\/(?:Users|private|tmp|home|var|root)\/|[A-Za-z]:\\)\S+/gu,'[local path]'),
-    wrap:body => SUMMARY_START+'\n<!-- gatereeve:source:'+identity(t.section)+' -->\n'+neutralize(body)+'\n'+SUMMARY_END,
-    read:() => readPullRequest(core,t.repository.path,t.ownerRepo,t.number) };
+    wrap:body => SUMMARY_START+'\n<!-- gatereeve:head:'+t.pin.head+' -->\n<!-- gatereeve:source:'+identity(t.section)+' -->\n'+neutralize(body)+'\n'+SUMMARY_END,
+    read:() => observeHead(core,t.repository,t.ownerRepo,t.number,t.pin.head) };
 }
 
-async function liveHead(t) {
-  const pr = await t.read();
+export async function observeHead(core,repository,ownerRepo,number,head) {
+  const read = () => readPullRequest(core,repository.path,ownerRepo,number);
+  const pr = await read();
   requireThat(pr.state === 'OPEN' && !pr.isCrossRepository,
-    'PR #'+t.number+' is '+String(pr.state).toLowerCase()+' or from another repository. Select the open reviewed PR.');
-  if (pr.headRefOid === t.pin.head) return pr;
+    'PR #'+number+' is '+String(pr.state).toLowerCase()+' or from another repository. Select the open reviewed PR.');
+  if (pr.headRefOid === head) return pr;
   const existing = publishedSection(pr.body);
-  if (existing && !existing.includes(pr.headRefOid)) {
-    const body = withSummary(pr.body,t.wrap('**Assessment stale** · The PR head changed. Review the new revision before approval.'));
-    await t.run(t.repository.path,['pr','edit',String(t.number),'--repo',t.ownerRepo,'--body',body]);
+  const current = SUMMARY_START+'\n<!-- gatereeve:head:'+pr.headRefOid+' -->';
+  if (!existing?.startsWith(current)) {
+    const run = core.runtime.gh ?? gh;
+    try {
+      if (existing) {
+        const stale = SUMMARY_START+'\n**Assessment stale** · The PR head changed. Review the new revision before approval.\n'+SUMMARY_END;
+        await run(repository.path,['pr','edit',String(number),'--repo',ownerRepo,'--body',withSummary(pr.body,stale)]);
+      }
+    } finally {
+      await classify({run,read,ownerRepo,repository,number,pin:{head:pr.headRefOid}},pr,[]);
+    }
   }
-  if (!existing || !existing.includes(pr.headRefOid)) await classify(t,pr,[]);
-  throw Error('PR head '+pr.headRefOid+' differs from the reviewed candidate head '+t.pin.head+'; prepare and review a new candidate');
+  throw Error('PR head '+pr.headRefOid+' differs from the reviewed candidate head '+head+'; prepare and review a new candidate');
 }
+const liveHead = t => t.read();
+
 async function verifyPublication(t,pr,receipt) {
   const content = publishedSection(pr.body);
   requireThat(pr.headRefOid === t.pin.head && content && digest(content) === receipt.sectionDigest,
     'PR #'+t.number+' does not carry the current independent review summary. Run review.publish for this PR.');
   assertSafeLabels(pr,receipt.desired);
   await checkComments(t,receipt.comments);
+  return receipt.desired.filter(name => !pr.labels?.some(label => label.name.toLowerCase() === name))
+    .map(name => 'Missing GitHub label '+name);
 }
 
 async function writeSection(target,live,report,attachments,warnings) {
   const { ownerRepo,number } = target;
   const limit = BODY_LIMIT - withSummary(live.body,target.wrap('')).length;
-  const { content,comments } = await budgetSections(target,renderRisk(report,attachments,warnings),limit);
+  const { content,comments } = await budgetSections(target,renderRisk(report,attachments,warnings,target.clean),limit);
   const section = target.wrap(content);
   const body = withSummary(live.body,section);
   const changed = body !== normalize(live.body);
@@ -344,10 +360,11 @@ export async function publishReview(core,input) {
   const staged = await stageReport(core,report);
   const live = await liveHead(target);
   const desired = report.assessment.labels;
-  const { section,comments,changed,published,labels } = await applyClassification(target,live,report,attachments,warnings);
+  const { section,comments,changed,labels } = await applyClassification(target,live,report,attachments,warnings);
+  const published = await liveHead(target);
   const receipt = { version:1,ownerRepo,number,head:pin.head,report:staged.reference,sectionDigest:digest(section),
     attachments,comments,desired,observedLabels:labels.labels,warnings,at:new Date().toISOString() };
-  await verifyPublication(target,published,receipt);
+  for (const gap of await verifyPublication(target,published,receipt)) if (!warnings.includes(gap)) warnings.push(gap);
   requireThat((await core.state()).state.eventCount === state.eventCount,'Review evidence changed during publication');
   const handoff = await savePublication(core,target,prepared,staged,receipt);
   return { repository:input.repository,number,ownerRepo,head:pin.head,candidate:state.candidate,review:review.ref,
@@ -364,10 +381,24 @@ export async function requirePublishedReview(core,action) {
   const handoff = await requireFinalHandoff(core,t);
   requireThat(handoff.receipt.ownerRepo === t.ownerRepo && handoff.receipt.number === action.number
     && identity(handoff.reference) === identity(handoff.receipt.report),'Review receipt differs from the selected PR');
-  await verifyPublication(t,pr,handoff.receipt);
+  const warnings = await verifyPublication(t,pr,handoff.receipt);
+  for (const warning of warnings) if (!handoff.receipt.warnings.includes(warning)) process.emitWarning(warning);
   // Harvest already-submitted review outcomes when a protected consumer
   // checks the receipt. An observation failure cannot affect authorization.
   try { await calibration(core,{},null,t.run); }
   catch { /* Optional observation can be repeated through risk.observe. */ }
-  return { review:t.review.ref };
+  return { review:t.review.ref,warnings };
+}
+
+export async function checkSiblingPublications(core,state,candidate,published) {
+  for (const pin of candidate.repositories) {
+    if (pin.alias === published.repository || outsideMerged(state,pin.alias)) continue;
+    const saved = state.publications.findLast(item => item.candidate === state.candidate.hash && item.repository === pin.alias);
+    requireThat(saved && saved.head === pin.head,'Publish the current review in '+pin.alias);
+    const other = await publicationTarget(core,{repository:pin.alias,number:saved.number});
+    const live = await liveHead(other);
+    const handoff = await requireFinalHandoff(core,other);
+    const gaps = await verifyPublication(other,live,handoff.receipt);
+    for (const gap of gaps) published.warnings.push(pin.alias+' · '+gap);
+  }
 }

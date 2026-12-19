@@ -22,14 +22,14 @@ async function records(store,run) {
 async function save(store,run,rows) {
   await store.saveHandoff(index(run),{ runId:run, handoff:await store.putJson(rows) });
 }
-export async function publishedAssessment(store,target,report,receipt) {
+export async function publishedAssessment(store,target,report,receipt,published = new Date().toISOString()) {
   const run = target.state.runId;
   const rows = await records(store,run);
   const a = report.assessment;
   const id = identity([report.subject,a.labels,a.disqualifiers,report.groups]);
   if (!rows.some(row => row.id === id)) {
     rows.push({ id,repository:target.pin.alias,head:target.pin.head,ownerRepo:target.ownerRepo,number:target.number,
-      original:receipt,published:new Date().toISOString(),risk:a.residual,recommendation:a.recommendation,
+      original:receipt,published,risk:a.residual,recommendation:a.recommendation,
       disagreement:a.disagreement,disqualifiers:a.disqualifiers,incrementalTokens:null,incrementalMs:null,
       feedback:[],outcome:null,decisionAt:null,latencyMs:null,activeMs:null });
     await save(store,run,rows);

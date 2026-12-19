@@ -1968,7 +1968,9 @@ The recommendation is advisory and never grants authorization.
 A local check may supply `visuals`, each with `path` relative to the repository,
 `scenario`, `viewport`, `caption`, `revision` (base or head), `reviewedForSharing:
 true` and `approvedDigest` (sha256 of the inspected derivative). Keep captures
-in an ignored location. Only exact retained bytes can be uploaded. Missing
+in an ignored location. Choose a fresh output path absent before the check.
+The reviewer can inspect each approved file in the sealed evidence directory.
+Only exact retained bytes can be uploaded. Missing
 GitHub CLI attachment capability leaves a visible gap and upgrade guidance.
 
 `risk.observe` reads GitHub reviews for retained publications on this run.

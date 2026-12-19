@@ -3,7 +3,7 @@ import { runCheckProcess } from './execution.js';
 import { configuredGit } from './authorization.js';
 import { assertClean } from './evidence.js';
 import { assessmentInputs } from './risk-input.js';
-import { gateEvidence, limitations } from './risk-gates.js';
+import { gateEvidence, limitations, outstanding } from './risk-gates.js';
 import { riskPolicy, pathsChanged } from './risk-inventory.js';
 import { assess } from './risk-score.js';
 import { publishedAssessment } from './risk-observation.js';
@@ -99,16 +99,17 @@ export async function finalHandoff(core, target) {
   requireThat(Array.isArray(groups) && groups.length <= 50,'Invalid risk reconciliation');
   const assessment = assess({ facts, reports, groups, disqualifiers });
   const exceptions = check.outcomes.filter(row => row.exception).map(row => ({
-    gate:row.id,reason:row.exception.reason,coverage:row.waivedCoverage ?? [],findings:row.exception.findings ?? [] }));
+    gate:row.id,reason:row.exception.reason,consequences:row.exception.consequences ?? null,coverage:row.waivedCoverage ?? [],findings:row.exception.findings ?? [] }));
   const subject = { run:state.runId,candidate:state.candidate,scope:candidate.scope,repository:pin.alias,number:target.number,
     base:pin.base,head:pin.head,target:pin.target,policy:facts.policy.digest,version:1,requirements:candidate.requirements,
     review:review.ref,verification:facts.receipts };
   const report = { version:1,subject,ownerRepo,assessment,groups,disqualifiers,facts,mutation,gates,exceptions,
     verdict:review.result.outcome,detail:target.detail,detailIdentity:identity(target.section),
     removed:facts.paths.filter(path => !sources.includes(path)),
+    limitations:review.pair.members.flatMap(m => m.result.coverage?.limitations ?? []),
     findings:review.pair.members.flatMap(member => member.result.findings ?? []).filter(f =>
       !candidate.repositories.some(p => p.alias !== pin.alias && f.path.startsWith(p.alias+'/'))),
-    material:(target.followUps.records ?? []).filter(row => row.repository === pin.alias && row.finding.severity !== 'low')
+    material:(target.followUps.records ?? []).filter(row => outstanding(row,pin.alias))
       .map(row => row.finding.failureScenario ?? row.finding.class ?? row.id) };
   const latest = (await core.state()).state;
   requireThat(latest.runId === state.runId && latest.eventCount === state.eventCount, 'Acceptance evidence changed while preparing review');

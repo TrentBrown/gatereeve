@@ -16,6 +16,15 @@ const bullets = lines => [...new Set(lines.filter(Boolean))].map(line => '- '+li
 const detail = (title,body) => '<details><summary>'+title+'</summary>\n\n'+body+'\n\n</details>';
 const untrusted = value => text(value).replace(/[\\*_~|]/gu,'\\$&');
 
+function exceptionLines(report,lines) {
+  for (const exception of report.exceptions) {
+    lines.push('**'+text(exception.gate)+' waived** — '+text(exception.reason)
+      +(exception.consequences ? ' · '+untrusted(exception.consequences) : '')
+      +(exception.findings?.length ? ' (findings '+exception.findings.map(text).join(', ')+')' : '')
+      +(exception.coverage.length ? ' · waived by human decision: '+exception.coverage.map(text).join(', ') : ''));
+  }
+}
+
 function gateLines(report) {
   const lines = [];
   for (const row of report.gates) {
@@ -29,11 +38,7 @@ function gateLines(report) {
         (item.disposition === 'fixed by rerun' ? ' · fixed on rerun' : ' · '+row.impact+' Resolve or review the exception.'));
     }
   }
-  for (const exception of report.exceptions) {
-    lines.push('**'+text(exception.gate)+' waived** — '+text(exception.reason)
-      +(exception.findings?.length ? ' (findings '+exception.findings.map(text).join(', ')+')' : '')
-      +(exception.coverage.length ? ' · waived by human decision: '+exception.coverage.map(text).join(', ') : ''));
-  }
+  exceptionLines(report,lines);
   return lines;
 }
 
@@ -62,6 +67,16 @@ function reviewerLines(r,lines) {
     }
   }
 
+function gateDetails(report,lines) {
+  for (const row of report.gates) {
+    lines.push(row.gate+' v'+row.version+' · '+row.impact+' '+row.observed+' · '+text(row.applicability)+' · '+(row.receipt?.hash ?? 'no current receipt'));
+    lines.push(row.gate+' scope · '+row.coverage.length+' files or manifests · '+row.coverage.slice(0,10).map(text).join(', '));
+    if (row.retained) lines.push('Retained local code-health receipt · '+row.retained.hash);
+    if (Number.isSafeInteger(row.preExisting)) lines.push(row.preExisting+' pre-existing health findings · '+row.advisory+' advisories');
+    for (const found of row.findings) lines.push(text(found.label)+' · '+text(found.path)+' · '+text(found.disposition)+(found.prior ? ' · '+found.prior.hash : ''));
+  }
+}
+
 function evidenceLines(report) {
   const { assessment, facts, mutation } = report;
   const lines = ['Inherent '+assessment.inherent+' → residual '+assessment.residual+' · calculated '+assessment.calculated,
@@ -70,10 +85,7 @@ function evidenceLines(report) {
   if (facts.policy.hard.length) lines.push('Mandatory review · '+facts.policy.hard.map(text).join(', '));
   if (facts.policy.floors.length) lines.push('Applicable severity floors · '+facts.policy.floors.join(', '));
   for (const test of facts.checks) lines.push(test.outcome+' · '+text(test.test)+' · '+test.id);
-  for (const row of report.gates) {
-    lines.push(row.gate+' v'+row.version+' · '+row.impact+' '+row.observed+' · '+text(row.applicability)+' · '+(row.receipt?.hash ?? 'no current receipt'));
-    for (const found of row.findings) lines.push(text(found.label)+' · '+text(found.path)+' · '+text(found.disposition)+(found.prior ? ' · '+found.prior.hash : ''));
-  }
+  gateDetails(report,lines);
   for (const r of assessment.reports) reviewerLines(r,lines);
   for (const row of assessment.trace) {
     lines.push(row.ids.map(text).join(' + ')+' · '+text(row.reason)+' · '+row.inherent+' → '+row.residual+
@@ -100,7 +112,7 @@ function showExposure(focus,a,views) {
   }
 }
 
-export function renderRisk(report, attachments, warnings) {
+export function renderRisk(report, attachments, warnings, clean = String) {
   const { assessment: a, facts } = report;
   const views = a.reports.filter(r => r.value).map(r => r.value);
   const lines = ['### '+a.residual.toUpperCase()+' residual risk · '+a.recommendation+' review',
@@ -112,15 +124,16 @@ export function renderRisk(report, attachments, warnings) {
   if (a.disagreement) focus.push('Assessments differ. See both judgments below.');
   for (const finding of report.findings) if (finding.severity !== 'low')
     focus.push(text(finding.severity)+' finding · '+untrusted(finding.failureScenario ?? finding.evidence));
+  for (const gap of report.limitations ?? []) focus.push('Review limitation · '+untrusted(gap));
   for (const item of report.material) focus.push('Follow-up · '+untrusted(item));
   focus.push(...a.disqualifiers.map(text),...warnings.map(text));
   lines.push(bullets(focus));
   const gates = gateLines(report);
   if (gates.length) lines.push('**Gate findings**\n\n'+bullets(gates));
-  return { summary: lines.filter(Boolean).join('\n\n'), sections: support(report,attachments) };
+  return { summary: clean(lines.filter(Boolean).join('\n\n')).replace(/<[^>\n]*>/gu,text), sections: support(report,attachments,clean) };
 }
 
-function support(report,attachments) {
+function support(report,attachments,clean) {
   const { facts } = report;
   const visual = facts.visuals.flatMap(v => {
     const asset = attachments.find(x => x.digest === v.digest);
@@ -131,7 +144,7 @@ function support(report,attachments) {
   const files = facts.paths.slice(0,100).map(path => '['+text(path)+'](https://github.com/'+report.ownerRepo+'/blob/'+(report.removed.includes(path)?facts.base:facts.head)+'/'+path.split('/').map(x=>encodeURIComponent(x).replaceAll(')','%29')).join('/')+')');
   return [
     ...(visual.length ? [detail('Visual evidence',visual.join('\n\n'))] : []),
-    detail('Risk calculation and local evidence',evidenceLines(report)),
+    detail('Risk calculation and local evidence',clean(evidenceLines(report)).replace(/<[^>\n]*>/gu,text)),
     detail('Independent reviews, criteria and decisions',report.detail),
     ...(files.length ? [detail('Changed files (first 100)',bullets(files))] : []),
   ];

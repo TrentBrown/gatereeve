@@ -27,3 +27,22 @@ Read .gatereeve/risk.json from the base. Request one nullable JSON string in the
 
 **Alternatives considered:**
 Expanding the strict correctness schema couples failures. An extra review pass repeats source acquisition.
+
+## [2] Restrict paired visual evidence to visible changes
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** The policy and renderers are versioned, and a later publication can change the presentation.
+
+**Blast Radius:** Eligibility and capture handling
+
+Paired requires matching base and head views for visible changes. Always requires a head view on every change. Only accept newly produced files matching a previously inspected digest. Scope overflow comments to the reviewed revision and preserve earlier evidence.
+
+**Triggered by:** Independent review found ambiguity between paired and always
+
+**Alternatives considered:**
+Requiring paired captures for backend-only changes penalizes work without a visible surface. Deleting older comments would destroy history.

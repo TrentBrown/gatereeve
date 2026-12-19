@@ -13,8 +13,8 @@ function command(name, description) {
 function context(options) {
   return { cwd: resolve(options.cwd), repository: options.repository, operationId: options.operationId ?? randomUUID() };
 }
-async function run(options, operation, input = {}, detail = {}) {
-  const result = await executeProtocolRequest({ ...context(options), operation, input, ...detail });
+async function dispatch(request, options, operation, input = {}, detail = {}) {
+  const result = await request({ ...context(options), operation, input, ...detail });
   if (options.json) console.log(JSON.stringify(result, null, 2));
   else if (!result.ok) console.error(`${result.error.code}: ${result.error.message}`);
   else if (operation === 'review.publish' && result.data?.handoff) {
@@ -144,7 +144,8 @@ export function goalLines(goal) {
   return [`Goal: ${goal.terminal ?? 'not yet terminal'}; ${goal.reason}`,
     ...(goal.decisions ?? []).map(entry => `Decision made for you: ${entry.file} ${entry.heading}`)];
 }
-export function currentCommands() {
+export function currentCommands(request = executeProtocolRequest) {
+  const run = dispatch.bind(null,request);
   const status = command('status', 'Inspect current commitments, proof and milestone blockers');
   status.action(options => run(options, 'status'));
   const coverage = command('coverage', 'Derive criterion status from applicable independent evidence');

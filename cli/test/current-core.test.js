@@ -689,6 +689,7 @@ for (const drift of [false, true, 'target-after-checks', 'advanced-target', 'can
   let body = 'Reviewed fixture change.';
   f.core.runtime.gh = async (root, args) => {
     const action = args[1];
+    if (args.join(' ') === 'api repos/fixture/project/pulls/12/reviews?per_page=100 --paginate --slurp') return '[[]]';
     // Review summary publication (R9) writes only the PR description.
     if (action === 'edit') { body = args[args.indexOf('--body') + 1]; return ''; }
     if (action === 'view' && drift === 'candidate-before-write' && writes.includes('checks') && !writes.includes('replaced')) {
@@ -2643,6 +2644,7 @@ for (const mode of ['slice', 'final', 'acceptance-only', 'revoke-during-checks',
   // Actual local git remote and integration verification; only GitHub transport is simulated.
   f.core.runtime.gh = async (root, args) => {
     const command = args[1];
+    if (args.join(' ') === 'api repos/fixture/project/pulls/12/reviews?per_page=100 --paginate --slurp') return '[[]]';
     if (command === 'edit') { body = args[args.indexOf('--body') + 1]; return ''; }
     if (command === 'view' && writes.includes('checks')) finalRead = true;
     if (command === 'view') return JSON.stringify({ number: 12, url: 'https://github.com/fixture/project/pull/12', state: remoteState,

@@ -61,6 +61,13 @@ function recommend(expertise,residual,reasons) {
   return expertise.length ? 'specialist' : ['high','critical'].includes(residual) ? 'detailed' : reasons.size ? 'standard' : 'expedited';
 }
 
+function judgmentIdentity({value,scenarios}) {
+  const profile = p => p && [p.before.rating,p.after.rating,...['likelihood','severity','reach','recovery','detection']
+    .map(key => [p.inherent[key],p.residual[key]])];
+  const failures = scenarios.map(s => identity([s.cause,s.consumer,s.harm,profile(s.immediate),profile(s.activation),s.separate])).sort();
+  return identity([value.inherent,value.residual,failures]);
+}
+
 export function assess({ facts, reports, groups = [], disqualifiers = [], available = [] }) {
   const valid = reports.filter(r => r.value);
   const pair = reports.length === 2 && valid.length === 2 && unique(valid.map(r => r.provider));
@@ -72,13 +79,12 @@ export function assess({ facts, reports, groups = [], disqualifiers = [], availa
   const inherent = pair ? worst([...trace.map(row => row.inherent),...values.map(v => v.inherent)]) : 'unknown';
   const expertise = [...new Set([...policy.expertise,...values.flatMap(v => v.expertise)])];
   const reasons = exclusions(facts,values,pair,disqualifiers);
-  const visible = values.some(v => v.visible) || policy.visuals !== 'visible';
+  const visible = values.some(v => v.visible) || policy.visuals === 'always';
   if (visible && !visualProof(facts,values,available)) reasons.add('Visual evidence unavailable');
   if (residual !== 'low') reasons.add('Residual risk is '+residual);
   if (expertise.length) reasons.add('Specialist expertise required');
   const recommendation = recommend(expertise,residual,reasons);
   return { version: 1, repository: facts.repository, head: facts.head, policy: policy.digest, inherent, residual, calculated,
     recommendation, expertise, visible, labels: ['risk:'+residual,'review:'+recommendation], disqualifiers: [...reasons],
-    disagreement: !pair ? null : values.some(v => v.residual !== calculated)
-      || identity(valid[0].scenarios) !== identity(valid[1].scenarios), trace, reports };
+    disagreement: !pair ? null : judgmentIdentity(valid[0]) !== judgmentIdentity(valid[1]), trace, reports };
 }

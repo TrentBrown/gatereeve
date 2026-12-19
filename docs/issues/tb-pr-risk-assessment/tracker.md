@@ -29,3 +29,5 @@ The implementation includes all eight rows. Local risk and publication tests, th
 ### Manual interoperability check pending
 
 This Mac's GitHub CLI does not offer native attachments. The rewrite and interrupted response tests used a simulated transport. On a test repository with a capable CLI, inspect a synthetic PNG, record its digest, scenario, caption, revision and viewport on a local check and publish to a disposable PR. Open the PR in a second session, verify inline playback or rendering, then republish and compare the returned attachment URL. Remove upload permission and verify a new image produces a visible gap without external storage.
+
+The first implementation pair requested changes. The revision addresses evidence isolation, visual freshness and access, conservative scoring, scope of reruns, proper redaction, live head and label checks, sibling receipt verification, CLI coverage and timing fixtures. The next round must independently confirm the corrections. Live native media verification remains pending as described above.

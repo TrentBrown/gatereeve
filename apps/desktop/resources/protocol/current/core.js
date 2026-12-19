@@ -27,7 +27,7 @@ import { abandonJob as abandonPendingJob } from './job-abandon.js';
 import { OUTSIDE_MERGE, reconcileOutsideMerge, recordOutsideMerge, closeOnOutsideMerge, closureText, deliveryMerged } from './outside-merge.js';
 import { captureStanding, applyStanding, standingValidity, standingReleaseRefusal, qualifyingDecisions, requireUnexpired, deliveryBranches } from './authorization.js';
 import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } from './follow-ups.js';
-import { publishReview, requirePublishedReview } from './publication.js';
+import { publishReview, requirePublishedReview, checkSiblingPublications } from './publication.js';
 import { selectReviewers, executeBoundaryReviews, outcomeRow, boundaryReviews, pairWaiverReport } from './boundary-review.js';
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
 import { countRound, closeScope, recordRoundDecision, recordAttempt, scopeEpoch, planningScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
@@ -1829,6 +1829,7 @@ export class CurrentCore {
           state = (await this.append(state, 'REVIEW_PUBLISHED', record, { id: `${operation.id}-published`, hash: identity(record) })).state;
         // A multi-repository candidate is ready only once every repository's PR carries the current summary.
         const ready = everyRepositoryPublished(state, await this.store.json(state.candidate)) && readyRecord(state, { scope: published.scope }, published, published.observed ?? {}, isGoal(state) ? await agentDecisions(this.context.featureHome, state) : []);
+        if (ready) await checkSiblingPublications(this,state,await this.store.json(state.candidate),published);
         if (ready && JSON.stringify(state.goalReady && { ...state.goalReady, at: undefined, event: undefined }) !== JSON.stringify({ ...ready, at: undefined, event: undefined }))
           await this.append(state, 'GOAL_READY', ready, { id: `${operation.id}-goal-ready`, hash: identity(ready) });
         return published;

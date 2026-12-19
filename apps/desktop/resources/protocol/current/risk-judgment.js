@@ -62,6 +62,10 @@ function normalizeProfile(profile, facts) {
       denied.push(key);
     }
   }
+  // Rewording two independent concerns as one cannot lower the score.
+  for (const key of ['reach','recovery','detection']) {
+    if (inherent[key] === effective[key] && note(inherent.reasons[key])) effective.reasons[key] = inherent.reasons[key];
+  }
   const before = score(inherent,facts.policy.floors);
   const after = score(effective,facts.policy.floors);
   return { inherent, residual: effective, before, after, denied };
@@ -72,6 +76,7 @@ function scenario(row, facts) {
     && notes(row.assumptions) && notes(row.evidence) && row.evidence.length > 0
     && row.evidence.every(ref => facts.sources.includes(ref) || facts.receipts.includes(ref)), 'Ungrounded risk scenario');
   const immediate = normalizeProfile(row.immediate,facts);
+  requireThat([null,undefined].includes(row.activation) || object(row.activation), 'Invalid activation profile');
   const activation = row.activation ? normalizeProfile(row.activation,facts) : null;
   const separate = Boolean(activation && supported(row.approval,facts) && row.approval.independentlyEnforced === true);
   return { id: row.id, cause: row.cause, immediate, activation, separate, harm: row.harm, consumer: row.consumer };

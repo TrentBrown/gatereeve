@@ -677,6 +677,12 @@ test('final handoff leads with mutation evidence scoped to each repository', asy
   await accepted(f);
   const first = await f.request('review.publish', { repository: 'app', number: 12 }, 'app-handoff');
   const mirror = await f.request('review.publish', { repository: 'mirror', number: 12 }, 'mirror-handoff');
+  const {checkSiblingPublications}=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
+  const {state}=await f.core.state();
+  const candidateRecord=await f.core.store.json(state.candidate);
+  await checkSiblingPublications(f.core,state,candidateRecord,first);
+  f.gh.pr.body=f.gh.pr.body.replace('residual risk','replacement text');
+  await assert.rejects(checkSiblingPublications(f.core,state,candidateRecord,first),/current independent review summary/);
   const refreshed = await f.request('review.publish', { repository: 'app', number: 12 }, 'app-refresh');
   assert.deepEqual(runs, [f.repo, second]);
   assert.equal(first.handoff.mutation.repository.alias, 'app');

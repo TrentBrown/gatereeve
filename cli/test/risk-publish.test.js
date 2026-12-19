@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { digest,identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { classify,visualAssets,budgetSections,checkComments } from '../../plugin-src/shared/resources/protocol/current/risk-github.js';
-import { captureVisuals,localFacts } from '../../plugin-src/shared/resources/protocol/current/risk-input.js';
+import { captureVisuals,localFacts,freshOutputs } from '../../plugin-src/shared/resources/protocol/current/risk-input.js';
 import { publishedAssessment,calibration } from '../../plugin-src/shared/resources/protocol/current/risk-observation.js';
 import { renderRisk, publicText } from '../../plugin-src/shared/resources/protocol/current/risk-render.js';
-import { gateEvidence } from '../../plugin-src/shared/resources/protocol/current/risk-gates.js';
+import { gateEvidence,limitations } from '../../plugin-src/shared/resources/protocol/current/risk-gates.js';
 import { withSummary,SUMMARY_START,SUMMARY_END } from '../../plugin-src/shared/resources/protocol/current/publication.js';
 
 function mock() {
@@ -78,13 +78,19 @@ test('only reviewed exact derivatives are retained. A rewritten native URL survi
   const root=await realpath(await mkdtemp(join(tmpdir(),'media-')));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a3sAAAAASUVORK5CYII=','base64');
-  await writeFile(join(root,'example.png'),bytes);
+
   const row={scenario:'empty',viewport:'390x844',caption:'narrow',revision:'head',path:'example.png',approvedDigest:digest(bytes),reviewedForSharing:true};
-  const captures=await captureVisuals(store,root,target.pin,{purpose:'render',visuals:[row,{...row,reviewedForSharing:false},{...row,revision:'other'},{...row,approvedDigest:digest('other')}]},'PASS');
+  const absent=await freshOutputs(root,{visuals:[row]});
+  await writeFile(join(root,'example.png'),bytes);
+  const stale=await freshOutputs(root,{visuals:[row]});
+  assert.deepEqual(await captureVisuals(store,root,target.pin,{absent:stale,visuals:[row]},'PASS'),[{withheld:true}]);
+  const captures=await captureVisuals(store,root,target.pin,{purpose:'render',absent,visuals:[row,{...row,reviewedForSharing:false},{...row,revision:'other'},{...row,approvedDigest:digest('other')}]},'PASS');
   assert.equal(captures.filter(x=>x.withheld).length,3);
   const missing=await visualAssets(target,captures);
   assert.match(missing.warnings[0],/Upgrade GitHub CLI/u);
   assert.equal(missing.attachments.length,0);
+  target.run=async(root,args)=>{ if(args.includes('--help'))return '  --attach string'; throw Error('permission denied'); };
+  assert.equal((await visualAssets(target,captures)).attachments.length,0);
   let count=0;
   target.run=async(root,args)=>{
     if(args.includes('--help'))return '  --attach string';
@@ -136,14 +142,24 @@ test('separate observed outcome, applicable coverage, matching rerun and waiver.
 test('first usable publication controls latency, corrections and decisions do not alter the assessment',async()=>{
   const {target,store}=mock();
   const report={subject:'same',groups:[],assessment:{labels:['risk:low','review:standard'],residual:'low',recommendation:'standard',disqualifiers:['waiver'],disagreement:true}};
-  const a=await publishedAssessment(store,target,report,{hash:'first'});
-  assert.equal(await publishedAssessment(store,target,report,{hash:'second'}),a);
+  const a=await publishedAssessment(store,target,report,{hash:'first'},'2026-12-15T09:00:00Z');
+  assert.equal(await publishedAssessment(store,target,report,{hash:'second'},'2026-12-15T11:00:00Z'),a);
   const core={store,state:async()=>({state:target.state}),context:{repositories:[{alias:'app',path:'.'}]}};
   const op={id:'feedback',hash:identity('feedback')};
   const initial=await calibration(core,{},op,async()=> '[]');
   assert.equal(initial.rows.length,1);
   assert.equal(initial.rows[0].activeMs,null);
-  const submitted_at=new Date(Date.parse(initial.rows[0].published)+43200000).toISOString();
+  assert.equal(initial.rows[0].published,'2026-12-15T09:00:00Z');
+  const submitted_at='2026-12-15T21:00:00Z';
+  const reviews=async()=>JSON.stringify([[
+    {commit_id:'head',submitted_at:'2026-12-15T22:00:00Z',state:'APPROVED'},
+    {commit_id:'other',submitted_at:'2026-12-15T10:00:00Z',state:'APPROVED'},
+    {commit_id:'head',submitted_at:'2026-12-15T08:30:00Z',state:'CHANGES_REQUESTED'},
+    {commit_id:'head',submitted_at,state:'CHANGES_REQUESTED'}]]);
+  const passive=await calibration(core,{},op,reviews);
+  assert.equal(passive.rows[0].activeMs,null);
+  assert.equal(passive.rows[0].outcome,'CHANGES_REQUESTED');
+  assert.equal(passive.rows[0].latencyMs,43200000);
   const input={id:a,feedback:'underclassified',activeMs:600000};
   const current=await calibration(core,input,op,async()=> JSON.stringify([[{commit_id:'head',submitted_at,state:'APPROVED'}]]));
   assert.equal(current.rows[0].latencyMs,43200000);
@@ -151,4 +167,110 @@ test('first usable publication controls latency, corrections and decisions do no
   assert.equal(current.rows[0].original.hash,'first');
   assert.equal(current.rows[0].incrementalTokens,null);
   assert.equal(current.risks.low,1);
+});
+
+test('real CLI actions send scoped group, feedback and display review warnings',async t=>{
+  const { currentCommands }=await import('../src/commands/current.js');
+  const calls=[],printed=[];
+  t.mock.method(console,'log',line=>printed.push(line));
+  t.mock.method(console,'warn',line=>printed.push(line));
+  const commands=currentCommands(async req=>{
+    calls.push(req);
+    return {ok:true,data:req.operation==='risk.observe'?{rows:[]}:
+      {ownerRepo:'a/b',number:12,handoff:{},classification:['risk:low','review:standard'],warnings:['missing label']}};
+  });
+  const dir=await mkdtemp(join(tmpdir(),'arguments-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'input.json');
+  await writeFile(file,'[]');
+  await commands.find(c=>c.name()==='publish-review').parseAsync(['--source-repository','app','--number','12','--groups',file],{from:'user'});
+  assert.deepEqual(calls[0].input,{repository:'app',number:12,groups:[]});
+  assert.ok(printed[0].includes('https://github.com/a/b/pull/12 · risk:low'));
+  assert.equal(printed[1],'missing label');
+  await writeFile(file,'{"id":"sample","activeMs":42}');
+  await commands.find(c=>c.name()==='risk-observe').parseAsync([file,'--json'],{from:'user'});
+  assert.equal(calls[1].operation,'risk.observe');
+  assert.deepEqual(calls[1].input,{id:'sample',activeMs:42});
+  assert.deepEqual(JSON.parse(printed.at(-1)).data.rows,[]);
+});
+
+test('Warren publication uses a retained health receipt and limits managed effects to its own PR',async()=>{
+  const {warrenPublicationGithub}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  const {target,store,pr}=mock();
+  target.candidate={repositories:[target.pin]};
+  target.state.results=[];
+  target.state.candidate=await store.putJson(target.candidate);
+  const stdout=await store.putJson({verdict:'PASS',scope:{files:[{head:'app.js'}]},findings:{preExisting:[{}],advisory:[{},{}]}});
+  const runner=await store.putJson({receipts:[{repository:'app',purpose:'code-health',outcome:'PASS',stdout}]});
+  const verification=await store.putJson({gate:'verification',runner});
+  const hosted=await store.putJson({gate:'verification',runner:await store.putJson({retainedCodeHealth:{verification},receipts:[]})});
+  const [row]=await gateEvidence({store},target,[{id:'code-health',result:hosted,outcome:'PASS'}]);
+  assert.equal(row.observed,'PASS');
+  assert.equal(row.retained.hash,verification.hash);
+  assert.deepEqual([row.preExisting,row.advisory,row.coverage],[1,2,['app.js']]);
+  let writes=0;
+  target.run=warrenPublicationGithub('a/b',2,async(root,args)=>{
+    writes++;
+    pr.labels.push({name:args.at(-1).slice(9)});
+  });
+  assert.deepEqual((await classify(target,pr,['risk:low'])).labels,['risk:low']);
+  await assert.rejects(target.run('.',['api','repos/a/b/issues/2/labels','--method','POST']),/restricted/);
+  assert.equal(writes,1);
+});
+
+test('an unrelated sibling gap and a fixed follow-up stay local. Current failed verification blocks expedited',async()=>{
+  const {target,store}=mock();
+  target.candidate={repositories:[target.pin,{alias:'other'}]};
+  target.state.candidate=await store.putJson(target.candidate);
+  target.state.results=[];
+  const ref=await store.putJson({gate:'dependency-scan'});
+  const other={repository:'other',manifest:'other/package.json',baseUnscannable:'no base'};
+  const scan={outcome:'PASS',reusedFrom:null,unsupported:[],unavailable:[],introduced:[],manifests:[other.manifest],unscannableBases:[other]};
+  target.dependencyScan={ref,result:{dependencyScan:{manifests:[other]}},scan};
+  const [gate]=await gateEvidence({store},target,[{id:'dependency-scan',outcome:'PASS',result:ref}]);
+  assert.deepEqual(gate.gaps,[]);
+  assert.equal(gate.applicability,'no-dependency-change');
+  target.review={pair:{outcome:'PASS',members:[]}};
+  const issue={status:'fixed',repository:'app',origin:{},finding:{severity:'medium'}};
+  target.followUps={records:[issue]};
+  assert.deepEqual(limitations(target,[],[gate]),[]);
+  assert.deepEqual(limitations(target,[{id:'verification',required:true,outcome:'FAIL'}],[gate]),['verification incomplete']);
+  issue.status='undecided';
+  assert.deepEqual(limitations(target,[],[gate]),['Outstanding follow-up']);
+  issue.origin.preExisting=true;
+  assert.deepEqual(limitations(target,[],[gate]),[]);
+});
+
+test('the final label read refuses a head change after a successful write',async()=>{
+  const {target,pr}=mock();
+  let reads=0;
+  target.run=async()=>pr.labels.push({name:'risk:low'});
+  target.read=async()=>({...pr,headRefOid:++reads===1?'head':'other'});
+  await assert.rejects(classify(target,pr,['risk:low']),/PR changed/);
+});
+
+test('health fixes require the same target, covered file and tool',async()=>{
+  const {target,store}=mock();
+  target.pin.identity={repository:'app'};
+  target.pin.target='target';
+  target.candidate={scope:'FEATURE',repositories:[target.pin]};
+  target.state.candidate=await store.putJson(target.candidate);
+  const input=await store.putJson({candidate:target.state.candidate});
+  async function result(verdict,head='app.js',wrapper='v1'){
+    const groups=verdict==='FAIL'?[{file:'app.js',smell:'complexity',source:'rule',base:0,head:1}]:[];
+    const stdout=await store.putJson({verdict,scope:{files:[{head}]},tools:{wrapper},groups});
+    const runner=await store.putJson({receipts:[{repository:'app',purpose:'code-health',outcome:verdict,stdout}]});
+    return store.putJson({gate:'verification',input,runner});
+  }
+  const old=await result('FAIL');
+  async function fixes(ref){
+    target.state.results=[old,ref];
+    const [row]=await gateEvidence({store},target,[{id:'code-health',result:ref,outcome:'PASS'}]);
+    return row.findings.filter(item=>item.disposition==='fixed by rerun').length;
+  }
+  assert.equal(await fixes(await result('PASS')),1);
+  assert.equal(await fixes(await result('PASS','other.js')),0);
+  assert.equal(await fixes(await result('PASS','app.js','v2')),0);
+  target.pin.target='advanced';
+  assert.equal(await fixes(await result('PASS')),0);
 });

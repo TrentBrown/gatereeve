@@ -395,7 +395,7 @@ exposure), contract and governance. Reviewers must independently explain
 false positives and identify indirect effects. Optional `examples` and
 `expertise` are arrays of short explanations. A matching floor applies to the
 PR's scenarios. Visual options are `visible` (default), `always` and `paired`
-(matching base and current views). Invalid policy prevents expedited review.
+(matching base and current views for visible changes). Invalid policy prevents expedited review.
 
 Use `gatereeve publish-review --source-repository <alias>` to refresh the PR.
 If attachments are unavailable, upgrade GitHub CLI to a version supporting

@@ -1,4 +1,6 @@
 import { digest, identity, requireThat } from './contracts.js';
+import { lstat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { readSafe } from './store.js';
 import { parseRisk } from './risk-judgment.js';
 
@@ -13,13 +15,24 @@ function mediaType(bytes) {
 
 // Only retain a derivative explicitly inspected before this verification.
 // Re-running the check must produce the same bytes as the inspected capture.
+export async function freshOutputs(root,check) {
+  const absent = new Set();
+  if (!Array.isArray(check.visuals)) return absent;
+  for (const item of check.visuals.slice(0,20)) {
+    if (!caption(item?.path) || item.path.split('/').some(p => ['','.','..'].includes(p))) continue;
+    try { await lstat(join(root,item.path)); }
+    catch (error) { if (error.code === 'ENOENT') absent.add(item.path); }
+  }
+  return absent;
+}
+
 export async function captureVisuals(store, root, pin, check, outcome) {
   if (!Array.isArray(check.visuals) || check.visuals.length > 20) return [{ withheld: true }];
   const captures = [];
   for (const row of check.visuals) {
     try {
       const { path, scenario, viewport, caption: description, revision, approvedDigest } = row;
-      requireThat([pin.head,pin.base].includes(revision) && [scenario,viewport,description].every(caption)
+      requireThat(check.absent?.has(path) && [pin.head,pin.base].includes(revision) && [scenario,viewport,description].every(caption)
         && row.reviewedForSharing === true && /^sha256:[a-f0-9]{64}$/u.test(approvedDigest), 'Uncleared capture');
       const bytes = await readSafe(root,path);
       const type = mediaType(bytes);
@@ -67,7 +80,7 @@ const instructions = [
   'Each credible scenario {id,trigger,cause,consumer,harm,evidence,assumptions,immediate,activation?,approval?}. Ground the cause in implementation. Use stable IDs, evidence array of relative pinned file paths or local passing receipt IDs, and assumptions array. For no scenarios give an explicit high-confidence none rationale. Do not invent scenarios.',
   'Each immediate or materially different activation profile {inherent,residual,credits}. Each side {likelihood:low/moderate/high,severity:minor/material/severe/critical,reach:isolated/limited/broad/system-wide,recovery:easy/coordinated/difficult/impossible,detection:immediate/delayed/difficult,reasons:{reach,recovery,detection}}. Explain independent concerns separately. Consider workload and diversity, harm per consumer, existing damage vs code rollback, and detection reliability.',
   'credits maps each reduced dimension to {reference,reason,verified:true} for a local passing check ID or an independently verified existing guard at a pinned source path. Only mark verified after checking the actual safeguard or result, never for plans or unsupported claims. Explain exactly how it protects this scenario. Separate activation approval requires {independentlyEnforced:true,reference,reason,verified:true} proving an enforced independent gate. Flags and promises are insufficient.',
-  'Return a complete current set. For each previous scenario ID include {id,status:confirmed/reassessed/retired,reason} in previous, cover interactions with the fix and use the same ID unless retired. If previous evidence is unavailable perform a full reassessment.',
+  'Return a complete current set. Inspect cleared captures under evidence/<digest without sha256 prefix>. When prior evidence is malformed or absent, reassess the full PR. For each previous scenario ID include {id,status:confirmed/reassessed/retired,reason} in previous, cover interactions with the fix and use the same ID unless retired. If previous evidence is unavailable perform a full reassessment.',
 ].join('\n');
 
 async function previousIds(store, prior, alias) {
@@ -75,7 +88,9 @@ async function previousIds(store, prior, alias) {
   try {
     const result = await store.json(prior);
     const report = JSON.parse(result.risk).find(x => x.repository === alias);
-    return report.scenarios.map(x => x.id).filter(x => typeof x === 'string' && /^[\w.-]{1,80}$/u.test(x)).slice(0,50);
+    const ids = report.scenarios.map(x => x.id);
+    if (ids.length > 50 || ids.length !== new Set(ids).size || !ids.every(x => typeof x === 'string' && /^[\w.-]{1,80}$/u.test(x))) return [];
+    return ids;
   } catch { return []; }
 }
 
@@ -84,11 +99,15 @@ export async function riskPacket(store,candidate,input) {
   const repositories = [];
   for (const pin of candidate.repositories) {
     if (!pin.risk) continue;
-    const { sources: _sources, paths, ...facts } = await localFacts(store,pin,input.consumed);
+    const { sources: _sources, paths, contracts = [], schemas = [], modules = [], ...facts } = await localFacts(store,pin,input.consumed);
     repositories.push({ ...facts, changed: paths.length, sample: paths.slice(0,50),
+      contracts:contracts.slice(0,25), schemas:schemas.slice(0,25), modules:modules.slice(0,25),
+      totals:{contracts:contracts.length,schemas:schemas.length,modules:modules.length},
       previous: await previousIds(store,input.prior,pin.alias) });
   }
-  return repositories.length ? { instructions, repositories } : null;
+  if (!repositories.length) return null;
+  const packet = { instructions, repositories };
+  return JSON.stringify(packet).length <= 48000 ? packet : null;
 }
 
 export async function assessmentInputs(store, pin, members) {
