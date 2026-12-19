@@ -206,7 +206,8 @@ export async function merge(core, input, operation) {
     .some(item => item.event === authorization.event), 'Merge authorization expired or changed while waiting for hosted checks');
   await guard();
   await requireCurrentState(core, state);
-  await requirePublishedReview(core, action);
+  // Only recheck required publication evidence in the final write window.
+  await requirePublishedReview(core, action, { observeDecisions:false });
   await core.assertLiveInputs(state, 'merge', currentProof.liveInputs);
   await requireCurrentState(core, state);
   core.assertLiveDeadlines(currentProof.liveInputs);

@@ -387,7 +387,7 @@ export async function publishReview(core,input) {
     observed:{ state:published.state,isDraft:Boolean(published.isDraft),headRefOid:published.headRefOid },scope:target.candidate.scope };
 }
 
-export async function requirePublishedReview(core,action) {
+export async function requirePublishedReview(core,action,{ observeDecisions = true } = {}) {
   const t = await publicationTarget(core,{repository:action.repository,number:action.number});
   requireThat(t.ownerRepo === action.ownerRepo && t.pin.head === action.head,'Prepared merge action differs from the current candidate');
   const pr = await liveHead(t);
@@ -400,7 +400,7 @@ export async function requirePublishedReview(core,action) {
   for (const warning of warnings) if (!handoff.receipt.warnings.includes(warning)) process.emitWarning(warning);
   // Harvest already-submitted review outcomes when a protected consumer
   // checks the receipt. An observation failure cannot affect authorization.
-  try { await calibration(core,{},null,t.run); }
+  if (observeDecisions) try { await calibration(core,{},null,t.run); }
   catch { /* Optional observation can be repeated through risk.observe. */ }
   return { review:t.review.ref,warnings };
 }
