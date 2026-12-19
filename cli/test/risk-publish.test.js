@@ -92,6 +92,8 @@ test('only reviewed exact derivatives are retained. A rewritten native URL survi
   const missing=await visualAssets(target,captures);
   assert.match(missing.warnings[0],/Upgrade GitHub CLI/u);
   assert.equal(missing.attachments.length,0);
+  const {hostAssetJournal}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  target.assetStore=await hostAssetJournal(root,'workflow');
   target.run=async(root,args)=>{ if(args.includes('--help'))return '  --attach string'; throw Error('permission denied'); };
   assert.equal((await visualAssets(target,captures)).attachments.length,0);
   let count=0;
@@ -103,7 +105,6 @@ test('only reviewed exact derivatives are retained. A rewritten native URL survi
     pr.body=(await readFile(path,'utf8')).replace(/\(\.\/[^)]+\)/u,'(https://github.com/user-attachments/assets/fixture)');
     throw Error('lost response');
   };
-  const {hostAssetJournal}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
   target.assetStore=await hostAssetJournal(root,'workflow');
   const first=await visualAssets(target,captures);
   assert.equal(first.attachments[0].digest,row.approvedDigest);
@@ -125,17 +126,27 @@ test('separate observed outcome, applicable coverage, matching rerun and waiver.
   target.candidate={repositories:[target.pin],scope:'FEATURE'};
   target.pin.identity={path:'repo'};
   const prior=await store.putJson(target.candidate), input=await store.putJson({candidate:prior});
-  const old=await store.putJson({input,gate:'dependency-scan',dependencyScan:{outcome:'FAIL',manifests:[{manifest:'pkg'}],
+  const old=await store.putJson({input,gate:'dependency-scan',dependencyScan:{outcome:'FAIL',scanner:{name:'snyk',version:'1'},tool:{version:'1'},manifests:[{manifest:'pkg'}],
     introduced:[{id:'GHSA',vulnId:'GHSA',repository:'app',manifest:'pkg',package:'pkg',severity:'high',versions:['1']}]}});
   const ref=await store.putJson({outcome:'PASS'});
   target.state.results=[old,ref];target.state.candidate=prior;
-  const scan={outcome:'PASS',manifests:['pkg'],scanner:null,reusedFrom:null,unsupported:[],unavailable:[],unscannableBases:[],introduced:[]};
+  const scan={outcome:'PASS',manifests:['pkg'],scanner:'snyk 1',tool:'1',reusedFrom:null,unsupported:[],unavailable:[],unscannableBases:[],introduced:[]};
   target.dependencyScan={ref,scan};
   const rows=[{id:'dependency-scan',result:ref,outcome:'PASS'}];
   const read=async()=> (await gateEvidence({store},target,rows))[0];
   assert.equal((await read()).findings[0].disposition,'fixed by rerun');
   scan.reusedFrom=old;
   assert.equal((await read()).findings.length,0);
+  scan.reusedFrom=null;
+  scan.manifests=['app/pyproject.toml'];
+  const python={version:'1',coverage:'runtime',excludes:[]};
+  const pythonFailure=await store.putJson({input,gate:'dependency-scan',dependencyScan:{outcome:'FAIL',python,
+    manifests:[{manifest:scan.manifests[0]}],introduced:[{repository:'app',manifest:scan.manifests[0],package:'p',vulnId:'A',severity:'unknown'}]}});
+  target.state.results=[pythonFailure,ref];
+  scan.python={...python,version:'2'};
+  assert.equal((await read()).findings.length,0);
+  scan.python=python;
+  assert.equal((await read()).findings[0].disposition,'fixed by rerun');
   target.dependencyScan=null;rows[0].exception={reason:'unsupported manifest'};
   const gap=await read();
   assert.equal(gap.observed,'UNAVAILABLE');
@@ -301,10 +312,29 @@ test('hosted gaps stay out of effort and finding waivers stay in the affected PR
   const waiver={id:'dependency-scan',exception:{findings:['A'],reason:'accepted'}};
   target.dependencyScan=scopedScan(scan,'app',false);
   assert.deepEqual(target.dependencyScan.scan.introduced,[]);
+  scan.result.dependencyScan.declarations=[{repository:'app',scanner:'none',reason:'elsewhere'}];
+  scan.result.dependencyScan.targets=['a','b','a','b'].map(repository=>({repository,testsConsumed:1}));
+  scan.result.dependencyScan.testsConsumed=4;
+  assert.equal(scopedScan(scan,'app',false).scan.applicability,'declined-by-repository');
+  assert.equal(scopedScan(scan,'a',false).scan.testsConsumed,2);
   const rows=await scopedOutcomes(store,target,[check,waiver]);
   assert.equal(rows[0].outcome,'PASS');
   assert.equal(rows[1].exception,null);
   target.pin.alias='tools';
   target.dependencyScan=scopedScan(scan,'tools',false);
   assert.deepEqual((await scopedOutcomes(store,target,[waiver]))[0].exception,waiver.exception);
+});
+
+test('host finalization clears an obsolete rating on its own previously published PR',async()=>{
+  const {invalidateHostPublication}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  const {target,pr}=mock();
+  Object.assign(pr,{number:2,headRefName:'feature',labels:[{name:'risk:low'}],body:target.wrap('old')});
+  await assert.rejects(invalidateHostPublication('a/b',2,{commit:'old',branch:'feature'},async(_,args)=>{
+    if(args[1]==='view')return JSON.stringify(pr);
+    if(args.includes('PATCH'))pr.body=args.at(-1).slice(5);
+    if(args.includes('DELETE'))pr.labels=[];
+    return '';
+  }),/differs from the reviewed candidate/);
+  assert.match(pr.body,/Assessment stale/);
+  assert.deepEqual(pr.labels,[]);
 });

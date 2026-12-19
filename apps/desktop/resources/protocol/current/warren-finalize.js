@@ -1,3 +1,4 @@
+import { observeHead } from './publication.js';
 import { scopedReviewEffect } from './risk-github.js';
 // Host-only, exact delivered FEATURE finalization. The workload has already
 // ended; only hosted verification, acceptance and published review are allowed.
@@ -236,8 +237,15 @@ export async function hostAssetJournal(checkpointRoot,workflowId) {
   return CurrentStore.at(home,null,home);
 }
 
+// Only the finalizer may invalidate its own earlier publication. A passive
+// CI observation remains read-only. Re-read the exact PR before editing.
+export async function invalidateHostPublication(repository,number,proof,run=gh) {
+  const core={runtime:{gh:warrenPublicationGithub(repository,number,run)}};
+  await observeHead(core,{path:process.cwd()},repository,number,proof.commit,proof.branch);
+}
+
 export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourceRoot,checkpointRoot,reviewRoot,run,attempt,fetchRun},{observeSet=observeWarrenHostedSet}={}){
-  const options={ledger,workflowId,client,...(tracker?{tracker}:{}),run,attempt,...(fetchRun?{fetchRun}:{})};
+  const options={ledger,workflowId,client,invalidatePublication:invalidateHostPublication,...(tracker?{tracker}:{}),run,attempt,...(fetchRun?{fetchRun}:{})};
   const observation=await observeSet(options);
   if(run!==undefined)requireThat(observation.rows.some(row=>row.run===String(run)&&row.attempt===String(attempt)),'Explicit CI attempt differs from current exact-head inventory');
   // #212 R14: every completed observation is recorded, red ones too, so the

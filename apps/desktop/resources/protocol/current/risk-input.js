@@ -1,3 +1,4 @@
+import { localVerification } from './risk-scope.js';
 import { digest, identity, requireThat } from './contracts.js';
 import { lstat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -62,11 +63,12 @@ export async function localFacts(store, pin, references) {
     const result = await store.json(ref);
     if (result.gate !== 'verification' || !result.runner) continue;
     const runner = await store.json(result.runner);
+    const local = await localVerification(store,{id:result.gate,result:ref,outcome:result.outcome},pin.alias);
     for (const item of runner.receipts ?? []) {
       if (item.repository !== pin.alias || item.evaluatedSource !== pin.head || !item.command || item.purpose === 'code-health') continue;
       const id = identity({ verification: ref.hash, receipt: item });
       checks.push({ id, test: item.purpose, outcome: item.outcome });
-      if (item.outcome === 'PASS' && result.outcome === 'PASS') receipts.push(id);
+      if (item.outcome === 'PASS' && local.outcome === 'PASS') receipts.push(id);
       for (const capture of item.visuals ?? []) {
         if (verified(capture,pin,item)) visuals.push({ ...capture, receipt: id });
         else withheld = true;

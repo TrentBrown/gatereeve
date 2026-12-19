@@ -33,13 +33,19 @@ export function score(profile, floors = []) {
     rating: ratings[Math.min(3,Math.max(irreversible ? 2 : 0, baseline + Math.min(2,concerns)))] };
 }
 
+// At most two reports and three modifiers. Evaluate all choices of tied
+// explanations so a duplicate cannot hide an independent concern.
 export function combine(profiles) {
-  const combined = { reasons: {} };
+  const combined = {};
+  let alternatives = [{}];
   for (const key of dimensions) {
     combined[key] = max(levels[key],profiles.map(x => x[key]));
-    combined.reasons[key] = profiles.find(x => x[key] === combined[key]).reasons?.[key] ?? '';
+    if (!['reach','recovery','detection'].includes(key) || levels[key].indexOf(combined[key]) < 2) continue;
+    const reasons = profiles.filter(p => p[key] === combined[key]).map(p => p.reasons[key]).sort();
+    alternatives = alternatives.flatMap(before => reasons.map(reason => ({ ...before,[key]:reason })));
   }
-  return combined;
+  const distinct = reasons => new Set(Object.values(reasons).map(value => value.trim().toLowerCase())).size;
+  return { ...combined, reasons:alternatives.sort((a,b) => distinct(b)-distinct(a))[0] };
 }
 
 // Proof is a specific passing receipt on this head or a reviewer-verified
@@ -93,7 +99,7 @@ function scenario(row, facts) {
 }
 
 function priorAccount(value, prior) {
-  if (!prior.length) return;
+  if (!prior.length && !value.previous?.length) return;
   requireThat(Array.isArray(value.previous) && value.previous.length === prior.length
     && unique(value.previous.map(x => x.id)), 'Reassess or explicitly retire each previous scenario');
   for (const old of prior) {

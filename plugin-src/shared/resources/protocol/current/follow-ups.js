@@ -269,7 +269,7 @@ export async function recordFollowUps(core, input) {
 // redacted of local paths, the workspace, host and run identity, other
 // repositories and the repository's followUpRedactions terms.
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-export function redactor(core, state, repository, ownName = null) {
+export function redactor(core, state, repository, ownName = null, encoders = []) {
   // The run store and its root live outside the checkout (issue #173); redact them too.
   const exact = [core.context.featureHome, core.context.workspaceRoot, ...core.context.repositories.map(item => item.path), core.store?.area, core.store?.resolved?.root, state.runId]
     .filter(value => typeof value === 'string' && value.length > 1).sort((a, b) => b.length - a.length);
@@ -278,13 +278,17 @@ export function redactor(core, state, repository, ownName = null) {
     ...core.context.repositories.filter(item => item.alias !== repository).map(item => item.alias),
     ...(core.context.repositories.find(item => item.alias === repository)?.followUpRedactions ?? [])]
     .filter(value => typeof value === 'string' && value.trim().length > 1);
+  // A summary contains plain code spans and escaped Markdown prose. Match
+  // configured terms in every representation before exposing the result.
+  const variants = items => new Set(items.flatMap(word => [word,...encoders.map(encode => encode(word))]).filter(Boolean));
+  const paths = variants(exact), names = variants(words);
   const redact = value => {
     let result = String(value ?? '');
-    for (const item of exact) result = result.split(item).join('<path>');
+    for (const item of paths) result = result.split(item).join('<path>');
     // Every absolute or home path, one segment included (/srv): conservative,
     // since a repository-relative path never starts with a separator.
     result = result.replace(/(?<![\w.-])(?:~|[A-Za-z]:)?[\\/][^\s'"`<>()[\]]+/gu, '<path>');
-    for (const word of words) result = result.replace(new RegExp(`(?<![\\w])${escape(word)}(?![\\w])`, 'giu'), '<redacted>');
+    for (const word of names) result = result.replace(new RegExp(`(?<![\\w])${escape(word)}(?![\\w])`, 'giu'), '<redacted>');
     return result;
   };
   return redact;

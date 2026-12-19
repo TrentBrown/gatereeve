@@ -7,32 +7,68 @@ export function scopedScan(report,alias,single) {
   const local = { ...original };
   for (const key of ['introduced','preExisting','declarations','manifests','targets','skipped','unsupported','unavailable'])
     local[key] = (original[key] ?? []).filter(item => !item.repository || item.repository === alias);
+  local.testsConsumed = local.targets.reduce((total,x) => total+x.testsConsumed,0);
+  if (!local.manifests.some(x => x.ecosystem === 'python' || x.manifest.endsWith('pyproject.toml'))) local.python = null;
   local.outcome = local.unavailable.length || local.unsupported.length ? 'UNAVAILABLE' : local.introduced.length ? 'FAIL' : 'PASS';
-  if (!local.manifests.length && local.outcome === 'PASS') local.applicability = 'no-dependency-change';
+  if (!local.manifests.length && local.outcome === 'PASS') local.applicability =
+    local.declarations.some(d => d.scanner === 'none') ? 'declined-by-repository' : 'no-dependency-change';
   const scan = compactDependencyScan(local);
   return { ...report, scan, result:{ ...report.result, dependencyScan:local } };
 }
 
 // A hosted run qualifies delivery. Only local command outcomes from it
 // apply to review effort, including when hosted coverage is incomplete.
-async function localVerification(store,row,alias) {
+export async function localVerification(store,row,alias) {
   if (row.id !== 'verification' || !row.result || row.outcome === 'PASS') return row;
   const result = await store.json(row.result);
   if (!result.runner || !result.input) return row;
   const input = await store.json(result.input);
-  if (input.configuration?.validation?.kind !== 'ci') return row;
+  if (!input.configuration?.checks) return row;
   const runner = await store.json(result.runner);
   const own = item => !item.repository || item.repository === alias;
   const local = runner.receipts.filter(own);
   const expected = (input.configuration.checks ?? []).filter(own);
+  if (!local.length && input.configuration.validation?.kind !== 'ci') return row;
   if (local.length < expected.length || local.some(r => r.outcome !== 'PASS')) return row;
   return { ...row, outcome:'PASS' };
+}
+
+const localFinding = (target,f) => !target.candidate.repositories.some(p =>
+  p.alias !== target.pin.alias && f.path?.startsWith(p.alias+'/'));
+
+export function reviewFindings(target) {
+  const items = new Map();
+  for (const member of target.review.pair.members) {
+    for (const finding of [...(member.result.findings ?? []),...(member.materialFindings ?? [])])
+      if (localFinding(target,finding)) items.set(finding.id,finding);
+  }
+  return [...items.values()];
+}
+
+// Keep operational failure, missing reviewers and unscoped concerns global.
+// A complete failure explained solely by another repository stays there.
+function siblingOnly(target) {
+  const {pair} = target.review;
+  const failures = pair.members.filter(m => (m.outcome ?? m.result.outcome) === 'FAIL');
+  return pair.outcome === 'FAIL' && failures.length > 0 &&
+    pair.members.every(m => !m.qualification && !m.incompleteDelta && !m.unreconciledFindings?.length &&
+      m.result.outcome !== 'UNAVAILABLE' && m.result.mandateAssessment?.outcome !== 'FAIL') &&
+    failures.every(m => m.materialFindings?.length && m.materialFindings.every(f => !localFinding(target,f)));
+}
+
+function scopedReview(row,target) {
+  const scoped = siblingOnly(target) ? { ...row,outcome:'PASS' } : row;
+  if (!row.exception?.findings) return scoped;
+  const relevant = new Set(reviewFindings(target).map(f=>f.id));
+  const findings = row.exception.findings.filter(id => relevant.has(id));
+  return { ...scoped,exception:findings.length ? { ...row.exception,findings } : null };
 }
 
 export async function scopedOutcomes(store,target,outcomes) {
   const rows = [];
   for (const row of outcomes) {
-    if (row.id === scanId && row.exception?.findings && target.candidate.repositories.length > 1 && target.dependencyScan?.scan?.introduced) {
+    if (row.id === 'review' && target.candidate.repositories.length > 1) rows.push(scopedReview(row,target));
+    else if (row.id === scanId && row.exception?.findings && target.candidate.repositories.length > 1 && target.dependencyScan?.scan?.introduced) {
       const ids = target.dependencyScan.scan.introduced.filter(item => !item.repository || item.repository === target.pin.alias).map(item => item.id);
       const findings = row.exception.findings.filter(id => ids.includes(id));
       rows.push({ ...row, exception:findings.length ? { ...row.exception,findings } : null });
@@ -47,13 +83,9 @@ export function outstanding(row,alias) {
 
 function reviewLimitations(target,reasons) {
   const { pin,review,followUps } = target;
-  if (review.pair.outcome !== 'PASS') reasons.push('Review did not pass');
-  for (const { result } of review.pair.members) {
-    for (const f of result.findings ?? []) {
-      if (target.candidate.repositories.some(p => p.alias !== pin.alias && f.path.startsWith(p.alias+'/'))) continue;
-      if (f.severity !== 'low') reasons.push('Outstanding '+f.severity+' finding');
-    }
-  }
+  if (review.pair.outcome !== 'PASS' && !siblingOnly(target)) reasons.push('Review did not pass');
+  for (const f of reviewFindings(target))
+    if (f.severity !== 'low') reasons.push('Outstanding '+f.severity+' finding');
   for (const row of followUps?.records ?? []) {
     if (outstanding(row,pin.alias))
       reasons.push('Outstanding follow-up');

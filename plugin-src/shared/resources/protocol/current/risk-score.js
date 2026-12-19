@@ -53,18 +53,25 @@ function visualProof(facts,values,available) {
     && facts.receipts.includes(x.receipt));
   const paired = v => facts.policy.visuals !== 'paired' || usable.some(b =>
     b.revision !== v.revision && b.revision === facts.base && b.scenario === v.scenario && b.viewport === v.viewport);
-  const heads = usable.filter(v => v.revision === facts.head && paired(v));
-  return heads.length > 0 && values.every(view => !view.visible || heads.some(v => view.visuals.includes(v.digest)));
+  const heads = usable.filter(v => v.revision === facts.head);
+  if (!heads.length || facts.withheld) return false;
+  if (facts.policy.visuals === 'paired' && facts.visuals.some(v => v.revision === facts.head &&
+    (!heads.includes(v) || !paired(v)))) return false;
+  return values.every(view => !view.visible || (heads.some(v => view.visuals.includes(v.digest)) &&
+    view.visuals.every(id => usable.some(v => v.digest === id))));
 }
 
 function recommend(expertise,residual,reasons) {
   return expertise.length ? 'specialist' : ['high','critical'].includes(residual) ? 'detailed' : reasons.size ? 'standard' : 'expedited';
 }
 
-function judgmentIdentity({value,scenarios}) {
+function judgmentIdentity({value,scenarios,provider},groups) {
   const profile = p => p && [p.before.rating,p.after.rating,...['likelihood','severity','reach','recovery','detection']
     .map(key => [p.inherent[key],p.residual[key]])];
-  const failures = scenarios.map(s => identity([profile(s.immediate),profile(s.activation),s.separate])).sort();
+  const failures = scenarios.map(s => {
+    const group = groups.findIndex(g => g.ids.includes(provider+'/'+s.id));
+    return identity([group,profile(s.immediate),profile(s.activation),s.separate]);
+  }).sort();
   return identity([value.inherent,value.residual,failures]);
 }
 
@@ -86,5 +93,5 @@ export function assess({ facts, reports, groups = [], disqualifiers = [], availa
   const recommendation = recommend(expertise,residual,reasons);
   return { version: 1, repository: facts.repository, head: facts.head, policy: policy.digest, inherent, residual, calculated,
     recommendation, expertise, visible, labels: ['risk:'+residual,'review:'+recommendation], disqualifiers: [...reasons],
-    disagreement: !pair ? null : judgmentIdentity(valid[0]) !== judgmentIdentity(valid[1]), trace, reports };
+    disagreement: !pair ? null : judgmentIdentity(valid[0],groups) !== judgmentIdentity(valid[1],groups), trace, reports };
 }

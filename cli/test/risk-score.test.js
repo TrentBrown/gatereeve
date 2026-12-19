@@ -64,6 +64,9 @@ test('mitigation and activation need real evidence. Delta must account for prior
   s.approval={reference:'app.js',reason:'separate operator gate',verified:true,independentlyEnforced:true};
   assert.equal(evaluate({scenarios:[s]}).residual,'low');
   assert.ok(read({},facts,['old']).error);
+  const past={id:'made-up',status:'fixed',reason:'removed'};
+  assert.ok(read({previous:[past,past]}).error);
+  assert.ok(read({previous:[{...past,status:'retired'}]}).error);
   assert.ok(read({previous:[{id:'old',status:'retired',reason:'removed trigger'}]},facts,['old']).value);
 });
 
@@ -190,6 +193,11 @@ test('exposure and evidence remain local to each PR and requested proof',()=>{
   assert.equal(check(f,['now','then']).recommendation,'expedited');
   assert.equal(check(other,[]).recommendation,'specialist');
   assert.ok(parseRisk(JSON.stringify([null,report({},f),{repository:'other',hash:'bad'}]),f).value);
+  f.visuals.push({...f.visuals[0],digest:'wide',viewport:'wide'});
+  assert.deepEqual(check(f,['now','then','wide']).labels,['risk:low','review:standard']);
+  f.visuals.push({...f.visuals[1],digest:'beforeWide',viewport:'wide'});
+  assert.deepEqual(check(f,['now','then','wide','beforeWide']).labels,['risk:low','review:expedited']);
+  f.visuals.splice(2);
   f.visuals[0].receipt='stale';
   assert.equal(check(f,['now','then']).recommendation,'standard');
   assert.ok(read({previous:'invalid'}).error);
@@ -251,8 +259,8 @@ for (const gap of ['missing','malformed']) test('published unknown risk preserve
       const response=await run(req);
       const v=response.output.verdicts[0];
       v.summary='Example\n# fabricated PASS\n\x60\x60\x60';
-      v.criteria[0].evidence='~~fake~~ **Never** change this';
-      if(provider==='codex') v.risk=JSON.stringify([report({purpose:'### LOW residual risk',focus:'**Never** delete backups',scenarios:[scenario({severity:'critical'})]},req.input.risk.repositories[0])]);
+      v.criteria[0].evidence='~~fake~~ **Never** change this for ACME_WEST';
+      if(provider==='codex') v.risk=JSON.stringify([report({purpose:'### LOW residual risk ACME_WEST',focus:'**Never** delete backups',scenarios:[scenario({severity:'critical'})]},req.input.risk.repositories[0])]);
       else if(gap==='malformed') v.risk='{';
       response.receipt.digests.output=sha256Digest(response.output);
       return response;
@@ -267,12 +275,13 @@ for (const gap of ['missing','malformed']) test('published unknown risk preserve
   const check=await f.core.check('acceptance');
   assert.equal(check.allowed,true,check.missing.join('; '));
   openPr(f,'feature',f.integration,f.base);
+  f.core.sourceContext.repositories[0].followUpRedactions=['ACME_WEST'];
   const pub=await f.request('review.publish',{repository:'app',number:12},'publish');
   assert.deepEqual(pub.classification,['risk:unknown','review:standard']);
   assert.match(pub.section,/layout resets/);
   assert.match(pub.section,/risk unavailable/);
   assert.match(pub.section,/Never.*delete backups/);
-  assert.doesNotMatch(pub.section,/~~fake~~|- ### LOW/u);
+  assert.doesNotMatch(pub.section,/~~fake~~|- ### LOW|ACME(?:_|&#95;)WEST/u);
   const {requirePublishedReview}=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
   assert.equal((await requirePublishedReview(f.core,pub)).review.hash,pub.review.hash);
   assert.doesNotMatch(pub.section,/\n# fabricated|\x60\x60\x60/u);
@@ -305,4 +314,51 @@ test('both sealed reviewer views include only the approved fresh derivative',asy
   }
   await f.request('review.execute',{},'visual-pair');
   assert.deepEqual(seen,[true,true]);
+});
+
+test('tied modifiers are order independent and grouped disagreements cannot cancel out',()=>{
+  const a=scenario({severity:'material',reach:'broad',recovery:'difficult',reasons:{reach:'same',recovery:'same'}});
+  const b=scenario({severity:'material',reach:'broad',reasons:{reach:'distinct'}});
+  for(const ids of [['a/one','b/one'],['b/one','a/one']]){
+    const assessment=evaluate({scenarios:[a]},{scenarios:[b]},{groups:[{repository:'app',ids,reason:'same harm'}]});
+    assert.deepEqual(assessment.labels,['risk:critical','review:detailed']);
+  }
+  const second=s=>({...s,id:'two',cause:'empty log'});
+  const groups=['one','two'].map(id=>({ids:['a/'+id,'b/'+id],repository:'app',reason:'same failure'}));
+  const first={scenarios:[a,second(scenario())]},other={scenarios:[scenario(),second(a)]};
+  assert.equal(evaluate(first,other,{groups}).disagreement,true);
+  assert.equal(evaluate(first,first,{groups}).disagreement,false);
+});
+
+test('actual local findings, waivers, and rerun outcomes select exact labels per PR',async()=>{
+  const {scopedOutcomes,limitations,reviewFindings}=await import('../../plugin-src/shared/resources/protocol/current/risk-scope.js');
+  const concern={id:'a/one',path:'other/thing',severity:'high',failureScenario:'overwrites the report'};
+  const member={result:{outcome:'FAIL',findings:[],dispositions:[{id:concern.id,status:'present'}]},materialFindings:[concern]};
+  const target={pin:{alias:'app'},candidate:{repositories:[{alias:'app'},{alias:'other'}]},
+    review:{pair:{members:[member,{result:{outcome:'PASS'}}],outcome:'FAIL'}},followUps:{records:[]}};
+  const waiver={id:'review',required:true,outcome:'FAIL',exception:{findings:[concern.id]}};
+  const check=async(rows,expected)=>{
+    const scoped=await scopedOutcomes({json:async ref=>ref},target,rows);
+    const disqualifiers=limitations(target,scoped,[]);
+    assert.deepEqual(evaluate({},{},{disqualifiers}).labels,['risk:low','review:'+expected]);
+  };
+  await check([waiver],'expedited');
+  assert.deepEqual(reviewFindings(target),[]);
+  target.pin.alias='other';
+  await check([waiver],'standard');
+  assert.equal(reviewFindings(target)[0].failureScenario,concern.failureScenario);
+  target.pin.alias='app';
+  const issue={repository:'app',finding:{severity:'medium'},origin:{},status:'open'};
+  target.followUps.records.push(issue);
+  await check([waiver],'standard');
+  issue.status='fixed';
+  await check([waiver],'expedited');
+  for(const kind of ['alternative','ci']){
+    const receipts=[{repository:'app',outcome:'PASS'},{repository:'other',outcome:'FAIL'}];
+    const result={runner:{receipts},input:{configuration:{checks:receipts,validation:{kind}}}};
+    const verification={id:'verification',required:true,outcome:'FAIL',result};
+    await check([verification],'expedited');
+    receipts[0].outcome='FAIL';
+    await check([verification],'standard');
+  }
 });

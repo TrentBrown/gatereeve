@@ -12,7 +12,7 @@ import { retriedRunnerRead,boundedGh } from './github-read.js';
 
 const same=(a,b)=>identity(a)===identity(b);
 
-export async function observeWarrenFinalDelivery({ledger,workflowId,client,tracker=githubIssueTracker(),allowKnownUnsent=null}){
+export async function observeWarrenFinalDelivery({ledger,workflowId,client,tracker=githubIssueTracker(),allowKnownUnsent=null,invalidatePublication=null}){
   const {admission,lifecycle}=ledger.status(workflowId),p=admission.preparation;
   const work=lifecycle.workloads.at(-1),delivery=work?.delivery,proof=delivery?.proof;
   requireThat(lifecycle.verification?.admissionId===admission.admissionId&&!lifecycle.cancelled
@@ -40,10 +40,16 @@ export async function observeWarrenFinalDelivery({ledger,workflowId,client,track
     &&proof.targetBranch===p.source.target,'Delivered candidate differs from admitted feature or target');
   await store.closure(handoff);
   const target=await tracker.observeProtection(p.repository,proof.targetBranch);
-  requireThat(target.name===proof.targetBranch&&target.protected&&target.sha===proof.target
-    &&await tracker.observeBranch(p.repository,proof.branch)===proof.commit,
-    'Delivered source or protected release target changed');
+  const head=await tracker.observeBranch(p.repository,proof.branch);
   const prs=await tracker.observeTopicPullRequests(p.repository,proof.branch);
+  const published=state.publicationHistory.findLast(row=>row.repository===repo.alias&&row.head===proof.commit);
+  if(invalidatePublication && published && prs.length===1 && prs[0].state==='open' &&
+      prs[0].number===published.number && prs[0].target===proof.targetBranch && prs[0].head!==proof.commit){
+    requireThat(ledger.status(workflowId).lifecycle.revision===lifecycle.revision,'Lifecycle changed during terminal observation');
+    await invalidatePublication(p.repository,published.number,proof);
+  }
+  requireThat(target.name===proof.targetBranch&&target.protected&&target.sha===proof.target&&head===proof.commit,
+    'Delivered source or protected release target changed');
   requireThat(prs.length===1&&prs[0].state==='open'&&prs[0].head===proof.commit&&prs[0].target===proof.targetBranch,
     'Expected one open unmerged exact-head PR');
   requireThat(ledger.status(workflowId).lifecycle.revision===lifecycle.revision,'Lifecycle changed during terminal observation');

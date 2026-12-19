@@ -741,6 +741,9 @@ test('R7: summary lines cover applicability, declarations, reuse, quota, finding
     '- **Unsupported manifests:** `app/requirements.txt` (python)', '- **Unavailable (unsupported-manifest):** app/requirements.txt is a python manifest',
     'vulnicide deps build --target .']) assert.ok(section.includes(expected), `${expected}\n---\n${section}`);
   assert.doesNotMatch(section.slice(SUMMARY_START.length, -SUMMARY_END.length), /<!--|-->/u);
+  const scoped=structuredClone(record);
+  scoped.introduced[0].package='@example/my_module';
+  assert.ok(withDependencyScan(SUMMARY_START+SUMMARY_END,{ref,scan:compactDependencyScan(scoped)}).includes('@example/my_module@1.0.0'));
   // Applicability PASS and a required gate with no current result.
   const none = dependencyScanLines({ ref, scan: compactDependencyScan({ outcome: 'PASS', applicability: 'no-dependency-change', declarations: [], targets: [], introduced: [], preExisting: [], unsupported: [], unavailable: [], testsConsumed: 0 }) });
   assert.deepEqual(none, ['- **Outcome:** PASS (no dependency manifest changed; vulnicide was not run)', `- **Result:** \`${ref.hash}\``]);

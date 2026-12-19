@@ -1,3 +1,4 @@
+import { scopedScan } from './risk-scope.js';
 import { gate, identity } from './contracts.js';
 import { consumedCodeHealth } from './code-health.js';
 import { compactDependencyResult } from './dependency-scan.js';
@@ -49,15 +50,22 @@ async function previousFailures(core, target, id, currentRef) {
       const source = old.repositories.find(repo => repo.alias === pin.alias);
       if (source?.base !== pin.base || source.target !== pin.target || old.scope !== candidate.scope || identity(source.identity) !== identity(pin.identity)) continue;
       if (id === scanId) {
-        const scan = compactDependencyResult(result);
+        const { scan } = scopedScan({result,scan:compactDependencyResult(result)},pin.alias,old.repositories.length === 1);
         return scan.outcome === 'FAIL' ? { ref, rows:dependencyRows(scan,pin.alias,old.repositories.length === 1),
-          tool: scan.scanner } : null;
+          tool: dependencyTool(scan) } : null;
       }
       const health = await consumedCodeHealth(core.store,[ref],[pin.alias]);
       return health.outcome === 'FAIL' ? { ref, rows:healthRows(health.record,pin.alias), tool:healthTool(health.record) } : null;
     } catch { return null; }
   }
   return null;
+}
+
+function dependencyTool(scan) {
+  const node = scan.manifests.some(path => !path.endsWith('pyproject.toml'));
+  const python = scan.manifests.some(path => path.endsWith('pyproject.toml'));
+  if ((node && (!scan.tool || !scan.scanner || scan.scanner.includes('unknown'))) || (python && !scan.python?.version)) return null;
+  return identity([node ? [scan.tool,scan.scanner] : null,python ? scan.python : null]);
 }
 
 function healthTool(record) {
@@ -103,6 +111,7 @@ function dependencyDetail(target,record,scan,single) {
   record.applicability = local.applicability ?? 'required';
   record.coverage = local.manifests;
   record.reuse = local.reusedFrom;
+  record.tool = dependencyTool(local);
   record.findings = dependencyRows(local,alias,single);
   record.gaps = [...local.unsupported.map(item => item.path), ...local.unavailable.map(item => item.reason),
     ...local.unscannableBases.map(item => item.manifest)];
@@ -116,7 +125,7 @@ function scopeOutcome(record,scan,local,original) {
   else if (local.unavailable.length || local.unsupported.length) record.observed = 'UNAVAILABLE';
   else {
     record.observed = 'PASS';
-    if (!record.coverage.length) record.applicability = 'no-dependency-change';
+    if (!record.coverage.length && record.applicability === 'required') record.applicability = 'no-dependency-change';
   }
 }
 
@@ -141,13 +150,12 @@ function canConfirm(row,record) {
 
 async function findFixes(core,target,row,record) {
   const id = record.gate;
-  const scan = target.dependencyScan?.scan;
   if (canConfirm(row,record)) {
     const old = await previousFailures(core,target,id,row.result);
     for (const item of old?.rows ?? []) {
       if (item.disposition !== 'introduced' || record.findings.some(x => x.key === item.key)) continue;
-      if (!record.coverage.includes(item.path) || old.tool !== (id === scanId ? scan.scanner : record.tool)) continue;
-      if (id === healthId && !record.tool) continue;
+      if (!record.coverage.includes(item.path) || old.tool !== record.tool) continue;
+      if (!record.tool) continue;
       record.findings.push({ ...item, disposition:'fixed by rerun', prior:old.ref });
     }
   }

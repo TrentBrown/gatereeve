@@ -136,6 +136,12 @@ test('goal delivery reports ready-pr at a published final PR and never authorize
   assert.match(await acceptanceMissing(f), /current agent decision entries|review/u);
   await writeFile(join(f.home, 'scratchpad.md'), '# No pending decisions\n');
   assert.equal((await snapshot(f)).goal.terminal, 'ready-pr', 'restoring the reviewed record restores readiness');
+  f.gh.pr.headRefOid='b'.repeat(40);
+  await assert.rejects(f.request('review.publish',{repository:'app',number:12},'drift'),/differs from the reviewed candidate/);
+  assert.equal((await snapshot(f)).goal.terminal,null);
+  f.gh.pr.headRefOid=f.base;
+  await f.request('review.publish',{repository:'app',number:12},'recover');
+  assert.equal((await snapshot(f)).goal.terminal,'ready-pr');
   // A park records drift and invalidates the old assessment before handback.
   f.gh.pr.headRefOid='f'.repeat(40);
   f.gh.pr.body += '\nNeeds a product decision on naming.';

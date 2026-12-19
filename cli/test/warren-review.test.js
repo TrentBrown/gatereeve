@@ -216,18 +216,20 @@ async function restoredPublication(f,root,store,options,workflowId,head,media){
   const {warrenPublicationGithub,hostAssetJournal}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
   const {requirePublishedReview}=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
   const pr={number:12,headRefOid:head,state:'OPEN',isDraft:false,body:'Author',labels:[]};
-  let uploads=0,fail=true;
+  let uploads=0,fail=false,supported=false,permitted=false;
   const run=async(_,args)=>{
     if(args[1]==='view')return JSON.stringify(pr);
-    if(args.includes('--help'))return '  --attach string';
+    if(args.includes('--help'))return supported?'  --attach string':'';
     if(args.includes('--attach')){
+      if(!permitted)throw Error('Permission denied');
       uploads++;
       assert.equal(digest(await readFile(args.at(-1))),media.approvedDigest);
       pr.body=(await readFile(args[args.indexOf('--body-file')+1],'utf8')).replace(/\(\.\/[^)]+\)/u,'(https://github.com/user-attachments/assets/native)');
     } else if(args.includes('PATCH')){
       if(fail)throw Error('Publication interrupted');
       pr.body=args.at(-1).slice(5);
-    } else if(args[1].endsWith('/labels'))pr.labels.push({name:args.at(-1).slice(9)});
+    } else if(args.includes('DELETE'))pr.labels=pr.labels.filter(x=>!args[1].endsWith(encodeURIComponent(x.name)));
+    else if(args[1].endsWith('/labels'))pr.labels.push({name:args.at(-1).slice(9)});
     else return '[]';
     return '';
   };
@@ -239,13 +241,26 @@ async function restoredPublication(f,root,store,options,workflowId,head,media){
   };
   const request={operation:'review.publish',operationId:'host-publish',input:{repository:'app',number:12}};
   const original=await restore(store.area);
-  await assert.rejects(original.execute(request),/GitHub refused/);
+  const gap=await original.execute(request);
+  assert.deepEqual(gap.classification,['risk:low','review:standard']);
+  assert.match(gap.section,/Upgrade GitHub CLI/);
+  assert.equal((await requirePublishedReview(original,gap)).review.hash,gap.review.hash);
+  supported=true;
+  const denied=await original.execute(request);
+  assert.match(denied.section,/Native attachment not confirmed/);
+  assert.deepEqual(denied.classification,gap.classification);
+  const before=(await original.state()).state.eventCount;
+  permitted=true;
+  fail=true;
+  const interrupted=await restore(original.store.area);
+  await assert.rejects(interrupted.execute(request),/GitHub refused/);
   fail=false;
-  const host=await restore(store.area);
+  const host=await restore(original.store.area);
   const pub=await host.execute(request);
   assert.equal(uploads,1);
   assert.match(pub.section,/assets\/native/u);
   assert.deepEqual(pub.classification,['risk:low','review:expedited']);
+  assert.ok((await host.state()).state.eventCount>before,'A changed receipt must cause the host to checkpoint');
   const durable=await restore(host.store.area);
   const saved=await durable.store.json(pub.handoff.packet);
   assert.equal(saved.receipt.attachments[0].digest,media.approvedDigest);

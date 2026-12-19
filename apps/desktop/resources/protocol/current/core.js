@@ -303,6 +303,28 @@ export function validateStart(input) {
   return { optionalGates, dials, codeHealth: codeHealth.record, sliceDelivery: sliceDeliveryPolicy(input.sliceDelivery === undefined ? 'local' : input.sliceDelivery),
     report: input.report === undefined ? null : reportInput(input.report) };
 }
+function publicationOperation(operation,state,value) {
+  return { id:'publication_'+identity([operation.id,state.eventCount]).slice(7),hash:identity(value) };
+}
+
+async function recordPublication(core,input,operation) {
+  const published = await publishReview(core, input);
+  let { state } = await core.state();
+  // Every run records the publication so delivery guidance can advance (issue #220).
+  const { at: _at, ...evidence } = published.handoff.receipt;
+  const record = { repository: published.repository, number: published.number, head: published.head,
+    candidate: state.candidate.hash, review: published.review, receiptDigest: identity(evidence) };
+  const last=state.publications.findLast(item => item.candidate === record.candidate && item.repository === record.repository);
+  if (last?.receiptDigest !== record.receiptDigest || last.number !== record.number || identity(last.review) !== identity(record.review))
+    state = (await core.append(state,'REVIEW_PUBLISHED',record,publicationOperation(operation,state,record))).state;
+  // A multi-repository candidate is ready only once every repository's PR carries the current summary.
+  const ready = everyRepositoryPublished(state, await core.store.json(state.candidate)) && readyRecord(state, { scope: published.scope }, published, published.observed ?? {}, isGoal(state) ? await agentDecisions(core.context.featureHome, state) : []);
+  if (ready) await checkSiblingPublications(core,state,await core.store.json(state.candidate),published);
+  if (ready && JSON.stringify(state.goalReady && { ...state.goalReady, at: undefined, event: undefined }) !== JSON.stringify({ ...ready, at: undefined, event: undefined }))
+    await core.append(state, 'GOAL_READY', ready, publicationOperation(operation,state,ready));
+  return published;
+}
+
 export class CurrentCore {
   constructor(context, store, runtime = {}) {
     this.sourceContext = context;
@@ -1821,28 +1843,15 @@ export class CurrentCore {
         const { state: publicationState } = await this.state();
         if (publicationState.candidate && isLocalSlice(publicationState, await this.store.json(publicationState.candidate)))
           throw new ContractError('Local SLICE delivery uses a retained local checkpoint, not PR publication');
-        const published = await publishReview(this, input);
-        let { state } = await this.state();
-        // Every run records the publication so delivery guidance can advance (issue #220).
-        const record = { repository: published.repository, number: published.number, head: published.head, candidate: state.candidate.hash, review: published.review };
-        if (!state.publications.some(item => item.candidate === record.candidate && item.repository === record.repository && item.number === record.number
-          && item.head === record.head && identity(item.review) === identity(record.review)))
-          state = (await this.append(state, 'REVIEW_PUBLISHED', record, { id: `${operation.id}-published`, hash: identity(record) })).state;
-        // A multi-repository candidate is ready only once every repository's PR carries the current summary.
-        const ready = everyRepositoryPublished(state, await this.store.json(state.candidate)) && readyRecord(state, { scope: published.scope }, published, published.observed ?? {}, isGoal(state) ? await agentDecisions(this.context.featureHome, state) : []);
-        if (ready) {
-          try { await checkSiblingPublications(this,state,await this.store.json(state.candidate),published); }
-          catch (error) {
-            if (state.goalReady) {
-              const lost = { candidate:state.candidate.hash, ready:state.goalReady.event };
-              await this.append(state,'PUBLICATION_INVALIDATED',lost,{ id:operation.id+'-invalidated',hash:identity(lost) });
-            }
-            throw error;
+        try { return await recordPublication(this,input,operation); }
+        catch (error) {
+          const { state } = await this.state();
+          if (state.goalReady && state.goalReady.event === publicationState.goalReady?.event) {
+            const lost = { candidate:state.candidate.hash, ready:state.goalReady.event };
+            await this.append(state,'PUBLICATION_INVALIDATED',lost,publicationOperation(operation,state,lost));
           }
+          throw error;
         }
-        if (ready && JSON.stringify(state.goalReady && { ...state.goalReady, at: undefined, event: undefined }) !== JSON.stringify({ ...ready, at: undefined, event: undefined }))
-          await this.append(state, 'GOAL_READY', ready, { id: `${operation.id}-goal-ready`, hash: identity(ready) });
-        return published;
       }
       case 'followup.list':
         requireThat(!Object.keys(input).length, 'followup.list accepts no input');
