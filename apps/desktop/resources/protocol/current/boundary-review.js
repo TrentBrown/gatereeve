@@ -1,5 +1,6 @@
 import { pairGrant, checkPairEvidence } from './one-pair.js';
 import { identity, requireThat, autonomousValue } from './contracts.js';
+import { prepareReviewer } from './reviewer-runtime.js';
 import { reviewerSelection, modelProvider } from './reviewer-selection.js';
 import { executeGates, consumedProof, changedPaths, findingSeverity, severityRank } from './execution.js';
 import { contentIdentity, checkCandidate } from './evidence.js';
@@ -374,6 +375,9 @@ export async function executeBoundaryReviews(core, input, operation) {
   await consumedProof(core, state, await checkCandidate(core.store, core.context, state.candidate, { live: state.phase !== 'INTEGRATED' }),
     { gates: ['review'], consumed: input.consumed });
   const initialEstablished = Boolean(await initialRound(core, state, selected, new Map(), roundPolicy.scope));
+  // Check both before reserving the pair. On reconnect, let each job
+  // reconcile its retained outcome before probing for any new launch.
+  const adapters = round ? [] : await Promise.all(selected.selection.reviewers.map(row => prepareReviewer(core.runtime, row)));
   if (!round) {
     let historyState = state;
     const withheld = [];
@@ -417,7 +421,7 @@ export async function executeBoundaryReviews(core, input, operation) {
     // `kind` names the attempt on its receipt and outcome row (issue #142).
     const attempt = async (kind, body, identityOf, events) => {
       try {
-        const value = await executeGates(core, body, identityOf, { ...baseline, ...(events ? { events } : {}), attempt: kind });
+        const value = await executeGates(core, body, identityOf, { ...baseline, adapter: adapters[slot], ...(events ? { events } : {}), attempt: kind });
         tried.push({ status: 'fulfilled', value, kind });
         const reference = (value.event?.payload.results ?? value.results)?.[0];
         return reference ? { reference, verdict: await core.store.json(reference) } : null;

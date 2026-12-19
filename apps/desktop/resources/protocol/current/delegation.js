@@ -11,7 +11,7 @@ import { newView } from './source-views.js';
 import { localPath } from './store.js';
 import { runPlanningAttempts, retainFailedPlanningAttempt } from './planning-attempt.js';
 import { HIGH_CAPABILITY_PROFILE, AGENT_WORKFLOW_PROTOCOL_VERSION, validateEvaluatorCapability } from '../agent-workflow.js';
-import { createCodexAgentAdapter, createClaudeCodeAgentAdapter } from '../local-agent-adapters.js';
+import { prepareReviewer } from './reviewer-runtime.js';
 import { allowedRunOutcome } from './autonomous.js';
 import { assessmentRevisions, openEvidence } from './round-replay.js';
 import { checkAdmission, countReviewRound } from './round-admission.js';
@@ -266,9 +266,7 @@ export async function reviewPlanning(core, input, operation) {
   validateEvaluatorCapability(HIGH_CAPABILITY_PROFILE, reasoningEffort);
   const { subject, documents } = await planningSubject(core, state, input.artifact);
   requireThat(!core.runtime.warrenCheckpoint||core.runtime.warrenReview,'Managed Warren planning reviews require the qualified scoped native host transport');
-  const adapter = core.runtime.evaluators?.[configuration.provider] ?? core.runtime.evaluator ?? (configuration.provider === 'codex'
-    ? createCodexAgentAdapter({ model: configuration.model, reasoningEffort })
-    : createClaudeCodeAgentAdapter({ model: configuration.model, reasoningEffort }));
+  const adapter = await prepareReviewer(core.runtime, configuration);
   const raised = raisedFromLight(state);
   const packet = { artifact: input.artifact, decision: PLANNING_ARTIFACTS[input.artifact].decision, rule: planningReviewRule(input.artifact, raised),
     subject, ...(isAutonomous(state) ? { mandate: state.dials.autonomy.mandate, instruction: state.dials.autonomy.authority } : {}),
@@ -276,7 +274,7 @@ export async function reviewPlanning(core, input, operation) {
     ...(isGoal(state) ? { agentDecisions: { rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome, state) } } : {}),
     documents: Object.entries(documents).map(([name, ref]) => ({ path: `requirements/${name}`, hash: ref.hash })) };
   const view = await newView(core.store, { runId: state.runId });
-  let run = null;
+  let run = null, start;
   try {
     await mkdir(join(view.root, 'requirements'));
     for (const [name, ref] of Object.entries(documents)) await writeFile(join(view.root, 'requirements', localPath(name)), await core.store.get(ref), { mode: 0o400, flag: 'wx' });
@@ -293,11 +291,11 @@ export async function reviewPlanning(core, input, operation) {
       && identity(live.state.decisions) === identity(state.decisions), 'Planning authority changed before review');
     await checkAdmission(core, live, slot);
     await documentsCurrent(core, live.state, documents);
-    // Each admitted invocation spends an attempt even if it is interrupted.
-    const start = await core.append(live.state, 'PLANNING_REVIEW_STARTED', { slot, request: operation.id },
+    // Reserve before launch. Only proven pre-inference rejections release the attempt.
+    start = await core.append(live.state, 'PLANNING_REVIEW_STARTED', { slot, request: operation.id },
       { id: randomUUID(), hash: identity({ slot, operation }) });
     // The first attempt and at most one repair turn (#135).
-    run = await runPlanningAttempts(core, { state, operation, artifact: input.artifact, configuration, reasoningEffort, subject, documents, adapter, descriptor,
+    run = await runPlanningAttempts(core, { state, operation, start: start.event.hash, artifact: input.artifact, configuration, reasoningEffort, subject, documents, adapter, descriptor,
       packet, instructions, outputSchema, viewRoot: view.root, validate: validateReview });
     const { result, normalized } = run;
     await documentsCurrent(core, state, documents);
@@ -322,7 +320,7 @@ export async function reviewPlanning(core, input, operation) {
     // keeps its activity as a failed attempt, like any other (issue #147).
     if (run && !error.planningRun) {
       error.artifacts = [...new Set([...(error.artifacts ?? []), ...run.retained])];
-      await retainFailedPlanningAttempt(core, { state, artifact: input.artifact, subject, configuration, operation }, run, error)
+      await retainFailedPlanningAttempt(core, { state, start: start.event.hash, artifact: input.artifact, subject, configuration, operation }, run, error)
         .catch(async cause => { error.activityRetention = cause.message; await run.capture.finish({ outcome: 'UNAVAILABLE' }).catch(() => {}); });
     }
     throw error;

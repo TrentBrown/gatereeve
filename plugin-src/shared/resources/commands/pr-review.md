@@ -2,7 +2,8 @@
 
 Read `<plugin-root>/resources/PROTOCOL.md` for the current operation/input contract.
 
-For the required boundary review, discover available native execution models and
+For the required boundary review, run `review.discover` for each local provider.
+Use the reported executable, version and available model information and
 record two different provider choices through `review.select`. Prefer capable
 daily-driver models at high supported effort; honor developer instructions,
 record class judgments honestly and reuse the pair during the run. No model
