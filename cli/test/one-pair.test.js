@@ -126,6 +126,7 @@ test('a failed publication reconnects both exact results without another job', a
 test('losing the process after reservation consumes both positions even before the first job', async t => {
   const f = await held(t);
   await f.answer();
+  const calls = pairedAdapters(f);
   const append = f.core.append.bind(f.core);
   f.core.append = async (...args) => {
     const saved = await append(...args);
@@ -133,6 +134,7 @@ test('losing the process after reservation consumes both positions even before t
     return saved;
   };
   await assert.rejects(f.request('review.execute', {}, 'lost'), /process lost/);
+  assert.equal(calls(), 0);
   const later = await restart(f);
   for (const id of ['lost', 'other']) await assert.rejects(f.request('review.execute', {}, id), /spent/iu);
   await assert.rejects(f.request('gate.execute', individual), /one pair/iu);

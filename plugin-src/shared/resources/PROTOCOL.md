@@ -23,6 +23,7 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | --- | --- |
 | `status`, `snapshot`, `next` | Current phase, commitment hashes, obligations, applicability, exceptions and milestone blockers, and `delivery`: the delivery procedure and next step chosen from the run's recorded state (see Delivery procedures) |
 | `read` | Top-level `kind` = artifact/events/model/result/activity; artifact/result `id` must come from status. `activity` takes a review record hash (a review result, a planning review, or a failed planning review attempt linked by an `artifact` observation) and rebuilds that review from the run store alone (see Review progress and retained activity) |
+| `review.discover` | `provider: codex or claude-code` returns the local executable and version. Codex also returns catalog models, visibility and reasoning efforts. Read-only, no review or model request |
 | `review.progress` | Optional `job` (a review job or planning review operation ID). Read-only: one row per review attempt with provider, model, elapsed time, files read, current activity, tokens and state (see Review progress and retained activity) |
 | `run.start` | `implementers`: actual implementing context IDs; optional `runId`, `sliceDelivery: local|hosted` (new run default local, retained runs preserve policy), `optionalGates: ["whiteboard"]`, `rigor`/`autonomy` choices `{value, authority?, reason?}` (defaults `full`/`supervised`; every explicit choice needs `authority` or `reason`, and a non-default value needs an observed human `authority`; `delegated` and `autonomous` also need the protected release branch; autonomous additionally needs a fixed human mandate); optional `codeHealth: {optOut: true, authority}` (a human opt-out of the default-on code-health check; see Code health); optional `workspace: {confirmFeature, authority}` or `{replace: true, authority}` (see Workspace configuration); optional `report: {target, title?}` (see Coordinator reports and steer governance). In a repository with a GitHub remote and no workspace configuration it writes a minimal one and records it in `STARTED.workspace` |
 | `workspace.configure` | Optional `{confirmFeature, authority}` or `{replace: true, authority}`. For an existing run without a workspace configuration, write it under the run-start rules and record `WORKSPACE_CONFIGURED`; reports `written: false` when the configuration already names the feature |
@@ -770,7 +771,14 @@ round number allows up to 12 boundary job starts across paired and individual
 calls (two pairs including transient and repair turns), or two planning
 requests each with its existing single repair. Admission is recorded before
 launch. Changing revisions before a substantive result, interruption or
-provider failure does not replenish those attempts. At round 12 only an
+an uncertain provider failure leaves the attempt charged. Local discovery
+failures occur before admission. For planning, a retained Codex catalog
+rejection or invalid API key before inference can release the reservation.
+Replay checks the original request, failed record and full event stream.
+`status.rounds.scopes[].providerRejections` counts these failures separately.
+Missing evidence, repairs, timeouts, mixed output and reviewer verdicts keep
+their charges. A parked goal still requires the usual human continue instruction.
+At round 12 only an
 unfinished review of the same revision may recover within this limit, even
 when the first attempt returned no verdict. A
 completed FAIL ends launches just as a completed PASS does. Above 12 even
@@ -2039,6 +2047,16 @@ peer's initial output. An interrupted round can recover its delayed peer against
 the frozen baseline without rerunning the completed peer. A completed round with
 an unavailable peer needs a new blind round to establish independence. Retain
 both results, including failed/unavailable ones.
+
+Before local planning or boundary review, use `review.discover` on the execution
+host (CLI `gatereeve review discover codex --json` or
+`gatereeve review discover claude-code --json`). Record the executable and
+version as the observation source. Codex supplies model and effort options.
+Claude Code reports `models: null`, so establish its model options separately.
+A catalog listing alone cannot establish account access. GateReeve checks
+the selected Codex model and effort again before admission and uses the
+same launcher and environment for execution. Both local providers are checked
+before a new pair starts. Resolve any mismatch before trying again.
 
 At the first boundary, the agent discovers available native providers/models and
 reasoning options and records its decision with `review.select`. Prefer capable

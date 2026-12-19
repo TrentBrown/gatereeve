@@ -94,7 +94,7 @@ export async function retainFailedPlanningAttempt(core, ctx, run, error) {
   const { state, artifact, subject, configuration, operation } = ctx;
   const activity = await run.capture.retain({ receipt: run.retained[0] ?? null, output: run.retained[1] ?? null });
   const record = await core.store.putJson({ contract: CONTRACT, kind: PLANNING_ATTEMPT_KIND, failedAttempt: true, reserved: true, runId: state.runId, featureId: state.featureId,
-    artifact, subject, provider: configuration.provider, model: configuration.model, outcome: 'UNAVAILABLE',
+    artifact, subject, provider: configuration.provider, model: configuration.model, reasoningEffort: configuration.reasoningEffort ?? null, outcome: 'UNAVAILABLE',
     summary: String(error?.message ?? error).slice(0, 2000), activity, ...(run.kind === 'repair' ? { attempt: 'repair' } : {}) });
   const note = { kind: 'artifact', reason: `Planning review ${run.kind === 'repair' ? 'repair ' : ''}attempt (${artifact}) ended without a review record; its retained review activity is linked`,
     outcome: 'UNAVAILABLE', links: [record.hash] };

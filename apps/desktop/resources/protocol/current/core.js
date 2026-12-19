@@ -191,7 +191,7 @@ export function project(events, retained = planningRequests(events)) {
       case 'ACTION_CLAIMED': state.actions[value.id] = { ...value, running: true }; break;
       case 'ACTION_RELEASED': if (state.actions[value.id]?.owner === value.owner) state.actions[value.id].running = false; break;
       case 'PLANNING_REVIEW_STARTED':
-        recordAttempt(state, value.slot);
+        recordAttempt(state, value.slot, retained.get(event.hash ?? event)?.rejection);
         (state.planningStarts ??= {})[value.slot.scope] = event.hash;
         break;
       case 'JOB_STARTED': projectStart(state, event, retained.get(event.hash)); break;

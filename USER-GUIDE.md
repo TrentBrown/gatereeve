@@ -174,6 +174,14 @@ The agent chooses available reviewer models at runtime, preferring capable daily
 drivers at high effort and honoring your instructions. No model-selection
 configuration is required, and the implementing thread keeps your chosen model.
 
+Run `gatereeve review discover codex --json` on the review host to see which
+executable, version, models and reasoning levels GateReeve finds.
+`gatereeve review discover claude-code --json` reports the launcher and version
+only. If a planning review reports `unsupported-model`, check the installation
+and account before retrying. GateReeve lists proven pre-inference rejections
+separately in `status.rounds`. They leave the design unchanged and supply no
+approval. A parked goal stays parked until you authorize continuation.
+
 Autonomy defaults to **supervised**. **Delegated** allows independently approved
 planning and qualifying slice delivery, with human handback for scope amendments
 or unresolved material disagreement. **Mandated** (formerly called autonomous)

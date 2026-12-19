@@ -18,7 +18,8 @@
      Constraints, Open risks.
 5. Present `design.md` for the design gate. Explicit user approval is
    required before any spec work begins. Under `mandated` or `goal` autonomy
-   the gate instead takes an independent `planning.review` and an
+   use `review.discover` on the local reviewer host before choosing a model.
+   The gate takes an independent `planning.review` and an
    `autonomous-evaluator` decision; a goal reviewer also assesses every
    `agent` entry against the mandate. Approval pins `interview.md`: in a
    goal run a later change to it blocks milestones until an amendment.

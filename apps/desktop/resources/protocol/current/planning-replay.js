@@ -1,4 +1,5 @@
 import { identity, requireThat } from './contracts.js';
+import { planningRejection } from './planning-rejection.js';
 import { planningScope } from './round-policy.js';
 
 // Status and the approval writer require the same retained evidence.
@@ -13,7 +14,7 @@ async function failedPlanning(store, hash, reason) {
   try {
     const bytes = await store.localBytes(`.gatereeve-current/objects/${hash.slice(7)}`);
     const report = await store.json({ hash, bytes: bytes.length, format: 'json' });
-    if (report.kind === 'planning-review' && report.failedAttempt && !report.reserved)
+    if (report.kind === 'planning-review' && report.failedAttempt)
       return report;
   } catch {
     const artifact = /^Planning review (?:repair )?attempt \((design|brief|spec)\) ended without a review record/u.exec(reason)?.[1];
@@ -31,15 +32,24 @@ const planningCharge = ({ type, payload }) => type === 'ROUND_COUNTED' && !paylo
 const legacyResult = ({ type, payload }) => type === 'PLANNING_REVIEWED' && payload.roundPolicy && !payload.slot;
 
 export async function planningEvidence(store, events, retained) {
-  const evidence = new Map();
+  const evidence = new Map(), starts = new Map();
+  const published = new Set(events.filter(row => row.type === 'PLANNING_REVIEWED').map(row => row.operation?.id));
   for (const event of events) {
     const { payload } = event;
+    if (event.type === 'PLANNING_REVIEW_STARTED') starts.set(payload.request, event);
     let report;
     if (legacyResult(event)) report = await retained(store, payload.result);
     else if (event.type === 'OBSERVATION' && payload.kind === 'artifact' && payload.outcome === 'UNAVAILABLE')
       report = await failedPlanning(store, payload.links?.[0], payload.reason);
     if (!report) continue;
     const activity = report.activity ? await retained(store, report.activity) : null;
+    if (report.reserved) {
+      const start = starts.get(activity?.jobId);
+      if (!start || published.has(activity.jobId)) continue;
+      const rejection = await planningRejection(store, start, event, { report, activity }, events[0].payload.featureId);
+      if (rejection) evidence.set(key(start), { rejection });
+      continue;
+    }
     evidence.set(key(event), { report, activity });
   }
   return evidence;
@@ -120,7 +130,11 @@ export function planningRequests(events, evidence = new Map()) {
   for (const event of events) {
     const { type, payload } = event;
     const proof = evidence.get(key(event));
-    if (type === 'PLANNING_REVIEW_STARTED') starts.add(payload.request);
+    if (type === 'PLANNING_REVIEW_STARTED') {
+      starts.add(payload.request);
+      if (proof?.rejection) facts.set(key(event), proof);
+      continue;
+    }
     if (type === 'DECIDED') separateRequests(ledger, payload);
     if (proof?.report.missing) facts.set(key(event), proof.report);
     else if (planningCharge(event) || legacyIntent(event, starts)) startRequest(ledger, event);

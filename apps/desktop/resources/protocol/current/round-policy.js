@@ -45,6 +45,7 @@ export function closeScope(state, scope, reason, event) {
   const entry = budgetScope(state, scope);
   if (!entry) return;
   if (state.reviewAttempts) delete state.reviewAttempts[scope];
+  if (state.providerRejections) delete state.providerRejections[scope];
   if (state.unplacedReviews) delete state.unplacedReviews[scope];
   if (state.reviewReservations) delete state.reviewReservations[scope];
   state.reviewScopeHistory.push({ ...entry, closed: { reason, event,
@@ -69,9 +70,14 @@ export function recordRoundDecision(state, value, event) {
 export const attemptLimit = scope => scope.startsWith('planning:') ? 2 : 12;
 export const attemptCount = (state, scope, round) => state.reviewAttempts?.[scope]?.[round] ?? 0;
 export const attemptsSpent = (state, scope, round) => attemptCount(state, scope, round) >= attemptLimit(scope);
-export function recordAttempt(state, { scope, round, revision }) {
+export function recordAttempt(state, { scope, round, revision }, rejection) {
   if (round === ROUND_LIMIT) (state.reviewReservations ??= {})[scope] ??= revision;
   const attempts = (state.reviewAttempts ??= {})[scope] ??= {};
+  if (rejection) {
+    const counts = (state.providerRejections ??= {})[scope] ??= {};
+    counts[rejection] = (counts[rejection] ?? 0) + 1;
+    return;
+  }
   attempts[round] = (attempts[round] ?? 0) + 1;
 }
 export const cutoff = (scope, round) => `Review scope ${scope} has used ${round} rounds (hard ceiling ${ROUND_LIMIT}, 0 remaining). Preserve evidence and findings. If blocked, stop before repairs and park for a human decision to stop, split or redesign.`;
