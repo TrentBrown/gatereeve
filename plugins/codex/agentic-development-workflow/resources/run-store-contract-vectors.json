@@ -1,0 +1,273 @@
+{
+  "vectorVersion": 1,
+  "contract": "RUN-STORES.md",
+  "note": "Build a store from `store`, then compute the fingerprint. An integer cell {\"integer\": \"<digits>\"} is an exact INTEGER beyond 2^53.",
+  "storeKeyInput": "github.com/example/project/tb-vector-feature",
+  "store": {
+    "origin": {
+      "originVersion": 1,
+      "storeId": "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b",
+      "storeKey": "3b5a1bf0870a4b9a9c2dca3c6b3b1b8604996254868856e3abcb48d282852c4d",
+      "repositoryKey": "github.com/example/project",
+      "featureId": "tb-vector-feature",
+      "checkout": "/srv/checkouts/project",
+      "workspace": "/srv/worktrees/project-tb-vector-feature",
+      "createdAt": "2026-11-29T00:00:00.000Z",
+      "migratedFrom": null
+    },
+    "database": "workflow.sqlite.current-8",
+    "tables": {
+      "metadata": [
+        [
+          "active",
+          "{\"contract\":\"gatereeve/current/8\",\"runId\":\"run-a\"}"
+        ],
+        [
+          "contract",
+          "gatereeve/current/8"
+        ]
+      ],
+      "events": [
+        [
+          "run-a",
+          1,
+          "op-1",
+          "{\"type\":\"STARTED\",\"note\":\"tab\\tquote\\\" é\"}"
+        ],
+        [
+          "run-a",
+          2,
+          "op-2",
+          "{\"type\":\"DECIDED\"}"
+        ],
+        [
+          "run-b",
+          1,
+          "op-1",
+          "{\"type\":\"STARTED\"}"
+        ]
+      ],
+      "jobs": [
+        [
+          "job-open",
+          1,
+          null
+        ],
+        [
+          "job-done",
+          {
+            "integer": "9007199254740993"
+          },
+          "{\"outcome\":\"PASS\"}"
+        ]
+      ],
+      "views": [],
+      "history": [
+        [
+          "￿z",
+          "run-a",
+          "decision",
+          "2026-11-28T10:00:00.000Z",
+          "protocol",
+          "{}"
+        ],
+        [
+          "😀a",
+          "run-a",
+          "workflow",
+          "2026-11-28T09:00:00.000Z",
+          "protocol",
+          "{\"k\":\"\\u2028\"}"
+        ],
+        [
+          "a-plain",
+          "run-b",
+          "workflow",
+          "2026-11-27T09:00:00.000Z",
+          "protocol",
+          "{}"
+        ]
+      ]
+    },
+    "objects": [
+      {
+        "name": "277b956804d8e9627baa792d9fd643ec117991b3db6c564789689c2cd3a36405",
+        "base64": "eyJraW5kIjoidGV4dCBvYmplY3Qgb25lIn0K",
+        "skippedByHarvester": false
+      },
+      {
+        "name": "ba2ec265969b57c62a1ee4e207cba705868763f760684a5db6661367dfb6cbc0",
+        "base64": "cGxhaW4gdGV4dCBvYmplY3QsIHR3bwo=",
+        "skippedByHarvester": false
+      },
+      {
+        "name": "2b304f4ba7d35e349da1ea74be9e95474e27ec25f6e26b5e3290222b80c3ec41",
+        "base64": "AJ+Slv8BAg==",
+        "skippedByHarvester": true
+      }
+    ]
+  },
+  "expected": {
+    "liveFingerprint": {
+      "fingerprintVersion": 1,
+      "databases": {
+        "workflow.sqlite.current-8": {
+          "runs": {
+            "run-a": 2,
+            "run-b": 1
+          },
+          "tables": {
+            "events": {
+              "rows": 3,
+              "sha256": "7008905f7c1cbaafb6f25242985b9d5fa944c56533623c9267b70f0f9006215c"
+            },
+            "history": {
+              "rows": 3,
+              "sha256": "7e87eff94678dab100318a064a6fd321935bfdc79bc05d31103156e93935e4c0"
+            },
+            "jobs": {
+              "rows": 2,
+              "sha256": "7fc852b9b3afdc22ea62eed807fa1425711bd28fddfbdac271106bfbc22cce1f"
+            },
+            "views": {
+              "rows": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "metadata": {
+              "rows": 2,
+              "sha256": "ef8ecbe0876e310d61021b12969cfd1fbb540d618149f5a0d82f477ef7309aa1"
+            }
+          }
+        }
+      },
+      "objects": {
+        "count": 3,
+        "sha256": "adbebb5ca6d89d6b0e89b8ec0d27e0dedfa5d3ebe26e2e6872a6f643c4e4584d"
+      }
+    },
+    "receiptEveryObjectUploaded": {
+      "fingerprintVersion": 1,
+      "databases": {
+        "workflow.sqlite.current-8": {
+          "runs": {
+            "run-a": 2,
+            "run-b": 1
+          },
+          "tables": {
+            "events": {
+              "rows": 3,
+              "sha256": "7008905f7c1cbaafb6f25242985b9d5fa944c56533623c9267b70f0f9006215c"
+            },
+            "history": {
+              "rows": 3,
+              "sha256": "7e87eff94678dab100318a064a6fd321935bfdc79bc05d31103156e93935e4c0"
+            },
+            "jobs": {
+              "rows": 2,
+              "sha256": "7fc852b9b3afdc22ea62eed807fa1425711bd28fddfbdac271106bfbc22cce1f"
+            },
+            "views": {
+              "rows": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "metadata": {
+              "rows": 2,
+              "sha256": "ef8ecbe0876e310d61021b12969cfd1fbb540d618149f5a0d82f477ef7309aa1"
+            }
+          }
+        }
+      },
+      "objects": {
+        "count": 3,
+        "sha256": "adbebb5ca6d89d6b0e89b8ec0d27e0dedfa5d3ebe26e2e6872a6f643c4e4584d"
+      }
+    },
+    "receiptSkippedObjectLeftOut": {
+      "fingerprintVersion": 1,
+      "databases": {
+        "workflow.sqlite.current-8": {
+          "runs": {
+            "run-a": 2,
+            "run-b": 1
+          },
+          "tables": {
+            "events": {
+              "rows": 3,
+              "sha256": "7008905f7c1cbaafb6f25242985b9d5fa944c56533623c9267b70f0f9006215c"
+            },
+            "history": {
+              "rows": 3,
+              "sha256": "7e87eff94678dab100318a064a6fd321935bfdc79bc05d31103156e93935e4c0"
+            },
+            "jobs": {
+              "rows": 2,
+              "sha256": "7fc852b9b3afdc22ea62eed807fa1425711bd28fddfbdac271106bfbc22cce1f"
+            },
+            "views": {
+              "rows": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "metadata": {
+              "rows": 2,
+              "sha256": "ef8ecbe0876e310d61021b12969cfd1fbb540d618149f5a0d82f477ef7309aa1"
+            }
+          }
+        }
+      },
+      "objects": {
+        "count": 2,
+        "sha256": "15648f7fb304470f66e77bf2f5d985bb063d815657154b92667886a4eac887ad"
+      }
+    },
+    "harvestState": {
+      "everyObjectUploaded": "harvested",
+      "skippedObjectLeftOut": "objects not harvested: 1"
+    }
+  },
+  "sampleReceipt": {
+    "receiptVersion": 1,
+    "harvestedAt": "2026-11-29T01:00:00.000Z",
+    "harvesterVersion": "vector",
+    "storeId": "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b",
+    "storeKey": "3b5a1bf0870a4b9a9c2dca3c6b3b1b8604996254868856e3abcb48d282852c4d",
+    "repositoryKey": "github.com/example/project",
+    "featureId": "tb-vector-feature",
+    "fingerprint": {
+      "fingerprintVersion": 1,
+      "databases": {
+        "workflow.sqlite.current-8": {
+          "runs": {
+            "run-a": 2,
+            "run-b": 1
+          },
+          "tables": {
+            "events": {
+              "rows": 3,
+              "sha256": "7008905f7c1cbaafb6f25242985b9d5fa944c56533623c9267b70f0f9006215c"
+            },
+            "history": {
+              "rows": 3,
+              "sha256": "7e87eff94678dab100318a064a6fd321935bfdc79bc05d31103156e93935e4c0"
+            },
+            "jobs": {
+              "rows": 2,
+              "sha256": "7fc852b9b3afdc22ea62eed807fa1425711bd28fddfbdac271106bfbc22cce1f"
+            },
+            "views": {
+              "rows": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "metadata": {
+              "rows": 2,
+              "sha256": "ef8ecbe0876e310d61021b12969cfd1fbb540d618149f5a0d82f477ef7309aa1"
+            }
+          }
+        }
+      },
+      "objects": {
+        "count": 2,
+        "sha256": "15648f7fb304470f66e77bf2f5d985bb063d815657154b92667886a4eac887ad"
+      }
+    }
+  }
+}

@@ -1,0 +1,310 @@
+import { requireThat, latestImplementation, currentDesignApproval } from './contracts.js';
+import { checkCandidate, briefBased } from './evidence.js';
+import { configuredGit } from './authorization.js';
+import { gh, remoteName } from './actions.js';
+import { boundaryReviews } from './boundary-review.js';
+import { currentAdjudication } from './autonomous.js';
+import { finalHandoff, requireFinalHandoff } from './final-handoff.js';
+import { agentDecisions } from './goal.js';
+import { codeHealthStatus } from './code-health.js';
+import { currentDependencyScan, dependencyScanLines, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
+import { followUpRecords, followUpSummary, followUpLines, redactedRecords } from './follow-ups.js';
+
+// The independent review summary is published into a delimited section of the
+// PR description (spec AC6/R9). The section is rendered deterministically from
+// the current qualifying review result for the candidate head, so verification
+// compares the published bytes with a fresh rendering.
+export const SUMMARY_START = '<!-- gatereeve:review-summary:start -->';
+export const SUMMARY_END = '<!-- gatereeve:review-summary:end -->';
+const BODY_LIMIT = 65536; // GitHub's PR description limit in characters.
+
+const occurrences = (text, marker) => text.split(marker).length - 1;
+const normalize = text => String(text ?? '').replace(/\r\n/gu, '\n');
+// Text that does not survive the write and read-back unchanged (#155).
+// Observed 2026-11-26 with gh 2.97.0: GitHub stores the description bytes
+// exactly, except that it drops a raw NUL. gh's control-character sanitizer
+// then rewrites what it reads, before `--json` sees it: a JSON-style escape
+// for most C0 and all C1 controls (backslash, `u00`, two hex digits), with
+// any number of backslashes before it, becomes caret notation (`^@`), and so
+// do most raw C0 and C1 control characters. All of C0, DEL and C1 (a small
+// superset) is neutralized in the rendered section, so the exact read-back
+// comparison still holds:
+// - the backslash before such an escape becomes the entity `&#92;`, which
+//   GitHub's Markdown renders as the same backslash (a code span shows the
+//   entity itself);
+// - a raw control character other than tab and line feed becomes U+FFFD.
+const ESCAPED_CONTROL = /\\(?=u00(?:[01][0-9a-fA-F]|7[fF]|[89][0-9a-fA-F]))/gu;
+const RAW_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu;
+const neutralize = text => text.replace(ESCAPED_CONTROL, '&#92;').replace(RAW_CONTROL, '\uFFFD');
+// Model-authored text cannot forge or close the delimited section.
+const inline = value => neutralize(normalize(value).replace(/<!--/gu, '&lt;!--').replace(/-->/gu, '--&gt;').replace(/\s+/gu, ' ').trim());
+const block = value => neutralize(normalize(value).replace(/<!--/gu, '&lt;!--').replace(/-->/gu, '--&gt;').trim());
+
+// The latest review result that qualifies for the current candidate, whatever
+// its outcome: the same selection the acceptance gate makes. A newer
+// UNAVAILABLE result is published as UNAVAILABLE; an older PASS or FAIL is
+// never presented in its place.
+export async function currentReview(core, state, candidate) {
+  let pair;
+  try { pair = await boundaryReviews(core, state, candidate, new Map(), { allowIncomplete: true }); }
+  catch { return null; }
+  const adjudication = pair.members.every(member => member.ref) ? await currentAdjudication(core, state, pair) : null;
+  const active = [latestImplementation(state), candidate.requirements?.['design.md'] ? currentDesignApproval(state, candidate.requirements['design.md'].hash) : null];
+  const planningJudgments = [...new Map(active.filter(item => item?.authority?.basis === 'autonomous-judgment').map(item => [item.event, item])).values()];
+  const ref = await core.store.putJson({ kind: 'boundary-review-summary', candidate: state.candidate,
+    pair: pair.identity, selection: pair.selection, reviews: pair.members.map(member => member.ref), initialProof: pair.initialProof, outcome: pair.outcome, adjudication, planningJudgments });
+  return { ref, pair, adjudication, planningJudgments, result: { outcome: pair.outcome, summary: pair.summary }, receipt: {} };
+}
+const OUTCOME_NOTE = {
+  PASS: '',
+  FAIL: '',
+  UNAVAILABLE: ' (the latest independent review reached no conclusion; this is not a PASS, and no earlier result is shown in its place)',
+};
+// The gist of the PR explainer at the top of the section (#208), so a reviewer
+// on GitHub sees the verdict, the findings and what changed without opening
+// the local HTML explainer. Rendered from the same pinned inputs as the rest
+// of the section, so the read-back comparison still holds.
+const GLANCE_FILES = 5;
+export function changedPaths(pin) {
+  const base = new Map((pin.baseFiles ?? []).map(file => [file.path, file]));
+  const head = new Map((pin.files ?? []).map(file => [file.path, file]));
+  return [...new Set([...base.keys(), ...head.keys()])].sort()
+    .filter(path => base.get(path)?.oid !== head.get(path)?.oid || base.get(path)?.mode !== head.get(path)?.mode);
+}
+function atAGlance({ pin, outcome, verdicts, findings, adjudicated = false }) {
+  const blocking = findings.filter(finding => finding.blocking).length;
+  const paths = changedPaths(pin);
+  const shown = paths.slice(0, GLANCE_FILES).map(path => `\`${inline(path)}\``).join(', ');
+  const more = paths.length > GLANCE_FILES ? ` and ${paths.length - GLANCE_FILES} more` : '';
+  return ['**At a glance**',
+    `- **Verdict:** ${outcome}${verdicts.length ? ` (${verdicts.join('; ')})` : ''}${adjudicated ? '; residual risk accepted by autonomous adjudication' : ''}`,
+    `- **Findings${verdicts.length > 1 ? ', summed over the reviewers' : ''}:** ${blocking} blocking, ${findings.length - blocking} nonblocking`,
+    `- **Changed:** ${paths.length} file${paths.length === 1 ? '' : 's'}${paths.length ? `: ${shown}${more}` : ''}`,
+    '- The details follow. Once the candidate is accepted, `review.publish` also writes the full HTML PR explainer.', ''];
+}
+export function renderSummary({ candidateRef, candidate, pin, review }) {
+  if (review.pair) {
+    const { pair, adjudication } = review;
+    const lines = [SUMMARY_START, '### GateReeve independent reviews', '',
+      ...atAGlance({ pin, outcome: pair.outcome,
+        verdicts: pair.members.map(member => `${inline(member.reviewer.modelProvider)} ${member.result.outcome}`),
+        findings: pair.members.flatMap(member => member.result.findings ?? []), adjudicated: Boolean(adjudication) }),
+      `- **Outcome:** ${pair.outcome}${adjudication ? ' — autonomous adjudication accepts the documented residual risk; original reviewer verdicts are preserved' : ''}`,
+      `- **Reviewed head:** \`${pin.alias}\` \`${pin.head}\` (base \`${pin.base}\`, target \`${pin.target}\`)`,
+      `- **Candidate:** \`${candidateRef.hash}\` (${candidate.scope}; ${briefBased(candidate) ? 'light rigor, brief basis' : 'full rigor, rubric basis'})`,
+      `- **Selection:** ${inline(pair.selection.selection.reason)}`];
+    for (const entry of pair.selection.selection.preferenceEvidence ?? []) {
+      for (const skipped of entry.skipped) lines.push(`- **${inline(entry.provider)} preference skipped:** ${inline(skipped.model)} — ${inline(skipped.reason)}`);
+      if (entry.basis === 'agent-judgment') lines.push(`- **${inline(entry.provider)} fallback:** ${inline(entry.reason)}`);
+    }
+    for (const member of pair.members) {
+      lines.push('', `**${inline(member.reviewer.modelProvider)} — ${inline(member.reviewer.model)} (${inline(member.reviewer.reasoningEffort)} effort): ${member.result.outcome}**`,
+        `- **Evidence:** ${member.ref ? `\`${member.ref.hash}\`` : 'UNAVAILABLE — no current receipt'}`,
+        `- **Fresh context:** ${member.receipt.evaluator?.contextId ? `\`${inline(member.receipt.evaluator.contextId)}\`` : 'UNAVAILABLE'}`,
+        block(member.result.summary));
+      for (const dimension of member.result.dimensions ?? []) lines.push(`- ${inline(dimension.name)}: ${inline(dimension.outcome)} — ${inline(dimension.evidence)}`);
+      for (const criterion of member.result.criteria ?? []) lines.push(`- ${inline(criterion.id)}: ${inline(criterion.outcome)} — ${inline(criterion.evidence)}`);
+      if (member.result.mandateAssessment) lines.push(`- **Mandate assessment:** ${inline(member.result.mandateAssessment.outcome)} — ${inline(member.result.mandateAssessment.evidence)}`);
+      for (const finding of member.result.findings ?? []) lines.push(`- ${finding.blocking ? 'Blocking' : 'Nonblocking'} \`${inline(finding.id)}\` (${inline(finding.criterion)}, \`${inline(finding.path)}\`): ${inline(finding.evidence)}`);
+      for (const disposition of member.result.dispositions ?? []) lines.push(`- Finding \`${inline(disposition.id)}\`: ${inline(disposition.status)} — ${inline(disposition.evidence)}`);
+      if (member.unreconciledFindings?.length) lines.push(`- **Unreconciled prior findings:** ${member.unreconciledFindings.map(inline).join(', ')}`);
+      if (member.incompleteDelta) lines.push('- **Incomplete delta:** changed-path or interaction coverage is missing.');
+      if (member.qualification) lines.push(`- **Qualification limit:** ${inline(member.qualification)}`);
+    }
+    if (adjudication) {
+      lines.push('', '**Autonomous adjudication**', block(adjudication.reason));
+      if (adjudication.stopReason) lines.push(`- **Iteration stopping reason:** ${inline(adjudication.stopReason)}`);
+      if (adjudication.mandateRebuttal) {
+        lines.push(`- **Agent mandate rebuttal:** ${inline(adjudication.mandateRebuttal.goalEvidence)}`);
+        for (const constraint of adjudication.mandateRebuttal.constraints) lines.push(`- Fixed constraint ${constraint.index}: ${inline(constraint.evidence)}`);
+      }
+      for (const disposition of adjudication.dispositions) lines.push(`- \`${inline(disposition.findingId)}\` ${inline(disposition.outcome)}: ${inline(disposition.reason)} Evidence: ${inline(disposition.evidence)} Residual risk: ${inline(disposition.residualRisk)}`);
+    }
+    for (const decision of review.planningJudgments ?? []) {
+      lines.push('', '**Autonomous planning judgment**', `- **Original independent planning outcome:** ${inline(decision.authority.evaluation.outcome)}`,
+        block(decision.authority.evaluation.summary), block(decision.authority.judgment.reason));
+      for (const finding of decision.authority.evaluation.findings ?? []) lines.push(`- Original finding \`${inline(finding.id)}\`: ${inline(finding.evidence)}`);
+      for (const disposition of decision.authority.judgment.dispositions) lines.push(`- \`${inline(disposition.findingId)}\` ${inline(disposition.outcome)}: ${inline(disposition.reason)} Evidence: ${inline(disposition.evidence)} Residual risk: ${inline(disposition.residualRisk)}`);
+      if (decision.authority.judgment.stopReason) lines.push(`- **Planning iteration stopping reason:** ${inline(decision.authority.judgment.stopReason)}`);
+    }
+    lines.push('', '_Published from both retained independent perspectives and any separately recorded adjudication._', SUMMARY_END);
+    return lines.join('\n');
+  }
+  const { result, receipt, ref } = review;
+  const evaluator = receipt.evaluator ?? {};
+  const lines = [SUMMARY_START, '### GateReeve independent review', '',
+    ...atAGlance({ pin, outcome: result.outcome, verdicts: [], findings: result.findings ?? [] }),
+    `- **Outcome:** ${result.outcome}${OUTCOME_NOTE[result.outcome] ?? ''}`,
+    `- **Reviewed head:** \`${pin.alias}\` \`${pin.head}\` (base \`${pin.base}\`, target \`${pin.target}\`)`,
+    `- **Candidate:** \`${candidateRef.hash}\` (${candidate.scope}; ${briefBased(candidate) ? 'light rigor, brief basis' : 'full rigor, rubric basis'}; criteria ${candidate.criteria.join(', ')})`,
+    `- **Review result:** \`${ref.hash}\``,
+    `- **Evaluator:** ${inline(evaluator.provider ?? 'unknown')} ${inline(evaluator.model ?? 'unknown')}, fresh context \`${inline(evaluator.contextId ?? 'unknown')}\``,
+    '', block(result.summary || 'No summary was recorded.')];
+  if (result.criteria?.length) {
+    lines.push('', '**Criteria**');
+    for (const row of result.criteria) lines.push(`- ${inline(row.id)}: ${inline(row.outcome)}: ${inline(row.evidence)}`);
+  }
+  if (result.dimensions?.length) {
+    lines.push('', '**Dimensions**');
+    for (const row of result.dimensions) lines.push(`- ${inline(row.name)}: ${inline(row.outcome)}: ${inline(row.evidence)}`);
+  }
+  lines.push('', '**Findings**');
+  if (!result.findings?.length) lines.push('- None reported.');
+  for (const finding of result.findings ?? []) lines.push(`- ${finding.blocking ? 'Blocking' : 'Nonblocking'} \`${inline(finding.id)}\` (${inline(finding.criterion)}, \`${inline(finding.path)}\`): ${inline(finding.evidence)}`);
+  lines.push('', '_Published by GateReeve from the retained review result; edits inside this section are replaced._', SUMMARY_END);
+  return lines.join('\n');
+}
+// Goal runs list every agent-answered decision inside the published section
+// (spec AC6). Other autonomies publish no such section.
+export function withDecisions(section, decisions) {
+  if (!decisions) return section;
+  const lines = ['', '**Decisions made for you**', '_The human was not asked; each entry records the agent\'s choice and is assessed by both independent reviewers._'];
+  if (!decisions.length) lines.push('- None recorded.');
+  for (const entry of decisions) lines.push(`- \`${inline(entry.file)}\` ${inline(entry.heading)}`);
+  return section.replace(SUMMARY_END, () => `${lines.join('\n')}\n${SUMMARY_END}`);
+}
+// Park handback channel #224 (spec AC4, R8): amendments a human made by
+// answering a park question, listed with the verbatim note, the question link
+// and the spec.md change they pinned.
+const PARK_ANSWER_CONTEXT = /\b(?:Warren question|CLI answer|park sha256:)/u;
+export function humanAnswerAmendments(state) {
+  return (state.decisions ?? []).filter(item => item.kind === 'amend' && item.authority?.kind === 'human-confirmed'
+    && PARK_ANSWER_CONTEXT.test(String(item.authority.context ?? '')));
+}
+export function withHumanAmendments(section, state) {
+  const amendments = humanAnswerAmendments(state);
+  if (!amendments.length) return section;
+  const lines = ['', '**Requirements changed mid-run by human answer**'];
+  for (const item of amendments) {
+    const context = String(item.authority.context);
+    const link = /https?:\/\/[^\s()<>]+/u.exec(context)?.[0] ?? /Warren question \S+|CLI answer \S+/u.exec(context)?.[0] ?? 'question';
+    const before = item.previousDocuments?.['spec.md']?.hash, after = item.documents?.['spec.md']?.hash;
+    const diff = before && after ? `spec.md ${before.slice(7, 19)} → ${after.slice(7, 19)}` : 'spec.md unchanged';
+    lines.push(`- "${inline(item.authority.instruction)}" (${inline(link)}; ${diff})`);
+  }
+  return section.replace(SUMMARY_END, () => `${lines.join('\n')}\n${SUMMARY_END}`);
+}
+// Spec AC4: an opted-out run says so where the human reviews the PR.
+export function withCodeHealth(section, status) {
+  if (!status?.policy || status.required) return section;
+  const by = status.optOut?.authority?.instruction ? ` — human instruction: "${inline(status.optOut.authority.instruction)}"` : '';
+  const line = `\n- **Code health:** opted out for this run by a human decision (${status.optOut?.at ?? 'unknown'})${by}; the code-health check was not required.`;
+  return section.replace(SUMMARY_END, () => `${line}\n${SUMMARY_END}`);
+}
+// The dependency-scan result for the published head (spec AC7): outcome,
+// applicability or declaration, scan time and reuse, tests consumed, introduced
+// findings with branch suppressions, pre-existing findings and unsupported
+// manifests. Shown whenever the run requires the gate or a result exists.
+export function withDependencyScan(section, report, required = true) {
+  if (!report && !required) return section;
+  const lines = ['', '**Dependency scan**', ...dependencyScanLines(report, inline)];
+  return section.replace(SUMMARY_END, () => `${lines.join('\n')}\n${SUMMARY_END}`);
+}
+// Every follow-up of the run, accepted lows included (issue #148, spec AC8):
+// GitHub is the visible surface; the gates read the local record.
+export function withFollowUps(section, followUps) {
+  return section.replace(SUMMARY_END, () => `${followUpLines(followUps, inline).join('\n')}\n${SUMMARY_END}`);
+}
+export function publishedSection(body) {
+  const text = normalize(body);
+  if (!occurrences(text, SUMMARY_START) && !occurrences(text, SUMMARY_END)) return null;
+  requireThat(occurrences(text, SUMMARY_START) === 1 && occurrences(text, SUMMARY_END) === 1
+    && text.indexOf(SUMMARY_START) < text.indexOf(SUMMARY_END),
+  'The PR description has repeated or unbalanced GateReeve review-summary markers; remove the damaged section and publish again');
+  return text.slice(text.indexOf(SUMMARY_START), text.indexOf(SUMMARY_END) + SUMMARY_END.length);
+}
+// Replace the delimited section in place, or append it. Text outside is kept.
+export function withSummary(body, section) {
+  const text = normalize(body);
+  const existing = publishedSection(text);
+  if (existing !== null) return text.replace(existing, () => section);
+  return text.trim() ? `${text.trimEnd()}\n\n${section}\n` : `${section}\n`;
+}
+async function reviewTarget(core, input) {
+  const { state } = await core.state();
+  requireThat(state.candidate, 'Prepare a candidate before publishing its review summary');
+  const candidate = await checkCandidate(core.store, core.context, state.candidate);
+  const pin = candidate.repositories.find(item => item.alias === input.repository);
+  const repository = core.context.repositories.find(item => item.alias === input.repository);
+  requireThat(pin && repository && Number.isSafeInteger(input.number) && input.number > 0, 'Select a pinned repository and PR number');
+  const ownerRepo = remoteName(await configuredGit(core)(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`]));
+  const review = await currentReview(core, state, candidate);
+  requireThat(review, 'No current independent review result for this candidate head; run the review gate on the current candidate before publishing or requesting merge authorization');
+  const decisions = state.dials.autonomy.value === 'goal' ? await agentDecisions(core.context.featureHome) : null;
+  const dependencyScan = await currentDependencyScan(core, state, candidate);
+  const found = await followUpRecords(core);
+  const followUps = followUpSummary({ ...found, records: await redactedRecords(core, state, found.records, input.repository) });
+  return { state, candidate, pin, repository, ownerRepo, review, number: input.number, dependencyScan,
+    section: withFollowUps(withDependencyScan(withCodeHealth(withHumanAmendments(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), state), codeHealthStatus(state)),
+      dependencyScan, (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE)), followUps) };
+}
+async function readPullRequest(core, path, ownerRepo, number) {
+  const run = core.runtime.gh ?? gh;
+  const pr = JSON.parse(await run(path, ['pr', 'view', String(number), '--repo', ownerRepo, '--json', 'number,state,isDraft,headRefName,headRefOid,isCrossRepository,body']));
+  requireThat(pr.number === number, 'Selected PR has changed identity');
+  return pr;
+}
+// Observe a configured repository's PR for a goal park (draft allowed).
+export async function observePullRequest(core, { repository: alias, number }) {
+  const repository = core.context.repositories.find(item => item.alias === alias);
+  requireThat(repository, `Unknown configured repository ${alias}`);
+  const ownerRepo = remoteName(await configuredGit(core)(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`]));
+  return readPullRequest(core, repository.path, ownerRepo, number);
+}
+// Without an explicit number, the single open same-repository PR whose head is
+// the checked-out delivery branch (issue #220). None or several are refused.
+export async function branchPullRequest(core, alias) {
+  const repository = core.context.repositories.find(item => item.alias === alias);
+  requireThat(repository, `Unknown configured repository ${alias}`);
+  const git = configuredGit(core);
+  const ownerRepo = remoteName(await git(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`]));
+  const branch = (await git(repository.path, ['branch', '--show-current'])).trim();
+  requireThat(branch, `Repository ${alias} is not on a named delivery branch; check out the delivery branch or pass the PR number`);
+  const run = core.runtime.gh ?? gh;
+  const found = JSON.parse(await run(repository.path, ['pr', 'list', '--repo', ownerRepo, '--head', branch, '--state', 'open', '--json', 'number,headRefName,isCrossRepository']))
+    .filter(pr => pr.headRefName === branch && pr.isCrossRepository !== true);
+  requireThat(found.length === 1, found.length
+    ? `Several open PRs come from ${branch} (${found.map(pr => `#${pr.number}`).join(', ')}); pass the PR number`
+    : `No open PR comes from ${branch} in ${ownerRepo}; open one (draft or ready) or pass the PR number`);
+  return found[0].number;
+}
+
+// Operation review.publish: write the current summary into the PR description.
+export async function publishReview(core, input) {
+  requireThat(input && Object.keys(input).every(key => ['repository', 'number'].includes(key)), 'Unsupported review publication field');
+  await core.assertContext();
+  if (input.number === undefined) input = { ...input, number: await branchPullRequest(core, input.repository) };
+  const target = await reviewTarget(core, input);
+  const run = core.runtime.gh ?? gh;
+  const pr = await readPullRequest(core, target.repository.path, target.ownerRepo, input.number);
+  requireThat(pr.state !== 'MERGED', 'Selected PR is already merged');
+  // Closed-PR delivery is retired (#209): publish on an open PR, draft or ready.
+  requireThat(pr.state === 'OPEN', `PR #${input.number} is closed; review summaries are published on an open PR (draft or ready)`);
+  requireThat(pr.headRefOid === target.pin.head, `PR head ${pr.headRefOid} differs from the reviewed candidate head ${target.pin.head}; push the reviewed head or prepare and review a new candidate`);
+  const handoff = await finalHandoff(core, target);
+  const live = handoff ? await readPullRequest(core, target.repository.path, target.ownerRepo, input.number) : pr;
+  requireThat(live.state !== 'MERGED' && live.headRefOid === target.pin.head, 'PR changed while preparing the final handoff');
+  const body = withSummary(live.body, target.section);
+  const changed = body !== normalize(live.body);
+  if (changed) {
+    requireThat(body.length <= BODY_LIMIT, `The PR description with the review summary would exceed GitHub's ${BODY_LIMIT}-character limit; shorten the description`);
+    await run(target.repository.path, ['pr', 'edit', String(input.number), '--repo', target.ownerRepo, '--body', body]);
+    const published = await readPullRequest(core, target.repository.path, target.ownerRepo, input.number);
+    requireThat(publishedSection(published.body) === target.section, 'Published review summary could not be verified on the PR');
+  }
+  return { repository: input.repository, number: input.number, ownerRepo: target.ownerRepo, head: target.pin.head,
+    candidate: target.state.candidate, review: target.review.ref, outcome: target.review.result.outcome, ...(handoff ? { handoff } : {}), changed, section: target.section,
+    observed: { state: live.state, isDraft: Boolean(live.isDraft), headRefOid: live.headRefOid }, scope: target.candidate.scope };
+}
+// Merge authorization (human or standing) and protected merge require the PR to
+// carry the current summary for the exact prepared head.
+export async function requirePublishedReview(core, action) {
+  const target = await reviewTarget(core, { repository: action.repository, number: action.number });
+  requireThat(target.ownerRepo === action.ownerRepo && target.pin.head === action.head, 'Prepared merge action differs from the current candidate');
+  const pr = await readPullRequest(core, target.repository.path, action.ownerRepo, action.number);
+  requireThat(pr.headRefOid === action.head, 'PR head differs from the prepared merge action');
+  requireThat(publishedSection(pr.body) === target.section,
+    `PR #${action.number} does not carry the current independent review summary for head ${action.head}; run review.publish for this PR before requesting merge authorization`);
+  await requireFinalHandoff(core, target);
+  return { review: target.review.ref };
+}

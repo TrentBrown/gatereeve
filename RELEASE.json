@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "plugin": "agentic-development-workflow",
+  "plugins": [
+    "agentic-development-workflow",
+    "whiteboard-test"
+  ],
+  "marketplace": "quality-code",
+  "version": "0.1.0-rc.49",
+  "sourceTag": "v0.1.0-rc.49",
+  "sourceCommit": "91dfee581ae4f1063e0245d964c25bbba57fd349",
+  "ubuntuRcEvidence": null
+}
