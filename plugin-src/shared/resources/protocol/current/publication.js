@@ -293,12 +293,12 @@ async function publicationTarget(core,input) {
     read:() => observeHead(core,t.repository,t.ownerRepo,t.number,t.pin.head) };
 }
 
-export async function observeHead(core,repository,ownerRepo,number,head,branch=null) {
+export async function observeHead(core,repository,ownerRepo,number,head) {
   const read = () => readPullRequest(core,repository.path,ownerRepo,number);
   const pr = await read();
   requireThat(pr.state === 'OPEN' && !pr.isCrossRepository,
     'PR #'+number+' is '+String(pr.state).toLowerCase()+' or from another repository. Select the open reviewed PR.');
-  requireThat(!branch || pr.headRefName === branch,'Selected PR branch changed');
+  requireThat(!repository.expectedBranch || pr.headRefName === repository.expectedBranch,'Selected PR branch changed');
   if (pr.headRefOid === head) return pr;
   await clearStale(core,repository,ownerRepo,number,pr);
   throw Error('PR head '+pr.headRefOid+' differs from the reviewed candidate head '+head+'; prepare and review a new candidate');

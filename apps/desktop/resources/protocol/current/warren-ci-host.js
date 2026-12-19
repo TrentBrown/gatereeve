@@ -12,6 +12,15 @@ import { retriedRunnerRead,boundedGh } from './github-read.js';
 
 const same=(a,b)=>identity(a)===identity(b);
 
+async function invalidateDrift({state,repo,prs,proof,p,ledger,workflowId,lifecycle},invalidatePublication){
+  const published=state.publicationHistory.findLast(row=>row.repository===repo.alias&&row.head===proof.commit);
+  if(published && prs.length===1 && prs[0].state==='open' &&
+      prs[0].number===published.number && prs[0].target===proof.targetBranch && prs[0].head!==proof.commit){
+    requireThat(ledger.status(workflowId).lifecycle.revision===lifecycle.revision,'Lifecycle changed during terminal observation');
+    await invalidatePublication(p.repository,published.number,proof);
+  }
+}
+
 export async function observeWarrenFinalDelivery({ledger,workflowId,client,tracker=githubIssueTracker(),allowKnownUnsent=null,invalidatePublication=null}){
   const {admission,lifecycle}=ledger.status(workflowId),p=admission.preparation;
   const work=lifecycle.workloads.at(-1),delivery=work?.delivery,proof=delivery?.proof;
@@ -42,12 +51,7 @@ export async function observeWarrenFinalDelivery({ledger,workflowId,client,track
   const target=await tracker.observeProtection(p.repository,proof.targetBranch);
   const head=await tracker.observeBranch(p.repository,proof.branch);
   const prs=await tracker.observeTopicPullRequests(p.repository,proof.branch);
-  const published=state.publicationHistory.findLast(row=>row.repository===repo.alias&&row.head===proof.commit);
-  if(invalidatePublication && published && prs.length===1 && prs[0].state==='open' &&
-      prs[0].number===published.number && prs[0].target===proof.targetBranch && prs[0].head!==proof.commit){
-    requireThat(ledger.status(workflowId).lifecycle.revision===lifecycle.revision,'Lifecycle changed during terminal observation');
-    await invalidatePublication(p.repository,published.number,proof);
-  }
+  if (invalidatePublication) await invalidateDrift({state,repo,prs,proof,p,ledger,workflowId,lifecycle},invalidatePublication);
   requireThat(target.name===proof.targetBranch&&target.protected&&target.sha===proof.target&&head===proof.commit,
     'Delivered source or protected release target changed');
   requireThat(prs.length===1&&prs[0].state==='open'&&prs[0].head===proof.commit&&prs[0].target===proof.targetBranch,

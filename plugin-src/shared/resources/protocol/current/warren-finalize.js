@@ -241,7 +241,7 @@ export async function hostAssetJournal(checkpointRoot,workflowId) {
 // CI observation remains read-only. Re-read the exact PR before editing.
 export async function invalidateHostPublication(repository,number,proof,run=gh) {
   const core={runtime:{gh:warrenPublicationGithub(repository,number,run)}};
-  await observeHead(core,{path:process.cwd()},repository,number,proof.commit,proof.branch);
+  await observeHead(core,{path:process.cwd(),expectedBranch:proof.branch},repository,number,proof.commit);
 }
 
 export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourceRoot,checkpointRoot,reviewRoot,run,attempt,fetchRun},{observeSet=observeWarrenHostedSet}={}){
