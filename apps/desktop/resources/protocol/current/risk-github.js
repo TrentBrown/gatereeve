@@ -132,6 +132,10 @@ async function upload(target,pr,media,tag) {
     await github(target,['pr','edit',String(target.number),'--repo',target.ownerRepo,'--body-file',body,'--attach',asset]);
   });
 }
+async function supportsAttachments(target) {
+  try { return /\s--attach\b/u.test(await github(target,['pr','edit','--help'])); }
+  catch { return false; }
+}
 export async function visualAssets(target,visuals) {
   const journal = target.assetStore ?? target.store;
   const entries = new Map(), warnings = [];
@@ -148,10 +152,7 @@ export async function visualAssets(target,visuals) {
     exact(target,pr);
     const tag = cached?.tag ?? marker(media.digest,crypto.randomUUID());
     if (!rewritten(pr.body,tag)) {
-      let supported = false;
-      try { supported = /\s--attach\b/u.test(await github(target,['pr','edit','--help'])); }
-      catch { supported = false; }
-      if (!supported) {
+      if (!await supportsAttachments(target)) {
         warnings.push('Upgrade GitHub CLI to a release with gh pr edit --attach. Visual proof could not be published.');
         break;
       }

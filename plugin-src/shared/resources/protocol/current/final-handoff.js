@@ -1,9 +1,10 @@
+import { scopedOutcomes, limitations, outstanding } from './risk-scope.js';
 import { identity, requireThat } from './contracts.js';
 import { runCheckProcess } from './execution.js';
 import { configuredGit } from './authorization.js';
 import { assertClean } from './evidence.js';
 import { assessmentInputs } from './risk-input.js';
-import { gateEvidence, limitations, outstanding, scopedOutcomes } from './risk-gates.js';
+import { gateEvidence } from './risk-gates.js';
 import { riskPolicy, pathsChanged } from './risk-inventory.js';
 import { assess } from './risk-score.js';
 import { publishedAssessment } from './risk-observation.js';

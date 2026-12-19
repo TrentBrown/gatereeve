@@ -9,7 +9,8 @@ import { classify,visualAssets,budgetSections,checkComments } from '../../plugin
 import { captureVisuals,localFacts,freshOutputs } from '../../plugin-src/shared/resources/protocol/current/risk-input.js';
 import { publishedAssessment,calibration } from '../../plugin-src/shared/resources/protocol/current/risk-observation.js';
 import { renderRisk, publicText } from '../../plugin-src/shared/resources/protocol/current/risk-render.js';
-import { gateEvidence,limitations,scopedScan,scopedOutcomes } from '../../plugin-src/shared/resources/protocol/current/risk-gates.js';
+import { scopedScan,scopedOutcomes,limitations } from '../../plugin-src/shared/resources/protocol/current/risk-scope.js';
+import { gateEvidence } from '../../plugin-src/shared/resources/protocol/current/risk-gates.js';
 import { withSummary,SUMMARY_START,SUMMARY_END } from '../../plugin-src/shared/resources/protocol/current/publication.js';
 
 function mock() {

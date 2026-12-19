@@ -785,7 +785,7 @@ function scannerLabel(scan, escape) {
   return tools.join(', ');
 }
 const APPLICABILITY = { 'no-dependency-change': 'no dependency manifest changed; vulnicide was not run', 'declined-by-repository': 'declined by the repository' };
-const finding = item => `${item.severity} \`${item.vulnId}\` in \`${item.package}@${item.versions.join(', ')}\` (\`${item.manifest}\`)`;
+const finding = (item,escape) => `${escape(item.severity)} \`${escape(item.vulnId)}\` in \`${escape(item.package)}@${escape(item.versions.join(', '))}\` (\`${escape(item.manifest)}\`)`;
 // Plain lines for a summary; `escape` sanitizes every value vulnicide or a
 // repository supplied (titles, reasons, details, paths).
 export function dependencyScanLines(report, escape = value => String(value ?? '')) {
@@ -805,9 +805,9 @@ export function dependencyScanLines(report, escape = value => String(value ?? ''
     for (const item of scan.unscannableBases ?? []) lines.push(`- **Base not scanned (\`${escape(item.manifest)}\`):** ${item.reason === 'no-lockfile'
       ? 'base had no lockfile' : 'base manifest or lockfile is not a regular file'}; head findings compared with an empty base`);
     lines.push((scan.python ? '- **Introduced advisories (blocking):**' : '- **Introduced high/critical (blocking):**') + (scan.introduced.length ? '' : ' none'));
-    for (const item of scan.introduced) lines.push(`  - ${escape(finding(item))}${item.title ? ` — ${escape(item.title)}` : ''}${item.suppressedOnBranch ? ` — **suppressed on this branch${escape(partialSuppression(item))}:** ${escape(item.suppressedOnBranch.reason ?? 'no reason given')} (still blocking; needs a human waiver naming \`${escape(item.id)}\`)` : ''}`);
+    for (const item of scan.introduced) lines.push(`  - ${finding(item,escape)}${item.title ? ` — ${escape(item.title)}` : ''}${item.suppressedOnBranch ? ` — **suppressed on this branch${escape(partialSuppression(item))}:** ${escape(item.suppressedOnBranch.reason ?? 'no reason given')} (still blocking; needs a human waiver naming \`${escape(item.id)}\`)` : ''}`);
     lines.push((scan.python ? '- **Pre-existing advisories (not blocking):**' : '- **Pre-existing high/critical (not blocking):**') + (scan.preExisting.length ? '' : ' none'));
-    for (const item of scan.preExisting) lines.push(`  - ${escape(finding(item))} — ${item.status === 'fixed' ? 'fixed by this branch' : 'still present'}`);
+    for (const item of scan.preExisting) lines.push(`  - ${finding(item,escape)} — ${item.status === 'fixed' ? 'fixed by this branch' : 'still present'}`);
   }
   if (scan.unsupported.length) lines.push(`- **Unsupported manifests:** ${scan.unsupported.map(item => `\`${escape(item.repository)}/${escape(item.path)}\` (${escape(item.ecosystem)})`).join(', ')}`);
   for (const item of scan.unavailable) lines.push(`- **Unavailable (${escape(item.reason)}):** ${escape(item.detail)}`);

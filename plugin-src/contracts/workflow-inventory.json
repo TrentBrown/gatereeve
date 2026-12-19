@@ -325,6 +325,7 @@
       "current/risk-judgment.js",
       "current/risk-observation.js",
       "current/risk-render.js",
+      "current/risk-scope.js",
       "current/risk-score.js",
       "current/round-admission.js",
       "current/round-continuation.js",
