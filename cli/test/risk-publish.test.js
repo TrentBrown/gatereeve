@@ -127,7 +127,7 @@ test('separate observed outcome, applicable coverage, matching rerun and waiver.
   const gap=await read();
   assert.equal(gap.observed,'UNAVAILABLE');
   assert.ok(gap.waiver);
-  const report={assessment:{reports:[],trace:[],residual:'unknown',disqualifiers:[],expertise:[]},verdict:'PASS',facts:{head:'head',visuals:[],paths:[],modules:[],checks:[]},gates:[gap],exceptions:[],findings:[],material:[]};
+  const report={assessment:{reports:[],trace:[],residual:'unknown',disqualifiers:[],expertise:[]},verdict:'PASS',facts:{head:'head',policy:{hard:[],floors:[]},visuals:[],paths:[],modules:[],checks:[]},gates:[gap],exceptions:[],findings:[],material:[]};
   assert.match(renderRisk(report,[],[]).summary,/Gate findings/u);
   report.gates=[{...gap,observed:'PASS',waiver:null}];
   assert.doesNotMatch(renderRisk(report,[],[]).summary,/Gate findings/u);

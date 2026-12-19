@@ -26,6 +26,19 @@ export function assertSafeLabels(pr,desired) {
   requireThat(!labelNames(pr).some(name => unsafe.includes(name) && !desired.includes(name)),
     'Remove misleading risk:low or review:expedited labels before handoff');
 }
+async function ensureLabel(target,name,warnings) {
+  const apply = () => api(target,issue(target)+'/labels','--method','POST','-F','labels[]='+name);
+  try { await apply(); }
+  catch { /* GitHub can reject a missing label or lose the response. Verify before creating. */ }
+  const observed = await target.read();
+  exact(target,observed);
+  if (labelNames(observed).includes(name)) return;
+  try {
+    await api(target,'labels','--method','POST','-f','name='+name,'-f','color='+(name.startsWith('risk:')?'d4c5f9':'bfdadc'));
+    await apply();
+  } catch { warnings.push('Label creation or application unavailable for '+name); }
+}
+
 export async function classify(target,pr,desired) {
   const warnings = [];
   const before = labelNames(pr);
@@ -36,17 +49,7 @@ export async function classify(target,pr,desired) {
   }
   for (const name of missing) {
     if (!Array.isArray(pr.labels)) break;
-    const apply = () => api(target,issue(target)+'/labels','--method','POST','-f','labels[]='+name);
-    try { await apply(); }
-    catch {
-      const observed = await target.read();
-      exact(target,observed);
-      if (labelNames(observed).includes(name)) continue;
-      try {
-        await api(target,'labels','--method','POST','-f','name='+name,'-f','color='+(name.startsWith('risk:')?'d4c5f9':'bfdadc'));
-        await apply();
-      } catch { warnings.push('Label creation or application unavailable for '+name); }
-    }
+    await ensureLabel(target,name,warnings);
   }
   const live = await target.read();
   assertSafeLabels(live,desired);
@@ -91,6 +94,8 @@ export async function budgetSections(target,rendered,limit) {
     if (section.length <= budgets[index] && next <= limit - 512) parts.push(section);
     else pending.push(...overflowParts(section));
   }
+  const size = () => parts.join('\n\n').length + pending.length*(128+target.ownerRepo.length);
+  while (parts.length > 1 && size() > limit) pending.unshift(...overflowParts(parts.pop()));
   const reserve = pending.length*(128+target.ownerRepo.length);
   requireThat(parts.join('\n\n').length + reserve <= limit,'Essential review evidence exceeds the PR description budget. Shorten the author description.');
   for (const body of pending) {

@@ -250,6 +250,25 @@ export async function assertClean(repository, store) {
 // A light run has no rubric: its single criterion is the brief's goal and scope.
 export const LIGHT_CRITERION = 'brief';
 export const briefBased = candidate => Boolean(candidate?.requirements && Object.hasOwn(candidate.requirements, 'brief.md'));
+async function checkCriteria(store,docs,input,light) {
+  requireThat(['SLICE', 'FEATURE'].includes(input.scope), 'Explicit review scope is required');
+  requireThat(Array.isArray(input.criteria) && input.criteria.length > 0 && new Set(input.criteria).size === input.criteria.length, 'Explicit distinct criteria are required');
+  if (light) requireThat(input.criteria.length === 1 && input.criteria[0] === LIGHT_CRITERION, `A light run has no rubric; its candidate criteria must be exactly ["${LIGHT_CRITERION}"]`);
+  else {
+    const spec = (await store.get(docs['spec.md'])).toString('utf8');
+    const facts = planningFacts(spec);
+    const rubric = facts.criteria.map(item => item.id);
+    requireThat(input.criteria.every(id => rubric.includes(id)), 'Review criterion is not in approved spec');
+    // Rows the spec marks "After merge:" are checked only after merge, never
+    // at a review boundary (issue #142).
+    const afterMerge = afterMergeCriteria(facts).map(row => row.id);
+    const selectedAfterMerge = input.criteria.filter(id => afterMerge.includes(id));
+    requireThat(!selectedAfterMerge.length, `Criteria marked "After merge:" are checked after merge, not at a review boundary: ${selectedAfterMerge.join(', ')}`);
+    requireThat(input.scope !== 'FEATURE' || input.criteria.length === rubric.length - afterMerge.length,
+      afterMerge.length ? `Feature review must cover the entire rubric except rows marked "After merge:" (${afterMerge.join(', ')})` : 'Feature review must cover the entire rubric');
+  }
+}
+
 export async function sourceCandidate(store, context, input, authorization, sourceRetention, { light = false, sliceDelivery = 'hosted' } = {}) {
   requireThat(Array.isArray(input.repositories) && input.repositories.length > 0, 'Select at least one repository');
   requireThat(new Set(input.repositories.map(repo => repo.alias)).size === input.repositories.length, 'Duplicate repository selection');
@@ -271,22 +290,7 @@ export async function sourceCandidate(store, context, input, authorization, sour
     repos.push({ identity: repositoryIdentity(repository), alias: pin.alias, base: pin.base, head: pin.head, objectFormat, baseFiles: base.files, files: head.files, target, targetFiles: targetView.files, classifications: { base: base.classifications, head: head.classifications, target: targetView.classifications } });
   }
   const docs = await requirements(store, light ? ['brief.md'] : undefined);
-  requireThat(['SLICE', 'FEATURE'].includes(input.scope), 'Explicit review scope is required');
-  requireThat(Array.isArray(input.criteria) && input.criteria.length > 0 && new Set(input.criteria).size === input.criteria.length, 'Explicit distinct criteria are required');
-  if (light) requireThat(input.criteria.length === 1 && input.criteria[0] === LIGHT_CRITERION, `A light run has no rubric; its candidate criteria must be exactly ["${LIGHT_CRITERION}"]`);
-  else {
-    const spec = (await store.get(docs['spec.md'])).toString('utf8');
-    const facts = planningFacts(spec);
-    const rubric = facts.criteria.map(item => item.id);
-    requireThat(input.criteria.every(id => rubric.includes(id)), 'Review criterion is not in approved spec');
-    // Rows the spec marks "After merge:" are checked only after merge, never
-    // at a review boundary (issue #142).
-    const afterMerge = afterMergeCriteria(facts).map(row => row.id);
-    const selectedAfterMerge = input.criteria.filter(id => afterMerge.includes(id));
-    requireThat(!selectedAfterMerge.length, `Criteria marked "After merge:" are checked after merge, not at a review boundary: ${selectedAfterMerge.join(', ')}`);
-    requireThat(input.scope !== 'FEATURE' || input.criteria.length === rubric.length - afterMerge.length,
-      afterMerge.length ? `Feature review must cover the entire rubric except rows marked "After merge:" (${afterMerge.join(', ')})` : 'Feature review must cover the entire rubric');
-  }
+  await checkCriteria(store,docs,input,light);
   if (!(sliceDelivery === 'local' && input.scope === 'SLICE')) {
     for (const pin of repos) pin.risk = await inventory(context.repositories.find(r => r.alias === pin.alias),pin);
   }

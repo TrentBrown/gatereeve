@@ -1,6 +1,6 @@
 import { digest, identity, requireThat } from './contracts.js';
 import { readSafe } from './store.js';
-import { parseRisk } from './risk-score.js';
+import { parseRisk } from './risk-judgment.js';
 
 const caption = x => typeof x === 'string' && x.trim() && x.length <= 300;
 function mediaType(bytes) {

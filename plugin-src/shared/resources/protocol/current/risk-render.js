@@ -44,6 +44,7 @@ function scenarioLines(s,lines) {
           if (proof?.reason) lines.push(text(key)+' mitigation claim · '+untrusted(proof.reason)+' · '+text(proof.reference));
         }
       }
+      if (s.approval?.reason) lines.push('Activation approval claim · '+untrusted(s.approval.reason)+' · '+text(s.approval.reference));
       if (s.assumptions.length) lines.push('Assumptions · '+s.assumptions.map(untrusted).join(', '));
     }
 
@@ -66,6 +67,8 @@ function evidenceLines(report) {
   const lines = ['Inherent '+assessment.inherent+' → residual '+assessment.residual+' · calculated '+assessment.calculated,
     facts.paths.length+' changed files · '+(facts.counts ? '+'+facts.counts.added+' / −'+facts.counts.deleted : 'line counts unavailable')+
     ' · '+facts.modules.length+' top-level areas · consumer count unavailable'];
+  if (facts.policy.hard.length) lines.push('Mandatory review · '+facts.policy.hard.map(text).join(', '));
+  if (facts.policy.floors.length) lines.push('Applicable severity floors · '+facts.policy.floors.join(', '));
   for (const test of facts.checks) lines.push(test.outcome+' · '+text(test.test)+' · '+test.id);
   for (const row of report.gates) {
     lines.push(row.gate+' v'+row.version+' · '+row.impact+' '+row.observed+' · '+text(row.applicability)+' · '+(row.receipt?.hash ?? 'no current receipt'));

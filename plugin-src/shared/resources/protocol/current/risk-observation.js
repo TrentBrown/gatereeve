@@ -51,6 +51,7 @@ function appendFeedback(row,input,operation) {
 export async function calibration(core,input,operation,run) {
   const { state } = await core.state();
   const rows = await records(core.store,state.runId);
+  const before = identity(rows);
   if (input.id) {
     const row = rows.find(item => item.id === input.id);
     requireThat(row,'Unknown assessment identity');
@@ -65,7 +66,7 @@ export async function calibration(core,input,operation,run) {
       Object.assign(row,measure(row,pages.flat(),row.activeMs),{ observation:'current' });
     } catch { row.observation = 'unavailable'; }
   }
-  await save(core.store,state.runId,rows);
+  if (identity(rows) !== before) await save(core.store,state.runId,rows);
   return { rows, risks:tally(rows.map(row => row.risk)), recommendations:tally(rows.map(row => row.recommendation)),
     disagreement:tally(rows.map(row => String(row.disagreement))), disqualifiers:tally(rows.flatMap(row => row.disqualifiers)),
     outcomes:tally(rows.map(row => row.outcome ?? 'pending')) };

@@ -7,6 +7,7 @@ import { currentAdjudication } from './autonomous.js';
 import { classify, assertSafeLabels, visualAssets, budgetSections, checkComments } from './risk-github.js';
 import { publicText, redact, renderRisk } from './risk-render.js';
 import { assess } from './risk-score.js';
+import { calibration } from './risk-observation.js';
 import { pathsChanged } from './risk-inventory.js';
 import { finalHandoff, requireFinalHandoff, stageReport, savePublication } from './final-handoff.js';
 import { agentDecisions } from './goal.js';
@@ -268,7 +269,8 @@ async function publicationTarget(core,input) {
   const t = await reviewTarget(core,input);
   const detail = t.section.slice(SUMMARY_START.length,-SUMMARY_END.length).trim();
   return { ...t, store:core.store, run:core.runtime.gh ?? gh, withSummary,
-    detail:redact(detail).replace(/<[^>\n]*>/gu,publicText).replace(/(?:\/(?:Users|private|tmp|home|var|root)\/|[A-Za-z]:\\)\S+/gu,'[local path]'),
+    detail:redact(detail).replace(/<[^>\n]*>/gu,publicText)
+      .replace(/\](?=\s*[\[(])/gu,'&#93;').replace(/(?:https?|file):\/\/(?!github\.com\/)[^\s)]+/giu,'[external reference]').replace(/(?:\/(?:Users|private|tmp|home|var|root)\/|[A-Za-z]:\\)\S+/gu,'[local path]'),
     wrap:body => SUMMARY_START+'\n<!-- gatereeve:source:'+identity(t.section)+' -->\n'+neutralize(body)+'\n'+SUMMARY_END,
     read:() => readPullRequest(core,t.repository.path,t.ownerRepo,t.number) };
 }
@@ -363,5 +365,9 @@ export async function requirePublishedReview(core,action) {
   requireThat(handoff.receipt.ownerRepo === t.ownerRepo && handoff.receipt.number === action.number
     && identity(handoff.reference) === identity(handoff.receipt.report),'Review receipt differs from the selected PR');
   await verifyPublication(t,pr,handoff.receipt);
+  // Harvest already-submitted review outcomes when a protected consumer
+  // checks the receipt. An observation failure cannot affect authorization.
+  try { await calibration(core,{},null,t.run); }
+  catch { /* Optional observation can be repeated through risk.observe. */ }
   return { review:t.review.ref };
 }

@@ -2,7 +2,8 @@ import './helpers/private-scratch.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sha256Digest } from '../../plugin-src/shared/resources/protocol/agent-workflow.js';
-import { assess, parseRisk, ratings, score } from '../../plugin-src/shared/resources/protocol/current/risk-score.js';
+import { assess } from '../../plugin-src/shared/resources/protocol/current/risk-score.js';
+import { parseRisk, ratings, score } from '../../plugin-src/shared/resources/protocol/current/risk-judgment.js';
 import { riskPolicy } from '../../plugin-src/shared/resources/protocol/current/risk-inventory.js';
 import { riskPacket, assessmentInputs } from '../../plugin-src/shared/resources/protocol/current/risk-input.js';
 import { prepared, pairedAdapters } from './helpers/paired-review-fixture.js';
@@ -160,6 +161,7 @@ test('exposure and evidence remain local to each PR and requested proof',()=>{
   assert.equal(check(f,['now']).recommendation,'standard');
   assert.equal(check(f,['now','then']).recommendation,'expedited');
   assert.equal(check(other,[]).recommendation,'specialist');
+  assert.ok(parseRisk(JSON.stringify([null,report({},f),{repository:'other',hash:'bad'}]),f).value);
   f.visuals[0].receipt='stale';
   assert.equal(check(f,['now','then']).recommendation,'standard');
   assert.ok(read({previous:'invalid'}).error);

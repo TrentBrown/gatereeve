@@ -322,6 +322,7 @@
       "current/risk-github.js",
       "current/risk-input.js",
       "current/risk-inventory.js",
+      "current/risk-judgment.js",
       "current/risk-observation.js",
       "current/risk-render.js",
       "current/risk-score.js",
