@@ -1,5 +1,10 @@
 import { compactDependencyScan, DEPENDENCY_SCAN_GATE as scanId } from './dependency-scan.js';
 
+export function scopedScanOutcome(local) {
+  if (local.unavailable.length || local.unsupported.length) return 'UNAVAILABLE';
+  return local.introduced.length ? 'FAIL' : 'PASS';
+}
+
 // Scope both the concise report and the legacy detail before rendering.
 export function scopedScan(report,alias,single) {
   const original = report?.result?.dependencyScan;
@@ -9,7 +14,7 @@ export function scopedScan(report,alias,single) {
     local[key] = (original[key] ?? []).filter(item => !item.repository || item.repository === alias);
   local.testsConsumed = local.targets.reduce((total,x) => total+x.testsConsumed,0);
   if (!local.manifests.some(x => x.ecosystem === 'python' || x.manifest.endsWith('pyproject.toml'))) local.python = null;
-  local.outcome = local.unavailable.length || local.unsupported.length ? 'UNAVAILABLE' : local.introduced.length ? 'FAIL' : 'PASS';
+  local.outcome = scopedScanOutcome(local);
   if (!local.manifests.length && local.outcome === 'PASS') local.applicability =
     local.declarations.some(d => d.scanner === 'none') ? 'declined-by-repository' : 'no-dependency-change';
   const scan = compactDependencyScan(local);

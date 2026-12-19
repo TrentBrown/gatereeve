@@ -1,4 +1,4 @@
-import { scopedScan } from './risk-scope.js';
+import { scopedScan, scopedScanOutcome } from './risk-scope.js';
 import { gate, identity } from './contracts.js';
 import { consumedCodeHealth } from './code-health.js';
 import { compactDependencyResult } from './dependency-scan.js';
@@ -133,18 +133,15 @@ function dependencyDetail(target,record,scan,single) {
   record.findings = dependencyRows(local,alias,single);
   record.gaps = [...local.unsupported.map(item => item.path), ...local.unavailable.map(item => item.reason),
     ...local.unscannableBases.map(item => item.manifest)];
-  if (!single) scopeOutcome(record,scan,local,original);
-}
-function scopeOutcome(record,scan,local,original) {
+  if (single) return;
   if (!original || scan.introduced.some(x=>!x.repository)) {
     record.gaps.push('Unscoped dependency evidence');
     record.observed = 'UNAVAILABLE';
-  } else if (local.unavailable.length || local.unsupported.length) record.observed = 'UNAVAILABLE';
-  else if (local.introduced.length) record.observed = 'FAIL';
-  else {
-    record.observed = 'PASS';
-    if (!record.coverage.length && record.applicability === 'required') record.applicability = 'no-dependency-change';
+    return;
   }
+  record.observed = scopedScanOutcome(local);
+  if (record.observed === 'PASS' && !record.coverage.length && record.applicability === 'required')
+    record.applicability = 'no-dependency-change';
 }
 
 async function describeGate(core,target,row,record) {

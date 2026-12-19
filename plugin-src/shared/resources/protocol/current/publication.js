@@ -300,14 +300,14 @@ export function publicationDetail(t,clean) {
   }).join('');
 }
 
-function publicationMarker(state,alias,ownerRepo,number,branch,head) {
+function publicationMarker(state,{alias,ownerRepo,number,head},branch) {
   return '<!-- gatereeve:publication:'+identity([state.runId,state.candidate.hash,alias,ownerRepo,number,branch ?? null,head])+' -->';
 }
 
 async function publicationTarget(core,input) {
   const t = await reviewTarget(core,input);
   const clean = redactor(core,t.state,t.pin.alias,t.ownerRepo.split('/')[1],[publicText,inline,codeValue]);
-  const marker = branch => publicationMarker(t.state,t.pin.alias,t.ownerRepo,t.number,branch,t.pin.head);
+  const marker = branch => publicationMarker(t.state,{alias:t.pin.alias,ownerRepo:t.ownerRepo,number:t.number,head:t.pin.head},branch);
   return { ...t, clean, store:core.store, assetStore:core.runtime.assetStore, run:core.runtime.gh ?? gh, withSummary,
     detail:publicationDetail(t,clean),
     wrap:(body,branch) => SUMMARY_START+'\n<!-- gatereeve:head:'+t.pin.head+' -->\n<!-- gatereeve:source:'+identity(t.section)+' -->\n'+marker(branch)+'\n'+neutralize(body)+'\n'+SUMMARY_END,
@@ -321,23 +321,24 @@ export async function observeHead(core,repository,ownerRepo,number,head) {
     'PR #'+number+' is '+String(pr.state).toLowerCase()+' or from another repository. Select the open reviewed PR.');
   requireThat(!repository.expectedBranch || pr.headRefName === repository.expectedBranch,'Selected PR branch changed');
   if (pr.headRefOid === head) return pr;
-  if (repository.expectedBranch || await ownsPublication(core,repository,ownerRepo,number,head,pr))
+  if (repository.expectedBranch || await ownsPublication(core,{alias:repository.alias,ownerRepo,number,head},pr))
     await clearStale(core,repository,ownerRepo,number,pr);
   throw Error('PR head '+pr.headRefOid+' differs from the reviewed candidate head '+head+'; prepare and review a new candidate');
 }
 
-async function ownsPublication(core,repository,ownerRepo,number,head,pr) {
+async function ownsPublication(core,subject,pr) {
+  const { alias,ownerRepo,number,head } = subject;
   const { state } = await core.state();
-  const matches = row => row.number === number && row.repository === repository.alias && row.head === head &&
+  const matches = row => row.number === number && row.repository === alias && row.head === head &&
     (!row.ownerRepo || row.ownerRepo === ownerRepo) && (!row.branch || row.branch === pr.headRefName);
   if (state.publications.some(matches)) {
-    const lost = { candidate:state.candidate.hash, repository:repository.alias, number, head, observed:pr.headRefOid };
+    const lost = { candidate:state.candidate.hash, repository:alias, number, head, observed:pr.headRefOid };
     await core.append(state,'PUBLICATION_INVALIDATED',lost,{
       id:'drift_'+identity([state.eventCount,lost]).slice(7),hash:identity(lost) });
   }
   // The first write can race a push before the journal has any receipt.
   // Match this run, candidate, repository, PR, branch and old head on retry.
-  const marker = publicationMarker(state,repository.alias,ownerRepo,number,pr.headRefName,head);
+  const marker = publicationMarker(state,subject,pr.headRefName);
   return state.publicationHistory.some(matches) || Boolean(pr.headRefName && publishedSection(pr.body)?.split('\n').includes(marker));
 }
 
