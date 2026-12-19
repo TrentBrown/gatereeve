@@ -477,3 +477,12 @@ This record captures interview decisions only. Design synthesis, approval and im
 **Options:** Infer links from prose, or use bounded structured references and verify their membership.
 **Reversibility:** Extend the versioned format without changing retained assessments.
 **Decision** — Keep unmatched scenarios. Apply only supported mitigation credits. Preserve the stricter per-reviewer result when grouping. Expose feedback as a separate observation that cannot rewrite the original recommendation.
+
+## D45 — Start of decision latency on repeated publication
+
+**Question** — When does a human first have the opportunity to decide?
+**Answer** — Count from the first verified usable publication of this assessment on this PR and head.
+**Answered by:** agent
+**Options:** Start with the first attempt, the first verified publication or the latest label repair.
+**Reversibility:** Recompute from retained publication receipts under a later reporting policy.
+**Decision** — Ignore incomplete writes. A permitted missing-label warning still gives a usable report. Reposting the same assessment does not restart the clock. Count the first subsequent approval or change request on that head. Keep active effort separate and unavailable unless measured.
