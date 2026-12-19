@@ -242,7 +242,13 @@ export function project(events, retained = planningRequests(events)) {
       }
       case 'PAUSED': state.paused = true; break;
       case 'RESUMED': state.paused = false; state.park = null; break;
-      case 'PARKED': state.lastPark = event.hash; state.park = { ...value, at: event.recordedAt, event: event.hash }; break;
+      case 'PARKED':
+        if (value.pr && state.publications.some(pub => pub.repository === value.pr.repository &&
+          pub.number === value.pr.number && pub.head !== value.pr.head)) {
+          state.goalReady = null;
+          state.publications = [];
+        }
+        state.lastPark = event.hash; state.park = { ...value, at: event.recordedAt, event: event.hash }; break;
       case 'PUBLICATION_INVALIDATED': state.goalReady = null; state.publications = []; break;
       case 'GOAL_READY': state.goalReady = { ...value, at: event.recordedAt, event: event.hash }; break;
       // Follow-up records and decisions (issue #148) are read by follow-ups.js
@@ -313,6 +319,7 @@ async function recordPublication(core,input,operation) {
   // Every run records the publication so delivery guidance can advance (issue #220).
   const { at: _at, ...evidence } = published.handoff.receipt;
   const record = { repository: published.repository, number: published.number, head: published.head,
+    branch:published.observed.branch,ownerRepo:published.ownerRepo,
     candidate: state.candidate.hash, review: published.review, receiptDigest: identity(evidence) };
   const last=state.publications.findLast(item => item.candidate === record.candidate && item.repository === record.repository);
   if (last?.receiptDigest !== record.receiptDigest || last.number !== record.number || identity(last.review) !== identity(record.review))

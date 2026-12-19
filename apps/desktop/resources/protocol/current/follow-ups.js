@@ -276,7 +276,8 @@ export function redactor(core, state, repository, ownName = null, encoders = [])
   const folder = basename(core.context.workspaceRoot ?? '');
   const words = [hostname(), hostname().split('.')[0], ...(folder && folder.toLowerCase() !== String(ownName ?? '').toLowerCase() ? [folder] : []),
     ...core.context.repositories.filter(item => item.alias !== repository).map(item => item.alias),
-    ...(core.context.repositories.find(item => item.alias === repository)?.followUpRedactions ?? [])]
+    ...core.context.repositories.filter(item => encoders.length || item.alias === repository)
+      .flatMap(item => item.followUpRedactions ?? [])]
     .filter(value => typeof value === 'string' && value.trim().length > 1);
   // A summary contains plain code spans and escaped Markdown prose. Match
   // configured terms in every representation before exposing the result.

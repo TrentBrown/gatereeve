@@ -152,6 +152,11 @@ test('delivery pairing: SLICE targets integration; only FEATURE integration -> r
   const f = await fixture(t);
   const slice = await branchWith(f, 'topic', 'export const answer = 42;\n');
   await candidate(f, 'SLICE', slice, 'slice');
+  openPr(f,'another-topic',f.integration,f.base);
+  f.gh.pr.labels=[{name:'risk:high'},{name:'review:specialist'}];
+  await assert.rejects(f.request('merge.prepare',{repository:'app',number:12}),/PR source is not/);
+  assert.deepEqual(f.gh.pr.labels.map(row=>row.name),['risk:high','review:specialist']);
+  assert.deepEqual(f.gh.calls,[]);
   openPr(f, 'topic', f.integration, slice);
   const action = await f.request('merge.prepare', { repository: 'app', number: 12 });
   assert.equal(action.deliveryTarget, 'integration'); assert.equal(action.baseBranch, f.integration);

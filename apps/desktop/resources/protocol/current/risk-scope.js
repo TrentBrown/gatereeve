@@ -25,6 +25,12 @@ export async function localVerification(store,row,alias) {
   const input = await store.json(result.input);
   if (!input.configuration?.checks) return row;
   const runner = await store.json(result.runner);
+  // Receipts are retained even when generated output or postflight fails.
+  // Only isolate an actual hosted failure or completed sibling execution.
+  const hosted = input.configuration.validation?.kind === 'ci' && runner.hostedFailure === true;
+  const sibling = runner.environmentCheck === 'unchanged' && runner.receipts.some(item =>
+    item.repository && item.repository !== alias && item.outcome !== 'PASS');
+  if (!hosted && !sibling) return row;
   const own = item => !item.repository || item.repository === alias;
   const local = runner.receipts.filter(own);
   const expected = (input.configuration.checks ?? []).filter(own);
@@ -47,11 +53,20 @@ export function reviewFindings(target) {
 
 // Keep operational failure, missing reviewers and unscoped concerns global.
 // A complete failure explained solely by another repository stays there.
+function sameRound(target,member) {
+  if (!member.qualification) return true;
+  if (!member.qualification.startsWith('Newer blocking review requires')) return false;
+  const {members} = target.review.pair;
+  const last = target.state?.boundaryReviewHistory?.at(-1);
+  const refs = last?.outcomes.flatMap(row => row.results ?? []) ?? [];
+  return refs.length === 2 && members.every(m => m.ref && refs.some(ref => ref.hash === m.ref.hash));
+}
+
 function siblingOnly(target) {
   const {pair} = target.review;
   const failures = pair.members.filter(m => (m.outcome ?? m.result.outcome) === 'FAIL');
   return pair.outcome === 'FAIL' && failures.length > 0 &&
-    pair.members.every(m => !m.qualification && !m.incompleteDelta && !m.unreconciledFindings?.length &&
+    pair.members.every(m => sameRound(target,m) && !m.incompleteDelta && !m.unreconciledFindings?.length &&
       m.result.outcome !== 'UNAVAILABLE' && m.result.mandateAssessment?.outcome !== 'FAIL') &&
     failures.every(m => m.materialFindings?.length && m.materialFindings.every(f => !localFinding(target,f)));
 }

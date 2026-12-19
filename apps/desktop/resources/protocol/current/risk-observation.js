@@ -26,7 +26,8 @@ export async function publishedAssessment(store,target,report,receipt,published 
   const run = target.state.runId;
   const rows = await records(store,run);
   const a = report.assessment;
-  const id = identity([report.subject,a.labels,a.disqualifiers,report.groups]);
+  const groups = report.groups.map(g => identity([g.repository,[...g.ids].sort()])).sort();
+  const id = identity([report.subject,a.labels,[...a.disqualifiers].sort(),groups]);
   if (!rows.some(row => row.id === id)) {
     rows.push({ id,repository:target.pin.alias,head:target.pin.head,ownerRepo:target.ownerRepo,number:target.number,
       original:receipt,published,risk:a.residual,recommendation:a.recommendation,

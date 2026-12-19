@@ -185,7 +185,7 @@ export async function assessWarrenCiAttempt({repository,alias,candidate,run,atte
 // A failed continuation may leave the earlier exact delivered PR in
 // place. Only its already-authorized head can carry a blocked draft;
 // it is explicitly not a claim that the newer withheld candidate arrived.
-export async function observeWarrenBlockedDelivery({ledger,workflowId,client,tracker=githubIssueTracker(),allowKnownUnsent=null}){
+export async function observeWarrenBlockedDelivery({ledger,workflowId,client,tracker=githubIssueTracker(),allowKnownUnsent=null,invalidatePublication=null}){
   const {admission,lifecycle}=ledger.status(workflowId),p=admission.preparation;
   const work=lifecycle.workloads.findLast(row=>row.delivery?.result?.outcome==='delivered'),delivery=work?.delivery,proof=delivery?.proof;
   requireThat(lifecycle.verification?.admissionId===admission.admissionId&&!lifecycle.cancelled
@@ -200,9 +200,14 @@ export async function observeWarrenBlockedDelivery({ledger,workflowId,client,tra
     &&proof.branch===p.source.branch&&proof.targetBranch===p.source.target,'Historical handoff differs from actual delivery');
   await store.closure(handoff.payload);
   const target=await tracker.observeProtection(p.repository,proof.targetBranch);
-  requireThat(target.protected&&target.name===proof.targetBranch&&await tracker.observeBranch(p.repository,proof.branch)===proof.commit,
-    'Prior delivered branch or protected target changed');
+  const head=await tracker.observeBranch(p.repository,proof.branch);
   const prs=await tracker.observeTopicPullRequests(p.repository,proof.branch);
+  if(invalidatePublication && state.publicationHistory.length){
+    const [repo]=(await store.json(proof.candidate)).repositories;
+    await invalidateDrift({state,repo,prs,proof,p,ledger,workflowId,lifecycle},invalidatePublication);
+  }
+  requireThat(target.protected&&target.name===proof.targetBranch&&head===proof.commit,
+    'Prior delivered branch or protected target changed');
   requireThat(prs.length===1&&prs[0].state==='open'&&prs[0].head===proof.commit&&prs[0].target===proof.targetBranch,
     'No single open prior exact-head PR to mark blocked');
   requireThat(ledger.status(workflowId).lifecycle.revision===lifecycle.revision,'Lifecycle changed while observing blocked delivery');

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:482f7bdc27f4ac2bde87d72f0bc0773da854a94a5148e4cf93cea3421fb4ee3b",
+  "protocolHash": "sha256:941f4ebba835866e8db908402769c0dbc91af00775719d4750109dd5687b9a36",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -22,8 +22,8 @@
     },
     {
       "path": "current/actions.js",
-      "size": 21018,
-      "sha256": "f015f98a60663bbf8921a311b72f8c0f138ead40b1b37bd03979137cf4f832fd"
+      "size": 21042,
+      "sha256": "811201fc275cdd5f89f9155d6fcb3ebf539f0e4f053be4e73c8ae843b5f02621"
     },
     {
       "path": "current/adapter.js",
@@ -72,8 +72,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 147217,
-      "sha256": "448be4944402eb8d62f65d62cc9d560d7306f6c03468e8c9a47976c6f7bdfa15"
+      "size": 147544,
+      "sha256": "a8f71cddb37a941f594b95092272aa05ea7f0cdbb3172f4b82d48e529dc1f930"
     },
     {
       "path": "current/coverage.js",
@@ -142,8 +142,8 @@
     },
     {
       "path": "current/execution.js",
-      "size": 143727,
-      "sha256": "e36c173fca3ee5f2a70e7682e9754be9ccd4588b1ae89acd7d476c0232c8743c"
+      "size": 143806,
+      "sha256": "d843e964825d4946d81e6dce4e31d64518a434f1a5f6af4d809c62fe1375f2e5"
     },
     {
       "path": "current/final-handoff.js",
@@ -152,8 +152,8 @@
     },
     {
       "path": "current/follow-ups.js",
-      "size": 37640,
-      "sha256": "8c379f86d63ea3db1582ea3988ced61f981c64560fc00f92092d5b52698132a8"
+      "size": 37687,
+      "sha256": "9473c3cc95ab7887f0838b987f51967c3b77c328bb0e4d6186ec7e4a802f535e"
     },
     {
       "path": "current/gate-repair.js",
@@ -277,8 +277,8 @@
     },
     {
       "path": "current/publication.js",
-      "size": 31136,
-      "sha256": "edeb10b2cfe5668c97c12041662fee404a3d149d7816a4f3df4fdb5c7d06ff10"
+      "size": 31731,
+      "sha256": "0e6824900cbf6daed120a4a73f133fe462912ed59faa8b05ff321d39186624a6"
     },
     {
       "path": "current/python-audit.js",
@@ -347,8 +347,8 @@
     },
     {
       "path": "current/risk-gates.js",
-      "size": 8300,
-      "sha256": "5ea847b82bbb4c5bbc6adc4262b53b9b7f0d7b4434fcc4e4ce647726187dbc53"
+      "size": 8524,
+      "sha256": "067a5118e9ffc608237d7be23c6e5f4d11f5f25e7303c12addc0996afc075ec9"
     },
     {
       "path": "current/risk-github.js",
@@ -372,23 +372,23 @@
     },
     {
       "path": "current/risk-observation.js",
-      "size": 4182,
-      "sha256": "a7fdfce1e9522b6a92c9f34134bea36b562c3a42568b31776121a70be0fa99a9"
+      "size": 4279,
+      "sha256": "1b42be95aa3a773a943f1d9cf05d4c47c40ea7b15e02fa8f02894b6fc311c568"
     },
     {
       "path": "current/risk-render.js",
-      "size": 10977,
-      "sha256": "a5e2e5f89369491290132570add8e4acfa5c7642f45377ec05c736e764b215dd"
+      "size": 11429,
+      "sha256": "ad8d465207d63f131a20b2e631fb84330e0aefbb06361e7a6926dd4759f197ad"
     },
     {
       "path": "current/risk-scope.js",
-      "size": 5759,
-      "sha256": "28b49516a31ee51105742b09d742a1d94cfbcbf29a2cdfd7ed59e5a0d860c8a8"
+      "size": 6658,
+      "sha256": "71fc3c09e0266027baaf3a7b177da590bb57379750b73418d255820bb38f2020"
     },
     {
       "path": "current/risk-score.js",
-      "size": 5925,
-      "sha256": "62f78830e649d020449bcc3036f60dff04e29a315d67b0a953fb1917ad3b185c"
+      "size": 6284,
+      "sha256": "b5818b40dfc0d976dac5f4bf56252fb3882c45505aa64ecb14591d65f7d70bd8"
     },
     {
       "path": "current/round-admission.js",
@@ -517,8 +517,8 @@
     },
     {
       "path": "current/warren-ci-host.js",
-      "size": 22965,
-      "sha256": "29d53a8b41fc21e25409f4c6c5eaad32404f35efc199b293bd449fd8bbeb98ee"
+      "size": 23249,
+      "sha256": "d1620067eb481a0ffee24b0446d0588fcdb3d152e7cd3605119649488c5337ac"
     },
     {
       "path": "current/warren-console.js",
@@ -592,8 +592,8 @@
     },
     {
       "path": "current/warren-operator.js",
-      "size": 51517,
-      "sha256": "15893fad3103e626bb45ed588770d6f021c705346cd7a2814dc5ff29836204bf"
+      "size": 51735,
+      "sha256": "b35cb390b3c9e957c7044a1afcd8564806cde89d53640b421e76d18031b87f74"
     },
     {
       "path": "current/warren-park-answers.js",

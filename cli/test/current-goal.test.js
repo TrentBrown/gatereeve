@@ -148,6 +148,8 @@ test('goal delivery reports ready-pr at a published final PR and never authorize
   await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: ['Needs a product decision on naming.'], evidence: ['Two valid names.'], question }, 'park-ready');
   assert.match(f.gh.pr.body,/Assessment stale/);
   assert.equal((await snapshot(f)).goal.terminal, 'parked');
+  await f.request('run.continue',{authority:{...human,instruction:'Review the new head.'}},'continue-drift');
+  assert.equal((await snapshot(f)).goal.terminal,null);
 });
 
 test('a goal run parks behind an open PR with blockers and only a human continue resumes it', async t => {

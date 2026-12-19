@@ -65,12 +65,17 @@ function recommend(expertise,residual,reasons) {
   return expertise.length ? 'specialist' : ['high','critical'].includes(residual) ? 'detailed' : reasons.size ? 'standard' : 'expedited';
 }
 
-function judgmentIdentity({value,scenarios,provider},groups) {
+// Exact common failure descriptions anchor comparisons even without a
+// reconciliation file. Wording alone does not create a difference.
+const failureKey = s => identity([s.cause,s.consumer,s.harm]);
+function judgmentIdentity({value,scenarios,provider},groups,other) {
   const profile = p => p && [p.before.rating,p.after.rating,...['likelihood','severity','reach','recovery','detection']
     .map(key => [p.inherent[key],p.residual[key]])];
   const failures = scenarios.map(s => {
     const group = groups.findIndex(g => g.ids.includes(provider+'/'+s.id));
-    return identity([group,profile(s.immediate),profile(s.activation),s.separate]);
+    const key = failureKey(s);
+    const match = group >= 0 ? group : other.scenarios.some(x => failureKey(x) === key) ? key : null;
+    return identity([match,profile(s.immediate),profile(s.activation),s.separate]);
   }).sort();
   return identity([value.inherent,value.residual,failures]);
 }
@@ -93,5 +98,5 @@ export function assess({ facts, reports, groups = [], disqualifiers = [], availa
   const recommendation = recommend(expertise,residual,reasons);
   return { version: 1, repository: facts.repository, head: facts.head, policy: policy.digest, inherent, residual, calculated,
     recommendation, expertise, visible, labels: ['risk:'+residual,'review:'+recommendation], disqualifiers: [...reasons],
-    disagreement: !pair ? null : judgmentIdentity(valid[0],groups) !== judgmentIdentity(valid[1],groups), trace, reports };
+    disagreement: !pair ? null : judgmentIdentity(valid[0],groups,valid[1]) !== judgmentIdentity(valid[1],groups,valid[0]), trace, reports };
 }

@@ -257,7 +257,7 @@ export async function observePullRequest(core, { repository: alias, number }) {
   const ownerRepo = remoteName(await configuredGit(core)(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`]));
   const pr = await readPullRequest(core, repository.path, ownerRepo, number);
   const { state } = await core.state();
-  const saved = state.publicationHistory.findLast(row => row.repository === alias && row.number === number);
+  const saved = state.publicationHistory.findLast(row => row.repository === alias && row.number === number && (!row.ownerRepo || row.ownerRepo === ownerRepo) && (!row.branch || row.branch === pr.headRefName));
   if (saved && pr.state === 'OPEN' && !pr.isCrossRepository && pr.headRefOid !== saved.head) {
     await clearStale(core,repository,ownerRepo,number,pr);
     return readPullRequest(core,repository.path,ownerRepo,number);
@@ -300,7 +300,12 @@ export async function observeHead(core,repository,ownerRepo,number,head) {
     'PR #'+number+' is '+String(pr.state).toLowerCase()+' or from another repository. Select the open reviewed PR.');
   requireThat(!repository.expectedBranch || pr.headRefName === repository.expectedBranch,'Selected PR branch changed');
   if (pr.headRefOid === head) return pr;
-  await clearStale(core,repository,ownerRepo,number,pr);
+  // A bare PR number (or a coincidentally matching label) gives no authority
+  // to edit another topic. Only invalidate this run's own publication.
+  const known = repository.expectedBranch || (await core.state()).state.publicationHistory.some(row =>
+    row.number === number && row.repository === repository.alias && row.head === head &&
+    (!row.ownerRepo || row.ownerRepo === ownerRepo) && (!row.branch || row.branch === pr.headRefName));
+  if (known) await clearStale(core,repository,ownerRepo,number,pr);
   throw Error('PR head '+pr.headRefOid+' differs from the reviewed candidate head '+head+'; prepare and review a new candidate');
 }
 
@@ -389,7 +394,7 @@ export async function publishReview(core,input) {
   const handoff = await savePublication(core,target,prepared,staged,receipt);
   return { repository:input.repository,number,ownerRepo,head:pin.head,candidate:state.candidate,review:review.ref,
     outcome:review.result.outcome,handoff,changed,section,warnings,classification:desired,
-    observed:{ state:published.state,isDraft:Boolean(published.isDraft),headRefOid:published.headRefOid },scope:target.candidate.scope };
+    observed:{ state:published.state,branch:published.headRefName ?? null,isDraft:Boolean(published.isDraft),headRefOid:published.headRefOid },scope:target.candidate.scope };
 }
 
 export async function requirePublishedReview(core,action,{ observeDecisions = true } = {}) {

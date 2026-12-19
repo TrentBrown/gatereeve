@@ -82,10 +82,10 @@ export async function prepareMerge(core, input) {
   const pr = JSON.parse(await read(repository.path, ['pr', 'view', String(input.number), '--repo', name,
     '--json', 'number,url,state,headRefName,baseRefName,baseRefOid,headRefOid,isDraft']));
   requireThat(pr.number === input.number && pr.state !== 'MERGED', 'Selected PR is already merged or has changed identity');
-  if (pr.headRefOid !== pin.head && pr.state === 'OPEN') await observeHead(core,repository,name,input.number,pin.head);
   const head = (await runGit(repository.path, ['branch', '--show-current'])).trim();
   mergeDirection(head, pr.baseRefName);
   requireThat(pr.headRefName === head, 'PR branches do not match configured delivery: the PR source is not the checked-out delivery branch');
+  if (pr.headRefOid !== pin.head && pr.state === 'OPEN') await observeHead(core,repository,name,input.number,pin.head);
   // Scope is bound to target (AC6): the final PR's head is the integration branch.
   const target = deliveryTarget(repository, candidate.scope, head, pr.baseRefName);
   const remoteHead = (await runGit(repository.path, ['ls-remote', '--exit-code', repository.remote ?? 'origin', `refs/heads/${head}`])).split(/\s/u)[0];
@@ -118,7 +118,7 @@ export async function externalBlocker(run, root, action, error, core = null) {
       '--json', 'number,state,headRefOid,mergeStateStatus,reviewDecision']));
   } catch { return null; }
   if (core && observed?.number === action.number && observed.state === 'OPEN' && observed.headRefOid !== action.head)
-    await observeHead(core,{path:root},action.ownerRepo,action.number,action.head);
+    await observeHead(core,{path:root,alias:action.repository},action.ownerRepo,action.number,action.head);
   if (observed?.number !== action.number || observed.state !== 'OPEN' || observed.headRefOid !== action.head) return null;
   const message = [error?.stderr, error?.message].filter(item => typeof item === 'string').join('\n').trim().slice(0, 2000);
   const blocked = observed.mergeStateStatus === 'BLOCKED';

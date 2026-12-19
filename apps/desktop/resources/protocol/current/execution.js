@@ -1474,6 +1474,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
         if (ran.validation.ciRequiredChecks) ran.validation.ciCoverage = plannedCiCoverage(ran.receipts, ran.validation.ciRequiredChecks, candidate.repositories.map(repo => repo.alias));
       }
       catch (error) {
+        if (configuration.validation?.kind === 'ci') ran.hostedFailure = true;
         error.provenance = ran.provenance = verificationProvenance(ran.receipts, null, error.message);
         runner = await core.store.putJson(ran); artifacts.push(runner);
         throw error;

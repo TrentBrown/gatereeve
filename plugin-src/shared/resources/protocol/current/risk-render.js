@@ -53,6 +53,19 @@ function scenarioLines(s,lines) {
       if (s.assumptions.length) lines.push('Assumptions · '+s.assumptions.map(untrusted).join(', '));
     }
 
+function assessmentLines(provider,scenario,lines) {
+  for (const side of ['immediate','activation']) {
+    const profile = scenario[side];
+    if (!profile) continue;
+    const dimensions = ['likelihood','severity','reach','recovery','detection']
+      .map(k=>k+' '+profile.inherent[k]+' → '+profile.residual[k]);
+    lines.push(text(provider+'/'+scenario.id)+' · '+side+' · '+profile.before.rating+' → '+profile.after.rating+
+      ' · '+dimensions.join(', '));
+    if (profile.denied.length) lines.push('No credit · '+profile.denied.join(', '));
+    for (const k of profile.after.modifiers) lines.push(k+' · '+untrusted(profile.residual.reasons[k]));
+  }
+}
+
 function reviewerLines(r,lines) {
     if (r.error) { lines.push(text(r.provider)+' · '+r.error); return; }
     const v = r.value;
@@ -61,11 +74,8 @@ function reviewerLines(r,lines) {
     for (const row of v.previous ?? []) lines.push(text(row.id)+' · '+text(row.status)+' · '+untrusted(row.reason));
     for (const [key,why] of Object.entries(v.clearances)) lines.push(text(key)+' clearance · '+untrusted(why));
     if (!v.scenarios.length) lines.push('No credible scenario · '+untrusted(v.none));
-    for (const profile of r.scenarios.flatMap(s => [s.immediate,s.activation].filter(Boolean))) {
-      if (profile.denied.length) lines.push('No credit · '+profile.denied.join(', '));
-      for (const k of profile.after.modifiers) lines.push(k+' · '+untrusted(profile.residual.reasons[k]));
-    }
-  }
+    for (const scenario of r.scenarios) assessmentLines(r.provider,scenario,lines);
+}
 
 function gateDetails(report,lines) {
   for (const row of report.gates) {

@@ -55,6 +55,9 @@ async function previousFailures(core, target, id, currentRef) {
           tool: dependencyTool(scan) } : null;
       }
       const health = await consumedCodeHealth(core.store,[ref],[pin.alias]);
+      // Hosted delivery may repeat the same local health check after a
+      // successful repair. Preserve the prior failure through those passes.
+      if (health.outcome === 'PASS' && source.head === pin.head) continue;
       return health.outcome === 'FAIL' ? { ref, rows:healthRows(health.record,pin.alias), tool:healthTool(health.record) } : null;
     } catch { return null; }
   }

@@ -316,7 +316,7 @@ test('both sealed reviewer views include only the approved fresh derivative',asy
   assert.deepEqual(seen,[true,true]);
 });
 
-test('tied modifiers are order independent and grouped disagreements cannot cancel out',()=>{
+test('tied modifiers are order independent and grouped disagreements cannot cancel out',async()=>{
   const a=scenario({severity:'material',reach:'broad',recovery:'difficult',reasons:{reach:'same',recovery:'same'}});
   const b=scenario({severity:'material',reach:'broad',reasons:{reach:'distinct'}});
   for(const ids of [['a/one','b/one'],['b/one','a/one']]){
@@ -326,7 +326,13 @@ test('tied modifiers are order independent and grouped disagreements cannot canc
   const second=s=>({...s,id:'two',cause:'empty log'});
   const groups=['one','two'].map(id=>({ids:['a/'+id,'b/'+id],repository:'app',reason:'same failure'}));
   const first={scenarios:[a,second(scenario())]},other={scenarios:[scenario(),second(a)]};
-  assert.equal(evaluate(first,other,{groups}).disagreement,true);
+  assert.equal(evaluate(first,other).disagreement,true);
+  const assessment=evaluate(first,other,{groups});
+  assert.equal(assessment.disagreement,true);
+  const {renderRisk}=await import('../../plugin-src/shared/resources/protocol/current/risk-render.js');
+  const sections=renderRisk({assessment,facts:{...facts,paths:[],modules:[],checks:[]},findings:[],material:[],gates:[],exceptions:[],detail:'details'},[],[]).sections.join(' ');
+  for(const label of ['a/one · immediate · high → high','b/one · immediate · low → low',
+    'a/two · immediate · low → low','b/two · immediate · high → high']) assert.ok(sections.includes(label),label);
   assert.equal(evaluate(first,first,{groups}).disagreement,false);
 });
 
@@ -336,6 +342,11 @@ test('actual local findings, waivers, and rerun outcomes select exact labels per
   const member={result:{outcome:'FAIL',findings:[],dispositions:[{id:concern.id,status:'present'}]},materialFindings:[concern]};
   const target={pin:{alias:'app'},candidate:{repositories:[{alias:'app'},{alias:'other'}]},
     review:{pair:{members:[member,{result:{outcome:'PASS'}}],outcome:'FAIL'}},followUps:{records:[]}};
+  const peer=target.review.pair.members[1];
+  member.ref={hash:'first'};
+  peer.ref={hash:'second'};
+  peer.qualification='Newer blocking review requires fresh assessment started after its evidence; older PASS is historical support only';
+  target.state={boundaryReviewHistory:[{outcomes:[{results:[member.ref]},{results:[peer.ref]}]}]};
   const waiver={id:'review',required:true,outcome:'FAIL',exception:{findings:[concern.id]}};
   const check=async(rows,expected)=>{
     const scoped=await scopedOutcomes({json:async ref=>ref},target,rows);
@@ -344,6 +355,9 @@ test('actual local findings, waivers, and rerun outcomes select exact labels per
   };
   await check([waiver],'expedited');
   assert.deepEqual(reviewFindings(target),[]);
+  peer.ref={hash:'unrelated'};
+  await check([waiver],'standard');
+  peer.ref={hash:'second'};
   target.pin.alias='other';
   await check([waiver],'standard');
   assert.equal(reviewFindings(target)[0].failureScenario,concern.failureScenario);
@@ -353,11 +367,17 @@ test('actual local findings, waivers, and rerun outcomes select exact labels per
   await check([waiver],'standard');
   issue.status='fixed';
   await check([waiver],'expedited');
+  const missing={runner:{receipts:[{repository:'app',outcome:'PASS'}]},
+    input:{configuration:{checks:[{repository:'app',produces:['absent']}],validation:{kind:'alternative'}}}};
+  await check([{id:'verification',result:missing,required:true,outcome:'UNAVAILABLE'}],'standard');
   for(const kind of ['alternative','ci']){
     const receipts=[{repository:'app',outcome:'PASS'},{repository:'other',outcome:'FAIL'}];
-    const result={runner:{receipts},input:{configuration:{checks:receipts,validation:{kind}}}};
+    const result={runner:{receipts,environmentCheck:'unchanged'},input:{configuration:{checks:receipts,validation:{kind}}}};
     const verification={id:'verification',required:true,outcome:'FAIL',result};
     await check([verification],'expedited');
+    result.runner.environmentCheck='changed';
+    await check([verification],'standard');
+    result.runner.environmentCheck='unchanged';
     receipts[0].outcome='FAIL';
     await check([verification],'standard');
   }

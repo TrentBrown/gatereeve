@@ -165,7 +165,9 @@ test('separate observed outcome, applicable coverage, matching rerun and waiver.
 test('first usable publication controls latency, corrections and decisions do not alter the assessment',async()=>{
   const {target,store}=mock();
   const report={subject:'same',groups:[],assessment:{labels:['risk:low','review:standard'],residual:'low',recommendation:'standard',disqualifiers:['waiver'],disagreement:true}};
+  report.groups=[{repository:'app',ids:['a/one','b/one'],reason:'same'}];
   const a=await publishedAssessment(store,target,report,{hash:'first'},'2026-12-15T09:00:00Z');
+  report.groups[0].ids.reverse();
   assert.equal(await publishedAssessment(store,target,report,{hash:'second'},'2026-12-15T11:00:00Z'),a);
   const core={store,state:async()=>({state:target.state}),context:{repositories:[{alias:'app',path:'.'}]}};
   const op={id:'feedback',hash:identity('feedback')};
@@ -287,12 +289,14 @@ test('health fixes require the same target, covered file and tool',async()=>{
     return store.putJson({gate:'verification',input,runner});
   }
   const old=await result('FAIL');
-  async function fixes(ref){
-    target.state.results=[old,ref];
+  async function fixes(ref,intervening=[]){
+    target.state.results=[old,...intervening,ref];
     const [row]=await gateEvidence({store},target,[{id:'code-health',result:ref,outcome:'PASS'}]);
     return row.findings.filter(item=>item.disposition==='fixed by rerun').length;
   }
   assert.equal(await fixes(await result('PASS')),1);
+  const ci=await store.putJson({...await store.json(await result('PASS')),origin:'final'});
+  assert.equal(await fixes(ci,[await result('PASS')]),1);
   assert.equal(await fixes(await result('PASS','other.js')),0);
   assert.equal(await fixes(await result('PASS','app.js','v2')),0);
   assert.equal(await fixes(await result('PASS','app.js','v1','suggested')),0);
@@ -304,7 +308,7 @@ test('hosted gaps stay out of effort and finding waivers stay in the affected PR
   const {store,target}=mock();
   target.candidate={repositories:[target.pin,{alias:'tools'}]};
   const input=await store.putJson({configuration:{validation:{kind:'ci'},checks:[{repository:'app'}]}});
-  const runner=await store.putJson({receipts:[{repository:'app',outcome:'PASS'}]});
+  const runner=await store.putJson({hostedFailure:true,receipts:[{repository:'app',outcome:'PASS'}]});
   const result=await store.putJson({input,runner});
   const check={id:'verification',required:true,result,outcome:'UNAVAILABLE'};
   const issue={id:'A',repository:'tools',manifest:'tools.json',vulnId:'HIGH',package:'lib',versions:['1']};

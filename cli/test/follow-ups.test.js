@@ -310,7 +310,7 @@ test('R5: filing creates a marked, backlinked issue in the follow-up\'s reposito
   const { state } = await f.core.state();
   const local = `${f.root}/app/app.js`;
   await round(f, 1, [medium({ blocking: false, classStatement: `Acme Corp import breaks at ${local} on ${hostname()} in run ${state.runId}`,
-    failureScenario: `Run from ~/work/${basename(f.root)}/x with tools/ and ${f.home} -> /Users/someone/secret and /srv are read` })]);
+    evidence:'Import fails at OTHER_CLIENT', failureScenario: `Run from ~/work/${basename(f.root)}/x with tools/ and ${f.home} -> /Users/someone/secret and /srv are read` })]);
   const [record] = await records(f);
   const host = issues(f);
   await assert.rejects(decide(f, { followUps: [record.id], decision: 'new-work', pr: 12 }, 'no-pr-repo'), /pr needs prRepository/u);
@@ -360,7 +360,9 @@ test('R5: filing creates a marked, backlinked issue in the follow-up\'s reposito
   const view = await readFile(join(f.home, FOLLOW_UPS_FILE), 'utf8');
   const head = (await git(f.repo, ['rev-parse', 'HEAD'])).trim();
   openPr(f, 'topic', f.integration, head);
+  f.core.sourceContext.repositories[1].followUpRedactions=['OTHER_CLIENT'];
   const section = (await f.request('review.publish', { repository: 'app', number: 12 }, 'publish')).section;
+  assert.doesNotMatch(section,/OTHER(?:_|&#95;)CLIENT/u);
   const followUpSection = section.slice(section.indexOf('**Follow-ups**'));
   for (const [label, surface] of [['follow-ups.md', view], ['PR summary', section]])
     for (const secret of [f.root, f.home, basename(f.root), state.runId, hostname(), 'Acme Corp', '/Users/someone', '/srv', other])
