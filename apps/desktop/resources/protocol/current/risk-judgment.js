@@ -48,8 +48,21 @@ function supported(proof, facts) {
   return object(proof) && proof.verified === true && note(proof.reason) && note(proof.reference)
     && (facts.receipts.includes(proof.reference) || facts.sources.includes(proof.reference));
 }
+function preserveReasons(inherent,effective) {
+  for (const key of ['reach','recovery','detection']) {
+    const active = side => levels[key].indexOf(side[key]) >= 2;
+    // A peer's material harm may activate an otherwise dormant concern.
+    for (const side of [inherent,effective]) {
+      if (active(side) && !note(side.reasons[key]) && side.severity === 'minor')
+        side.reasons[key] = 'Unexplained '+key+' exposure (counted conservatively)';
+    }
+    // Rewording an unchanged or worsening concern earns no reduction.
+    if (active(inherent) && active(effective)) effective.reasons[key] = inherent.reasons[key];
+  }
+}
 function normalizeProfile(profile, facts) {
-  const { inherent, residual, credits = {} } = profile;
+  const { residual, credits = {} } = profile;
+  const inherent = structuredClone(profile.inherent);
   const effective = structuredClone(residual), denied = [];
   for (const side of [inherent,residual]) {
     requireThat(object(side.reasons) && Object.values(side.reasons).every(note), 'Invalid profile reasons');
@@ -62,10 +75,7 @@ function normalizeProfile(profile, facts) {
       denied.push(key);
     }
   }
-  // Rewording two independent concerns as one cannot lower the score.
-  for (const key of ['reach','recovery','detection']) {
-    if (inherent[key] === effective[key] && note(inherent.reasons[key])) effective.reasons[key] = inherent.reasons[key];
-  }
+  preserveReasons(inherent,effective);
   const before = score(inherent,facts.policy.floors);
   const after = score(effective,facts.policy.floors);
   return { inherent, residual: effective, before, after, denied };

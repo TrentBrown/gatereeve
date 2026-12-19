@@ -476,11 +476,14 @@ test('R7, R8: follow-ups.md and the PR summary list every follow-up with its det
   const filed = (await records(f)).find(row => row.decision?.tracking?.kind === 'issue');
   const { state: current } = await f.core.state();
   assert.equal((await redactFor(f.core, current, [filed], null))[0].decision.tracking.reference, host.issues[0].url, 'the committed view never uses #N, even for its own repository');
+  // A protected alias is still eligible for private identity matching.
+  f.core.sourceContext.repositories[0].followUpRedactions=['app'];
   // The published summary lists both, the accepted low included.
   const head = (await git(f.repo, ['rev-parse', 'HEAD'])).trim();
   openPr(f, 'topic', f.integration, head);
   const published = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish');
   assert.match(published.section, /\*\*Follow-ups\*\*/u);
+  assert.ok((await f.core.store.json(published.handoff.reference)).disqualifiers.includes('Outstanding follow-up'));
   for (const record of await records(f)) {
     const line = published.section.split('\n').find(row => row.includes(record.id));
     assert.ok(line, record.id);

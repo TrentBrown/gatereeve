@@ -3,7 +3,7 @@ import { runCheckProcess } from './execution.js';
 import { configuredGit } from './authorization.js';
 import { assertClean } from './evidence.js';
 import { assessmentInputs } from './risk-input.js';
-import { gateEvidence, limitations, outstanding } from './risk-gates.js';
+import { gateEvidence, limitations, outstanding, scopedOutcomes } from './risk-gates.js';
 import { riskPolicy, pathsChanged } from './risk-inventory.js';
 import { assess } from './risk-score.js';
 import { publishedAssessment } from './risk-observation.js';
@@ -93,12 +93,13 @@ export async function finalHandoff(core, target) {
     paths:pathsChanged(pin), policy:riskPolicy(null,[]), counts:null, modules:[] };
   const { facts:local, reports } = await assessmentInputs(core.store,{ ...pin,risk:inventory },review.pair.members);
   const { sources, ...facts } = local;
-  const gates = await gateEvidence(core,target,check.outcomes);
-  const disqualifiers = limitations(target,check.outcomes,gates);
+  const localRows = await scopedOutcomes(core.store,target,check.outcomes);
+  const gates = await gateEvidence(core,target,localRows);
+  const disqualifiers = limitations(target,localRows,gates);
   const groups = target.groups ?? [];
   requireThat(Array.isArray(groups) && groups.length <= 50,'Invalid risk reconciliation');
   const assessment = assess({ facts, reports, groups, disqualifiers });
-  const exceptions = check.outcomes.filter(row => row.exception).map(row => ({
+  const exceptions = localRows.filter(row => row.exception).map(row => ({
     gate:row.id,reason:row.exception.reason,consequences:row.exception.consequences ?? null,coverage:row.waivedCoverage ?? [],findings:row.exception.findings ?? [] }));
   const subject = { run:state.runId,candidate:state.candidate,scope:candidate.scope,repository:pin.alias,number:target.number,
     base:pin.base,head:pin.head,target:pin.target,policy:facts.policy.digest,version:1,requirements:candidate.requirements,

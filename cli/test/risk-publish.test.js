@@ -9,7 +9,7 @@ import { classify,visualAssets,budgetSections,checkComments } from '../../plugin
 import { captureVisuals,localFacts,freshOutputs } from '../../plugin-src/shared/resources/protocol/current/risk-input.js';
 import { publishedAssessment,calibration } from '../../plugin-src/shared/resources/protocol/current/risk-observation.js';
 import { renderRisk, publicText } from '../../plugin-src/shared/resources/protocol/current/risk-render.js';
-import { gateEvidence,limitations } from '../../plugin-src/shared/resources/protocol/current/risk-gates.js';
+import { gateEvidence,limitations,scopedScan,scopedOutcomes } from '../../plugin-src/shared/resources/protocol/current/risk-gates.js';
 import { withSummary,SUMMARY_START,SUMMARY_END } from '../../plugin-src/shared/resources/protocol/current/publication.js';
 
 function mock() {
@@ -80,6 +80,8 @@ test('only reviewed exact derivatives are retained. A rewritten native URL survi
   const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a3sAAAAASUVORK5CYII=','base64');
 
   const row={scenario:'empty',viewport:'390x844',caption:'narrow',revision:'head',path:'example.png',approvedDigest:digest(bytes),reviewedForSharing:true};
+  const duplicates=[row,{...row,revision:'base'}];
+  assert.equal((await freshOutputs(root,{visuals:duplicates})).size,0);
   const absent=await freshOutputs(root,{visuals:[row]});
   await writeFile(join(root,'example.png'),bytes);
   const stale=await freshOutputs(root,{visuals:[row]});
@@ -100,10 +102,14 @@ test('only reviewed exact derivatives are retained. A rewritten native URL survi
     pr.body=(await readFile(path,'utf8')).replace(/\(\.\/[^)]+\)/u,'(https://github.com/user-attachments/assets/fixture)');
     throw Error('lost response');
   };
+  const {hostAssetJournal}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  target.assetStore=await hostAssetJournal(root,'workflow');
   const first=await visualAssets(target,captures);
   assert.equal(first.attachments[0].digest,row.approvedDigest);
   assert.ok(pr.body.startsWith('Author'));
-  assert.deepEqual(await visualAssets(target,captures),first);
+  pr.body='Interrupted before comment';
+  const fresh={...target,store:mock().store,assetStore:await hostAssetJournal(root,'workflow')};
+  assert.deepEqual(await visualAssets(fresh,captures),first);
   assert.equal(count,1);
   const runner=await store.putJson({receipts:[{repository:'app',evaluatedSource:'head',purpose:'test',command:'node',ciCheck:'Ubuntu acceptance',outcome:'PASS',visuals:captures},
     {repository:'app',evaluatedSource:'head',ciCheck:'remote',outcome:'PASS'}]});
@@ -135,6 +141,9 @@ test('separate observed outcome, applicable coverage, matching rerun and waiver.
   assert.ok(gap.waiver);
   const report={assessment:{reports:[],trace:[],residual:'unknown',disqualifiers:[],expertise:[]},verdict:'PASS',facts:{head:'head',policy:{hard:[],floors:[]},visuals:[],paths:[],modules:[],checks:[]},gates:[gap],exceptions:[],findings:[],material:[]};
   report.limitations=['Untested comparison view'];
+  report.facts.visuals=[{digest:'image',type:'png',revision:'head',outcome:'PASS',scenario:'Client',viewport:'Client',caption:'### Client',test:'Client'}];
+  const rendered=renderRisk(report,[{digest:'image',url:'https://github.com/user-attachments/assets/test'}],[],value=>value.replaceAll('Client','<redacted>'));
+  assert.doesNotMatch(rendered.sections.join(' '),/Client|### /u);
   assert.match(renderRisk(report,[],[]).summary,/Gate findings/u);
   assert.match(renderRisk(report,[],[]).summary,/Review limitation · Untested comparison view/u);
   report.gates=[{...gap,observed:'PASS',waiver:null}];
@@ -202,13 +211,14 @@ test('Warren publication uses a retained health receipt and limits managed effec
   target.candidate={repositories:[target.pin]};
   target.state.results=[];
   target.state.candidate=await store.putJson(target.candidate);
-  const stdout=await store.putJson({verdict:'PASS',scope:{files:[{head:'app.js'}]},findings:{preExisting:[{}],advisory:[{},{}]}});
+  const stdout=await store.putJson({verdict:'PASS',scope:{files:[{head:'app.js'}]},findings:{preExisting:[{file:'old.js',smell:'nested'}],advisory:[{file:'new.js',smell:'complex'},{file:'new.js',smell:'complex'}]}});
   const runner=await store.putJson({receipts:[{repository:'app',purpose:'code-health',outcome:'PASS',stdout}]});
   const verification=await store.putJson({gate:'verification',runner});
   const hosted=await store.putJson({gate:'verification',runner:await store.putJson({retainedCodeHealth:{verification},receipts:[]})});
   const [row]=await gateEvidence({store},target,[{id:'code-health',result:hosted,outcome:'PASS'}]);
   assert.equal(row.observed,'PASS');
   assert.equal(row.retained.hash,verification.hash);
+  assert.deepEqual(row.findings.map(r=>[r.path,r.label,r.count]),[['old.js','nested',1],['new.js','complex',2]]);
   assert.deepEqual([row.preExisting,row.advisory,row.coverage],[1,2,['app.js']]);
   let writes=0;
   target.run=warrenPublicationGithub('a/b',2,async(root,args)=>{
@@ -258,9 +268,9 @@ test('health fixes require the same target, covered file and tool',async()=>{
   target.candidate={scope:'FEATURE',repositories:[target.pin]};
   target.state.candidate=await store.putJson(target.candidate);
   const input=await store.putJson({candidate:target.state.candidate});
-  async function result(verdict,head='app.js',wrapper='v1'){
+  async function result(verdict,head='app.js',wrapper='v1',policy='enforced'){
     const groups=verdict==='FAIL'?[{file:'app.js',smell:'complexity',source:'rule',base:0,head:1}]:[];
-    const stdout=await store.putJson({verdict,scope:{files:[{head}]},tools:{wrapper},groups});
+    const stdout=await store.putJson({verdict,scope:{files:[{head}]},tools:{wrapper},governed:{hashes:{config:policy}},groups});
     const runner=await store.putJson({receipts:[{repository:'app',purpose:'code-health',outcome:verdict,stdout}]});
     return store.putJson({gate:'verification',input,runner});
   }
@@ -273,6 +283,27 @@ test('health fixes require the same target, covered file and tool',async()=>{
   assert.equal(await fixes(await result('PASS')),1);
   assert.equal(await fixes(await result('PASS','other.js')),0);
   assert.equal(await fixes(await result('PASS','app.js','v2')),0);
+  assert.equal(await fixes(await result('PASS','app.js','v1','suggested')),0);
   target.pin.target='advanced';
   assert.equal(await fixes(await result('PASS')),0);
+});
+
+test('hosted gaps stay out of effort and finding waivers stay in the affected PR',async()=>{
+  const {store,target}=mock();
+  target.candidate={repositories:[target.pin,{alias:'tools'}]};
+  const input=await store.putJson({configuration:{validation:{kind:'ci'},checks:[{repository:'app'}]}});
+  const runner=await store.putJson({receipts:[{repository:'app',outcome:'PASS'}]});
+  const result=await store.putJson({input,runner});
+  const check={id:'verification',required:true,result,outcome:'UNAVAILABLE'};
+  const issue={id:'A',repository:'tools',manifest:'tools.json',vulnId:'HIGH',package:'lib',versions:['1']};
+  const scan={result:{dependencyScan:{outcome:'FAIL',introduced:[issue],manifests:[{repository:'tools',manifest:'tools.json'}]}}};
+  const waiver={id:'dependency-scan',exception:{findings:['A'],reason:'accepted'}};
+  target.dependencyScan=scopedScan(scan,'app',false);
+  assert.deepEqual(target.dependencyScan.scan.introduced,[]);
+  const rows=await scopedOutcomes(store,target,[check,waiver]);
+  assert.equal(rows[0].outcome,'PASS');
+  assert.equal(rows[1].exception,null);
+  target.pin.alias='tools';
+  target.dependencyScan=scopedScan(scan,'tools',false);
+  assert.deepEqual((await scopedOutcomes(store,target,[waiver]))[0].exception,waiver.exception);
 });

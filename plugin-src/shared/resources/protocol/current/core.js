@@ -243,6 +243,7 @@ export function project(events, retained = planningRequests(events)) {
       case 'PAUSED': state.paused = true; break;
       case 'RESUMED': state.paused = false; state.park = null; break;
       case 'PARKED': state.lastPark = event.hash; state.park = { ...value, at: event.recordedAt, event: event.hash }; break;
+      case 'PUBLICATION_INVALIDATED': state.goalReady = null; state.publications = []; break;
       case 'GOAL_READY': state.goalReady = { ...value, at: event.recordedAt, event: event.hash }; break;
       // Follow-up records and decisions (issue #148) are read by follow-ups.js
       // from the journal; they carry no phase or authority state.
@@ -1829,7 +1830,16 @@ export class CurrentCore {
           state = (await this.append(state, 'REVIEW_PUBLISHED', record, { id: `${operation.id}-published`, hash: identity(record) })).state;
         // A multi-repository candidate is ready only once every repository's PR carries the current summary.
         const ready = everyRepositoryPublished(state, await this.store.json(state.candidate)) && readyRecord(state, { scope: published.scope }, published, published.observed ?? {}, isGoal(state) ? await agentDecisions(this.context.featureHome, state) : []);
-        if (ready) await checkSiblingPublications(this,state,await this.store.json(state.candidate),published);
+        if (ready) {
+          try { await checkSiblingPublications(this,state,await this.store.json(state.candidate),published); }
+          catch (error) {
+            if (state.goalReady) {
+              const lost = { candidate:state.candidate.hash, ready:state.goalReady.event };
+              await this.append(state,'PUBLICATION_INVALIDATED',lost,{ id:operation.id+'-invalidated',hash:identity(lost) });
+            }
+            throw error;
+          }
+        }
         if (ready && JSON.stringify(state.goalReady && { ...state.goalReady, at: undefined, event: undefined }) !== JSON.stringify({ ...ready, at: undefined, event: undefined }))
           await this.append(state, 'GOAL_READY', ready, { id: `${operation.id}-goal-ready`, hash: identity(ready) });
         return published;

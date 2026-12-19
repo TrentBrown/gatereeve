@@ -1,5 +1,5 @@
 import { digest, identity, requireThat } from './contracts.js';
-import { lstat } from 'node:fs/promises';
+import { lstat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readSafe } from './store.js';
 import { parseRisk } from './risk-judgment.js';
@@ -19,7 +19,7 @@ export async function freshOutputs(root,check) {
   const absent = new Set();
   if (!Array.isArray(check.visuals)) return absent;
   for (const item of check.visuals.slice(0,20)) {
-    if (!caption(item?.path) || item.path.split('/').some(p => ['','.','..'].includes(p))) continue;
+    if (!caption(item?.path) || check.visuals.filter(v => v?.path === item.path).length !== 1 || item.path.split('/').some(p => ['','.','..'].includes(p))) continue;
     try { await lstat(join(root,item.path)); }
     catch (error) { if (error.code === 'ENOENT') absent.add(item.path); }
   }
@@ -28,12 +28,16 @@ export async function freshOutputs(root,check) {
 
 export async function captureVisuals(store, root, pin, check, outcome) {
   if (!Array.isArray(check.visuals) || check.visuals.length > 20) return [{ withheld: true }];
-  const captures = [];
+  const captures = [], seen = new Set();
   for (const row of check.visuals) {
     try {
       const { path, scenario, viewport, caption: description, revision, approvedDigest } = row;
       requireThat(check.absent?.has(path) && [pin.head,pin.base].includes(revision) && [scenario,viewport,description].every(caption)
         && row.reviewedForSharing === true && /^sha256:[a-f0-9]{64}$/u.test(approvedDigest), 'Uncleared capture');
+      const file = await lstat(join(root,path),{bigint:true});
+      const id = file.dev+':'+file.ino;
+      requireThat(file.isFile() && file.nlink === 1n && !seen.has(id),'Reused capture');
+      seen.add(id);
       const bytes = await readSafe(root,path);
       const type = mediaType(bytes);
       requireThat(bytes.length <= (type === 'mp4' ? 10 : 5) * 1024 ** 2, 'Media exceeds limit');
@@ -107,7 +111,17 @@ export async function riskPacket(store,candidate,input) {
   }
   if (!repositories.length) return null;
   const packet = { instructions, repositories };
-  return JSON.stringify(packet).length <= 48000 ? packet : null;
+  return packet;
+}
+
+// Large policies and sets of prior obligations stay readable even when
+// the inline prompt is full. This file enters the same sealed view.
+export async function fitRisk(root,risk,overBudget) {
+  const body = JSON.stringify(risk);
+  if (body.length <= 48000 && !overBudget()) return risk;
+  const path = 'evidence/risk.json';
+  await writeFile(join(root,path),body,{ mode:0o400, flag:'wx' });
+  return { path, instructions:'Read '+path+' for independent risk instructions, per-repository policy, facts, local proof and prior IDs. Return verdict.risk.' };
 }
 
 export async function assessmentInputs(store, pin, members) {

@@ -660,7 +660,7 @@ const fallbackScenarios = {
   'fallback-empty': 'integrates only after unfiltered confirmation of no CI',
   'fallback-empty-drift': 'rejects target identity drift after confirmation of no CI',
 };
-for (const drift of [false, true, 'target-after-checks', 'advanced-target', 'candidate-before-write', 'candidate-after-write', 'lost-merge-response', 'concurrent-resume', ...Object.keys(fallbackScenarios)]) test(`protected merge ${({ 'lost-merge-response': 'recovers a lost merge response without repeating the merge', 'concurrent-resume': 'keeps concurrent resumptions from repeating external writes' })[drift] ?? fallbackScenarios[drift] ?? (drift === 'candidate-after-write' ? 'does not attribute an observed merge to a replacement candidate' : drift === 'advanced-target' ? 'merges a reviewed cumulative feature onto its separately assessed advanced target' : drift ? `rejects a drifted PR (${drift}) without merging or closing it` : 'revalidates the exact action and observes integration')}`, async t => {
+for (const drift of [false, true, 'body-after-checks', 'target-after-checks', 'advanced-target', 'candidate-before-write', 'candidate-after-write', 'lost-merge-response', 'concurrent-resume', ...Object.keys(fallbackScenarios)]) test(`protected merge ${({ 'lost-merge-response': 'recovers a lost merge response without repeating the merge', 'concurrent-resume': 'keeps concurrent resumptions from repeating external writes' })[drift] ?? fallbackScenarios[drift] ?? (drift === 'candidate-after-write' ? 'does not attribute an observed merge to a replacement candidate' : drift === 'advanced-target' ? 'merges a reviewed cumulative feature onto its separately assessed advanced target' : drift ? `rejects a drifted PR (${drift}) without merging or closing it` : 'revalidates the exact action and observes integration')}`, async t => {
   const f = await fixture(t);
   const bare = join(f.root, 'host.git');
   await git(f.root, ['init', '--bare', bare]);
@@ -701,6 +701,7 @@ for (const drift of [false, true, 'target-after-checks', 'advanced-target', 'can
       baseRefOid: target, isDraft, body, mergeCommit: state === 'MERGED' ? { oid: head } : null });
     writes.push(action);
     if (action === 'ready') isDraft = args.includes('--undo');
+    if (action === 'checks' && drift === 'body-after-checks') body=body.replace('residual risk','altered rating');
     if (action === 'checks' && fallbackScenarios[drift]) {
       checkCalls.push(args);
       if (drift === 'fallback-empty' || drift === 'fallback-empty-drift') throw Object.assign(new Error('No checks'), {
@@ -745,9 +746,13 @@ for (const drift of [false, true, 'target-after-checks', 'advanced-target', 'can
     assert.equal(writes.includes('merge'), drift === 'candidate-after-write');
     assert.equal(state, drift === 'candidate-after-write' ? 'MERGED' : 'OPEN');
     assert.deepEqual((await f.request('status')).integrations, {});
+  } else if (drift === 'body-after-checks') {
+    await assert.rejects(f.request('merge.execute',{repository:'app',number:12},'merge'),/current independent review summary/);
+    assert.equal(state,'OPEN');
+    assert.deepEqual(writes,['ready','checks']);
   } else if (drift === true) {
     // The PR head moved after authorization: refused before any write.
-    await assert.rejects(f.request('merge.execute', { repository: 'app', number: 12 }, 'merge'), /PR identity differs from the claimed merge|PR head differs from the prepared merge action/);
+    await assert.rejects(f.request('merge.execute', { repository: 'app', number: 12 }, 'merge'), /PR identity differs from the claimed merge|PR head differs from the prepared merge action|differs from the reviewed candidate head/);
     assert.equal(state, 'OPEN'); assert.deepEqual(writes, []);
   } else if (drift && !['advanced-target', 'fallback-pass', 'fallback-empty', 'lost-merge-response', 'concurrent-resume'].includes(drift)) {
     await assert.rejects(f.request('merge.execute', { repository: 'app', number: 12 }, 'merge'), /identity changed/);

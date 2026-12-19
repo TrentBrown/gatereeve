@@ -136,9 +136,11 @@ test('goal delivery reports ready-pr at a published final PR and never authorize
   assert.match(await acceptanceMissing(f), /current agent decision entries|review/u);
   await writeFile(join(f.home, 'scratchpad.md'), '# No pending decisions\n');
   assert.equal((await snapshot(f)).goal.terminal, 'ready-pr', 'restoring the reviewed record restores readiness');
-  // A park recorded at a ready PR takes precedence over ready-pr.
+  // A park records drift and invalidates the old assessment before handback.
+  f.gh.pr.headRefOid='f'.repeat(40);
   f.gh.pr.body += '\nNeeds a product decision on naming.';
   await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: ['Needs a product decision on naming.'], evidence: ['Two valid names.'], question }, 'park-ready');
+  assert.match(f.gh.pr.body,/Assessment stale/);
   assert.equal((await snapshot(f)).goal.terminal, 'parked');
 });
 
@@ -255,6 +257,7 @@ test('a recorded ready state is withdrawn by any later review, evidence, decisio
   const at = (type, payload, n) => ({ ...events.at(-1), sequence: events.length + n, type, payload, hash: `sha256:${String(n).padStart(64, '0')}`, recordedAt: new Date().toISOString() });
   const withReady = [...events, at('GOAL_READY', ready, 1)];
   assert.ok(project(withReady).goalReady);
+  assert.equal(project([...withReady,at('PUBLICATION_INVALIDATED',{},2)]).goalReady,null);
   assert.ok(project([...withReady, at('OBSERVATION', {}, 2)]).goalReady, 'agent memory leaves readiness intact');
   let checked = 0;
   for (const type of ['REVIEWERS_SELECTED', 'REVIEW_ROUND_STARTED', 'BOUNDARY_REVIEWED', 'REVIEW_ADJUDICATED', 'JOB_FINISHED']) {

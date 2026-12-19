@@ -111,12 +111,14 @@ export async function prepareMerge(core, input) {
 // its original error.
 const REVIEW_RULE = /approving review|review(?:s)? (?:is |are )?required|changes requested|review required/iu;
 const POLICY_RULE = /base branch policy|protected branch|repository rule|rule violation|merge(?:s)? (?:is |are )?blocked/iu;
-export async function externalBlocker(run, root, action, error) {
+export async function externalBlocker(run, root, action, error, core = null) {
   let observed;
   try {
     observed = JSON.parse(await run(root, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
       '--json', 'number,state,headRefOid,mergeStateStatus,reviewDecision']));
   } catch { return null; }
+  if (core && observed?.number === action.number && observed.state === 'OPEN' && observed.headRefOid !== action.head)
+    await observeHead(core,{path:root},action.ownerRepo,action.number,action.head);
   if (observed?.number !== action.number || observed.state !== 'OPEN' || observed.headRefOid !== action.head) return null;
   const message = [error?.stderr, error?.message].filter(item => typeof item === 'string').join('\n').trim().slice(0, 2000);
   const blocked = observed.mergeStateStatus === 'BLOCKED';
@@ -204,6 +206,7 @@ export async function merge(core, input, operation) {
     .some(item => item.event === authorization.event), 'Merge authorization expired or changed while waiting for hosted checks');
   await guard();
   await requireCurrentState(core, state);
+  await requirePublishedReview(core, action);
   await core.assertLiveInputs(state, 'merge', currentProof.liveInputs);
   await requireCurrentState(core, state);
   core.assertLiveDeadlines(currentProof.liveInputs);
@@ -212,7 +215,7 @@ export async function merge(core, input, operation) {
     await run(repository.path, ['pr', 'merge', String(action.number), '--repo', action.ownerRepo,
       `--${action.method}`, '--match-head-commit', action.head]);
   } catch (error) {
-    const blocker = await externalBlocker(run, repository.path, action, error);
+    const blocker = await externalBlocker(run, repository.path, action, error, core);
     if (!blocker) throw error;
     throw await recordExternalBlocker(core, state, action, blocker, error);
   }

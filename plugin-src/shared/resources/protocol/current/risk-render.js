@@ -8,13 +8,13 @@ export function redact(value) {
 }
 export function publicText(value) {
   return redact(value).replace(/(?:https?|file|javascript|data):[^\s]+/giu,'[external reference]').replace(/&/gu,'&amp;').replace(/</gu,'&lt;').replace(/>/gu,'&gt;')
-    .replace(/[\x60\[\]@]/gu,char => '&#'+char.charCodeAt(0)+';')
+    .replace(/[\x60\[\]@*~_#|]/gu,char => '&#'+char.charCodeAt(0)+';')
     .replace(/\s+/gu,' ').trim();
 }
 const text = publicText;
 const bullets = lines => [...new Set(lines.filter(Boolean))].map(line => '- '+line).join('\n');
 const detail = (title,body) => '<details><summary>'+title+'</summary>\n\n'+body+'\n\n</details>';
-const untrusted = value => text(value).replace(/[\\*_~|]/gu,'\\$&');
+const untrusted = publicText;
 
 function exceptionLines(report,lines) {
   for (const exception of report.exceptions) {
@@ -73,7 +73,7 @@ function gateDetails(report,lines) {
     lines.push(row.gate+' scope · '+row.coverage.length+' files or manifests · '+row.coverage.slice(0,10).map(text).join(', '));
     if (row.retained) lines.push('Retained local code-health receipt · '+row.retained.hash);
     if (Number.isSafeInteger(row.preExisting)) lines.push(row.preExisting+' pre-existing health findings · '+row.advisory+' advisories');
-    for (const found of row.findings) lines.push(text(found.label)+' · '+text(found.path)+' · '+text(found.disposition)+(found.prior ? ' · '+found.prior.hash : ''));
+    for (const found of row.findings) lines.push(text(found.label)+' · '+text(found.path)+' · '+text(found.disposition)+(found.count ? ' × '+found.count : '')+(found.prior ? ' · '+found.prior.hash : ''));
   }
 }
 
@@ -82,7 +82,7 @@ function evidenceLines(report) {
   const lines = ['Inherent '+assessment.inherent+' → residual '+assessment.residual+' · calculated '+assessment.calculated,
     facts.paths.length+' changed files · '+(facts.counts ? '+'+facts.counts.added+' / −'+facts.counts.deleted : 'line counts unavailable')+
     ' · '+facts.modules.length+' top-level areas · consumer count unavailable'];
-  if (facts.policy.hard.length) lines.push('Mandatory review · '+facts.policy.hard.map(text).join(', '));
+  for (const path of facts.policy.hard) lines.push('Mandatory review · '+text(path));
   if (facts.policy.floors.length) lines.push('Applicable severity floors · '+facts.policy.floors.join(', '));
   for (const test of facts.checks) lines.push(test.outcome+' · '+text(test.test)+' · '+test.id);
   gateDetails(report,lines);
@@ -135,13 +135,14 @@ export function renderRisk(report, attachments, warnings, clean = String) {
 
 function support(report,attachments,clean) {
   const { facts } = report;
+  const safe = value => text(clean(value));
   const visual = facts.visuals.flatMap(v => {
     const asset = attachments.find(x => x.digest === v.digest);
     if (!asset) return [];
-    const caption = [v.revision === facts.head ? 'Current' : 'Base',v.outcome,v.scenario,v.caption,v.viewport,v.revision,v.test].map(text).join(' · ');
-    return [caption+'\n\n'+(v.type === 'mp4' ? asset.url : '!['+text(v.caption)+']('+asset.url+')')];
+    const caption = [v.revision === facts.head ? 'Current' : 'Base',v.outcome,v.scenario,v.caption,v.viewport,v.revision,v.test].map(safe).join(' · ');
+    return [caption+'\n\n'+(v.type === 'mp4' ? asset.url : '!['+safe(v.caption)+']('+asset.url+')')];
   });
-  const files = facts.paths.slice(0,100).map(path => '['+text(path)+'](https://github.com/'+report.ownerRepo+'/blob/'+(report.removed.includes(path)?facts.base:facts.head)+'/'+path.split('/').map(x=>encodeURIComponent(x).replaceAll(')','%29')).join('/')+')');
+  const files = facts.paths.slice(0,100).map(path => clean(path) !== path ? safe(path) : '['+text(path)+'](https://github.com/'+report.ownerRepo+'/blob/'+(report.removed.includes(path)?facts.base:facts.head)+'/'+path.split('/').map(x=>encodeURIComponent(x).replaceAll(')','%29')).join('/')+')');
   return [
     ...(visual.length ? [detail('Visual evidence',visual.join('\n\n'))] : []),
     detail('Risk calculation and local evidence',clean(evidenceLines(report)).replace(/<[^>\n]*>/gu,text)),

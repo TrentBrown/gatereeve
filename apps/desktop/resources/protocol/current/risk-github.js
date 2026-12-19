@@ -133,12 +133,13 @@ async function upload(target,pr,media,tag) {
   });
 }
 export async function visualAssets(target,visuals) {
+  const journal = target.assetStore ?? target.store;
   const entries = new Map(), warnings = [];
   for (const media of visuals) {
     if (!media.approved || entries.has(media.digest)) continue;
     const key = 'asset_'+identity([target.ownerRepo,target.number,media.digest]).slice(7);
-    const saved = await target.store.handoff(key);
-    const cached = saved ? await target.store.json(saved.handoff) : null;
+    const saved = await journal.handoff(key);
+    const cached = saved ? await journal.json(saved.handoff) : null;
     if (cached?.digest === media.digest && acceptedUrl.test(cached.url)) {
       entries.set(media.digest,cached);
       continue;
@@ -154,7 +155,7 @@ export async function visualAssets(target,visuals) {
         warnings.push('Upgrade GitHub CLI to a release with gh pr edit --attach. Visual proof could not be published.');
         break;
       }
-      await target.store.saveHandoff(key,{handoff:await target.store.putJson({tag,digest:media.digest})});
+      await journal.saveHandoff(key,{handoff:await journal.putJson({tag,digest:media.digest})});
       try { await upload(target,pr,media,tag); }
       catch { /* Reconcile the returned body before deciding whether the write succeeded. */ }
     }
@@ -163,7 +164,7 @@ export async function visualAssets(target,visuals) {
     const url = rewritten(live.body,tag);
     if (!url) { warnings.push('Native attachment not confirmed. Check GitHub upload permissions and retained evidence.'); continue; }
     const asset = { url,digest:media.digest };
-    await target.store.saveHandoff(key,{handoff:await target.store.putJson(asset)});
+    await journal.saveHandoff(key,{handoff:await journal.putJson(asset)});
     entries.set(media.digest,asset);
   }
   return { attachments:[...entries.values()],warnings:[...new Set(warnings)] };

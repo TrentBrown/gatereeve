@@ -52,7 +52,7 @@ function visualProof(facts,values,available) {
   const usable = facts.visuals.filter(x => available.includes(x.digest) && x.outcome === 'PASS' && x.approved
     && facts.receipts.includes(x.receipt));
   const paired = v => facts.policy.visuals !== 'paired' || usable.some(b =>
-    b.revision === facts.base && b.scenario === v.scenario && b.viewport === v.viewport);
+    b.revision !== v.revision && b.revision === facts.base && b.scenario === v.scenario && b.viewport === v.viewport);
   const heads = usable.filter(v => v.revision === facts.head && paired(v));
   return heads.length > 0 && values.every(view => !view.visible || heads.some(v => view.visuals.includes(v.digest)));
 }
@@ -64,7 +64,7 @@ function recommend(expertise,residual,reasons) {
 function judgmentIdentity({value,scenarios}) {
   const profile = p => p && [p.before.rating,p.after.rating,...['likelihood','severity','reach','recovery','detection']
     .map(key => [p.inherent[key],p.residual[key]])];
-  const failures = scenarios.map(s => identity([s.cause,s.consumer,s.harm,profile(s.immediate),profile(s.activation),s.separate])).sort();
+  const failures = scenarios.map(s => identity([profile(s.immediate),profile(s.activation),s.separate])).sort();
   return identity([value.inherent,value.residual,failures]);
 }
 

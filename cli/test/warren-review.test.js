@@ -1,19 +1,19 @@
 import './helpers/private-scratch.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp,realpath,rm,writeFile,readFile,mkdir } from 'node:fs/promises';
+import { appendFile,mkdtemp,realpath,rm,writeFile,readFile,mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fixture,human,evaluator } from './helpers/lightweight-fixture.js';
 import { CurrentCore } from '../../plugin-src/shared/resources/protocol/current/core.js';
 import { CurrentStore } from '../../plugin-src/shared/resources/protocol/current/store.js';
-import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
+import { digest,identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { selection } from './helpers/paired-review-fixture.js';
 import { qualifyWarrenHandoff } from '../../plugin-src/shared/resources/protocol/current/warren-delivery-host.js';
 import { qualifyRetainedWarrenReview } from '../../plugin-src/shared/resources/protocol/current/warren-review-host.js';
 import { WarrenLifecycle } from '../../plugin-src/shared/resources/protocol/current/warren-lifecycle.js';
-import { exportWorkflowCheckpoint,retainWarrenCheckpoint } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint.js';
+import { restoreWorkflowCheckpoint,exportWorkflowCheckpoint,retainWarrenCheckpoint } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint.js';
 import { retainWarrenSourceBundle } from '../../plugin-src/shared/resources/protocol/current/warren-source-archive.js';
 import { openCheckpointTransport } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-transport.js';
 import { restoreWarrenWorkload,withWarrenCheckpointRuntime } from '../../plugin-src/shared/resources/protocol/current/warren-checkpoint-runtime.js';
@@ -71,10 +71,11 @@ test('retained boundary and planning intents rebuild exactly on the host; native
       if(request.input.gates?.includes('review')){
         const [pin]=request.input.risk.repositories;
         assert.ok(pin.receipts.length);
+        assert.equal(pin.visuals.length,1);
         result.output.verdicts[0].risk=JSON.stringify([{version:1,repository:pin.repository,policy:pin.policy.digest,
-          head:pin.head,purpose:'constant',focus:'consumers',reason:'no dependency change',visible:false,
+          head:pin.head,purpose:'constant',focus:'consumers',reason:'no dependency change',visible:true,
           confidence:'high',verification:'adequate',inherent:'low',residual:'low',protectedEffects:[],clearances:{},
-          decisions:[],expertise:[],dependencies:[],sequencing:[],visuals:[],assumptions:[],scenarios:[],none:'isolated fixture'}]);
+          decisions:[],expertise:[],dependencies:[],sequencing:[],visuals:[pin.visuals[0].digest],assumptions:[],scenarios:[],none:'isolated fixture'}]);
       }
       if(request.input.mandate){
         if(request.stage.id==='planning-review')result.output.mandateAssessment={outcome:'PASS',evidence:'Fixture mandate proof'};
@@ -159,9 +160,12 @@ test('retained boundary and planning intents rebuild exactly on the host; native
   await call('candidate.ready',{},'feature-ready');
   await assert.rejects(qualifyRetainedWarrenReview(qualification),/exact current candidate/);
   await call('gate.execute',{gates:['dependency-scan']},'dependency-scan');
+  const pixel='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a3sAAAAASUVORK5CYII=';
+  await appendFile(join(f.repo,'.git/info/exclude'),'\n/pixel.png\n');
+  const media={revision:finalHead,path:'pixel.png',scenario:'answer',viewport:'1x1',caption:'fixture capture',reviewedForSharing:true,approvedDigest:digest(Buffer.from(pixel,'base64'))};
   const local=await call('gate.execute',{gates:['verification'],configuration:{
     validation:{kind:'alternative',reason:'Fixture has no hosted CI',scope:'The approved criterion'},
-    checks:[{repository:'app',command:process.execPath,args:['--input-type=module','-e',"import { answer } from './app.js'; if(answer !== 42) process.exit(1)"],purpose:'Fixture verification'}]
+    checks:[{repository:'app',command:process.execPath,args:['--input-type=module','-e',"import { answer } from './app.js'; if(answer !== 42) process.exit(1); import {writeFileSync} from 'node:fs'; writeFileSync('pixel.png',Buffer.from('"+pixel+"','base64'))"],purpose:'Fixture verification',visuals:[media]}]
   }},'local-verification');
   const localResult=await current().json(local.event.payload.results[0]);
   assert.equal(localResult.outcome,'PASS',localResult.summary);
@@ -184,6 +188,7 @@ test('retained boundary and planning intents rebuild exactly on the host; native
   await assert.rejects(qualifyWarrenHandoff({...hostHandoff,repository:{...hostHandoff.repository,alias:'other'}}),/alias changed/);
   assert.deepEqual(delivery.reviewResults.map(row=>row.provider).sort(),['claude-code','codex']);
   assert.equal(delivery.targetBranch,'main');
+  await restoredPublication(f,root,current(),options,workflowId,finalHead,media);
   waiting=new Promise(resolve=>{entered=resolve});
   const unfinished=call('gate.execute',{gates:['code'],configuration:{provider:'codex',model:'fixture',timeoutSeconds:500}},'native-in-flight');
   unfinished.catch(()=>{});
@@ -206,3 +211,43 @@ test('native runner observes authorized cancellation before and during actual su
   const promise=runAgentProcess(process.execPath,['-e','setInterval(()=>{},1000)'],{timeoutSeconds:10,signal:running.signal,onSpawn:()=>running.abort()});
   await assert.rejects(promise,/cancelled by the authorized workload lifecycle/);
 });
+
+async function restoredPublication(f,root,store,options,workflowId,head,media){
+  const {warrenPublicationGithub,hostAssetJournal}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+  const {requirePublishedReview}=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
+  const pr={number:12,headRefOid:head,state:'OPEN',isDraft:false,body:'Author',labels:[]};
+  let uploads=0,fail=true;
+  const run=async(_,args)=>{
+    if(args[1]==='view')return JSON.stringify(pr);
+    if(args.includes('--help'))return '  --attach string';
+    if(args.includes('--attach')){
+      uploads++;
+      assert.equal(digest(await readFile(args.at(-1))),media.approvedDigest);
+      pr.body=(await readFile(args[args.indexOf('--body-file')+1],'utf8')).replace(/\(\.\/[^)]+\)/u,'(https://github.com/user-attachments/assets/native)');
+    } else if(args.includes('PATCH')){
+      if(fail)throw Error('Publication interrupted');
+      pr.body=args.at(-1).slice(5);
+    } else if(args[1].endsWith('/labels'))pr.labels.push({name:args.at(-1).slice(9)});
+    else return '[]';
+    return '';
+  };
+  const restore=async area=>{
+    const snapshot=await exportWorkflowCheckpoint(area,options);
+    const restored=await restoreWorkflowCheckpoint(snapshot,join(await mkdtemp(join(root,'host-')),'store'),options);
+    return new CurrentCore(f.context,new CurrentStore(f.context.featureHome,restored.directory),{
+      gh:warrenPublicationGithub('fixture/project',12,run),assetStore:await hostAssetJournal(root,workflowId)});
+  };
+  const request={operation:'review.publish',operationId:'host-publish',input:{repository:'app',number:12}};
+  const original=await restore(store.area);
+  await assert.rejects(original.execute(request),/GitHub refused/);
+  fail=false;
+  const host=await restore(store.area);
+  const pub=await host.execute(request);
+  assert.equal(uploads,1);
+  assert.match(pub.section,/assets\/native/u);
+  assert.deepEqual(pub.classification,['risk:low','review:expedited']);
+  const durable=await restore(host.store.area);
+  const saved=await durable.store.json(pub.handoff.packet);
+  assert.equal(saved.receipt.attachments[0].digest,media.approvedDigest);
+  assert.equal((await requirePublishedReview(durable,pub)).review.hash,pub.review.hash);
+}

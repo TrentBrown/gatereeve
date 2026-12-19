@@ -228,6 +228,14 @@ export async function applyHostFollowUpAnswer(core,lifecycle,{operation,followUp
     reason:'Human answer to park question '+(answered.questionId??answered.parkId),authority:answered.authority,pr,prRepository:repository}});
   return true;
 }
+// Live upload effects outlast scratch and may precede a failed comment
+// or a checkpoint. Keep their recovery records under host control.
+export async function hostAssetJournal(checkpointRoot,workflowId) {
+  const home = join(await realpath(checkpointRoot),'media-'+identity([workflowId]).slice(7));
+  await mkdir(home,{mode:0o700}).catch(error=>{ if(error.code!=='EEXIST') throw error; });
+  return CurrentStore.at(home,null,home);
+}
+
 export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourceRoot,checkpointRoot,reviewRoot,run,attempt,fetchRun},{observeSet=observeWarrenHostedSet}={}){
   const options={ledger,workflowId,client,...(tracker?{tracker}:{}),run,attempt,...(fetchRun?{fetchRun}:{})};
   const observation=await observeSet(options);
@@ -270,7 +278,7 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
     await restoreFrozenWarrenSupport(store,handoff,context.featureHome);
     const snapshot=await exportWorkflowCheckpoint(lifecycle.checkpoint.directory,{runId:p.authority.runId});
     const restored=await restoreWorkflowCheckpoint(snapshot,join(scratch,'store'),{runId:p.authority.runId,...p.authority.store});
-    const runtime={gh:warrenPublicationGithub(p.repository,pr.number),...(fetchRun?{fetchValidationRun:fetchRun}:{}),
+    const runtime={assetStore:await hostAssetJournal(checkpointRoot,workflowId),gh:warrenPublicationGithub(p.repository,pr.number),...(fetchRun?{fetchValidationRun:fetchRun}:{}),
       [WARREN_FINAL_SOURCE]:{repositoryPath:path,originalPath:original.path,repositoryKey:'github.com/'+p.repository,
         sourceBindings,candidates,...(observation.retainedCodeHealth?{retainedCodeHealth:observation.retainedCodeHealth}:{}),runnerProofs:await frozenWarrenRunnerProofs(store,handoff,reviewRoot?{state,candidate,
           qualify:(resultRef,candidateRef)=>qualifyHistoricalWarrenReview({ledger,workflowId,reviewRoot,resultRef,candidateRef})}:null)}};

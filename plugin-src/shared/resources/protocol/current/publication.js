@@ -1,3 +1,4 @@
+import { scopedScan } from './risk-gates.js';
 import { outsideMerged } from './outside-merge.js';
 import { digest, identity, requireThat, latestImplementation, currentDesignApproval } from './contracts.js';
 import { checkCandidate, briefBased } from './evidence.js';
@@ -43,10 +44,9 @@ const ESCAPED_CONTROL = /\\(?=u00(?:[01][0-9a-fA-F]|7[fF]|[89][0-9a-fA-F]))/gu;
 const RAW_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu;
 const neutralize = text => text.replace(ESCAPED_CONTROL, '&#92;').replace(RAW_CONTROL, '\uFFFD');
 // Model-authored text cannot forge or close the delimited section.
-const inline = value => neutralize(normalize(value).replace(/<!--/gu, '&lt;!--').replace(/-->/gu, '--&gt;').replace(/\s+/gu, ' ').trim());
-const block = value => neutralize(normalize(value)
-  .replace(/<!--/gu, '&lt;!--').replace(/-->/gu, '--&gt;').replace(/\n+/gu,' ')
-  .replace(/[\x60*~#@]/gu,c => '&#'+c.charCodeAt(0)+';').trim());
+const inline = value => neutralize(normalize(value).replace(/<!--/gu, '&lt;!--').replace(/-->/gu, '--&gt;')
+  .replace(/[\x60*~_@|]|#(?=[#\s])/gu,c => '&#'+c.charCodeAt(0)+';').replace(/\s+/gu, ' ').trim());
+const block = inline;
 
 // The latest review result that qualifies for the current candidate, whatever
 // its outcome: the same selection the acceptance gate makes. A newer
@@ -230,10 +230,13 @@ async function reviewTarget(core, input) {
   const review = await currentReview(core, state, candidate);
   requireThat(review, 'No current independent review result for this candidate head; run the review gate on the current candidate before publishing or requesting merge authorization');
   const decisions = state.dials.autonomy.value === 'goal' ? await agentDecisions(core.context.featureHome) : null;
-  const dependencyScan = await currentDependencyScan(core, state, candidate);
+  const dependencyScan = scopedScan(await currentDependencyScan(core, state, candidate),pin.alias,candidate.repositories.length === 1);
   const found = await followUpRecords(core);
   const followUps = followUpSummary({ ...found, records: await redactedRecords(core, state, found.records, input.repository) });
-  return { state, candidate, pin, repository, ownerRepo, review, number: input.number, dependencyScan, followUps, groups:input.groups,
+  // Match private aliases before redaction. Only sanitized prose reaches GitHub.
+  const scoped = found.records.filter(row => row.repository === pin.alias);
+  return { state, candidate, pin, repository, ownerRepo, review, number: input.number, dependencyScan,
+    followUps:{ records:scoped }, groups:input.groups,
     section: withFollowUps(withDependencyScan(withCodeHealth(withHumanAmendments(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), state), codeHealthStatus(state)),
       dependencyScan, (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE)), followUps) };
 }
@@ -248,7 +251,14 @@ export async function observePullRequest(core, { repository: alias, number }) {
   const repository = core.context.repositories.find(item => item.alias === alias);
   requireThat(repository, `Unknown configured repository ${alias}`);
   const ownerRepo = remoteName(await configuredGit(core)(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`]));
-  return readPullRequest(core, repository.path, ownerRepo, number);
+  const pr = await readPullRequest(core, repository.path, ownerRepo, number);
+  const { state } = await core.state();
+  const saved = state.publicationHistory.findLast(row => row.repository === alias && row.number === number);
+  if (saved && pr.state === 'OPEN' && !pr.isCrossRepository && pr.headRefOid !== saved.head) {
+    await clearStale(core,repository,ownerRepo,number,pr);
+    return readPullRequest(core,repository.path,ownerRepo,number);
+  }
+  return pr;
 }
 // Without an explicit number, the single open same-repository PR whose head is
 // the checked-out delivery branch (issue #220). None or several are refused.
@@ -272,7 +282,7 @@ async function publicationTarget(core,input) {
   const t = await reviewTarget(core,input);
   const clean = redactor(core,t.state,t.pin.alias,t.ownerRepo.split('/')[1]);
   const detail = clean(t.section.slice(SUMMARY_START.length,-SUMMARY_END.length).trim());
-  return { ...t, clean, store:core.store, run:core.runtime.gh ?? gh, withSummary,
+  return { ...t, clean, store:core.store, assetStore:core.runtime.assetStore, run:core.runtime.gh ?? gh, withSummary,
     detail:redact(detail).replace(/<[^>\n]*>/gu,publicText)
       .replace(/\](?=\s*[\[(])/gu,'&#93;').replace(/(?:https?|file):\/\/(?!github\.com\/)[^\s)]+/giu,'[external reference]').replace(/(?:\/(?:Users|private|tmp|home|var|root)\/|[A-Za-z]:\\)\S+/gu,'[local path]'),
     wrap:body => SUMMARY_START+'\n<!-- gatereeve:head:'+t.pin.head+' -->\n<!-- gatereeve:source:'+identity(t.section)+' -->\n'+neutralize(body)+'\n'+SUMMARY_END,
@@ -285,6 +295,12 @@ export async function observeHead(core,repository,ownerRepo,number,head) {
   requireThat(pr.state === 'OPEN' && !pr.isCrossRepository,
     'PR #'+number+' is '+String(pr.state).toLowerCase()+' or from another repository. Select the open reviewed PR.');
   if (pr.headRefOid === head) return pr;
+  await clearStale(core,repository,ownerRepo,number,pr);
+  throw Error('PR head '+pr.headRefOid+' differs from the reviewed candidate head '+head+'; prepare and review a new candidate');
+}
+
+async function clearStale(core,repository,ownerRepo,number,pr) {
+  const read = () => readPullRequest(core,repository.path,ownerRepo,number);
   const existing = publishedSection(pr.body);
   const current = SUMMARY_START+'\n<!-- gatereeve:head:'+pr.headRefOid+' -->';
   if (!existing?.startsWith(current)) {
@@ -298,7 +314,6 @@ export async function observeHead(core,repository,ownerRepo,number,head) {
       await classify({run,read,ownerRepo,repository,number,pin:{head:pr.headRefOid}},pr,[]);
     }
   }
-  throw Error('PR head '+pr.headRefOid+' differs from the reviewed candidate head '+head+'; prepare and review a new candidate');
 }
 const liveHead = t => t.read();
 

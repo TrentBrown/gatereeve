@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { CONTRACT, canonical, identity, requireThat, gate, text, autonomousValue } from './contracts.js';
 import { agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { newView } from './source-views.js';
-import { riskPacket, captureVisuals, freshOutputs } from './risk-input.js';
+import { fitRisk, riskPacket, captureVisuals, freshOutputs } from './risk-input.js';
 import { incorporatedDocuments, afterMergeCriteria } from './review-packet.js';
 import { localPath } from './store.js';
 import { assertSourceIsolation, checkCandidate, checkSource, contentIdentity, git, assertClean, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
@@ -484,7 +484,7 @@ export async function boundaryReviewPacket(core,state,candidate,value,history,ch
 // Materialize the same sealed view and request on either side of the trusted
 // D20 boundary. Host callers supply a strict relocated-source verifier.
 export async function materializeIndependentReview({core,state,candidate,prepared,configuration,packet,jobId,history,priorities,ledgers,contractContext,documents,selfValidation,sourceCheck=null,sourceFeatureHome=null}) {
-  let outputSchema = reviewSchema(packet.gates, candidate.criteria, ledgers, Boolean(packet.risk));
+  const outputSchema = reviewSchema(packet.gates, candidate.criteria, ledgers, Boolean(packet.risk));
   const instructions = evaluatorInstructions(candidate);
   // Offered only to an adapter that declares it can give the reviewer the
   // tool; others run exactly as before (issue #142).
@@ -492,17 +492,15 @@ export async function materializeIndependentReview({core,state,candidate,prepare
   // Shape history after the view lists its evidence, measured against the
   // exact prompt text the adapter will send.
   let fitted = null;
-  const shapeHistory = async () => {
-    if (packet.risk && promptCharacters({ instructions, outputSchema,input:packet }) > MAX_PROMPT_CHARACTERS_LIMIT - 4096) {
-      delete packet.risk;
-      outputSchema = reviewSchema(packet.gates,candidate.criteria,ledgers);
-    }
+  const shapeHistory = async root => {
+    if (packet.risk) packet.risk = await fitRisk(root,packet.risk,
+      () => promptCharacters({ instructions, outputSchema,input:packet }) > MAX_PROMPT_CHARACTERS_LIMIT - 4096);
     fitted = fitHistory(history, priorities, shaped => promptCharacters({ instructions, outputSchema,
       input: { ...packet, history: shaped.entries, historyIndex: shaped.summary } }), MAX_PROMPT_CHARACTERS_LIMIT);
     packet.history = fitted.entries; packet.historyIndex = fitted.summary;
   };
   const beforeSeal = async root => {
-    await shapeHistory();
+    await shapeHistory(root);
     // Incorporated documents, from their bound bytes (issue #142).
     for (const document of documents) {
       const target = join(root, ...localPath(document.path).split('/'));
