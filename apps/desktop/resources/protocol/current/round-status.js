@@ -100,6 +100,7 @@ function scopeStatus(state, entry, goal) {
   const row = { scope, round, ...(reserved ? { reserved } : {}), band: band(assessmentRound(state, scope, round)), remaining, exhausted, pending,
     attempts: { limit: attemptLimit(scope), current: attemptCount(state, scope, round), next: attemptCount(state, scope, round + 1) },
     decision: roundDecision(state, scope, round, revision), handBack };
+  if (state.providerRejections?.[scope]) row.providerRejections = state.providerRejections[scope];
   if (latest) row.continuation = continuationStatus(latest);
   return row;
 }

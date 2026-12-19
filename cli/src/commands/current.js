@@ -209,7 +209,10 @@ export function currentCommands() {
           ...(options.instructionContext !== undefined ? { context: options.instructionContext } : {}) } } : {}) }));
   // Live reviewer progress for the human (issue #147): one snapshot, or a
   // redraw every two seconds until every listed reviewer is in a final state.
-  const review = new Command('review').description('Watch running reviewers; progress goes to the human only');
+  const review = new Command('review').description('Discover local reviewers and watch review progress');
+  review.addCommand(command('discover', 'Show the native reviewer executable, version and model catalog when available')
+    .argument('<provider>', 'codex or claude-code')
+    .action((provider, options) => run(options, 'review.discover', { provider })));
   review.addCommand(command('watch', 'Show each review attempt: elapsed time, files read, current activity, tokens and state')
     .option('--job <id>', 'One review job or planning operation ID')
     .option('--follow', `Redraw every ${WATCH_INTERVAL_MS / 1000} seconds until every listed reviewer has finished`)

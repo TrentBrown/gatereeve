@@ -28,7 +28,7 @@ export function idleInhibitorWhy({ provider, stage, feature }) {
   const text = `${provider} ${role} review: ${feature}`.replace(/[\u0000-\u001f\u007f]+/gu, ' ').replace(/\s+/gu, ' ').trim();
   return text.slice(0, IDLE_INHIBITOR_WHY_LIMIT);
 }
-function findExecutable(name, pathValue) {
+export function findExecutable(name, pathValue) {
   for (const directory of String(pathValue ?? '').split(delimiter)) {
     if (!directory || !isAbsolute(directory)) continue;
     const candidate = join(directory, name);

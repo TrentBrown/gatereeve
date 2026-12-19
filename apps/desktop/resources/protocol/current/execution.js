@@ -26,7 +26,8 @@ import { openEvidence } from './round-replay.js';
 import { pairGrant, outstandingPair } from './one-pair.js';
 import { checkAdmission, countReviewRound } from './round-admission.js';
 import { evaluateContinuation } from './round-continuation.js';
-import { createCodexAgentAdapter, createClaudeCodeAgentAdapter, promptCharacters, MAX_PROMPT_CHARACTERS_LIMIT } from '../local-agent-adapters.js';
+import { prepareReviewer } from './reviewer-runtime.js';
+import { promptCharacters, MAX_PROMPT_CHARACTERS_LIMIT } from '../local-agent-adapters.js';
 import { fitHistory, writeHistoryIndex, HISTORY_PRIORITY } from './review-history.js';
 import { findingObligations, reviewScope } from './review-findings.js';
 import { checkClaims, packetSweepRecords } from './sweep-records.js';
@@ -516,16 +517,14 @@ export async function materializeIndependentReview({core,state,candidate,prepare
   return {view,request,fitted,outputSchema,instructions};
 }
 
-async function independent(core, state, candidate, prepared, configuration, packet, jobId, history = [], priorities = new Map(), ledgers = {}, contractContext = null, documents = [], onLaunch = async () => {}, capture = null) {
+async function independent({ adapter, core }, state, candidate, prepared, configuration, packet, jobId, history = [], priorities = new Map(), ledgers = {}, contractContext = null, documents = [], onLaunch = async () => {}, capture = null) {
   const provider = configuration.provider;
   requireThat(['codex', 'claude-code'].includes(provider), 'Select codex or claude-code for independent execution');
   text(configuration.model, 'Evaluator model');
   const reasoningEffort = configuration.reasoningEffort ?? 'high';
   validateEvaluatorCapability(HIGH_CAPABILITY_PROFILE, reasoningEffort);
   requireThat(!core.runtime.warrenCheckpoint||core.runtime.warrenReview,'Managed Warren reviews require the qualified scoped native host transport');
-  const adapter = core.runtime.evaluators?.[provider] ?? core.runtime.evaluator ?? (provider === 'codex'
-    ? createCodexAgentAdapter({ model: configuration.model, reasoningEffort: configuration.reasoningEffort ?? 'high' })
-    : createClaudeCodeAgentAdapter({ model: configuration.model, reasoningEffort: configuration.reasoningEffort ?? 'high' }));
+
   const selfValidation=adapter.selfValidation === true && contractContext !== null;
   const {view,request,fitted,outputSchema,instructions}=await materializeIndependentReview({
     core,state,candidate,prepared,configuration,packet,jobId,history,priorities,ledgers,contractContext,documents,selfValidation
@@ -1386,6 +1385,9 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     }
     return { status: 'UNAVAILABLE', jobId, reason: 'Prior execution outcome is uncertain. Inspect retained job evidence; do not automatically relaunch.' };
   }
+  // Reconcile prior jobs above without requiring a working provider.
+  const adapter = role === 'independent' || role === 'assessment'
+    ? reviewBaseline?.adapter ?? await prepareReviewer(core.runtime, configuration) : null;
   while (true) {
     const live = await core.state(), starting = live.state;
     requireThat(starting.runId === state.runId && starting.candidate?.hash === state.candidate?.hash
@@ -1418,7 +1420,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
       const {packet,ledgers,contractContext}=await boundaryReviewPacket(core,state,candidate,value,history,changes);
       capture = new ReviewCapture(core.store, { runId: state.runId, featureId: state.featureId, jobId, provider: configuration.provider,
         model: configuration.model, stage: input.gates.includes('review') ? 'review' : input.gates.join('+') });
-      const reviewed = await independent(core, state, candidate, prepared, configuration, packet, jobId, history, priorities, ledgers, contractContext, value.incorporated?.documents ?? [], async () => {
+      const reviewed = await independent({ adapter, core }, state, candidate, prepared, configuration, packet, jobId, history, priorities, ledgers, contractContext, value.incorporated?.documents ?? [], async () => {
         launched = progress.launched = true;
       }, capture);
       evaluator = reviewed.evaluator; metrics = reviewed.metrics; artifacts.push(...reviewed.artifacts);

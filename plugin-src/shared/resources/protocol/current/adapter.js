@@ -10,6 +10,7 @@ import { CurrentStore, readSafe } from './store.js';
 import { CONTRACT, PHASES, GATES, ENFORCEMENT, DEFAULT_DIALS, identity, digest, requireThat, unattendedValue } from './contracts.js';
 import { resolveEntryPoints, operationCommand, recoveryText } from './entry-point.js';
 import { reconstructReview, activityRecordRef, reviewProgress } from './review-activity.js';
+import { discoverReviewer } from './reviewer-runtime.js';
 import { storeMode } from './run-store.js';
 import { RunStoreError } from '../../storage/run-stores.js';
 import { withWarrenCheckpointRuntime } from './warren-checkpoint-runtime.js';
@@ -219,6 +220,12 @@ async function executeObservedRequest(request, runtime = {}) {
     if (['run.start', 'run.resume-current'].includes(operation)) await ensureHome(context);
     if (['status', 'snapshot', 'next'].includes(operation)) return successResult(operation, await currentSnapshot(context, request.options, runtime));
     if (operation === 'read') return successResult(operation, await readCurrent(context, request.kind, request.id, runtime));
+    if (operation === 'review.discover') {
+      const input = request.input ?? {};
+      requireThat(Object.keys(input).every(key => key === 'provider'), 'review.discover accepts only a provider');
+      requireThat(!runtime.warrenCheckpoint, 'Run reviewer discovery on the managed review host');
+      return successResult(operation, await discoverReviewer(input.provider));
+    }
     // Live reviewer progress for the human (issue #147). Read-only.
     if (operation === 'review.progress') {
       const input = request.input ?? {};
