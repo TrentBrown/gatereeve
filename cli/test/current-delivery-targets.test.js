@@ -79,9 +79,13 @@ async function candidate(f, scope, head, operationId = `candidate-${scope}`) {
 }
 // Stateful GitHub CLI double. Merge pushes the reviewed head to the base branch.
 function github(f) {
-  const host = { pr: null, calls: [], merge: null };
+  const host = { pr: null, calls: [], reviewReads: [], merge: null };
   f.core.runtime.gh = async (root, args) => {
     const command = args[1], pr = host.pr;
+    if (args[0] === 'api' && command === 'repos/fixture/project/pulls/12/reviews?per_page=100') {
+      host.reviewReads.push(args);
+      return '[[]]';
+    }
     // Branch PR selection (issue #220): open same-repository PRs from a head branch.
     if (command === 'list') return JSON.stringify([...(pr?.state === 'OPEN' ? [{ number: pr.number, headRefName: pr.headRefName, isCrossRepository: false }] : []),
       ...(host.extraOpen ?? [])].filter(row => row.headRefName === args[args.indexOf('--head') + 1]));
@@ -241,6 +245,8 @@ for (const rigor of ['full', 'light']) test(`per-PR human authorize-merge lets t
   assert.match(f.gh.pr.body, rigor === 'light' ? /light rigor, brief basis/ : /full rigor, rubric basis/);
   await authorizeMerge(f, subject, action);
   await f.request('merge.execute', { repository: 'app', number: 12 }, 'merge');
+  const observation = ['api', 'repos/fixture/project/pulls/12/reviews?per_page=100', '--paginate', '--slurp'];
+  assert.deepEqual(f.gh.reviewReads, [observation, observation]);
   assert.deepEqual(f.gh.calls, ['edit', 'ready', 'checks', 'merge']);
   const status = await f.request('status');
   assert.equal(status.integrations.app.branch, f.release); assert.equal(status.integrations.app.integrationSha, head);
