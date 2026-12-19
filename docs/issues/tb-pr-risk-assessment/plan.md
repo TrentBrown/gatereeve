@@ -25,3 +25,7 @@ Record outcomes and optional corrections separately, deduplicate observations an
 ## Recovery
 
 Retain historical evidence and publication receipts. Recheck exact identity after interrupted operations and repair only missing or stale managed output. Revert source as a unit if needed. Do not delete run history, replace author text or grant standing permission.
+
+## Explicit test outcomes
+
+Check the R3 recommendation for each risk band with and without specialist expertise, and vary low-risk disqualifiers individually. Simulate a CLI missing native attachment support and confirm the guidance and ordinary handoff. Run the label transport against empty repositories with permission granted and denied. Verify 12 hours of publication latency and 10 minutes of independently recorded active work, then repeat without an activity measurement.
