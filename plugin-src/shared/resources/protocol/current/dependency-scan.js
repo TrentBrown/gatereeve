@@ -396,10 +396,10 @@ export function blockingFindings(introduced) {
 export const manifestDir = item => posix.dirname(item.manifest.slice(item.repository.length + 1)) || '.';
 // What an agent does after a FAIL (spec AC7): build and explain the affected
 // manifest directory, remediate the matching packet, then rerun the gate.
-export function nextSteps(introduced) {
+export function nextSteps(introduced, escape = String) {
   const python = introduced.filter(item => item.severity === 'unknown');
   const dirs = [...new Map(introduced.filter(item => item.severity !== 'unknown').map(item => [`${item.repository}\u0000${manifestDir(item)}`, item])).values()];
-  const steps = dirs.map(item => `Next step for ${item.repository} (from its repository root): run \`vulnicide deps build --target ${manifestDir(item)}\` and \`vulnicide deps explain --target ${manifestDir(item)}\`, then use the remediate-vuln skill on the matching packet, then rerun \`gate.execute ["dependency-scan"]\`.`);
+  const steps = dirs.map(item => `Next step for ${escape(item.repository)} (from its repository root): run \`vulnicide deps build --target ${escape(manifestDir(item))}\` and \`vulnicide deps explain --target ${escape(manifestDir(item))}\`, then use the remediate-vuln skill on the matching packet, then rerun \`gate.execute ["dependency-scan"]\`.`);
   if (python.length) steps.push('Update the affected Python runtime pins to fixed versions and rerun dependency-scan.');
   return steps;
 }
@@ -811,6 +811,6 @@ export function dependencyScanLines(report, escape = value => String(value ?? ''
   }
   if (scan.unsupported.length) lines.push(`- **Unsupported manifests:** ${scan.unsupported.map(item => `\`${escape(item.repository)}/${escape(item.path)}\` (${escape(item.ecosystem)})`).join(', ')}`);
   for (const item of scan.unavailable) lines.push(`- **Unavailable (${escape(item.reason)}):** ${escape(item.detail)}`);
-  for (const step of scan.nextSteps) lines.push(`- ${escape(step)}`);
+  for (const step of nextSteps(scan.introduced,escape)) lines.push(`- ${step}`);
   return lines;
 }
