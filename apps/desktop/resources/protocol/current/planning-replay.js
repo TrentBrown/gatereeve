@@ -31,21 +31,27 @@ const key = event => event.hash ?? event;
 const planningCharge = ({ type, payload }) => type === 'ROUND_COUNTED' && !payload.reserved && payload.roundPolicy.scope.startsWith('planning:');
 const legacyResult = ({ type, payload }) => type === 'PLANNING_REVIEWED' && payload.roundPolicy && !payload.slot;
 
+const failedObservation = ({ type, payload }) => type === 'OBSERVATION' && payload.kind === 'artifact' && payload.outcome === 'UNAVAILABLE';
+
 export async function planningEvidence(store, events, retained) {
   const evidence = new Map(), starts = new Map();
-  const published = new Set(events.filter(row => row.type === 'PLANNING_REVIEWED').map(row => row.operation?.id));
+  // A retry may reuse an operation ID. Each reservation has its own event hash.
+  const byHash = new Map(), published = new Set(events.filter(row => row.type === 'PLANNING_REVIEWED').map(row => row.payload.start));
   for (const event of events) {
     const { payload } = event;
-    if (event.type === 'PLANNING_REVIEW_STARTED') starts.set(payload.request, event);
+    if (event.type === 'PLANNING_REVIEW_STARTED') {
+      starts.set(payload.request, event);
+      byHash.set(event.hash, event);
+    }
     let report;
     if (legacyResult(event)) report = await retained(store, payload.result);
-    else if (event.type === 'OBSERVATION' && payload.kind === 'artifact' && payload.outcome === 'UNAVAILABLE')
+    else if (failedObservation(event))
       report = await failedPlanning(store, payload.links?.[0], payload.reason);
     if (!report) continue;
     const activity = report.activity ? await retained(store, report.activity) : null;
     if (report.reserved) {
-      const start = starts.get(activity?.jobId);
-      if (!start || published.has(activity.jobId)) continue;
+      const start = report.start ? byHash.get(report.start) : starts.get(activity?.jobId);
+      if (!start || published.has(start.hash)) continue;
       const rejection = await planningRejection(store, start, event, { report, activity }, events[0].payload.featureId);
       if (rejection) evidence.set(key(start), { rejection });
       continue;

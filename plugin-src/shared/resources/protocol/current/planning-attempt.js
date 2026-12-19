@@ -87,19 +87,27 @@ async function settleFailed(core, ctx, run, error) {
   else await run.capture.finish({ outcome: 'UNAVAILABLE' }).catch(() => {});
 }
 
+function processFailure(error) {
+  const details = error?.providerFailure;
+  return { code: error?.code ?? null, category: details?.category ?? null,
+    exitCode: details?.exitCode ?? null, signal: details?.signal ?? null };
+}
+
 // A launched attempt that ended without a PLANNING_REVIEWED event keeps its
 // activity in a planning-review record marked failedAttempt, linked from the
 // journal by an artifact observation (issue #147).
 export async function retainFailedPlanningAttempt(core, ctx, run, error) {
-  const { state, artifact, subject, configuration, operation } = ctx;
+  const { state, artifact, subject, configuration, start } = ctx;
   const activity = await run.capture.retain({ receipt: run.retained[0] ?? null, output: run.retained[1] ?? null });
   const record = await core.store.putJson({ contract: CONTRACT, kind: PLANNING_ATTEMPT_KIND, failedAttempt: true, reserved: true, runId: state.runId, featureId: state.featureId,
-    artifact, subject, provider: configuration.provider, model: configuration.model, reasoningEffort: configuration.reasoningEffort ?? null, outcome: 'UNAVAILABLE',
+    artifact, subject, start, provider: configuration.provider, model: configuration.model, reasoningEffort: configuration.reasoningEffort ?? null,
+    ...(configuration.timeoutSeconds !== undefined ? { timeoutSeconds: configuration.timeoutSeconds } : {}), outcome: 'UNAVAILABLE',
+    failure: processFailure(error),
     summary: String(error?.message ?? error).slice(0, 2000), activity, ...(run.kind === 'repair' ? { attempt: 'repair' } : {}) });
   const note = { kind: 'artifact', reason: `Planning review ${run.kind === 'repair' ? 'repair ' : ''}attempt (${artifact}) ended without a review record; its retained review activity is linked`,
     outcome: 'UNAVAILABLE', links: [record.hash] };
   await core.append((await core.state()).state, 'OBSERVATION', note,
-    { id: `activity_${run.kind === 'repair' ? 'repair_' : ''}${operation.id}`.slice(0, 128), hash: identity(note) });
+    { id: `activity_${run.kind === 'repair' ? 'repair_' : ''}${start.slice(7)}`, hash: identity(note) });
   await run.capture.finish({ outcome: 'UNAVAILABLE' });
   error.retainedActivity = record;
 }

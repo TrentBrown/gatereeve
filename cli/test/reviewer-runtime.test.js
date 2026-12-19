@@ -22,7 +22,7 @@ const rejection = [{ type: 'thread.started', thread_id: 'abc' },
   { type: 'turn.started' }, { type: 'error', message }, { type: 'turn.failed', error: { message } }];
 const stream = rows => rows.map(row => JSON.stringify(row)).join('\n');
 
-async function host(t, models = catalog, events = rejection) {
+async function host(t, models = catalog, events = rejection, hang = false) {
   const directory = await mkdtemp(join(tmpdir(), 'reviewer-host-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   process.env.PATH = directory + ':' + process.env.PATH;
@@ -38,6 +38,7 @@ else if (command === 'exec') {
   process.stdin.on('end', () => {
     console.log(${JSON.stringify(stream(events))});
     console.error('private diagnostic');
+    if (${hang}) setInterval(() => {}, 1000);
     process.exitCode = 1;
   });
 } else process.exitCode = 2;
@@ -112,9 +113,39 @@ test('two proven catalog rejections retain both records and permit a real planni
   const start = events.find(event => event.type === 'PLANNING_REVIEW_STARTED');
   const notes = events.filter(event => event.type === 'OBSERVATION');
   assert.equal(notes.length, 2);
+  await checkRetainedFailures(f, notes, start);
+  evaluator(f);
+  await f.request('planning.review', review, 'recovered');
+  const { state } = await f.core.state();
+  assert.equal(state.planningReviews[0].outcome, 'PASS');
+  assert.equal(state.reviewAttempts['planning:brief'][1], 1);
+  assert.equal(state.reviewScopes['planning:brief'].round, 1);
+});
+
+test('a repeated operation ID with an explicit timeout keeps every rejection separate from a later PASS', async t => {
+  const f = await fixture(t, { authorize: false });
+  await host(t);
+  const run = () => f.request('planning.review', { ...review, configuration: { ...configuration, timeoutSeconds: 60 } }, 'retry');
+  await assert.rejects(run(), /unsupported-model/);
+  await assert.rejects(run(), /unsupported-model/);
+  evaluator(f);
+  await run();
+  const { state, events } = await f.core.state();
+  assert.equal(events.filter(event => event.type === 'OBSERVATION').length, 2);
+  assert.equal(state.providerRejections['planning:brief']['unsupported-model'], 2);
+  assert.equal(state.reviewAttempts['planning:brief'][1], 1);
+  assert.equal(state.planningReviews[0].outcome, 'PASS');
+});
+
+async function checkRetainedFailures(f, notes, start) {
   const hash = notes[0].payload.links[0];
   const report = JSON.parse(await f.core.store.localBytes('.gatereeve-current/objects/' + hash.slice(7)));
-  delete report.reasoningEffort; // Previously retained record, as on a parked run.
+  // Reproduce the previous record format and observation identity.
+  delete report.failure;
+  report.summary = 'Evaluator unavailable: unsupported-model; check the provider configuration before retrying.';
+  delete report.reasoningEffort;
+  delete report.start;
+  notes[0].operation.id = 'activity_' + start.payload.request;
   const activity = await f.core.store.json(report.activity);
   const check = (store, data = activity, event = notes[0]) => planningRejection(store, start, event, { report, activity: data }, report.featureId);
   assert.equal(await check(f.core.store), 'unsupported-model');
@@ -125,17 +156,26 @@ test('two proven catalog rejections retain both records and permit a real planni
     { report: { ...report, attempt: 'repair' }, activity }, report.featureId), null);
   const auth = JSON.stringify({ type: 'error', status: 401, error: { code: 'invalid_api_key' } });
   const denied = [rejection[0], rejection[2], { type: 'error', message: auth }, { type: 'turn.failed', error: { message: auth } }];
-  assert.equal(await check({ get: async () => Buffer.from(stream(denied)) }), 'authentication');
+  const authReport = { ...report, summary: 'Evaluator unavailable: authentication; check the provider configuration before retrying.' };
+  assert.equal(await planningRejection({ get: async () => Buffer.from(stream(denied)) }, start, notes[0],
+    { report: authReport, activity }, report.featureId), 'authentication');
   assert.equal(await check({ get: async () => { throw new Error('lost'); } }), null);
   for (const contents of [stream(rejection.slice(0, -1)), 'bad\n' + stream(rejection),
     stream([...rejection.slice(0, 3), { type: 'item.completed', item: { type: 'agent_message' } }, ...rejection.slice(3)]),
     stream(rejection).replaceAll('model_not_in_accessible_catalog', 'unknown')]) {
     assert.equal(await check({ get: async () => Buffer.from(contents) }), null);
   }
-  evaluator(f);
-  await f.request('planning.review', review, 'recovered');
-  const { state } = await f.core.state();
-  assert.equal(state.planningReviews[0].outcome, 'PASS');
+}
+
+test('a process that reports a rejection then times out keeps the attempt charged', async t => {
+  const f = await fixture(t, { authorize: false });
+  await host(t, catalog, rejection, true);
+  await assert.rejects(f.request('planning.review', { ...review, configuration: { ...configuration, timeoutSeconds: 2 } }), /timed out/);
+  const { state, events } = await f.core.state();
+  const hash = events.find(row => row.type === 'OBSERVATION').payload.links[0];
+  const record = JSON.parse(await f.core.store.localBytes('.gatereeve-current/objects/' + hash.slice(7)));
+  assert.equal(record.failure.code, 'AGENT_PROVIDER_TIMEOUT');
+  assert.ok((await f.core.store.json(record.activity)).eventBytes > 0);
   assert.equal(state.reviewAttempts['planning:brief'][1], 1);
-  assert.equal(state.reviewScopes['planning:brief'].round, 1);
+  assert.equal(state.providerRejections, undefined);
 });

@@ -10,7 +10,8 @@ function matchesRequest(start, report) {
   if (slot.scope !== planningScope(artifact) || slot.revision !== report.subject) return false;
   const efforts = Object.hasOwn(report, 'reasoningEffort') ? [report.reasoningEffort] : [null, 'high', 'xhigh', 'max', 'ultra'];
   return efforts.some(reasoningEffort => {
-    const input = { artifact, configuration: { provider, model, ...(reasoningEffort ? { reasoningEffort } : {}) } };
+    const input = { artifact, configuration: { provider, model, ...(reasoningEffort ? { reasoningEffort } : {}),
+      ...(Object.hasOwn(report, 'timeoutSeconds') ? { timeoutSeconds: report.timeoutSeconds } : {}) } };
     const operation = { id: request, hash: identity({ operation: 'planning.review', input }) };
     return start.operation.hash === identity({ slot, operation });
   });
@@ -41,12 +42,17 @@ function rejection(stream, model) {
   return providerRejection(JSON.parse(error.message), model);
 }
 
+function matchesObservation(report, start, event) {
+  if (report.start) return report.start === start.hash && event.operation.id === 'activity_' + start.hash.slice(7);
+  return event.operation.id === ('activity_' + start.payload.request).slice(0, 128);
+}
+
 function failedInitial(report, start, event, featureId) {
   return report.reserved === true && report.failedAttempt === true && report.provider === 'codex'
     && !report.attempt && !report.repairOf && !report.receipt && !report.output
     && report.outcome === 'UNAVAILABLE' && report.runId === start.runId && event.runId === start.runId
     && report.featureId === featureId && event.operation.hash === identity(event.payload)
-    && event.operation.id === ('activity_' + start.payload.request).slice(0, 128);
+    && matchesObservation(report, start, event);
 }
 
 function matchingActivity(activity, start, report) {
@@ -56,10 +62,23 @@ function matchingActivity(activity, start, report) {
     && activity.events.format === 'jsonl' && activity.eventBytes === activity.events.bytes && activity.eventBytes <= 65536;
 }
 
+// A terminal error line can precede a hang or interrupted shutdown. Check
+// the separate process outcome too. Older records have only the exact
+// launcher diagnostic, which cannot by itself establish a rejection.
+function confirmedExit(report, category) {
+  if (!category) return false;
+  if (!report.start && !Object.hasOwn(report, 'failure'))
+    return report.summary === `Evaluator unavailable: ${category}; check the provider configuration before retrying.`;
+  const failure = report.failure;
+  return failure?.code === 'AGENT_PROVIDER_CONFIGURATION' && failure.category === category
+    && Number.isInteger(failure.exitCode) && failure.exitCode > 0 && failure.signal === null;
+}
+
 export async function planningRejection(store, start, event, { report, activity }, featureId) {
   try {
     if (!failedInitial(report, start, event, featureId) || !matchingActivity(activity, start, report)
         || !matchesRequest(start, report)) return null;
-    return rejection(await store.get(activity.events), report.model);
+    const category = rejection(await store.get(activity.events), report.model);
+    return confirmedExit(report, category) ? category : null;
   } catch { return null; } // Lost or malformed proof leaves the reservation charged.
 }

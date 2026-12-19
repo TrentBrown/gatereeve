@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:3bdc1ae57b723f1e61c3050a3d1613c2257a494947e328b1147a13cf5fd62028",
+  "protocolHash": "sha256:674706710c683b0eb5eb310e51e285a61579f717842a6822157da6590c4ff3f9",
   "contract": "gatereeve/current/8",
   "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
   "files": [
@@ -82,8 +82,8 @@
     },
     {
       "path": "current/delegation.js",
-      "size": 52070,
-      "sha256": "45a7cd955355651322755dd73b2386c144e5a134907d2552621c93f93768f220"
+      "size": 52121,
+      "sha256": "1bbea6cf9657c39be040a312eb5c0b50f56efd376db86da478eb67ac4e7d3b01"
     },
     {
       "path": "current/delivery-guidance.js",
@@ -242,8 +242,8 @@
     },
     {
       "path": "current/planning-attempt.js",
-      "size": 8546,
-      "sha256": "b91aec24c800695d198b49d770ae90014ac35affceb78ba8c957fa185b7c45af"
+      "size": 8911,
+      "sha256": "2a41b7603b1c2f8be4e5833ac7a5b7e2c4f3588d25390e6019fc9e064089219d"
     },
     {
       "path": "current/planning-lint.js",
@@ -252,13 +252,13 @@
     },
     {
       "path": "current/planning-rejection.js",
-      "size": 3835,
-      "sha256": "256b1c759bf9602ac2caef3c6c203dcc7e6d24dbd076bfe4d79aabe6ca7d1d68"
+      "size": 4919,
+      "sha256": "8c130d264e87b6333eda36f94e7accd22a0b1be85424454001bec3d12bf39ff8"
     },
     {
       "path": "current/planning-replay.js",
-      "size": 7717,
-      "sha256": "1cfa3c6de228cf023b2a1c7a9172f78ff4e9cec50a1e54c4e2adc8cd68f5b632"
+      "size": 7977,
+      "sha256": "408d1a43800c6c797a7f0c79fa11506a4bcaeaf63ccd634fbf8dc03d2dff4969"
     },
     {
       "path": "current/planning-status.js",
