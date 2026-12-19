@@ -438,7 +438,10 @@ test('R6: goal readiness and park advice; a decision or a new record makes a rea
   for (const [label, change] of [['decision', () => decide(f, { followUps: [highRecord.id], decision: 'accept-risk' }, 'change')],
     ['record', () => recordFollowUps(f.core, { origin: scanOrigin, findings: [scan()] })]]) {
     const { state } = await f.core.state();
-    await f.core.append(state, 'GOAL_READY', { candidate: state.candidate.hash, repository: 'app', number: 12, head: 'x', review: null, decisions: null }, { id: `ready-${label}`, hash: identity({ label }) });
+    const ready = { candidate: state.candidate.hash, repository: 'app', number: 12, head: 'x', review: null, decisions: null };
+    const published = await f.core.append(state, 'REVIEW_PUBLISHED', { ...ready, receiptDigest: identity(ready) },
+      { id: `published-${label}`, hash: identity(ready) });
+    await f.core.append(published.state, 'GOAL_READY', ready, { id: `ready-${label}`, hash: identity({ label }) });
     assert.ok((await f.core.state()).state.goalReady);
     await change();
     assert.equal((await f.core.state()).state.goalReady, null, label);

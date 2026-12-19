@@ -158,6 +158,7 @@ test('the Stop hook blocks any run while a t3 report is due, releases after repo
 test('REPORTED and REPORT_TARGET_SET leave a published goal summary current; steer records make it stale', async t => {
   const f = await fixture(t, { report: { target: 't3:thread-1' } });
   const ready = { candidate: 'sha256:' + 'd'.repeat(64), repository: 'app', number: 9, head: 'e'.repeat(40), review: null, decisions: 'sha256:' + 'f'.repeat(64) };
+  await append(f, 'REVIEW_PUBLISHED', { ...ready, receiptDigest: identity(ready) }, 'published');
   await append(f, 'GOAL_READY', ready, 'ready');
   await append(f, 'REPORTED', { key: 'ready-pr:x', state: 'ready-pr', target: 't3:thread-1', messageDigest: 'sha256:' + '0'.repeat(64) }, 'reported');
   await append(f, 'REPORT_TARGET_SET', { target: 't3:thread-2' }, 'retarget');
