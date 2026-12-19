@@ -68,12 +68,12 @@ for (const rigor of ['light', 'full']) test(`${rigor}: an explicit human waiver 
   const milestone = passed.event.payload.outcomes;
   assert.equal(milestone.find(item => item.id === 'review').outcome, 'UNAVAILABLE');
   assert.match(milestone.find(item => item.id === 'verification').waivedCoverage[0], /uncovered prior behavior/);
-  // The PR explainer a human reads shows the waived residual, not a bare PASS.
+  // The visible GitHub handoff shows the waived residual, not a bare PASS.
   if (rigor === 'light') {
     const head = (await f.core.store.json((await f.core.state()).state.candidate)).repositories[0].head;
     openPr(f, 'topic', f.integration, head);
     const published = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish');
-    const explainer = await readFile(published.handoff.path, 'utf8');
+    const explainer = published.section;
     assert.match(explainer, /waived by human decision: Verification has uncovered prior behavior/);
   }
 });

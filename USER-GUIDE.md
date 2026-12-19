@@ -344,9 +344,68 @@ runs apply them on their own before the PR is ready and stop for you on an
 open high; in a Warren-managed workload the host applies them when it
 finalizes the delivery.
 
-The PR's review summary opens with an "At a glance" gist: the verdict, the
-finding counts and the changed files, so you see the point of the PR explainer
-without opening it. It lists every follow-up with its decision and issue
+### How closely should I review this PR?
+
+Read the GateReeve section in the GitHub description. For example, **Low
+residual risk · Standard review** could mean a saved sort preference might
+reset on refresh. Both reviewers judge the inconvenience minor, but the new
+panel lacks a current screenshot. Check the panel yourself. Expand the evidence
+to see the two judgments, local tests, affected files and remaining uncertainty.
+
+Both reviewers assess each PR independently. Each failure starts with the
+likelihood and the harm to one consumer. For material or worse harm, broad
+reach, difficult recovery and difficult detection can raise the rating by up to
+two levels. Irreversible effects set a minimum of high for material harm or
+worse. Only demonstrated safeguards reduce risk. An independently enforced
+activation approval can separate today's exposure from the activated change.
+
+| Likelihood | Minor | Material | Severe | Critical |
+| --- | --- | --- | --- | --- |
+| Low | Low | Moderate | Moderate | High |
+| Moderate | Low | Moderate | High | Critical |
+| High | Moderate | High | Critical | Critical |
+
+The highest supported residual assessment wins. Missing risk evidence gives
+`risk:unknown`. A peer's credible concerns stay visible. High or critical risk
+calls for detailed review. A need for a particular expert takes precedence.
+Expedited review requires low risk, two high-confidence judgments, adequate
+local proof, applicable visual evidence and no unresolved exclusion, material
+finding, waiver or human decision. Other changes get standard review. The
+`risk:` and `review:` labels give guidance only. No approval or merge follows.
+
+#### Repository policy
+
+GateReeve reads `.gatereeve/risk.json` from the pinned base. A policy change
+itself requires ordinary scrutiny. For example, a repository might require
+paired views, protect its release directory, and narrow the finance hint.
+
+```json
+{
+  "hardPaths": ["release/"],
+  "categories": {"finance": ["payments/"], "clinical": ["records/"]},
+  "floors": {"records/": "severe"},
+  "visuals": "paired"
+}
+```
+
+Use exact paths or a trailing slash for a directory prefix. A category array
+replaces its path hints. Set a category to false to disable it. Defaults cover
+access, secrets, integrity, privacy, finance, infrastructure (including network
+exposure), contract and governance. Reviewers must independently explain
+false positives and identify indirect effects. Optional `examples` and
+`expertise` are arrays of short explanations. A matching floor applies to the
+PR's scenarios. Visual options are `visible` (default), `always` and `paired`
+(matching base and current views). Invalid policy prevents expedited review.
+
+Use `gatereeve publish-review --source-repository <alias>` to refresh the PR.
+If attachments are unavailable, upgrade GitHub CLI to a version supporting
+`gh pr edit --attach`. GateReeve skips uncertain media and explains the gap.
+Use `gatereeve risk-observe --json` to inspect classifications and subsequent
+decisions. Provide a JSON file with the assessment ID in `id`, a reason and
+`feedback` of `overclassified` or `underclassified` to record a correction.
+Only supply `activeMs` for measured work. Elapsed decision time includes waiting.
+
+The summary lists each follow-up with its decision and issue
 link. `follow-ups.md` in the feature folder is a generated view (never edit
 it), and `gatereeve follow-ups` lists them. A finding a later review marks
 resolved is `fixed` and needs no decision. Reviewers sometimes reuse a finding

@@ -58,3 +58,13 @@ Both perspectives and any adjudication then go where the delivery procedure
 before presenting the PR; a local SLICE retains them in the workflow store for
 `slice.integrate` without an intermediate PR; a Warren-managed workload's host
 publishes them after delivery. Supplemental code/spec/Judge reviews remain optional.
+
+## Review risk alongside correctness
+
+Use the risk instructions in each PR-bound packet. Assess each repository
+independently. Check pinned behavior and local proof before claiming a
+mitigation. Include external dependencies and sequencing risks even when
+there is no required rollout order. Account for earlier scenarios in a delta.
+For visible changes inspect and redact local verification captures before
+approving their exact digest for sharing. Publish only through the supported
+GitHub attachment flow. Keep local-only checkpoints on ordinary review.

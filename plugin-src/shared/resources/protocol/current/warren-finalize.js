@@ -1,3 +1,4 @@
+import { scopedReviewEffect } from './risk-github.js';
 // Host-only, exact delivered FEATURE finalization. The workload has already
 // ended; only hosted verification, acceptance and published review are allowed.
 import { mkdtemp,mkdir,rm,writeFile,realpath,lstat } from 'node:fs/promises';
@@ -160,6 +161,7 @@ export function warrenPublicationGithub(repository,number,run=gh,readRun=run===g
   // Only a read is reissued after a transient failure (#255); writes never are.
   const read=(root,args)=>retriedRunnerRead(readRun,root,args);
   return async(root,args)=>{
+    if(scopedReviewEffect(args,repository,number)) return run(root,args);
     if(args[0]==='pr'&&args[1]==='edit'){
       requireThat(args.length===7&&args[2]===String(number)&&args[3]==='--repo'
         &&args[4].toLowerCase()===repository.toLowerCase()&&args[5]==='--body'

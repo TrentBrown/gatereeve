@@ -21,7 +21,8 @@ import { requirements, sourceCandidate, assertSourceIsolation, checkCandidate, c
 import { validatePlanning, assertPlanningProof, planningBinding, grandfatheredSpecification } from './planning.js';
 import { reviewContract, coreEvidence, retainedContractQualifies } from './execution.js';
 import { executeWithRepair } from './gate-repair.js';
-import { prepareMerge, merge, observeIntegration } from './actions.js';
+import { calibration } from './risk-observation.js';
+import { prepareMerge, merge, observeIntegration, gh } from './actions.js';
 import { abandonJob as abandonPendingJob } from './job-abandon.js';
 import { OUTSIDE_MERGE, reconcileOutsideMerge, recordOutsideMerge, closeOnOutsideMerge, closureText, deliveryMerged } from './outside-merge.js';
 import { captureStanding, applyStanding, standingValidity, standingReleaseRefusal, qualifyingDecisions, requireUnexpired, deliveryBranches } from './authorization.js';
@@ -1814,6 +1815,7 @@ export class CurrentCore {
       case 'milestone.check': return this.check(input.name);
       case 'milestone.pass': return this.pass(input.name, operation);
       case 'merge.prepare': return prepareMerge(this, input);
+      case 'risk.observe': return calibration(this,input,operation,this.runtime.gh ?? gh);
       case 'review.publish': {
         const { state: publicationState } = await this.state();
         if (publicationState.candidate && isLocalSlice(publicationState, await this.store.json(publicationState.candidate)))

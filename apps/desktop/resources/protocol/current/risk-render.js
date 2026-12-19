@@ -1,0 +1,154 @@
+import { digest, requireThat } from './contracts.js';
+
+export function redact(value) {
+  return String(value ?? '').replace(/(?:\/(?:Users|home|private|tmp|var|root|opt)\/|[A-Za-z]:\\)[^\s"'<>]+/gu,'[local path]')
+    .replace(/\b(?:gh[pousr]_[\w-]{8,}|github_pat_\S+|sk-[\w-]{12,}|AKIA[A-Z0-9]{16})/gu,'[redacted]')
+    .replace(/\b(?:(?:api[-_ ]?key|token|password|secret|authorization)\s*[:=]\s*(?:bearer\s+)?|bearer\s+)\S+/giu,'[redacted]')
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/gu,'�');
+}
+export function publicText(value) {
+  return redact(value).replace(/(?:https?|file|javascript|data):[^\s]+/giu,'[external reference]').replace(/&/gu,'&amp;').replace(/</gu,'&lt;').replace(/>/gu,'&gt;')
+    .replace(/[\x60\[\]@]/gu,char => '&#'+char.charCodeAt(0)+';')
+    .replace(/\s+/gu,' ').trim();
+}
+const text = publicText;
+const bullets = lines => [...new Set(lines.filter(Boolean))].map(line => '- '+line).join('\n');
+const detail = (title,body) => '<details><summary>'+title+'</summary>\n\n'+body+'\n\n</details>';
+const untrusted = value => text(value).replace(/[\\*_~|]/gu,'\\$&');
+
+function gateLines(report) {
+  const lines = [];
+  for (const row of report.gates) {
+    const title = row.gate === 'code-health' ? 'Habit Hooks' : 'Dependency scan';
+    if (row.observed !== 'PASS' || row.gaps.length)
+      lines.push('**'+title+' '+row.observed+'** — '+row.impact+' '+(row.gaps.length ? 'Coverage gap in '+row.gaps.map(text).join(', ')+'. ' : '')+'Review the evidence or rerun this check.');
+    for (const item of row.findings) {
+      if (item.disposition === 'pre-existing' || item.severity === 'low') continue;
+      const duplicate = report.findings.some(f => f.path.endsWith(item.path) && f.evidence.includes(item.label));
+      if (!duplicate) lines.push(title+' · '+text(item.severity)+' · '+text(item.label)+' — '+text(item.path)+
+        (item.disposition === 'fixed by rerun' ? ' · fixed on rerun' : ' · '+row.impact+' Resolve or review the exception.'));
+    }
+  }
+  for (const exception of report.exceptions) {
+    lines.push('**'+text(exception.gate)+' waived** — '+text(exception.reason)
+      +(exception.findings?.length ? ' (findings '+exception.findings.map(text).join(', ')+')' : '')
+      +(exception.coverage.length ? ' · waived by human decision: '+exception.coverage.map(text).join(', ') : ''));
+  }
+  return lines;
+}
+
+function scenarioLines(s,lines) {
+      lines.push(text(s.id)+' · '+untrusted(s.trigger)+' → '+untrusted(s.cause)+' → '+untrusted(s.harm)+' ('+untrusted(s.consumer)+') · '+s.evidence.map(text).join(', '));
+      for (const p of [s.immediate,s.activation].filter(Boolean)) {
+        for (const [key,proof] of Object.entries(p.credits ?? {})) {
+          if (proof?.reason) lines.push(text(key)+' mitigation claim · '+untrusted(proof.reason)+' · '+text(proof.reference));
+        }
+      }
+      if (s.assumptions.length) lines.push('Assumptions · '+s.assumptions.map(untrusted).join(', '));
+    }
+
+function reviewerLines(r,lines) {
+    if (r.error) { lines.push(text(r.provider)+' · '+r.error); return; }
+    const v = r.value;
+    lines.push('**'+text(r.provider)+'** · '+v.inherent+' → '+v.residual+' · '+v.confidence+' confidence · '+v.verification+' verification · '+untrusted(v.reason));
+    for (const s of v.scenarios) scenarioLines(s,lines);
+    for (const row of v.previous ?? []) lines.push(text(row.id)+' · '+text(row.status)+' · '+untrusted(row.reason));
+    for (const [key,why] of Object.entries(v.clearances)) lines.push(text(key)+' clearance · '+untrusted(why));
+    if (!v.scenarios.length) lines.push('No credible scenario · '+untrusted(v.none));
+    for (const profile of r.scenarios.flatMap(s => [s.immediate,s.activation].filter(Boolean))) {
+      if (profile.denied.length) lines.push('No credit · '+profile.denied.join(', '));
+      for (const k of profile.after.modifiers) lines.push(k+' · '+untrusted(profile.residual.reasons[k]));
+    }
+  }
+
+function evidenceLines(report) {
+  const { assessment, facts, mutation } = report;
+  const lines = ['Inherent '+assessment.inherent+' → residual '+assessment.residual+' · calculated '+assessment.calculated,
+    facts.paths.length+' changed files · '+(facts.counts ? '+'+facts.counts.added+' / −'+facts.counts.deleted : 'line counts unavailable')+
+    ' · '+facts.modules.length+' top-level areas · consumer count unavailable'];
+  for (const test of facts.checks) lines.push(test.outcome+' · '+text(test.test)+' · '+test.id);
+  for (const row of report.gates) {
+    lines.push(row.gate+' v'+row.version+' · '+row.impact+' '+row.observed+' · '+text(row.applicability)+' · '+(row.receipt?.hash ?? 'no current receipt'));
+    for (const found of row.findings) lines.push(text(found.label)+' · '+text(found.path)+' · '+text(found.disposition)+(found.prior ? ' · '+found.prior.hash : ''));
+  }
+  for (const r of assessment.reports) reviewerLines(r,lines);
+  for (const row of assessment.trace) {
+    lines.push(row.ids.map(text).join(' + ')+' · '+text(row.reason)+' · '+row.inherent+' → '+row.residual+
+      ' · '+['likelihood','severity','reach','recovery','detection'].map(k => k+' '+row.before[k]+' → '+row.after[k]).join(', '));
+  }
+  if (mutation) lines.push('Mutation testing advisory · '+text(mutation.status)+' · '+(mutation.counts ? text(JSON.stringify(mutation.counts)) : text(mutation.reason)));
+  return bullets(lines);
+}
+
+function showExposure(focus,a,views) {
+  for (const r of a.reports) {
+    const judgment = r.value ? r.value.confidence+' confidence · '+r.value.verification+' verification' : 'risk unavailable';
+    focus.push(text(r.provider)+' '+text(r.verdict)+' · '+judgment);
+  }
+  for (const v of views) {
+    focus.push(untrusted(v.purpose),'**Check** '+untrusted(v.focus));
+    for (const s of v.scenarios) focus.push(untrusted(s.consumer)+' — '+untrusted(s.harm));
+    for (const [label,values] of Object.entries({Dependency:v.dependencies,Sequencing:v.sequencing,Decision:v.decisions,Assumption:v.assumptions}))
+      for (const value of values) focus.push(label+' · '+untrusted(value));
+  }
+  for (const row of a.trace) {
+    focus.push(row.ids.map(text).join(' + ')+' · '+row.after.severity+' harm · '+row.after.likelihood+' likelihood · '+row.after.reach+' reach · '+row.after.recovery+' recovery · '+row.after.detection+' detection');
+    if (row.activation) focus.push('Immediate '+row.immediate.residual+' · activation '+row.activation.residual+(row.separate ? ' (separate approval enforced)' : ''));
+  }
+}
+
+export function renderRisk(report, attachments, warnings) {
+  const { assessment: a, facts } = report;
+  const views = a.reports.filter(r => r.value).map(r => r.value);
+  const lines = ['### '+a.residual.toUpperCase()+' residual risk · '+a.recommendation+' review',
+    '**Reviewed head** \x60'+facts.head+'\x60 · '+report.verdict+' · inherent '+a.inherent+' → residual '+a.residual];
+  const focus = [];
+  if (!views.length) focus.push('Inspect the diff and test results. Neither reviewer supplied a usable risk assessment.');
+  showExposure(focus,a,views);
+  if (a.expertise.length) focus.push('**Expertise** '+a.expertise.map(untrusted).join(', '));
+  if (a.disagreement) focus.push('Assessments differ. See both judgments below.');
+  for (const finding of report.findings) if (finding.severity !== 'low')
+    focus.push(text(finding.severity)+' finding · '+untrusted(finding.failureScenario ?? finding.evidence));
+  for (const item of report.material) focus.push('Follow-up · '+untrusted(item));
+  focus.push(...a.disqualifiers.map(text),...warnings.map(text));
+  lines.push(bullets(focus));
+  const gates = gateLines(report);
+  if (gates.length) lines.push('**Gate findings**\n\n'+bullets(gates));
+  return { summary: lines.filter(Boolean).join('\n\n'), sections: support(report,attachments) };
+}
+
+function support(report,attachments) {
+  const { facts } = report;
+  const visual = facts.visuals.flatMap(v => {
+    const asset = attachments.find(x => x.digest === v.digest);
+    if (!asset) return [];
+    const caption = [v.revision === facts.head ? 'Current' : 'Base',v.outcome,v.scenario,v.caption,v.viewport,v.revision,v.test].map(text).join(' · ');
+    return [caption+'\n\n'+(v.type === 'mp4' ? asset.url : '!['+text(v.caption)+']('+asset.url+')')];
+  });
+  const files = facts.paths.slice(0,100).map(path => '['+text(path)+'](https://github.com/'+report.ownerRepo+'/blob/'+(report.removed.includes(path)?facts.base:facts.head)+'/'+path.split('/').map(x=>encodeURIComponent(x).replaceAll(')','%29')).join('/')+')');
+  return [
+    ...(visual.length ? [detail('Visual evidence',visual.join('\n\n'))] : []),
+    detail('Risk calculation and local evidence',evidenceLines(report)),
+    detail('Independent reviews, criteria and decisions',report.detail),
+    ...(files.length ? [detail('Changed files (first 100)',bullets(files))] : []),
+  ];
+}
+
+// Split on paragraph/line boundaries. Refuse an unbreakable disclosure
+// instead of silently eliding it. Each fragment is independently readable.
+export function overflowParts(section) {
+  const match = section.match(/^<details><summary>(.*?)<\/summary>\n\n([\s\S]*)\n\n<\/details>$/u);
+  requireThat(match,'Unknown disclosure format');
+  const parts = [];
+  let current = '';
+  for (const line of match[2].split('\n')) {
+    requireThat(line.length < 58000,'One review detail exceeds the managed comment budget');
+    if (current.length + line.length >= 60000) { parts.push(current); current = ''; }
+    current += line+'\n';
+  }
+  if (current) parts.push(current);
+  return parts.map((body,i) => {
+    const part = detail(match[1]+' · '+(i+1)+'/'+parts.length,body.trimEnd());
+    return '<!-- gatereeve:review-detail:'+digest(part).slice(7)+' -->\n'+part;
+  });
+}

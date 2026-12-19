@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:674706710c683b0eb5eb310e51e285a61579f717842a6822157da6590c4ff3f9",
+  "protocolHash": "sha256:1dc19d3da94c53b41407d89979ec70b679bcade45959ab14468cf759654a46cb",
   "contract": "gatereeve/current/8",
-  "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
+  "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
     {
       "path": "agent-workflow.js",
@@ -62,8 +62,8 @@
     },
     {
       "path": "current/contracts.js",
-      "size": 27224,
-      "sha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3"
+      "size": 27480,
+      "sha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17"
     },
     {
       "path": "current/coordination-state.js",
@@ -72,8 +72,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 146112,
-      "sha256": "221e9a47e26036a8954d9dcbbc1dbb41d4c7cd41feb3f2e411f2247805510c61"
+      "size": 146260,
+      "sha256": "e26ab504aba863eb0e4b445def9bf15312b8b545830d1e3b92efcb0d52e32eff"
     },
     {
       "path": "current/coverage.js",
@@ -137,18 +137,18 @@
     },
     {
       "path": "current/evidence.js",
-      "size": 24536,
-      "sha256": "62c50ecdd19a214bd2aa448342d688b262214805c7b66a34300abc18750a5c4d"
+      "size": 24770,
+      "sha256": "6a3e75af72e8f68badc26bf8afdda5a44961b79f29cb7e08ace92b3208015095"
     },
     {
       "path": "current/execution.js",
-      "size": 142485,
-      "sha256": "7aa949dc0829b67bb245bf9ba956e9cce4e5f53980d35880f6271f1787f5702a"
+      "size": 143236,
+      "sha256": "80269cc08d12e68982b0746c00a0f98c36dc659604edb7af6b91740bdd8533bf"
     },
     {
       "path": "current/final-handoff.js",
-      "size": 12942,
-      "sha256": "a052d8dbe94063cdb01332af2cddea6ee0cb5b892afa9f702df71e99dea754df"
+      "size": 9656,
+      "sha256": "03d40e67f23ba95faef142018b0f58508c7a7ae67df4ccf2752af78ab3332cd2"
     },
     {
       "path": "current/follow-ups.js",
@@ -277,8 +277,8 @@
     },
     {
       "path": "current/publication.js",
-      "size": 24639,
-      "sha256": "4826ee37a022071297a383bd056dfd1afcd69daa746c96805d116e0d0acace3b"
+      "size": 27489,
+      "sha256": "acca9f3e4da71dcf9752481f536e3efe8862a5445bfd8f0e4574c944e8aaf03f"
     },
     {
       "path": "current/python-audit.js",
@@ -344,6 +344,41 @@
       "path": "current/reviewer-selection.js",
       "size": 4890,
       "sha256": "b5e721bf0aff67e0cb7a555579c6cc999dae883d87a8f470ec5e1027749c0e3c"
+    },
+    {
+      "path": "current/risk-gates.js",
+      "size": 6417,
+      "sha256": "4dd16f3b6e41b89e28d79d2cd2d820dd81036b2e073615ff72816829b2830171"
+    },
+    {
+      "path": "current/risk-github.js",
+      "size": 8355,
+      "sha256": "28d5110b4ea32bc928af560322c90868713422f320264cd338a2923aa1c98009"
+    },
+    {
+      "path": "current/risk-input.js",
+      "size": 7654,
+      "sha256": "307efd32cba4320b46b0677c8748d6c3c9a8a9572fe312577e5d5c611325f764"
+    },
+    {
+      "path": "current/risk-inventory.js",
+      "size": 5023,
+      "sha256": "7f01e93727437bb1f436f8b3c03fadb790d7c0440c28b53fb31345b410ca03ff"
+    },
+    {
+      "path": "current/risk-observation.js",
+      "size": 4106,
+      "sha256": "e0151387542b77bd0e0d6f74845cf1a398901345ba9536f9664a1ef20057af1c"
+    },
+    {
+      "path": "current/risk-render.js",
+      "size": 9771,
+      "sha256": "73dfce1f9c777042b29a2526b56c80975d03a382d975d0318d29ac863e6bf697"
+    },
+    {
+      "path": "current/risk-score.js",
+      "size": 12601,
+      "sha256": "4682f24e95abdab693b0c681313b168d6192e054b38340581e4263168298ef99"
     },
     {
       "path": "current/round-admission.js",
@@ -507,8 +542,8 @@
     },
     {
       "path": "current/warren-finalize.js",
-      "size": 23021,
-      "sha256": "641853bd61c65b00b0708a54c87e307440fee4105fb88bdea57cdf7faaca6672"
+      "size": 23150,
+      "sha256": "79b698fdf075212e6f8ae747d3c6f60591867a55888e476783f809f0b2510d74"
     },
     {
       "path": "current/warren-host-receipts.js",

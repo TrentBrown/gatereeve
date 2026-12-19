@@ -18,8 +18,10 @@ async function run(options, operation, input = {}, detail = {}) {
   if (options.json) console.log(JSON.stringify(result, null, 2));
   else if (!result.ok) console.error(`${result.error.code}: ${result.error.message}`);
   else if (operation === 'review.publish' && result.data?.handoff) {
-    const { path, mutation } = result.data.handoff;
-    console.log(`[PR explainer](<${path}>)`);
+    const { ownerRepo, number, classification, warnings, handoff } = result.data;
+    const { mutation } = handoff;
+    console.log(`https://github.com/${ownerRepo}/pull/${number} · ${classification.join(' · ')}`);
+    for (const warning of warnings) console.warn(warning);
     if (result.data.publicationPending) console.log(result.data.publicationPending);
     if (mutation) {
       console.log(`Mutineer advisory: ${mutation.status}${mutation.summary ? ` — ${mutation.summary}` : ''}`);
@@ -336,10 +338,15 @@ export function currentCommands() {
       .option('--method <method>', 'merge, squash or rebase', 'merge')
       .action(options => run(options, `merge.${action}`, { repository: options.sourceRepository, ...pr(options), method: options.method })));
   }
+  const calibration = command('risk-observe', 'Read review outcomes or record optional calibration feedback')
+    .argument('[file]', 'JSON with assessment id, optional feedback, reason and activeMs')
+    .action(async (file,options) => run(options,'risk.observe',file ? await readJsonFile(file) : {}));
   const publish = command('publish-review', 'Publish the current independent review summary into the PR description')
     .option('--number <number>', 'PR number (default: the single open PR from the delivery branch)', Number)
     .requiredOption('--source-repository <alias>', 'Pinned repository alias')
-    .action(options => run(options, 'review.publish', { repository: options.sourceRepository, ...pr(options) }));
+    .option('--groups <file>', 'JSON array of equivalent scenario groups')
+    .action(async options => run(options, 'review.publish', { repository: options.sourceRepository, ...pr(options),
+      ...(options.groups ? {groups:await readJsonFile(options.groups)} : {}) }));
   // Issue #199: record a PR merged outside GateReeve as an ungoverned merge.
   const reconcile = command('reconcile-merge', 'Record a PR merged outside GateReeve as an observed, ungoverned merge; the run then moves on or closes')
     .requiredOption('--number <number>', 'The merged PR number', Number)
@@ -395,5 +402,5 @@ export function currentCommands() {
   steer.addCommand(command('assess', 'Record whether one recorded steer stays inside the mandate (in-mandate) or asks for a scope change (scope-change)')
     .argument('<file>', 'Exact steer.assess input: steerId, assessment and reason')
     .action(async (file, options) => run(options, 'steer.assess', await readJsonFile(file))));
-  return [status, coverage, database, ask, note, read, review, runCommand, workspace, spec, candidate, ready, gate, selectReviewers, reviewBoundary, adjudicateReview, abandonJob, decide, delegatedDecision, autonomousDecision, planningReview, apply, applyDelegation, milestone, merge, publish, observe, reconcile, slice, delivery, followUps, report, steer];
+  return [status, coverage, database, ask, note, read, review, runCommand, workspace, spec, candidate, ready, gate, selectReviewers, reviewBoundary, adjudicateReview, abandonJob, decide, delegatedDecision, autonomousDecision, planningReview, apply, applyDelegation, milestone, merge, publish, calibration, observe, reconcile, slice, delivery, followUps, report, steer];
 }

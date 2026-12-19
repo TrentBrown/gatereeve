@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { CONTRACT, canonical, identity, requireThat, gate, text, autonomousValue } from './contracts.js';
 import { agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { newView } from './source-views.js';
+import { riskPacket, captureVisuals } from './risk-input.js';
 import { incorporatedDocuments, afterMergeCriteria } from './review-packet.js';
 import { localPath } from './store.js';
 import { assertSourceIsolation, checkCandidate, checkSource, contentIdentity, git, assertClean, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
@@ -185,7 +186,7 @@ export const VERDICT_SCHEMA = schema.properties.verdicts.items;
 
 // Built per request: lists that name earlier findings enumerate the IDs this
 // request disclosed for that gate (spec AC5). New findings carry new IDs.
-export function reviewSchema(gates, criteria, ledgers = {}) {
+export function reviewSchema(gates, criteria, ledgers = {}, risk = false) {
   const output = structuredClone(schema);
   output.properties.verdicts.items = { anyOf: gates.map(id => {
     const verdict = structuredClone(schema.properties.verdicts.items);
@@ -193,6 +194,7 @@ export function reviewSchema(gates, criteria, ledgers = {}) {
     // required. Non-consolidated gates may return dimensions: [] (the
     // canonical verdict still makes that field optional for retained legacy
     // results); consolidated review still requires all five conclusions.
+    if (risk && id === 'review') verdict.properties.risk = { anyOf: [{ type: 'string' }, { type: 'null' }] };
     verdict.required = Object.keys(verdict.properties);
     verdict.properties.gate.enum = [id];
     verdict.properties.findings.items.properties.criterion.enum = [...criteria, `gate:${id}`];
@@ -331,7 +333,7 @@ export const REVIEW_CONTRACT_VERSION = 'gatereeve-review/2026-12-c3';
 export function retainedContractQualifies(inputs, current) {
   return inputs.reviewContract === current || (inputs.reviewContractVersion ?? null) !== REVIEW_CONTRACT_VERSION;
 }
-export const reviewContract = (ids, candidate = null) => identity({ capabilityProfile: HIGH_CAPABILITY_PROFILE, providerContract: AGENT_WORKFLOW_PROTOCOL_VERSION, schema, instructions: evaluatorInstructions(candidate), rules: [...ids].sort().map(id => ({ id, rule: gate(id).rule ?? null })) });
+export const reviewContract = (ids, candidate = null) => identity({ ...(ids.includes('review') && candidate?.repositories?.some(pin => pin.risk) ? {riskFormat: 1} : {}), capabilityProfile: HIGH_CAPABILITY_PROFILE, providerContract: AGENT_WORKFLOW_PROTOCOL_VERSION, schema, instructions: evaluatorInstructions(candidate), rules: [...ids].sort().map(id => ({ id, rule: gate(id).rule ?? null })) });
 
 async function sourceMetadata(root, candidate) {
   await mkdir(join(root, 'metadata'), { recursive: true });
@@ -446,6 +448,8 @@ export async function boundaryReviewPacket(core,state,candidate,value,history,ch
     ...(candidate.scope === 'SLICE' && candidate.sliceDelivery === 'local' ? { sliceDelivery: 'local' } : {}),
     source: candidate.repositories.map(repo => ({ alias: repo.alias, base: repo.base, head: repo.head, target: repo.target, metadata: `metadata/${repo.alias}.json`, entries: [...repo.baseFiles, ...repo.files, ...repo.targetFiles].filter(file => file.entryKind).map(({ path, mode, entryKind }) => ({ path, mode, entryKind })) })),
     history: [], historyIndex: null, mandate, ...(mandate ? { mandateAuthority: state.dials.autonomy.authority } : {}), ...(value.agentDecisions ? { agentDecisions: value.agentDecisions } : {}), coverageClaims: replacements, repair: value.repair, historyGaps: value.historyGaps, reconsiderClosures: value.reconsiderClosures, claims, changedPaths: changes, consumedReferences: consumed, consumed: await Promise.all(consumed.map(ref => core.store.json(ref))) };
+  const risk = await riskPacket(core.store,candidate,value);
+  if (risk) packet.risk = risk;
   packet.consumedReferences = [...new Map([...packet.consumedReferences, ...replacements.flatMap(claim => claim.kind === 'check-replacement' ? [claim.verification] : [...claim.supersedes, ...claim.replacements])].map(ref => [ref.hash, ref])).values()];
   if(value.warrenContinuationEvidence)packet.warrenContinuationEvidence={
     assurance:'Independently observed and verified by the trusted Warren host ledger, not an implementer assertion. It proves the prior exact hosted failure and this continuation association only; it is not current CI or acceptance.',
@@ -480,7 +484,7 @@ export async function boundaryReviewPacket(core,state,candidate,value,history,ch
 // Materialize the same sealed view and request on either side of the trusted
 // D20 boundary. Host callers supply a strict relocated-source verifier.
 export async function materializeIndependentReview({core,state,candidate,prepared,configuration,packet,jobId,history,priorities,ledgers,contractContext,documents,selfValidation,sourceCheck=null,sourceFeatureHome=null}) {
-  const outputSchema = reviewSchema(packet.gates, candidate.criteria, ledgers);
+  const outputSchema = reviewSchema(packet.gates, candidate.criteria, ledgers, Boolean(packet.risk));
   const instructions = evaluatorInstructions(candidate);
   // Offered only to an adapter that declares it can give the reviewer the
   // tool; others run exactly as before (issue #142).
@@ -657,6 +661,9 @@ async function commands(core, state, candidate, configuration, completion, envir
         diagnostic: logs.diagnostic,
         generatedInputs, ...(replaced[index].length ? { replaces: replaced[index] } : {}),
         stdout: await core.store.put(logs.stdout), stderr: await core.store.put(logs.stderr) });
+      if (check.visuals !== undefined && !completion) {
+        receipts.at(-1).visuals = await captureVisuals(core.store,repository.path,pin,check,result.outcome);
+      }
       for (const expected of generatedInputs) requireThat(identity(await outputIdentity(repository.path, expected.path)) === identity(expected),
         `Generated input ${expected.path} changed during the check`);
       requireThat(Array.isArray(check.produces ?? []) && (check.produces ?? []).every(path => typeof path === 'string'), 'Produced output scopes must be paths');
@@ -744,7 +751,8 @@ export function checkReviewVerdicts(returned, context) {
     try {
       const selected = returned.filter(item => item.gate === id);
       requireThat(selected.length === 1, 'Missing or duplicate independent verdict');
-      const original = stripUnknown(VERDICT_SCHEMA, selected[0], id, shape);
+      const { risk, ...correctness } = selected[0];
+      const original = stripUnknown(VERDICT_SCHEMA, correctness, id, shape);
       validateJsonSchema(VERDICT_SCHEMA, original, { label: id });
       const validated = validateVerdict(original, gates, candidate, changes, history, claims, reconsiderClosures, { provider, reviewerSelection });
       const canonicalVerdict = shape.length ? { ...validated, normalized: [...shape, ...(validated.normalized ?? [])] } : validated;
@@ -769,6 +777,7 @@ export function checkReviewVerdicts(returned, context) {
         requireThat(new Set(findingIds.values()).size === findingIds.size, 'Duplicate namespaced finding identity');
         for (const disposition of verdict.dispositions) disposition.id = findingIds.get(disposition.id) ?? disposition.id;
         requireThat(new Set(verdict.dispositions.map(row => row.id)).size === verdict.dispositions.length, 'Duplicate namespaced disposition identity');
+        if (candidate.sliceDelivery !== 'local' && typeof risk === 'string' && risk.length <= 256000) verdict.risk = risk;
         return { ...verdict, findingProvenance: provenance };
       }
       return canonicalVerdict;

@@ -560,7 +560,7 @@ test('review publication survives GitHub rewrites and still refuses any other re
   await assert.rejects(f.request('review.publish', { repository: 'app', number: 12 }, 'publish-altered'), /could not be verified on the PR/u);
 });
 
-test('final handoff leads with pinned HTML and reuses advisory mutation evidence', async t => {
+test('final handoff retains a pinned report and reuses advisory mutation evidence', async t => {
   const f = await fixture(t);
   const head = await branchWith(f, 'topic', 'export const answer = 42;\n');
   await candidate(f, 'SLICE', head);
@@ -583,10 +583,10 @@ test('final handoff leads with pinned HTML and reuses advisory mutation evidence
   assert.deepEqual(commands, []);
   const publish = f.core.store.publishReport.bind(f.core.store);
   f.core.store.publishReport = async (path, ref) => {
-    if (path.endsWith('pr-explainer.html')) throw new Error('Explainer storage unavailable');
+    if (path.endsWith('-packet.json')) throw new Error('Review packet storage unavailable');
     return publish(path, ref);
   };
-  await assert.rejects(f.request('review.publish', { repository: 'app', number: 12 }, 'failed-explainer'), /Explainer storage unavailable/);
+  await assert.rejects(f.request('review.publish', { repository: 'app', number: 12 }, 'failed-explainer'), /Review packet storage unavailable/);
   assert.deepEqual(f.gh.calls, []);
   f.core.store.publishReport = publish;
   const first = await f.request('review.publish', { repository: 'app', number: 12 }, 'final-handoff');
@@ -597,10 +597,12 @@ test('final handoff leads with pinned HTML and reuses advisory mutation evidence
   const action = await f.request('merge.prepare', { repository: 'app', number: 12 });
   assert.equal((await requirePublishedReview(f.core, action)).review.hash, first.review.hash);
   assert.equal(first.handoff.mutation.counts.survived, 2);
-  const markup = await readFile(first.handoff.path, 'utf8');
+  const markup = first.section;
+  const stored = JSON.parse(await readFile(first.handoff.path, 'utf8'));
+  assert.equal(stored.subject.head, head);
   assert.match(markup, new RegExp(head));
   assert.match(markup, /Mutation testing advisory/);
-  assert.match(markup, /href="mutineer\.json"/);
+  assert.match(first.handoff.mutation.path, /mutineer\.json$/u);
   const report = JSON.parse(await readFile(first.handoff.mutation.path, 'utf8'));
   assert.equal(report.record.commit, head);
   toolVersion = '1.2.4';

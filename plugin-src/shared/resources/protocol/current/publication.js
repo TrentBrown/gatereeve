@@ -1,10 +1,14 @@
-import { requireThat, latestImplementation, currentDesignApproval } from './contracts.js';
+import { digest, identity, requireThat, latestImplementation, currentDesignApproval } from './contracts.js';
 import { checkCandidate, briefBased } from './evidence.js';
 import { configuredGit } from './authorization.js';
 import { gh, remoteName } from './actions.js';
 import { boundaryReviews } from './boundary-review.js';
 import { currentAdjudication } from './autonomous.js';
-import { finalHandoff, requireFinalHandoff } from './final-handoff.js';
+import { classify, assertSafeLabels, visualAssets, budgetSections, checkComments } from './risk-github.js';
+import { publicText, redact, renderRisk } from './risk-render.js';
+import { assess } from './risk-score.js';
+import { pathsChanged } from './risk-inventory.js';
+import { finalHandoff, requireFinalHandoff, stageReport, savePublication } from './final-handoff.js';
 import { agentDecisions } from './goal.js';
 import { codeHealthStatus } from './code-health.js';
 import { currentDependencyScan, dependencyScanLines, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
@@ -60,17 +64,8 @@ const OUTCOME_NOTE = {
   FAIL: '',
   UNAVAILABLE: ' (the latest independent review reached no conclusion; this is not a PASS, and no earlier result is shown in its place)',
 };
-// The gist of the PR explainer at the top of the section (#208), so a reviewer
-// on GitHub sees the verdict, the findings and what changed without opening
-// the local HTML explainer. Rendered from the same pinned inputs as the rest
-// of the section, so the read-back comparison still holds.
 const GLANCE_FILES = 5;
-export function changedPaths(pin) {
-  const base = new Map((pin.baseFiles ?? []).map(file => [file.path, file]));
-  const head = new Map((pin.files ?? []).map(file => [file.path, file]));
-  return [...new Set([...base.keys(), ...head.keys()])].sort()
-    .filter(path => base.get(path)?.oid !== head.get(path)?.oid || base.get(path)?.mode !== head.get(path)?.mode);
-}
+export const changedPaths = pathsChanged;
 function atAGlance({ pin, outcome, verdicts, findings, adjudicated = false }) {
   const blocking = findings.filter(finding => finding.blocking).length;
   const paths = changedPaths(pin);
@@ -80,7 +75,7 @@ function atAGlance({ pin, outcome, verdicts, findings, adjudicated = false }) {
     `- **Verdict:** ${outcome}${verdicts.length ? ` (${verdicts.join('; ')})` : ''}${adjudicated ? '; residual risk accepted by autonomous adjudication' : ''}`,
     `- **Findings${verdicts.length > 1 ? ', summed over the reviewers' : ''}:** ${blocking} blocking, ${findings.length - blocking} nonblocking`,
     `- **Changed:** ${paths.length} file${paths.length === 1 ? '' : 's'}${paths.length ? `: ${shown}${more}` : ''}`,
-    '- The details follow. Once the candidate is accepted, `review.publish` also writes the full HTML PR explainer.', ''];
+    ''];
 }
 export function renderSummary({ candidateRef, candidate, pin, review }) {
   if (review.pair) {
@@ -234,13 +229,13 @@ async function reviewTarget(core, input) {
   const dependencyScan = await currentDependencyScan(core, state, candidate);
   const found = await followUpRecords(core);
   const followUps = followUpSummary({ ...found, records: await redactedRecords(core, state, found.records, input.repository) });
-  return { state, candidate, pin, repository, ownerRepo, review, number: input.number, dependencyScan,
+  return { state, candidate, pin, repository, ownerRepo, review, number: input.number, dependencyScan, followUps, groups:input.groups,
     section: withFollowUps(withDependencyScan(withCodeHealth(withHumanAmendments(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), state), codeHealthStatus(state)),
       dependencyScan, (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE)), followUps) };
 }
 async function readPullRequest(core, path, ownerRepo, number) {
   const run = core.runtime.gh ?? gh;
-  const pr = JSON.parse(await run(path, ['pr', 'view', String(number), '--repo', ownerRepo, '--json', 'number,state,isDraft,headRefName,headRefOid,isCrossRepository,body']));
+  const pr = JSON.parse(await run(path, ['pr', 'view', String(number), '--repo', ownerRepo, '--json', 'number,state,isDraft,headRefName,headRefOid,isCrossRepository,body,labels']));
   requireThat(pr.number === number, 'Selected PR has changed identity');
   return pr;
 }
@@ -269,42 +264,104 @@ export async function branchPullRequest(core, alias) {
   return found[0].number;
 }
 
-// Operation review.publish: write the current summary into the PR description.
-export async function publishReview(core, input) {
-  requireThat(input && Object.keys(input).every(key => ['repository', 'number'].includes(key)), 'Unsupported review publication field');
-  await core.assertContext();
-  if (input.number === undefined) input = { ...input, number: await branchPullRequest(core, input.repository) };
-  const target = await reviewTarget(core, input);
-  const run = core.runtime.gh ?? gh;
-  const pr = await readPullRequest(core, target.repository.path, target.ownerRepo, input.number);
-  requireThat(pr.state !== 'MERGED', 'Selected PR is already merged');
-  // Closed-PR delivery is retired (#209): publish on an open PR, draft or ready.
-  requireThat(pr.state === 'OPEN', `PR #${input.number} is closed; review summaries are published on an open PR (draft or ready)`);
-  requireThat(pr.headRefOid === target.pin.head, `PR head ${pr.headRefOid} differs from the reviewed candidate head ${target.pin.head}; push the reviewed head or prepare and review a new candidate`);
-  const handoff = await finalHandoff(core, target);
-  const live = handoff ? await readPullRequest(core, target.repository.path, target.ownerRepo, input.number) : pr;
-  requireThat(live.state !== 'MERGED' && live.headRefOid === target.pin.head, 'PR changed while preparing the final handoff');
-  const body = withSummary(live.body, target.section);
-  const changed = body !== normalize(live.body);
-  if (changed) {
-    requireThat(body.length <= BODY_LIMIT, `The PR description with the review summary would exceed GitHub's ${BODY_LIMIT}-character limit; shorten the description`);
-    await run(target.repository.path, ['pr', 'edit', String(input.number), '--repo', target.ownerRepo, '--body', body]);
-    const published = await readPullRequest(core, target.repository.path, target.ownerRepo, input.number);
-    requireThat(publishedSection(published.body) === target.section, 'Published review summary could not be verified on the PR');
-  }
-  return { repository: input.repository, number: input.number, ownerRepo: target.ownerRepo, head: target.pin.head,
-    candidate: target.state.candidate, review: target.review.ref, outcome: target.review.result.outcome, ...(handoff ? { handoff } : {}), changed, section: target.section,
-    observed: { state: live.state, isDraft: Boolean(live.isDraft), headRefOid: live.headRefOid }, scope: target.candidate.scope };
+async function publicationTarget(core,input) {
+  const t = await reviewTarget(core,input);
+  const detail = t.section.slice(SUMMARY_START.length,-SUMMARY_END.length).trim();
+  return { ...t, store:core.store, run:core.runtime.gh ?? gh, withSummary,
+    detail:redact(detail).replace(/<[^>\n]*>/gu,publicText).replace(/(?:\/(?:Users|private|tmp|home|var|root)\/|[A-Za-z]:\\)\S+/gu,'[local path]'),
+    wrap:body => SUMMARY_START+'\n<!-- gatereeve:source:'+identity(t.section)+' -->\n'+neutralize(body)+'\n'+SUMMARY_END,
+    read:() => readPullRequest(core,t.repository.path,t.ownerRepo,t.number) };
 }
-// Merge authorization (human or standing) and protected merge require the PR to
-// carry the current summary for the exact prepared head.
-export async function requirePublishedReview(core, action) {
-  const target = await reviewTarget(core, { repository: action.repository, number: action.number });
-  requireThat(target.ownerRepo === action.ownerRepo && target.pin.head === action.head, 'Prepared merge action differs from the current candidate');
-  const pr = await readPullRequest(core, target.repository.path, action.ownerRepo, action.number);
-  requireThat(pr.headRefOid === action.head, 'PR head differs from the prepared merge action');
-  requireThat(publishedSection(pr.body) === target.section,
-    `PR #${action.number} does not carry the current independent review summary for head ${action.head}; run review.publish for this PR before requesting merge authorization`);
-  await requireFinalHandoff(core, target);
-  return { review: target.review.ref };
+
+async function liveHead(t) {
+  const pr = await t.read();
+  requireThat(pr.state === 'OPEN' && !pr.isCrossRepository,
+    'PR #'+t.number+' is '+String(pr.state).toLowerCase()+' or from another repository. Select the open reviewed PR.');
+  if (pr.headRefOid === t.pin.head) return pr;
+  const existing = publishedSection(pr.body);
+  if (existing && !existing.includes(pr.headRefOid)) {
+    const body = withSummary(pr.body,t.wrap('**Assessment stale** · The PR head changed. Review the new revision before approval.'));
+    await t.run(t.repository.path,['pr','edit',String(t.number),'--repo',t.ownerRepo,'--body',body]);
+  }
+  if (!existing || !existing.includes(pr.headRefOid)) await classify(t,pr,[]);
+  throw Error('PR head '+pr.headRefOid+' differs from the reviewed candidate head '+t.pin.head+'; prepare and review a new candidate');
+}
+async function verifyPublication(t,pr,receipt) {
+  const content = publishedSection(pr.body);
+  requireThat(pr.headRefOid === t.pin.head && content && digest(content) === receipt.sectionDigest,
+    'PR #'+t.number+' does not carry the current independent review summary. Run review.publish for this PR.');
+  assertSafeLabels(pr,receipt.desired);
+  await checkComments(t,receipt.comments);
+}
+
+async function writeSection(target,live,report,attachments,warnings) {
+  const { ownerRepo,number } = target;
+  const limit = BODY_LIMIT - withSummary(live.body,target.wrap('')).length;
+  const { content,comments } = await budgetSections(target,renderRisk(report,attachments,warnings),limit);
+  const section = target.wrap(content);
+  const body = withSummary(live.body,section);
+  const changed = body !== normalize(live.body);
+  requireThat((await liveHead(target)).body === live.body,'PR description changed while publishing. Retry to preserve author text.');
+  if (changed) {
+    try { await target.run(target.repository.path,['pr','edit',String(number),'--repo',ownerRepo,'--body',body]); }
+    catch (error) {
+      if (publishedSection((await liveHead(target)).body) !== section) throw error;
+    }
+  }
+  const published = await liveHead(target);
+  requireThat(publishedSection(published.body) === section,'Published review summary could not be verified on the PR');
+  return { section,comments,changed,published };
+}
+
+async function applyClassification(target,live,report,attachments,warnings) {
+  const desired = report.assessment.labels;
+  const deferred = desired.includes('risk:low') && Array.isArray(live.labels)
+    && desired.some(label => !live.labels.some(item => item.name.toLowerCase() === label));
+  const prior = deferred ? await writeSection(target,live,report,attachments,warnings) : null;
+  const labels = await classify(target,prior?.published ?? live,desired);
+  warnings.push(...labels.warnings);
+  if (prior && !labels.warnings.length) return { ...prior,labels };
+  const output = await writeSection(target,prior?.published ?? live,report,attachments,warnings);
+  return { ...output,changed:output.changed || Boolean(prior?.changed),labels };
+}
+
+export async function publishReview(core,input) {
+  requireThat(input && Object.keys(input).every(key => ['repository','number','groups'].includes(key)),'Unsupported review publication field');
+  await core.assertContext();
+  if (input.number === undefined) input = { ...input,number:await branchPullRequest(core,input.repository) };
+  const target = await publicationTarget(core,input);
+  const { pin,review,state,ownerRepo,number } = target;
+  const original = await liveHead(target);
+  publishedSection(original.body);
+  const prepared = await finalHandoff(core,target);
+  const { report } = prepared;
+  const { attachments,warnings } = await visualAssets(target,report.facts.visuals);
+  if (report.facts.withheld) warnings.push('Unverified visual media withheld. Inspect and approve the exact derivative before sharing.');
+  if (attachments.length) report.assessment = assess({ facts:report.facts, reports:report.assessment.reports,
+    groups:report.groups,disqualifiers:report.disqualifiers,available:attachments.map(a => a.digest) });
+  const staged = await stageReport(core,report);
+  const live = await liveHead(target);
+  const desired = report.assessment.labels;
+  const { section,comments,changed,published,labels } = await applyClassification(target,live,report,attachments,warnings);
+  const receipt = { version:1,ownerRepo,number,head:pin.head,report:staged.reference,sectionDigest:digest(section),
+    attachments,comments,desired,observedLabels:labels.labels,warnings,at:new Date().toISOString() };
+  await verifyPublication(target,published,receipt);
+  requireThat((await core.state()).state.eventCount === state.eventCount,'Review evidence changed during publication');
+  const handoff = await savePublication(core,target,prepared,staged,receipt);
+  return { repository:input.repository,number,ownerRepo,head:pin.head,candidate:state.candidate,review:review.ref,
+    outcome:review.result.outcome,handoff,changed,section,warnings,classification:desired,
+    observed:{ state:published.state,isDraft:Boolean(published.isDraft),headRefOid:published.headRefOid },scope:target.candidate.scope };
+}
+
+export async function requirePublishedReview(core,action) {
+  const t = await publicationTarget(core,{repository:action.repository,number:action.number});
+  requireThat(t.ownerRepo === action.ownerRepo && t.pin.head === action.head,'Prepared merge action differs from the current candidate');
+  const pr = await liveHead(t);
+  requireThat(publishedSection(pr.body)?.includes('<!-- gatereeve:source:'+identity(t.section)+' -->'),
+    'PR #'+action.number+' does not carry the current independent review summary for head '+t.pin.head+'. Run review.publish.');
+  const handoff = await requireFinalHandoff(core,t);
+  requireThat(handoff.receipt.ownerRepo === t.ownerRepo && handoff.receipt.number === action.number
+    && identity(handoff.reference) === identity(handoff.receipt.report),'Review receipt differs from the selected PR');
+  await verifyPublication(t,pr,handoff.receipt);
+  return { review:t.review.ref };
 }

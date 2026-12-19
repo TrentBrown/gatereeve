@@ -1831,8 +1831,8 @@
         A code-review stance looks for bugs, regressions, and residual risks.
       </a>
       <a class="validation-step model-link" href="#review-stage-explain-diff" data-review-stack-link>
-        <strong>PR explainer (optional)</strong>
-        When requested, the change is translated into a visual reviewer walkthrough.
+        <strong>PR risk and review evidence</strong>
+        See the rating, review recommendation and expandable proof directly on GitHub.
       </a>
       <a class="validation-step model-link" href="#review-stage-ready-evidence" data-review-stack-link>
         <strong>Ready evidence</strong>
@@ -1989,7 +1989,7 @@
         </div>
       </details>
       <details id="review-stage-explain-diff">
-        <summary>PR explainer (optional)</summary>
+        <summary>PR risk and review evidence</summary>
         <div class="detail-grid">
           <div class="mini">
             <div class="label">Purpose</div>
@@ -1998,14 +1998,14 @@
           </div>
           <div class="mini">
             <div class="label">What happens</div>
-            The explanation connects intent, behavior, selected annotated code,
-            source-grounded diagrams, and existing test or capture evidence.
-            It identifies gaps and reviewer concerns without an approval verdict.
-            Quizzes are optional when requested.
+            Two independent reviewers assess credible failures, affected users,
+            recovery and local verification. The PR shows residual risk and the
+            recommended level of human scrutiny.
           </div>
           <div class="mini">
-            <div class="label">Artifact</div>
-            Default: <code>pr-explainer.html</code>. Previous example:
+            <div class="label">Evidence</div>
+            Expand the GitHub summary for calculations, checks and available captures.
+            See a
             <a href="artifacts/explain-diff.html" target="_blank" rel="noopener">historical <code>explain-diff.html</code></a>.
           </div>
           <div class="mini">
@@ -2014,8 +2014,7 @@
           </div>
           <div class="mini">
             <div class="label">Output</div>
-            The reviewer gets a narrative map of the diff, not just a raw file
-            list.
+            The reviewer can inspect both judgments and any missing proof.
           </div>
         </div>
       </details>

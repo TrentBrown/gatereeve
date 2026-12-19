@@ -6,6 +6,7 @@ import { relative, sep, isAbsolute, join, dirname, resolve } from 'node:path';
 import { realpath, lstat } from 'node:fs/promises';
 import { CONTRACT, identity, requireThat, text } from './contracts.js';
 import { readSafe } from './store.js';
+import { inventory } from './risk-inventory.js';
 import { CLASSIFIER, CLASSIFICATION_LIMIT, sourceGit, treeEntries, withObjects, smallBlob } from './git-source.js';
 import { checkPins, restoredSourcePin } from './source-retention.js';
 import { normalizeRemote } from '../../storage/run-stores.js';
@@ -285,6 +286,9 @@ export async function sourceCandidate(store, context, input, authorization, sour
     requireThat(!selectedAfterMerge.length, `Criteria marked "After merge:" are checked after merge, not at a review boundary: ${selectedAfterMerge.join(', ')}`);
     requireThat(input.scope !== 'FEATURE' || input.criteria.length === rubric.length - afterMerge.length,
       afterMerge.length ? `Feature review must cover the entire rubric except rows marked "After merge:" (${afterMerge.join(', ')})` : 'Feature review must cover the entire rubric');
+  }
+  if (!(sliceDelivery === 'local' && input.scope === 'SLICE')) {
+    for (const pin of repos) pin.risk = await inventory(context.repositories.find(r => r.alias === pin.alias),pin);
   }
   const value = { contract: CONTRACT, kind: 'candidate', sourceStorage: 'git-manifest', sourceRetention, featureId: context.featureId, repositories: repos,
     ...(sliceDelivery === 'local' && input.scope === 'SLICE' ? { sliceDelivery: 'local' } : {}),
