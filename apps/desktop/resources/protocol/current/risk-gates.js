@@ -36,6 +36,11 @@ function healthRows(record,alias) {
   return [...regressions,...other.values()];
 }
 
+function compatibleSource(source,pin,old,candidate) {
+  return source?.base === pin.base && source.target === pin.target &&
+    old.scope === candidate.scope && identity(source.identity) === identity(pin.identity);
+}
+
 async function previousFailures(core, target, id, currentRef) {
   const { pin,state,candidate } = target;
   const end = state.results.findIndex(ref => ref.hash === currentRef.hash);
@@ -48,7 +53,7 @@ async function previousFailures(core, target, id, currentRef) {
       const input = await core.store.json(result.input);
       const old = await core.store.json(input.candidate);
       const source = old.repositories.find(repo => repo.alias === pin.alias);
-      if (source?.base !== pin.base || source.target !== pin.target || old.scope !== candidate.scope || identity(source.identity) !== identity(pin.identity)) continue;
+      if (!compatibleSource(source,pin,old,candidate)) continue;
       if (id === scanId) {
         const { scan } = scopedScan({result,scan:compactDependencyResult(result)},pin.alias,old.repositories.length === 1);
         return scan.outcome === 'FAIL' ? { ref, rows:dependencyRows(scan,pin.alias,old.repositories.length === 1),

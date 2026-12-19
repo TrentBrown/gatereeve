@@ -16,6 +16,15 @@ export function scopedScan(report,alias,single) {
   return { ...report, scan, result:{ ...report.result, dependencyScan:local } };
 }
 
+function isolatedFailure(input,runner,alias) {
+  // Receipts are retained even when generated output or postflight fails.
+  // Only isolate an actual hosted failure or completed sibling execution.
+  const hosted = input.configuration.validation?.kind === 'ci' && runner.hostedFailure === true;
+  const sibling = runner.environmentCheck === 'unchanged' && runner.receipts.some(item =>
+    item.repository && item.repository !== alias && item.outcome !== 'PASS');
+  return hosted || sibling;
+}
+
 // A hosted run qualifies delivery. Only local command outcomes from it
 // apply to review effort, including when hosted coverage is incomplete.
 export async function localVerification(store,row,alias) {
@@ -25,12 +34,7 @@ export async function localVerification(store,row,alias) {
   const input = await store.json(result.input);
   if (!input.configuration?.checks) return row;
   const runner = await store.json(result.runner);
-  // Receipts are retained even when generated output or postflight fails.
-  // Only isolate an actual hosted failure or completed sibling execution.
-  const hosted = input.configuration.validation?.kind === 'ci' && runner.hostedFailure === true;
-  const sibling = runner.environmentCheck === 'unchanged' && runner.receipts.some(item =>
-    item.repository && item.repository !== alias && item.outcome !== 'PASS');
-  if (!hosted && !sibling) return row;
+  if (!isolatedFailure(input,runner,alias)) return row;
   const own = item => !item.repository || item.repository === alias;
   const local = runner.receipts.filter(own);
   const expected = (input.configuration.checks ?? []).filter(own);
