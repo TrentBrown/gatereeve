@@ -86,6 +86,9 @@ test('autonomous adjudication accepts eligible dissent, retains FAIL and records
   openPr(f, 'topic', f.integration, f.base);
   const publication = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish-adjudicated');
   assert.equal(publication.outcome, 'FAIL');
+  const visible=publication.section.split('<details>')[0];
+  assert.match(visible,/Autonomous adjudication accepted residual risk/);
+  assert.match(visible,/The objection remains documented for the final human review/);
   assert.ok(publication.handoff?.path.endsWith('-packet.json'));
   assert.equal(publication.handoff.receipt.head, f.base);
   await f.request('run.set-dial', { dial: 'autonomy', value: 'supervised', actor: 'agent', reason: 'Return judgment' }, 'supervised');

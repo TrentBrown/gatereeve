@@ -135,7 +135,15 @@ test('separate observed outcome, applicable coverage, matching rerun and waiver.
   const rows=[{id:'dependency-scan',result:ref,outcome:'PASS'}];
   const read=async()=> (await gateEvidence({store},target,rows))[0];
   assert.equal((await read()).findings[0].disposition,'fixed by rerun');
-  scan.reusedFrom=old;
+  const passing=await store.putJson({input,gate:'dependency-scan',dependencyScan:{
+    ...(await store.json(old)).dependencyScan,outcome:'PASS',introduced:[]}});
+  target.state.results=[old,passing,ref];
+  assert.equal((await read()).findings[0].prior.hash,old.hash);
+  scan.reusedFrom={result:passing.hash};
+  assert.equal((await read()).findings[0].prior.hash,old.hash);
+  target.state.results=[old,ref];
+  assert.equal((await read()).findings.length,0);
+  scan.reusedFrom={result:old.hash};
   assert.equal((await read()).findings.length,0);
   scan.reusedFrom=null;
   scan.manifests=['app/pyproject.toml'];
@@ -300,6 +308,18 @@ test('health fixes require the same target, covered file and tool',async()=>{
   assert.equal(await fixes(await result('PASS','other.js')),0);
   assert.equal(await fixes(await result('PASS','app.js','v2')),0);
   assert.equal(await fixes(await result('PASS','app.js','v1','suggested')),0);
+  const baseline={file:'app.js',smell:'complexity',source:'rule'};
+  const repeated=async(ref,groups)=>{
+    const run=await store.json(ref),runner=await store.json(run.runner);
+    const item=runner.receipts[0],health=await store.json(item.stdout);
+    item.stdout=await store.putJson({...health,groups,findings:{preExisting:[baseline],advisory:[]}});
+    return store.putJson({...run,runner:await store.putJson(runner)});
+  };
+  const fail=await repeated(old,[{...baseline,base:1,head:2}]);
+  const pass=await repeated(await result('PASS'),[]);
+  target.state.results=[fail,pass];
+  const [health]=await gateEvidence({store},target,[{id:'code-health',result:pass,outcome:'PASS'}]);
+  assert.deepEqual(health.findings.map(x=>x.disposition),['pre-existing','fixed by rerun']);
   target.pin.target='advanced';
   assert.equal(await fixes(await result('PASS')),0);
 });
@@ -316,6 +336,17 @@ test('hosted gaps stay out of effort and finding waivers stay in the affected PR
   const waiver={id:'dependency-scan',exception:{findings:['A'],reason:'accepted'}};
   target.dependencyScan=scopedScan(scan,'app',false);
   assert.deepEqual(target.dependencyScan.scan.introduced,[]);
+  const partial={...scan.result.dependencyScan,unavailable:[{repository:'tools',reason:'missing lockfile'}]};
+  const ref=await store.putJson({gate:'dependency-scan',dependencyScan:partial});
+  target.state={results:[ref],candidate:{hash:'c'}};
+  target.pin.alias='tools';
+  target.dependencyScan=scopedScan({result:await store.json(ref),ref},'tools',false);
+  const [detail]=await gateEvidence({store},target,[{id:'dependency-scan',result:ref,outcome:'UNAVAILABLE'}]);
+  assert.equal(detail.observed,'UNAVAILABLE');
+  assert.equal(detail.observed,target.dependencyScan.scan.outcome);
+  assert.equal(detail.findings[0].disposition,'introduced');
+  target.pin.alias='app';
+  target.dependencyScan=scopedScan(scan,'app',false);
   scan.result.dependencyScan.declarations=[{repository:'app',scanner:'none',reason:'elsewhere'}];
   scan.result.dependencyScan.targets=['a','b','a','b'].map(repository=>({repository,testsConsumed:1}));
   scan.result.dependencyScan.testsConsumed=4;
@@ -341,4 +372,52 @@ test('host finalization clears an obsolete rating on its own previously publishe
   }),/differs from the reviewed candidate/);
   assert.match(pr.body,/Assessment stale/);
   assert.deepEqual(pr.labels,[]);
+});
+
+test('combined publication keeps trusted issue and question links and filters protected text',async()=>{
+  const {publicationDetail,withHumanAmendments}=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
+  const {redactor}=await import('../../plugin-src/shared/resources/protocol/current/follow-ups.js');
+  const issue='https://github.com/example/second-repo/issues/99';
+  const question='https://warren.example/questions/q1';
+  const state={runId:'run',decisions:[{kind:'amend',authority:{kind:'human-confirmed',
+    instruction:'Add export',context:'Warren question q1 ('+question+') answer revision 2'}}]};
+  const core={context:{repositories:[{alias:'app',followUpRedactions:['PRIVATE']}]},store:{}};
+  const clean=redactor(core,state,'app','project',[publicText]);
+  const hidden='https://github.com/example/PRIVATE/issues/1';
+  const section=withHumanAmendments(SUMMARY_START+'\n'+issue+' '+hidden+' /srv /Users/somebody https://elsewhere.example/no\n'+SUMMARY_END,state);
+  const detail=publicationDetail({state,section,references:[issue,hidden]},clean);
+  assert.ok(detail.includes(issue),detail);
+  assert.ok(detail.includes(question),detail);
+  assert.doesNotMatch(detail,/PRIVATE|\/srv|somebody|elsewhere/);
+});
+
+test('active Warren coordination clears a published rating before refusing drifted delivery',async t=>{
+  const {deliveredOperatorFixture}=await import('./helpers/warren-delivered-fixture.js');
+  const {CurrentStore}=await import('../../plugin-src/shared/resources/protocol/current/store.js');
+  const {observeWarrenBlockedDelivery}=await import('../../plugin-src/shared/resources/protocol/current/warren-ci-host.js');
+  const f=await deliveredOperatorFixture(t,'drift');
+  const {proof,pr,host}=f;
+  const changed='a'.repeat(40);
+  const published={repository:'app',head:proof.commit,number:pr.number,receiptDigest:identity('report')};
+  const events=[{type:'STARTED',payload:{optionalGates:[]}},
+    {type:'WARREN_DELIVERY_READY',hash:proof.eventId,payload:{commit:proof.commit,candidate:proof.candidate}},
+    {type:'REVIEW_PUBLISHED',payload:published}];
+  t.mock.method(CurrentStore.prototype,'events',async()=>events);
+  t.mock.method(CurrentStore.prototype,'closure',async()=>{});
+  t.mock.method(CurrentStore.prototype,'json',async()=>({repositories:[{alias:'app'}]}));
+  host.tracker.observeBranch=async()=>changed;
+  host.tracker.observeTopicPullRequests=async()=>[{...pr,head:changed}];
+  const live={number:pr.number,headRefOid:changed,headRefName:proof.branch,state:'OPEN',
+    body:SUMMARY_START+'\nold\n'+SUMMARY_END,labels:[{name:'review:expedited'}]};
+  const transport=async(_,args)=>{
+    if(args[1]==='view')return JSON.stringify(live);
+    if(args.includes('PATCH'))live.body=args.at(-1).slice(5);
+    if(args.includes('DELETE'))live.labels=[];
+    return '';
+  };
+  const result=await f.run({observeBlocked:options=>observeWarrenBlockedDelivery({...options,
+    invalidatePublication:(...args)=>options.invalidatePublication(...args,transport)})});
+  assert.equal(result.ready,false);
+  assert.match(live.body,/Assessment stale/,JSON.stringify(result));
+  assert.deepEqual(live.labels,[]);
 });

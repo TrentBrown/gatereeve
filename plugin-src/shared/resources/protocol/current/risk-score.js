@@ -48,15 +48,18 @@ function exclusions(facts,values,pair,disqualifiers) {
   return reasons;
 }
 
+function completeComparisons(facts,usable) {
+  return facts.visuals.every(v => usable.includes(v) && usable.some(other =>
+    other.revision === (v.revision === facts.head ? facts.base : facts.head) &&
+    other.scenario === v.scenario && other.viewport === v.viewport));
+}
+
 function visualProof(facts,values,available) {
   const usable = facts.visuals.filter(x => available.includes(x.digest) && x.outcome === 'PASS' && x.approved
     && facts.receipts.includes(x.receipt));
-  const paired = v => facts.policy.visuals !== 'paired' || usable.some(b =>
-    b.revision !== v.revision && b.revision === facts.base && b.scenario === v.scenario && b.viewport === v.viewport);
   const heads = usable.filter(v => v.revision === facts.head);
   if (!heads.length || facts.withheld) return false;
-  if (facts.policy.visuals === 'paired' && facts.visuals.some(v => v.revision === facts.head &&
-    (!heads.includes(v) || !paired(v)))) return false;
+  if (facts.policy.visuals === 'paired' && !completeComparisons(facts,usable)) return false;
   return values.every(view => !view.visible || (heads.some(v => view.visuals.includes(v.digest)) &&
     view.visuals.every(id => usable.some(v => v.digest === id))));
 }
@@ -74,7 +77,7 @@ function judgmentIdentity({value,scenarios,provider},groups,other) {
   const failures = scenarios.map(s => {
     const group = groups.findIndex(g => g.ids.includes(provider+'/'+s.id));
     const key = failureKey(s);
-    const match = group >= 0 ? group : other.scenarios.some(x => failureKey(x) === key) ? key : null;
+    const match = group >= 0 ? group : other.scenarios.some(x => failureKey(x) === key) ? key : identity([s.consumer,s.harm]);
     return identity([match,profile(s.immediate),profile(s.activation),s.separate]);
   }).sort();
   return identity([value.inherent,value.residual,failures]);

@@ -228,7 +228,12 @@ export function project(events, retained = planningRequests(events)) {
       // The verified Warren admission this run executes under (issue #220).
       case 'WARREN_ADMITTED': state.warren={...value,event:event.hash,at:event.recordedAt}; break;
       // A review summary published on a hosted PR; drives delivery guidance only.
-      case 'REVIEW_PUBLISHED': { const published={...value,event:event.hash,at:event.recordedAt}; state.publications.push(published); state.publicationHistory.push(published); break; }
+      case 'REVIEW_PUBLISHED': {
+        const published = { ...value,event:event.hash,at:event.recordedAt };
+        if (value.receiptDigest) state.publications.push(published);
+        state.publicationHistory.push(published);
+        break;
+      }
       case 'WORKSPACE_CONFIGURED': state.workspace = { ...value, at: event.recordedAt, event: event.hash }; break;
       case 'DIAL_SET': {
         const recorded = { ...normalizedDial(value), at: event.recordedAt, event: event.hash };
@@ -250,7 +255,13 @@ export function project(events, retained = planningRequests(events)) {
         }
         state.lastPark = event.hash; state.park = { ...value, at: event.recordedAt, event: event.hash }; break;
       case 'PUBLICATION_INVALIDATED': state.goalReady = null; state.publications = []; break;
-      case 'GOAL_READY': state.goalReady = { ...value, at: event.recordedAt, event: event.hash }; break;
+      case 'GOAL_READY':
+        // Legacy HTML publications remain historical until a verified risk
+        // report has been published for this exact PR.
+        state.goalReady = state.publications.some(pub => pub.candidate === value.candidate &&
+          pub.repository === value.repository && pub.number === value.number && pub.head === value.head)
+          ? { ...value, at:event.recordedAt, event:event.hash } : null;
+        break;
       // Follow-up records and decisions (issue #148) are read by follow-ups.js
       // from the journal; they carry no phase or authority state.
       case 'FOLLOW_UP_RECORDED': case 'FOLLOW_UP_DECIDED': break;

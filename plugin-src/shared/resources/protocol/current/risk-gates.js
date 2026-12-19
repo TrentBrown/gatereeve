@@ -41,29 +41,39 @@ function compatibleSource(source,pin,old,candidate) {
     old.scope === candidate.scope && identity(source.identity) === identity(pin.identity);
 }
 
-async function previousFailures(core, target, id, currentRef) {
-  const { pin,state,candidate } = target;
-  const end = state.results.findIndex(ref => ref.hash === currentRef.hash);
-  if (end < 1) return null;
-  const earlier = state.results.slice(0,end);
-  for (const ref of earlier.reverse()) {
+async function earlierCheck(core,target,id,ref) {
+  const { pin,candidate } = target;
+  const result = await core.store.json(ref);
+  if (result.gate !== (id === healthId ? 'verification' : scanId)) return null;
+  const input = await core.store.json(result.input);
+  const old = await core.store.json(input.candidate);
+  const source = old.repositories.find(repo => repo.alias === pin.alias);
+  if (!compatibleSource(source,pin,old,candidate)) return null;
+  const sameHead = source.head === pin.head;
+  if (id === scanId) {
+    const single = old.repositories.length === 1;
+    const { scan } = scopedScan({result,scan:compactDependencyResult(result)},pin.alias,single);
+    return { ref,sameHead,outcome:scan.outcome,reused:scan.reusedFrom,
+      rows:dependencyRows(scan,pin.alias,single),tool:dependencyTool(scan) };
+  }
+  const health = await consumedCodeHealth(core.store,[ref],[pin.alias]);
+  return { ref,sameHead,outcome:health.outcome,rows:healthRows(health.record,pin.alias),tool:healthTool(health.record) };
+}
+
+async function previousFailures(core,target,record) {
+  const { results } = target.state;
+  const end = results.findIndex(ref => ref.hash === record.receipt.hash);
+  // A cached scan cannot establish a repair. Its original execution may
+  // already have proved one on this head, before the cache was consulted.
+  let confirmed = !record.reuse;
+  for (let index=end-1; index>=0; index--) {
     try {
-      const result = await core.store.json(ref);
-      if (result.gate !== (id === healthId ? 'verification' : scanId)) continue;
-      const input = await core.store.json(result.input);
-      const old = await core.store.json(input.candidate);
-      const source = old.repositories.find(repo => repo.alias === pin.alias);
-      if (!compatibleSource(source,pin,old,candidate)) continue;
-      if (id === scanId) {
-        const { scan } = scopedScan({result,scan:compactDependencyResult(result)},pin.alias,old.repositories.length === 1);
-        return scan.outcome === 'FAIL' ? { ref, rows:dependencyRows(scan,pin.alias,old.repositories.length === 1),
-          tool: dependencyTool(scan) } : null;
-      }
-      const health = await consumedCodeHealth(core.store,[ref],[pin.alias]);
-      // Hosted delivery may repeat the same local health check after a
-      // successful repair. Preserve the prior failure through those passes.
-      if (health.outcome === 'PASS' && source.head === pin.head) continue;
-      return health.outcome === 'FAIL' ? { ref, rows:healthRows(health.record,pin.alias), tool:healthTool(health.record) } : null;
+      const prior = await earlierCheck(core,target,record.gate,results[index]);
+      if (!prior) continue;
+      if (prior.outcome !== 'PASS' || !prior.sameHead)
+        return confirmed && prior.outcome === 'FAIL' ? prior : null;
+      if (!prior.reused && prior.ref.hash === record.reuse?.result && prior.tool === record.tool)
+        confirmed = true;
     } catch { return null; }
   }
   return null;
@@ -129,8 +139,8 @@ function scopeOutcome(record,scan,local,original) {
   if (!original || scan.introduced.some(x=>!x.repository)) {
     record.gaps.push('Unscoped dependency evidence');
     record.observed = 'UNAVAILABLE';
-  } else if (local.introduced.length) record.observed = 'FAIL';
-  else if (local.unavailable.length || local.unsupported.length) record.observed = 'UNAVAILABLE';
+  } else if (local.unavailable.length || local.unsupported.length) record.observed = 'UNAVAILABLE';
+  else if (local.introduced.length) record.observed = 'FAIL';
   else {
     record.observed = 'PASS';
     if (!record.coverage.length && record.applicability === 'required') record.applicability = 'no-dependency-change';
@@ -153,15 +163,21 @@ async function describeGate(core,target,row,record) {
 }
 
 function canConfirm(row,record) {
-  return row.result && record.observed === 'PASS' && record.applicability === 'required' && !record.reuse && !record.gaps.length;
+  return row.result && record.observed === 'PASS' && record.applicability === 'required' && !record.gaps.length;
+}
+
+function stillPresent(record,item) {
+  // Health compares counts. A return to the baseline closes the regression
+  // even though the original occurrences remain in the pre-existing bucket.
+  return record.findings.some(x => x.key === item.key &&
+    (record.gate !== healthId || x.disposition !== 'pre-existing'));
 }
 
 async function findFixes(core,target,row,record) {
-  const id = record.gate;
   if (canConfirm(row,record)) {
-    const old = await previousFailures(core,target,id,row.result);
+    const old = await previousFailures(core,target,record);
     for (const item of old?.rows ?? []) {
-      if (item.disposition !== 'introduced' || record.findings.some(x => x.key === item.key)) continue;
+      if (item.disposition !== 'introduced' || stillPresent(record,item)) continue;
       if (!record.coverage.includes(item.path) || old.tool !== record.tool) continue;
       if (!record.tool) continue;
       record.findings.push({ ...item, disposition:'fixed by rerun', prior:old.ref });

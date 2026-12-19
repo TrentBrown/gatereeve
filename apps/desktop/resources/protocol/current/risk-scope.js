@@ -66,12 +66,18 @@ function sameRound(target,member) {
   return refs.length === 2 && members.every(m => m.ref && refs.some(ref => ref.hash === m.ref.hash));
 }
 
+function reviewedScope(member,target) {
+  const { coverage, outcome, mandateAssessment } = member.result;
+  return sameRound(target,member) && !member.incompleteDelta && !member.unreconciledFindings?.length &&
+    coverage?.complete === true && coverage.limitations?.length === 0 &&
+    outcome !== 'UNAVAILABLE' && mandateAssessment?.outcome !== 'FAIL';
+}
+
 function siblingOnly(target) {
   const {pair} = target.review;
   const failures = pair.members.filter(m => (m.outcome ?? m.result.outcome) === 'FAIL');
   return pair.outcome === 'FAIL' && failures.length > 0 &&
-    pair.members.every(m => sameRound(target,m) && !m.incompleteDelta && !m.unreconciledFindings?.length &&
-      m.result.outcome !== 'UNAVAILABLE' && m.result.mandateAssessment?.outcome !== 'FAIL') &&
+    pair.members.every(m => reviewedScope(m,target)) &&
     failures.every(m => m.materialFindings?.length && m.materialFindings.every(f => !localFinding(target,f)));
 }
 

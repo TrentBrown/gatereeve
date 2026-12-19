@@ -126,11 +126,17 @@ export async function fitRisk(root,risk,overBudget) {
   return { path, instructions:'Read '+path+' for independent risk instructions, per-repository policy, facts, local proof and prior IDs. Return verdict.risk.' };
 }
 
-export async function assessmentInputs(store, pin, members) {
+export async function assessmentInputs(store, pin, members, verification) {
   const reports = [], proof = [];
   for (const { result, reviewer } of members) {
     const input = result.input ? await store.json(result.input) : {};
     const facts = await localFacts(store,pin,input.consumed ?? []);
+    // The reviewers saw these receipts, but later local verification can
+    // invalidate them. Never substitute a new receipt they did not inspect.
+    if (verification && verification.outcome !== 'PASS') {
+      facts.receipts = [];
+      facts.revoked = true;
+    }
     proof.push(facts);
     const prior = await previousIds(store,input.prior,pin.alias);
     reports.push({ provider: reviewer.modelProvider, model: reviewer.model, verdict:result.outcome,

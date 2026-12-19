@@ -92,9 +92,10 @@ export async function finalHandoff(core, target) {
   catch { mutation = { status: 'unavailable', reason: 'Mutation evidence could not be retained or retrieved' }; }
   const inventory = pin.risk ?? { repository:pin.alias, head:pin.head, base:pin.base, target:pin.target,
     paths:pathsChanged(pin), policy:riskPolicy(null,[]), counts:null, modules:[] };
-  const { facts:local, reports } = await assessmentInputs(core.store,{ ...pin,risk:inventory },review.pair.members);
-  const { sources, ...facts } = local;
   const localRows = await scopedOutcomes(core.store,target,check.outcomes);
+  const verification = localRows.find(row => row.id === 'verification');
+  const { facts:local, reports } = await assessmentInputs(core.store,{ ...pin,risk:inventory },review.pair.members,verification);
+  const { sources, ...facts } = local;
   const gates = await gateEvidence(core,target,localRows);
   const disqualifiers = limitations(target,localRows,gates);
   const groups = target.groups ?? [];
@@ -106,6 +107,7 @@ export async function finalHandoff(core, target) {
     base:pin.base,head:pin.head,target:pin.target,policy:facts.policy.digest,version:1,requirements:candidate.requirements,
     review:review.ref,verification:facts.receipts };
   const report = { version:1,subject,ownerRepo,assessment,groups,disqualifiers,facts,mutation,gates,exceptions,
+    adjudication:localRows.find(row => row.id === 'review')?.adjudication ?? null,
     verdict:review.result.outcome,detail:target.detail,detailIdentity:identity(target.section),
     removed:facts.paths.filter(path => !sources.includes(path)),
     limitations:review.pair.members.flatMap(m => m.result.coverage?.limitations ?? []),

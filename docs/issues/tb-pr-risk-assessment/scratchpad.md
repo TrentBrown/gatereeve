@@ -46,3 +46,22 @@ Paired requires matching base and head views for visible changes. Always require
 
 **Alternatives considered:**
 Requiring paired captures for backend-only changes penalizes work without a visible surface. Deleting older comments would destroy history.
+
+## [3] Withdraw receipt credit after unsuccessful local verification
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** The retained evidence permits recalculation if finer check identities become available.
+
+**Blast Radius:** Risk scoring and visual eligibility for the affected PR
+
+When current local verification fails or is unavailable, withhold credit for earlier test receipts in that PR. Retain independently verified safeguards in pinned source. A hosted-only failure or an isolated sibling failure does not withdraw local proof. Preserve the earlier receipt as history. Restore credit when local verification qualifies again.
+
+**Triggered by:** Round five found that a failing rerun could leave a low risk rating in place.
+
+**Alternatives considered:**
+Matching individual checks by display name could misidentify which command failed. Substituting a new receipt would assert that the reviewers inspected it.

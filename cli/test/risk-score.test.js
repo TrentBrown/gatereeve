@@ -2,6 +2,7 @@ import './helpers/private-scratch.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sha256Digest } from '../../plugin-src/shared/resources/protocol/agent-workflow.js';
+import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { assess } from '../../plugin-src/shared/resources/protocol/current/risk-score.js';
 import { parseRisk, ratings, score } from '../../plugin-src/shared/resources/protocol/current/risk-judgment.js';
 import { riskPolicy } from '../../plugin-src/shared/resources/protocol/current/risk-inventory.js';
@@ -157,6 +158,27 @@ test('the full hosted handoff can qualify for expedited review and refuses drift
   const now=Date.parse('2026-12-15T09:00:00Z');
   t.mock.timers.enable({apis:['Date'],now});
   f.core.runtime.gh=run;
+  const old=f.gh.pr.headRefOid, body=f.gh.pr.body;
+  f.gh.pr.labels=[];
+  f.core.runtime.gh=async(root,args)=>{
+    if(args[0]!=='api') return run(root,args);
+    if(args.includes('DELETE')) f.gh.pr.labels=[];
+    else {
+      f.gh.pr.labels=[{name:'risk:low'}];
+      f.gh.pr.headRefOid='d'.repeat(40);
+    }
+    return '';
+  };
+  await assert.rejects(f.request('review.publish',{repository:'app',number:12},'push-during-label'),/differs from the reviewed/);
+  assert.deepEqual(f.gh.pr.labels,[]);
+  assert.match(f.gh.pr.body,/Assessment stale/);
+  assert.equal((await f.core.state()).state.publicationHistory.length,0);
+  f.gh.pr.labels=[{name:'review:expedited'}];
+  await assert.rejects(f.request('review.publish',{repository:'app',number:12},'retry-after-push'),/differs from the reviewed/);
+  assert.deepEqual(f.gh.pr.labels,[]);
+  Object.assign(f.gh.pr,{headRefOid:old,body});
+  delete f.gh.pr.labels;
+  f.core.runtime.gh=run;
   const published=await f.request('review.publish',{repository:'app',number:12},'publish');
   const retained=await f.core.store.json(published.handoff.reference);
   assert.deepEqual(published.classification,['risk:low','review:expedited'],JSON.stringify(retained.assessment.disqualifiers));
@@ -197,6 +219,8 @@ test('exposure and evidence remain local to each PR and requested proof',()=>{
   assert.deepEqual(check(f,['now','then','wide']).labels,['risk:low','review:standard']);
   f.visuals.push({...f.visuals[1],digest:'beforeWide',viewport:'wide'});
   assert.deepEqual(check(f,['now','then','wide','beforeWide']).labels,['risk:low','review:expedited']);
+  f.visuals.splice(2,1);
+  assert.equal(check(f,['now','then','beforeWide']).recommendation,'standard');
   f.visuals.splice(2);
   f.visuals[0].receipt='stale';
   assert.equal(check(f,['now','then']).recommendation,'standard');
@@ -219,6 +243,8 @@ test('invalid activation cannot qualify, independent modifier counts and rating 
   assert.deepEqual(grouped.labels,['risk:high','review:detailed']);
   const b={scenarios:[{...changed,id:'different',cause:'a blank form resets the state'}]};
   assert.equal(evaluate(a,b).disagreement,false);
+  const different={...changed,cause:'lost export',consumer:'account owner',harm:'customer loses invoice'};
+  assert.equal(evaluate(a,{scenarios:[different]}).disagreement,true);
   assert.equal(evaluate(a,{...b,inherent:'high'}).disagreement,true);
   for(const key of facts.policy.enabled) assert.deepEqual(evaluate({protectedEffects:[key]}).labels,['risk:low','review:standard']);
   const reports=pair({expertise:['Billing specialist for refunds']});
@@ -343,6 +369,7 @@ test('actual local findings, waivers, and rerun outcomes select exact labels per
   const target={pin:{alias:'app'},candidate:{repositories:[{alias:'app'},{alias:'other'}]},
     review:{pair:{members:[member,{result:{outcome:'PASS'}}],outcome:'FAIL'}},followUps:{records:[]}};
   const peer=target.review.pair.members[1];
+  for(const m of [member,peer]) m.result.coverage={complete:true,limitations:[]};
   member.ref={hash:'first'};
   peer.ref={hash:'second'};
   peer.qualification='Newer blocking review requires fresh assessment started after its evidence; older PASS is historical support only';
@@ -355,6 +382,12 @@ test('actual local findings, waivers, and rerun outcomes select exact labels per
   };
   await check([waiver],'expedited');
   assert.deepEqual(reviewFindings(target),[]);
+  member.result.coverage.complete=false;
+  await check([waiver],'standard');
+  member.result.coverage.complete=true;
+  member.result.coverage.limitations=['unreviewed integration in app'];
+  await check([waiver],'standard');
+  member.result.coverage.limitations=[];
   peer.ref={hash:'unrelated'};
   await check([waiver],'standard');
   peer.ref={hash:'second'};
@@ -380,5 +413,25 @@ test('actual local findings, waivers, and rerun outcomes select exact labels per
     result.runner.environmentCheck='unchanged';
     receipts[0].outcome='FAIL';
     await check([verification],'standard');
+  }
+});
+
+test('a failed rerun revokes receipt credit and both original and reduced concerns are visible',async()=>{
+  const {renderRisk}=await import('../../plugin-src/shared/resources/protocol/current/risk-render.js');
+  const item={repository:'app',evaluatedSource:'abc',command:'test',purpose:'guard',outcome:'PASS'};
+  const ref={hash:'old',gate:'verification',outcome:'PASS',runner:{receipts:[item]}};
+  const pin={risk:{...facts,paths:[],modules:[]},alias:'app',head:'abc',files:[{path:'app.js'}]};
+  const s=scenario({severity:'material',reach:'broad'},{severity:'minor'});
+  const credit={reference:identity({verification:ref.hash,receipt:item}),verified:true,reason:'guard passed'};
+  s.immediate.credits={severity:credit,reach:credit};
+  const members=['a','b'].map(modelProvider=>({reviewer:{modelProvider},result:{
+    outcome:'PASS',input:{consumed:[ref]},risk:JSON.stringify([report({scenarios:[s]})])}}));
+  for(const outcome of ['PASS','FAIL','UNAVAILABLE']){
+    const input=await assessmentInputs({json:async r=>r},pin,members,{outcome});
+    const assessment=assess(input);
+    assert.equal(assessment.residual,outcome==='PASS'?'low':'high');
+    const rendered=renderRisk({assessment,facts:input.facts,findings:[],material:[],exceptions:[],gates:[],detail:''},[],[]);
+    assert.match(rendered.sections.join(' '),/Inherent reach · many users/);
+    if(outcome!=='PASS') assert.match(rendered.summary,/Earlier test receipts receive no credit/);
   }
 });

@@ -62,7 +62,8 @@ function assessmentLines(provider,scenario,lines) {
     lines.push(text(provider+'/'+scenario.id)+' · '+side+' · '+profile.before.rating+' → '+profile.after.rating+
       ' · '+dimensions.join(', '));
     if (profile.denied.length) lines.push('No credit · '+profile.denied.join(', '));
-    for (const k of profile.after.modifiers) lines.push(k+' · '+untrusted(profile.residual.reasons[k]));
+    for (const k of profile.before.modifiers) lines.push('Inherent '+k+' · '+untrusted(profile.inherent.reasons[k]));
+    for (const k of profile.after.modifiers) lines.push('Residual '+k+' · '+untrusted(profile.residual.reasons[k]));
   }
 }
 
@@ -94,7 +95,7 @@ function evidenceLines(report) {
     ' · '+facts.modules.length+' top-level areas · consumer count unavailable'];
   for (const path of facts.policy.hard) lines.push('Mandatory review · '+text(path));
   if (facts.policy.floors.length) lines.push('Applicable severity floors · '+facts.policy.floors.join(', '));
-  for (const test of facts.checks) lines.push(test.outcome+' · '+text(test.test)+' · '+test.id);
+  for (const test of facts.checks) lines.push((facts.revoked ? 'Historical · ' : '')+test.outcome+' · '+text(test.test)+' · '+test.id);
   gateDetails(report,lines);
   for (const r of assessment.reports) reviewerLines(r,lines);
   for (const row of assessment.trace) {
@@ -128,6 +129,12 @@ export function renderRisk(report, attachments, warnings, clean = String) {
   const lines = ['### '+a.residual.toUpperCase()+' residual risk · '+a.recommendation+' review',
     '**Reviewed head** \x60'+facts.head+'\x60 · '+report.verdict+' · inherent '+a.inherent+' → residual '+a.residual];
   const focus = [];
+  if (facts.revoked) focus.push('Current local verification did not pass. Earlier test receipts receive no credit.');
+  if (report.adjudication) {
+    focus.push('**Autonomous adjudication accepted residual risk** · '+untrusted(report.adjudication.reason));
+    for (const item of report.adjudication.dispositions)
+      focus.push(text(item.findingId)+' · Residual risk · '+untrusted(item.residualRisk));
+  }
   if (!views.length) focus.push('Inspect the diff and test results. Neither reviewer supplied a usable risk assessment.');
   showExposure(focus,a,views);
   if (a.expertise.length) focus.push('**Expertise** '+a.expertise.map(untrusted).join(', '));

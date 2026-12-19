@@ -142,6 +142,14 @@ test('goal delivery reports ready-pr at a published final PR and never authorize
   f.gh.pr.headRefOid=f.base;
   await f.request('review.publish',{repository:'app',number:12},'recover');
   assert.equal((await snapshot(f)).goal.terminal,'ready-pr');
+  f.gh.pr.headRefOid='a'.repeat(40);
+  await assert.rejects(f.request('merge.prepare',{repository:'app',number:12,method:'merge'},'prepare-drift'),/differs from the reviewed candidate/);
+  assert.equal((await snapshot(f)).goal.terminal,null);
+  assert.deepEqual((await f.core.state()).state.publications,[]);
+  assert.match(f.gh.pr.body,/Assessment stale/);
+  f.gh.pr.headRefOid=f.base;
+  await f.request('review.publish',{repository:'app',number:12},'recover-preparation');
+  assert.equal((await snapshot(f)).goal.terminal,'ready-pr');
   // A park records drift and invalidates the old assessment before handback.
   f.gh.pr.headRefOid='f'.repeat(40);
   f.gh.pr.body += '\nNeeds a product decision on naming.';
@@ -263,7 +271,11 @@ test('a recorded ready state is withdrawn by any later review, evidence, decisio
   const { events } = await f.core.state();
   const ready = { candidate: 'sha256:c', repository: 'app', number: 12, head: 'h', review: { hash: 'sha256:r' }, decisions: identity([]) };
   const at = (type, payload, n) => ({ ...events.at(-1), sequence: events.length + n, type, payload, hash: `sha256:${String(n).padStart(64, '0')}`, recordedAt: new Date().toISOString() });
-  const withReady = [...events, at('GOAL_READY', ready, 1)];
+  const legacy=project([...events,at('REVIEW_PUBLISHED',ready,1),at('GOAL_READY',ready,2)]);
+  assert.equal(legacy.goalReady,null);
+  assert.deepEqual(legacy.publications,[]);
+  assert.equal(legacy.publicationHistory.length,1);
+  const withReady = [...events, at('REVIEW_PUBLISHED',{...ready,receiptDigest:identity(ready)},0),at('GOAL_READY', ready, 1)];
   assert.ok(project(withReady).goalReady);
   assert.equal(project([...withReady,at('PUBLICATION_INVALIDATED',{},2)]).goalReady,null);
   assert.ok(project([...withReady, at('OBSERVATION', {}, 2)]).goalReady, 'agent memory leaves readiness intact');

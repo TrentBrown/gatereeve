@@ -241,6 +241,7 @@ async function reviewTarget(core, input) {
   const scoped = found.records.filter(row => row.repository === pin.alias);
   return { state, candidate, pin, repository, ownerRepo, review, number: input.number, dependencyScan,
     followUps:{ records:scoped }, groups:input.groups,
+    references:followUps.records.map(row => row.decision?.tracking?.reference),
     section: withFollowUps(withDependencyScan(withCodeHealth(withHumanAmendments(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), state), codeHealthStatus(state)),
       dependencyScan, (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE)), followUps) };
 }
@@ -282,14 +283,34 @@ export async function branchPullRequest(core, alias) {
   return found[0].number;
 }
 
+// Only retain links generated from filed issues and recorded human answers.
+// Clean every other segment normally, including arbitrary reviewer URLs.
+export function publicationDetail(t,clean) {
+  const questions = humanAnswerAmendments(t.state).map(item =>
+    /https:\/\/[a-z0-9.-]+(?::\d+)?\/[\w./-]+(?=[\s()<>]|$)/iu.exec(item.authority.context)?.[0]);
+  const allowed = new Set([...t.references,...questions].filter(url =>
+    url && /^https:\/\/[\w.-]+(?::\d+)?\/[\w./-]+$/u.test(url) &&
+    clean(url.slice(8)) === url.slice(8) && redact(url) === url));
+  const raw = t.section.slice(SUMMARY_START.length,-SUMMARY_END.length).trim();
+  return raw.split(/(https:\/\/[^\s()<>;]+)/gu).map(part => {
+    if (allowed.has(part)) return part;
+    return redact(clean(part)).replace(/<[^>\n]*>/gu,publicText)
+      .replace(/\](?=\s*[\[(])/gu,'&#93;').replace(/(?:https?|file):\/\/[^\s)]+/giu,'[external reference]')
+      .replace(/(?:\/(?:Users|private|tmp|home|var|root)\/|[A-Za-z]:\\)\S+/gu,'[local path]');
+  }).join('');
+}
+
+function publicationMarker(state,alias,ownerRepo,number,branch,head) {
+  return '<!-- gatereeve:publication:'+identity([state.runId,state.candidate.hash,alias,ownerRepo,number,branch ?? null,head])+' -->';
+}
+
 async function publicationTarget(core,input) {
   const t = await reviewTarget(core,input);
   const clean = redactor(core,t.state,t.pin.alias,t.ownerRepo.split('/')[1],[publicText,inline,codeValue]);
-  const detail = clean(t.section.slice(SUMMARY_START.length,-SUMMARY_END.length).trim());
+  const marker = branch => publicationMarker(t.state,t.pin.alias,t.ownerRepo,t.number,branch,t.pin.head);
   return { ...t, clean, store:core.store, assetStore:core.runtime.assetStore, run:core.runtime.gh ?? gh, withSummary,
-    detail:redact(detail).replace(/<[^>\n]*>/gu,publicText)
-      .replace(/\](?=\s*[\[(])/gu,'&#93;').replace(/(?:https?|file):\/\/(?!github\.com\/)[^\s)]+/giu,'[external reference]').replace(/(?:\/(?:Users|private|tmp|home|var|root)\/|[A-Za-z]:\\)\S+/gu,'[local path]'),
-    wrap:body => SUMMARY_START+'\n<!-- gatereeve:head:'+t.pin.head+' -->\n<!-- gatereeve:source:'+identity(t.section)+' -->\n'+neutralize(body)+'\n'+SUMMARY_END,
+    detail:publicationDetail(t,clean),
+    wrap:(body,branch) => SUMMARY_START+'\n<!-- gatereeve:head:'+t.pin.head+' -->\n<!-- gatereeve:source:'+identity(t.section)+' -->\n'+marker(branch)+'\n'+neutralize(body)+'\n'+SUMMARY_END,
     read:() => observeHead(core,t.repository,t.ownerRepo,t.number,t.pin.head) };
 }
 
@@ -300,13 +321,24 @@ export async function observeHead(core,repository,ownerRepo,number,head) {
     'PR #'+number+' is '+String(pr.state).toLowerCase()+' or from another repository. Select the open reviewed PR.');
   requireThat(!repository.expectedBranch || pr.headRefName === repository.expectedBranch,'Selected PR branch changed');
   if (pr.headRefOid === head) return pr;
-  // A bare PR number (or a coincidentally matching label) gives no authority
-  // to edit another topic. Only invalidate this run's own publication.
-  const known = repository.expectedBranch || (await core.state()).state.publicationHistory.some(row =>
-    row.number === number && row.repository === repository.alias && row.head === head &&
-    (!row.ownerRepo || row.ownerRepo === ownerRepo) && (!row.branch || row.branch === pr.headRefName));
-  if (known) await clearStale(core,repository,ownerRepo,number,pr);
+  if (repository.expectedBranch || await ownsPublication(core,repository,ownerRepo,number,head,pr))
+    await clearStale(core,repository,ownerRepo,number,pr);
   throw Error('PR head '+pr.headRefOid+' differs from the reviewed candidate head '+head+'; prepare and review a new candidate');
+}
+
+async function ownsPublication(core,repository,ownerRepo,number,head,pr) {
+  const { state } = await core.state();
+  const matches = row => row.number === number && row.repository === repository.alias && row.head === head &&
+    (!row.ownerRepo || row.ownerRepo === ownerRepo) && (!row.branch || row.branch === pr.headRefName);
+  if (state.publications.some(matches)) {
+    const lost = { candidate:state.candidate.hash, repository:repository.alias, number, head, observed:pr.headRefOid };
+    await core.append(state,'PUBLICATION_INVALIDATED',lost,{
+      id:'drift_'+identity([state.eventCount,lost]).slice(7),hash:identity(lost) });
+  }
+  // The first write can race a push before the journal has any receipt.
+  // Match this run, candidate, repository, PR, branch and old head on retry.
+  const marker = publicationMarker(state,repository.alias,ownerRepo,number,pr.headRefName,head);
+  return state.publicationHistory.some(matches) || Boolean(pr.headRefName && publishedSection(pr.body)?.split('\n').includes(marker));
 }
 
 async function clearStale(core,repository,ownerRepo,number,pr) {
@@ -317,7 +349,10 @@ async function clearStale(core,repository,ownerRepo,number,pr) {
     const run = core.runtime.gh ?? gh;
     try {
       if (existing) {
-        const stale = SUMMARY_START+'\n**Assessment stale** · The PR head changed. Review the new revision before approval.\n'+SUMMARY_END;
+        // Retain the PR identity if GitHub refuses label cleanup on this attempt.
+        const marker = existing.split('\n').find(line => /^<!-- gatereeve:publication:sha256:[a-f0-9]{64} -->$/u.test(line));
+        const stale = [SUMMARY_START,'**Assessment stale** · The PR head changed. Review the new revision before approval.',
+          marker,SUMMARY_END].filter(Boolean).join('\n');
         await run(repository.path,['pr','edit',String(number),'--repo',ownerRepo,'--body',withSummary(pr.body,stale)]);
       }
     } finally {
@@ -339,9 +374,9 @@ async function verifyPublication(t,pr,receipt) {
 
 async function writeSection(target,live,report,attachments,warnings) {
   const { ownerRepo,number } = target;
-  const limit = BODY_LIMIT - withSummary(live.body,target.wrap('')).length;
+  const limit = BODY_LIMIT - withSummary(live.body,target.wrap('',live.headRefName)).length;
   const { content,comments } = await budgetSections(target,renderRisk(report,attachments,warnings,target.clean),limit);
-  const section = target.wrap(content);
+  const section = target.wrap(content,live.headRefName);
   const body = withSummary(live.body,section);
   const changed = body !== normalize(live.body);
   requireThat((await liveHead(target)).body === live.body,'PR description changed while publishing. Retry to preserve author text.');
