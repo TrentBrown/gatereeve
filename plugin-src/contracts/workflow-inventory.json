@@ -323,6 +323,7 @@
       "current/review-repair.js",
       "current/review-history.js",
       "current/review-packet.js",
+      "current/review-prompt.js",
       "current/round-admission.js",
       "current/round-continuation.js",
       "current/round-policy.js",

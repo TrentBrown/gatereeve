@@ -378,6 +378,12 @@ export async function executeBoundaryReviews(core, input, operation) {
   // Check both before reserving the pair. On reconnect, let each job
   // reconcile its retained outcome before probing for any new launch.
   const adapters = round ? [] : await Promise.all(selected.selection.reviewers.map(row => prepareReviewer(core.runtime, row)));
+  const requests = selected.selection.reviewers.map(reviewer => {
+    const { modelProvider: _family, reason: _reason, ...execution } = reviewer;
+    return { gates: ['review'], configuration: { ...configuration, ...execution, reviewerSelection: selected.event },
+      ...Object.fromEntries(['consumed', 'history', 'claims', 'coverageClaims'].filter(key => input[key] !== undefined).map(key => [key, input[key]])),
+      ...(priors[reviewer.provider] ? { prior: priors[reviewer.provider] } : {}) };
+  });
   if (!round) {
     let historyState = state;
     const withheld = [];
@@ -395,6 +401,12 @@ export async function executeBoundaryReviews(core, input, operation) {
         'Peer-finding claims and per-provider deltas follow the independent initial round');
       historyState = { ...state, results };
     }
+    // Both peers must fit before either reservation is spent. Use the same
+    // withheld history, capability and provider-specific prior as dispatch.
+    await Promise.all(requests.map((request,slot) => executeGates(core,request,begin,{
+      state:historyState, events:currentView.events, initialEstablished, onePair:Boolean(grant),
+      adapter:adapters[slot], preflight:true
+    })));
     // Context can contain historical losses. Retain its exact bytes without
     // promoting every old reference into a new mandatory proof dependency.
     const baseline = await core.store.put(JSON.stringify({ kind: 'boundary-review-baseline', state: historyState }));
@@ -412,10 +424,7 @@ export async function executeBoundaryReviews(core, input, operation) {
   // most one transient retry and at most one repair turn. A rejected attempt
   // ends the sequence. The row is classified across all of them (issue #140).
   const attempts = await Promise.all(selected.selection.reviewers.map(async (reviewer, slot) => {
-    const { modelProvider: _family, reason: _reason, ...execution } = reviewer;
-    const request = { gates: ['review'], configuration: { ...configuration, ...execution, reviewerSelection: selected.event },
-      ...Object.fromEntries(['consumed', 'history', 'claims', 'coverageClaims'].filter(key => input[key] !== undefined).map(key => [key, input[key]])),
-      ...(priors[reviewer.provider] ? { prior: priors[reviewer.provider] } : {}) };
+    const request = requests[slot];
     const tried = [];
     // Run one attempt; returns its first result, or null when it produced none.
     // `kind` names the attempt on its receipt and outcome row (issue #142).

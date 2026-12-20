@@ -1198,7 +1198,7 @@ refused. `gate.execute` and `review.execute` refuse an invalid claim before any
 reviewer starts, naming the field (for example `claims[0].sweep.search`), and
 record nothing. GateReeve checks presence and shape only; reviewers verify truth.
 
-A boundary review's packet carries `sweepRecords: {format: "sweep-record/1",
+A boundary review's canonical input carries `sweepRecords: {format: "sweep-record/1",
 guide, records}` whenever records exist: the records of this execution's
 retained `fixed` claims plus those in the inputs of earlier boundary reviews of
 revisions in the same open review scope. Each record has `findingId`, `classId`
@@ -1212,6 +1212,33 @@ each record, to report a missed site with the record's `classId`, and that such
 a finding is a regression of the previous fix (see Round policy). GateReeve never
 changes a reviewer's `blocking` flag; the regression status applies when the pair
 is qualified.
+
+#### Prompt size and repair evidence
+
+The display limit is 524,288 JavaScript string characters measured on the
+formatted request, including instructions, schema and evidence metadata.
+An existing fit keeps the original presentation and history selection.
+If indexing prior reports alone is insufficient, the sealed reviewer view
+includes the complete original `claims` and `sweepRecords` in read-only
+`history/repairs.json`. A missing set of sweep records is represented by
+`null`. The `review-repairs/1` inventory gives the file, canonical digest,
+record count and claim count. It appears in `sweepRecords`, or in `claims`
+for a file containing only disputed claims.
+
+In the compact view, a site groups successive entries for one path into a
+`lines` array in the original order, including repetitions. A current record
+can name its exact sweep by zero-based `claimIndex`. If that still exceeds
+the bound, the request points directly to the file. Read the originals and
+verify every record under the original guide. Review duties, coverage,
+dispositions, self-validation and evidence identity are unchanged.
+An unreadable required file precludes a passing assessment.
+
+Before reserving a new pair, GateReeve checks the fit for both initial
+requests on their common baseline. A recovery must fit before the extra
+job starts. A size refusal reports the measured length and limit. Check
+large planning and verification inputs. Keep the required evidence intact.
+A size refusal grants no retry or change in scope. For an existing reserved
+pair inspect the current recovery options before taking further action.
 
 Git symlinks are captured as target text and gitlinks as pinned-commit metadata;
 neither is followed during capture or exposed as a live symlink. Recognized
