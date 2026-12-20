@@ -498,6 +498,7 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   workspace layout, binary lock or second lock
   alongside Bun makes that comparison UNAVAILABLE. When a directory
   switches formats, only a single npm v3 lock with matching root declarations
+  and a complete, reachable graph in the supported range subset
   can be compared with Bun. Other transitions are unsupported. A deleted
   manifest with its original unchanged lock is skipped. A changed orphan
   Bun lock is unavailable. Check the input named in

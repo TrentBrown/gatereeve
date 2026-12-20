@@ -1,18 +1,12 @@
 import { check, object, decode } from './bun-json.js';
 import { isDeepStrictEqual } from 'node:util';
-import { checkRequest, stableRelease } from './bun-version.js';
+import { packageName, child, groups, checkGraph } from './bun-graph.js';
+import { stableRelease } from './bun-version.js';
 
 export const BUN_CONVERTER = 'bun-v1-to-npm-v3/1';
 
 function fields(item, allowed) {
   check(object(item) && Object.keys(item).every(key => allowed.includes(key)), 'unsupported fields or shape');
-}
-
-const namePattern = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/u;
-function packageName(value) {
-  check(typeof value === 'string' && value.length <= 214 && namePattern.test(value)
-    && !['node_modules', 'favicon.ico'].includes(value), 'invalid package name');
-  return value;
 }
 
 function location(key) {
@@ -24,9 +18,6 @@ function location(key) {
   }
   return path;
 }
-const child = (parent, name) => (parent ? parent + '/' : '') + 'node_modules/' + name;
-
-const groups = ['dependencies', 'optionalDependencies', 'peerDependencies'];
 function rootOf(manifest, lock) {
   fields(lock, ['lockfileVersion', 'workspaces', 'packages']);
   check(lock.lockfileVersion === 1 && object(lock.packages), 'expected a Bun text v1 lock');
@@ -69,57 +60,6 @@ function registryNode(key, tuple) {
   return { parent, path: child(parent, name), release, pkg: { name, version, resolved, integrity, ...options } };
 }
 
-function edges(node, nodes) {
-  const seen = new Set(), result = [];
-  for (const group of [...groups, 'devDependencies']) {
-    const map = node.pkg[group];
-    if (map === undefined) continue;
-    check(object(map), 'invalid dependency map');
-    for (const [name, request] of Object.entries(map)) {
-      packageName(name);
-      check(!seen.has(name), 'overlapping dependency declarations');
-      seen.add(name);
-      const peer = group === 'peerDependencies';
-      const optionalPeer = peer && Object.hasOwn(node.pkg.peerDependenciesMeta ?? {}, name);
-      let owner = node, target;
-      while (owner) {
-        target = nodes.get(child(owner.path, name));
-        if (target) break;
-        owner = nodes.get(owner.parent);
-      }
-      check(target || optionalPeer, 'missing dependency target');
-      check(!peer || !node.path || owner !== node, 'invalid nested peer');
-      checkRequest(request, target?.release, !node.path);
-      if (target) result.push({ target, peer, dev: group === 'devDependencies', optional: optionalPeer || group === 'optionalDependencies' });
-    }
-  }
-  return result;
-}
-
-// Track the kinds of paths that actually exist. At most eight combinations
-// reach each location, even through cycles and shared dependencies.
-function classify(root, nodes) {
-  const dev = 1, optional = 2, peer = 4;
-  const pending = [[root, 0]];
-  while (pending.length) {
-    const [node, flags] = pending.pop();
-    if (node.paths.has(flags)) continue;
-    node.paths.add(flags);
-    for (const edge of node.edges) {
-      const next = flags | (edge.dev ? dev : 0) | (edge.optional ? optional : 0) | (edge.peer ? peer : 0);
-      pending.push([edge.target, next]);
-    }
-  }
-  for (const node of nodes.values()) {
-    check(node.paths.size, 'unreachable package');
-    const every = mask => [...node.paths].every(flags => flags & mask);
-    if (every(dev)) node.pkg.dev = true;
-    if (every(optional)) node.pkg.optional = true;
-    if (every(peer)) node.pkg.peer = true;
-    if (!node.pkg.dev && !node.pkg.optional && every(dev | optional)) node.pkg.devOptional = true;
-  }
-}
-
 function peerMetadata(manifest) {
   const meta = manifest.peerDependenciesMeta;
   check(object(meta), 'invalid peer metadata');
@@ -133,7 +73,7 @@ function peerMetadata(manifest) {
   return Object.fromEntries(optional);
 }
 
-function declarations(manifest) {
+export function declarations(manifest) {
   for (const key of [...groups, 'devDependencies']) if (Object.hasOwn(manifest, key)) {
     check(object(manifest[key]) && Object.values(manifest[key]).every(value => typeof value === 'string'), 'invalid dependency declarations');
   }
@@ -141,23 +81,33 @@ function declarations(manifest) {
   return manifest;
 }
 
-export function readBunManifest(bytes) {
+function readBunManifest(bytes) {
   return declarations(decode(bytes, false));
 }
 
-// A format change can compare two npm v3 targets. Check the shape of the
-// native input first. Its ordinary scanner still owns native lock semantics.
+// Use the same nearest-location and reachability checks for npm v3
+// counterparts. Validation only. Native bytes are forwarded unchanged.
 export function checkNpmCounterpart(bytes, manifest) {
   const lock = decode(bytes, false);
   check(lock.lockfileVersion === 3 && object(lock.packages) && object(lock.packages['']), 'expected npm lock v3');
+  check(Object.keys(lock.packages).length <= 10001, 'too many npm packages');
+  const nodes = new Map();
   for (const [path, pkg] of Object.entries(lock.packages)) {
-    check(object(pkg) && (!path || path.startsWith('node_modules/') && typeof pkg.version === 'string' && pkg.version.length),
-      'invalid npm package record');
+    check(object(pkg) && !pkg.link, 'invalid npm package record');
     declarations(pkg);
+    if (!path) { nodes.set('', { path, pkg }); continue; }
+    const ancestry = path.split(/(?:^|\/)node_modules\//u);
+    check(ancestry.shift() === '' && ancestry.length && ancestry.length <= 32, 'invalid npm package location');
+    const name = packageName(ancestry.pop());
+    const parent = ancestry.map(packageName).reduce(child, '');
+    check(child(parent, name) === path && (pkg.name === undefined || pkg.name === name)
+      && typeof pkg.version === 'string', 'invalid npm package identity');
+    nodes.set(path, { path, parent, pkg, release: stableRelease(pkg.version) });
   }
   for (const group of [...groups, 'devDependencies', 'peerDependenciesMeta']) {
     check(isDeepStrictEqual(lock.packages[''][group] ?? {}, manifest[group] ?? {}), 'npm root declarations differ');
   }
+  checkGraph(nodes);
 }
 
 export function convertBun(manifestBytes, lockBytes) {
@@ -170,12 +120,7 @@ export function convertBun(manifestBytes, lockBytes) {
     check(!nodes.has(node.path), 'duplicate location');
     nodes.set(node.path, node);
   }
-  for (const node of nodes.values()) {
-    check(node === root || nodes.has(node.parent), 'missing location parent');
-    node.paths = new Set();
-    node.edges = edges(node, nodes);
-  }
-  classify(root, nodes);
+  checkGraph(nodes);
   const packages = Object.fromEntries([...nodes].map(([path, node]) => [path, node.pkg]));
   return JSON.stringify({ name: manifest.name, version: manifest.version, lockfileVersion: 3, requires: true, packages });
 }

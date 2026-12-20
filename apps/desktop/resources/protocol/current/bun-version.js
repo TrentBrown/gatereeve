@@ -36,7 +36,7 @@ function matches(actual, op, numbers) {
 }
 
 export function checkRequest(request, actual, root) {
-  if (root && request === 'latest') return;
+  if (root && actual && request === 'latest') return;
   if (typeof request !== 'string' || request.length > 256) throw new Error('invalid version request');
   // Validate even unused alternatives and edges to absent optional peers.
   let accepted = false;

@@ -1750,3 +1750,29 @@ test('Bun format changes refuse malformed or unverifiable native lock counterpar
     }
   }
 });
+
+test('Bun ignores unchanged stale peer declarations only for unrelated edits', async t => {
+  const before = bunFiles();
+  const manifest = JSON.parse(before['package.json']);
+  manifest.peerDependenciesMeta.retired = { optional: true };
+  before['package.json'] = JSON.stringify(manifest);
+  const skip = await diff(t, before, { 'package.json': JSON.stringify({ ...manifest, description: 'only this changes' }) });
+  assert.equal(skip.skipped[0].rule, 'dependencies-unchanged');
+  assert.equal(planApplicability(skip), 'no-dependency-change');
+  const selected = await diff(t, before, { 'bun.lock': before['bun.lock'] + '\n' });
+  assert.match(selected.unavailable[0].detail, /peer metadata/u);
+});
+
+test('Bun migration checks direct and transitive destinations in native npm graphs', async t => {
+  const root = { dependencies: { lodash: '^4.0.0' } };
+  for (const record of [null, { version: '4.17.20', dependencies: { missing: '*' } }, { version: '5.0.0' }]) {
+    const packages = { '': root };
+    if (record) packages['node_modules/lodash'] = record;
+    const native = { 'package.json': BASE['package.json'], 'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages }) };
+    for (const [base, head] of [[native, { ...bunFiles(), 'package-lock.json': null }], [bunFiles(), { ...native, 'bun.lock': null }]]) {
+      const plan = await diff(t, base, head);
+      assert.equal(plan.manifests.length, 0);
+      assert.match(plan.unavailable[0].detail, /missing dependency target|does not satisfy/u);
+    }
+  }
+});

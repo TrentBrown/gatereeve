@@ -1,4 +1,6 @@
 import './helpers/private-scratch.js';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
@@ -105,4 +107,49 @@ test('required peer metadata supports omitted, empty and explicit false on both 
     assert.equal(packages['node_modules/plugin'].optional, undefined);
     assert.equal(packages[''].peerDependenciesMeta, undefined);
   }
+});
+
+test('latest requires an actual pinned target even on an optional root peer', () => {
+  const input = sample();
+  input.manifest.peerDependencies.plugin = 'latest';
+  input.lock.workspaces[''].peerDependencies.plugin = 'latest';
+  assert.throws(() => project(input), /unsupported version request/u);
+  input.lock.packages.plugin = registry('plugin@1.0.0');
+  assert.equal(JSON.parse(project(input)).packages['node_modules/plugin'].version, '1.0.0');
+});
+
+test('pinned check rejects a second direct promotion hidden by existing runtime reachability', async () => {
+  const script = fileURLToPath(new URL('../scripts/check-bun-pair.js', import.meta.url));
+  await withScratch({ purpose: 'dependency-scan' }, async ({ path }) => {
+    const git = (...args) => {
+      const result = spawnSync('git', ['-C', path, ...args], { encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    git('init', '-q');
+    git('config', 'user.email', 'test@example.invalid');
+    git('config', 'user.name', 'Test');
+    const commit = async (runtime, second) => {
+      const { manifest, lock } = sample(runtime);
+      for (const root of [manifest, lock.workspaces['']]) {
+        // Host remains runtime-reachable through left even as a direct dev dependency.
+        if (!second) { root.devDependencies.host = root.dependencies.host; delete root.dependencies.host; }
+      }
+      await writeFile(join(path, 'package.json'), JSON.stringify(manifest));
+      await writeFile(join(path, 'bun.lock'), JSON.stringify(lock));
+      git('add', 'package.json', 'bun.lock');
+      git('-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture');
+      return git('rev-parse', 'HEAD');
+    };
+    const base = await commit(false, false);
+    const verify = head => spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...process.env,
+      BUN_PAIR_INPUT: JSON.stringify({ repository: path, base, head, name: 'promoted', version: '1.0.0' }) } });
+    const good = verify(await commit(true, false));
+    assert.equal(good.status, 0, good.stderr);
+    assert.equal(JSON.parse(good.stdout).expectedDirectPromotions, 1);
+    const extra = verify(await commit(true, true));
+    assert.equal(extra.status, 1);
+    assert.equal(extra.stdout, '');
+    assert.match(extra.stderr, /Private diagnostics withheld/u);
+  });
 });

@@ -282,6 +282,7 @@
       "current/delivery-prepare.js",
       "current/delivery-render.js",
       "current/delivery-steps.js",
+      "current/bun-graph.js",
       "current/bun-json.js",
       "current/bun-lock.js",
       "current/bun-version.js",

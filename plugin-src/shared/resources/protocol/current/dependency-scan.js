@@ -2,7 +2,8 @@ import { auditPython, checkPythonProbe, checkPythonProof, probePython, pythonRun
 import { planPython, pythonCoverage, pythonInputs } from './python-pins.js';
 import { mkdir, open, realpath, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { BUN_CONVERTER, checkNpmCounterpart, convertBun, readBunManifest } from './bun-lock.js';
+import { BUN_CONVERTER, checkNpmCounterpart, convertBun, declarations } from './bun-lock.js';
+import { decode } from './bun-json.js';
 import { digest, identity, requireThat } from './contracts.js';
 import { withObjects } from './git-source.js';
 import { assertClean, git } from './evidence.js';
@@ -136,7 +137,7 @@ const parseJson = bytes => { try { const value = JSON.parse(bytes.toString('utf8
 async function readPackage(reader, entry, manifest, bun, side) {
   const bytes = await readBlob(reader, entry.oid, PACKAGE_JSON_LIMIT, manifest);
   if (!bun) return parseJson(bytes);
-  try { return readBunManifest(bytes); }
+  try { return decode(bytes, false); }
   catch (error) { throw new ScanUnavailable('input-preparation', manifest + ': ' + side + ' package.json: ' + error.message); }
 }
 
@@ -165,7 +166,16 @@ async function checkMigration(reader, side, { lock, formats, json }) {
   catch (error) { throw new Error(side + ' ' + lock.name + ': ' + error.message); }
 }
 
+function validateManifests(sides) {
+  for (const [side, { json }] of Object.entries(sides)) {
+    if (!json) continue;
+    try { declarations(json); }
+    catch (error) { throw new Error(side + ' package.json: ' + error.message); }
+  }
+}
+
 async function bunInputs(reader, sides) {
+  validateManifests(sides);
   const proof = {};
   for (const [side, { pkg, lock, formats }] of Object.entries(sides)) {
     if (formats.includes('bun.lockb')) throw new Error(side + ' binary bun.lockb is unsupported');
