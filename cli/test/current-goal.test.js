@@ -95,6 +95,44 @@ test('a goal run renews authority through an in-mandate amendment without a huma
   assert.equal((await f.request('milestone.check', { name: 'implementation' })).allowed, true);
 });
 
+test('closure withdraws readiness while a failed initial publication read preserves it', async t => {
+  const f = await prepared(t, 'light', 'FEATURE');
+  await git(f.repo, ['switch', '-c', f.integration, f.base]);
+  await grant(f);
+  await f.request('candidate.ready', {}, 'ready');
+  pairedAdapters(f);
+  await f.request('review.execute', {}, 'reviews');
+  openPr(f, f.integration, f.release, f.base);
+  assert.equal((await snapshot(f)).goal.terminal, null, 'an unpublished summary is not a ready final PR');
+  await f.request('review.publish', { repository: 'app', number: 12 }, 'publish');
+  const {state}=await f.core.state();
+  const read=f.core.runtime.gh;
+  f.core.runtime.gh=async (cwd,args)=>{
+    if (args[1]==='view') throw Error('initial PR read 502');
+    return read(cwd,args);
+  };
+  await assert.rejects(f.request('review.publish',{repository:'app',number:12},'read-502'),/initial PR read 502/);
+  f.core.runtime.gh=read;
+  assert.deepEqual((await f.core.state()).state.publications,state.publications);
+  const merge={repository:'app',number:12,method:'merge'};
+  assert.equal((await f.request('delivery.resume',{merge},'retry-view')).status,'ready-for-human');
+  assert.equal((await snapshot(f)).goal.terminal,'ready-pr');
+  f.gh.pr.state='CLOSED';
+  const before=structuredClone(f.gh.pr);
+  for (const id of ['closed-pr','still-closed']) {
+    const result=await f.request('delivery.resume',{merge},id);
+    assert.equal(result.status,'needs-attention');
+    assert.match(result.reason,/must be open/);
+    assert.equal((await snapshot(f)).goal.terminal,null);
+  }
+  const {state:after,events}=await f.core.state();
+  assert.deepEqual(after.publications,[]);
+  assert.equal(events.filter(e=>e.type==='PUBLICATION_INVALIDATED').length,1);
+  assert.deepEqual(f.gh.pr,before);
+  const runtime={contextFor:async()=>f.context,core:{gh:read},stallDirectory:await mkdtemp(join(tmpdir(),'closed-hook-'))};
+  assert.equal((await stopHook({cwd:'/unused'},runtime)).decision,'block');
+});
+
 test('goal delivery reports ready-pr at a published final PR and never authorizes its release merge', async t => {
   const f = await prepared(t, 'light', 'FEATURE');
   await git(f.repo, ['switch', '-c', f.integration, f.base]);
@@ -120,6 +158,36 @@ test('goal delivery reports ready-pr at a published final PR and never authorize
   // The Stop hook admits a ready-pr goal run.
   const hookRuntime = { contextFor: async () => f.context, core: { gh: f.core.runtime.gh }, stallDirectory: await mkdtemp(join(tmpdir(), 'gatereeve-stop-ready-')) };
   assert.deepEqual(await stopHook({ cwd: '/unused' }, hookRuntime), {});
+  const read = f.core.runtime.gh;
+  f.core.runtime.gh = async (cwd,args) => {
+    if (args[1]==='view' && args.at(-1).startsWith('number,state,isDraft')) throw Error('Transient GitHub 502');
+    return read(cwd,args);
+  };
+  const retry=()=>f.request('delivery.resume',{merge:{repository:'app',number:12,method:'merge'}},'retry-intact');
+  const unavailable = await retry();
+  assert.equal(unavailable.status,'needs-attention');
+  assert.match(unavailable.reason,/Transient GitHub 502/);
+  f.core.runtime.gh=read;
+  assert.equal((await snapshot(f)).goal.terminal,'ready-pr');
+  assert.equal((await retry()).status,'ready-for-human');
+  // Same-head edits can remove protected publication evidence too.
+  const expectStale = async id => {
+    const result=await f.request('delivery.resume', {merge:{repository:'app',number:12,method:'merge'}}, id);
+    assert.equal(result.status,'needs-attention');
+    assert.match(result.reason,/does not carry the current independent review/);
+    assert.equal((await snapshot(f)).goal.terminal,null);
+  };
+  f.gh.pr.body = 'Only the author text remains.';
+  await expectStale('missing-body');
+  assert.deepEqual((await f.core.state()).state.publications,[]);
+  await expectStale('still-missing');
+  assert.equal((await f.core.state()).events.filter(e=>e.type==='PUBLICATION_INVALIDATED').length,1);
+  await f.request('review.publish',{repository:'app',number:12},'restore-body');
+  assert.equal((await snapshot(f)).goal.terminal,'ready-pr');
+  f.gh.pr.body=f.gh.pr.body.replace('Independent reviews, criteria and decisions','Edited review');
+  await expectStale('changed-body');
+  await f.request('review.publish',{repository:'app',number:12},'restore-detail');
+  assert.equal((await snapshot(f)).goal.terminal,'ready-pr');
   // Acceptance that no longer qualifies withdraws ready-pr.
   await f.request('run.pause', { authority: { ...human, instruction: 'Pause for a moment.' } }, 'pause');
   let goalState = (await snapshot(f)).goal;
@@ -136,10 +204,33 @@ test('goal delivery reports ready-pr at a published final PR and never authorize
   assert.match(await acceptanceMissing(f), /current agent decision entries|review/u);
   await writeFile(join(f.home, 'scratchpad.md'), '# No pending decisions\n');
   assert.equal((await snapshot(f)).goal.terminal, 'ready-pr', 'restoring the reviewed record restores readiness');
-  // A park recorded at a ready PR takes precedence over ready-pr.
+  f.gh.pr.headRefOid='b'.repeat(40);
+  await assert.rejects(f.request('review.publish',{repository:'app',number:12},'drift'),/differs from the reviewed candidate/);
+  assert.equal((await snapshot(f)).goal.terminal,null);
+  f.gh.pr.headRefOid=f.base;
+  await f.request('review.publish',{repository:'app',number:12},'recover');
+  assert.equal((await snapshot(f)).goal.terminal,'ready-pr');
+  f.gh.pr.headRefOid='a'.repeat(40);
+  await assert.rejects(f.request('merge.prepare',{repository:'app',number:12,method:'merge'},'prepare-drift'),/differs from the reviewed candidate/);
+  assert.equal((await snapshot(f)).goal.terminal,null);
+  assert.deepEqual((await f.core.state()).state.publications,[]);
+  assert.match(f.gh.pr.body,/Assessment stale/);
+  f.gh.pr.headRefOid=f.base;
+  await f.request('review.publish',{repository:'app',number:12},'recover-preparation');
+  assert.equal((await snapshot(f)).goal.terminal,'ready-pr');
+  // A park records drift and invalidates the old assessment before handback.
+  f.gh.pr.headRefOid='f'.repeat(40);
+  const invalid={pr:{repository:'app',number:12},blockers:['Independent reviews, criteria and decisions'],evidence:['Moved.'],question};
+  assert.ok(f.gh.pr.body.includes(invalid.blockers[0]));
+  await assert.rejects(f.request('goal.park',invalid,'refused-park'),/list every blocker/);
+  assert.equal((await snapshot(f)).goal.terminal,null);
+  assert.deepEqual((await f.core.state()).state.publications,[]);
   f.gh.pr.body += '\nNeeds a product decision on naming.';
   await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: ['Needs a product decision on naming.'], evidence: ['Two valid names.'], question }, 'park-ready');
+  assert.match(f.gh.pr.body,/Assessment stale/);
   assert.equal((await snapshot(f)).goal.terminal, 'parked');
+  await f.request('run.continue',{authority:{...human,instruction:'Review the new head.'}},'continue-drift');
+  assert.equal((await snapshot(f)).goal.terminal,null);
 });
 
 test('a goal run parks behind an open PR with blockers and only a human continue resumes it', async t => {
@@ -253,8 +344,13 @@ test('a recorded ready state is withdrawn by any later review, evidence, decisio
   const { events } = await f.core.state();
   const ready = { candidate: 'sha256:c', repository: 'app', number: 12, head: 'h', review: { hash: 'sha256:r' }, decisions: identity([]) };
   const at = (type, payload, n) => ({ ...events.at(-1), sequence: events.length + n, type, payload, hash: `sha256:${String(n).padStart(64, '0')}`, recordedAt: new Date().toISOString() });
-  const withReady = [...events, at('GOAL_READY', ready, 1)];
+  const legacy=project([...events,at('REVIEW_PUBLISHED',ready,1),at('GOAL_READY',ready,2)]);
+  assert.equal(legacy.goalReady,null);
+  assert.deepEqual(legacy.publications,[]);
+  assert.equal(legacy.publicationHistory.length,1);
+  const withReady = [...events, at('REVIEW_PUBLISHED',{...ready,receiptDigest:identity(ready)},0),at('GOAL_READY', ready, 1)];
   assert.ok(project(withReady).goalReady);
+  assert.equal(project([...withReady,at('PUBLICATION_INVALIDATED',{},2)]).goalReady,null);
   assert.ok(project([...withReady, at('OBSERVATION', {}, 2)]).goalReady, 'agent memory leaves readiness intact');
   let checked = 0;
   for (const type of ['REVIEWERS_SELECTED', 'REVIEW_ROUND_STARTED', 'BOUNDARY_REVIEWED', 'REVIEW_ADJUDICATED', 'JOB_FINISHED']) {

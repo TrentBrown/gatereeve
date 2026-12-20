@@ -167,7 +167,7 @@ test('operational guidance separates local slice authority from hosted PR action
   for (const step of [/`slice\.integrate`/u, /`slice\.read`/u, /`slice\.tag`/u, /`slice\.backup`[\s\S]*?explicit human authorization/u, /next slice/u, /Do not push \(the only push is a `slice\.backup`/u])
     assert.match(local, step);
   for (const step of [/push the exact candidate head once/u, /one `ci` Verification/u, /re-run the `code-health` check in that final `ci`/u, /one\s+paired delta round/u,
-    /`review\.publish`/u, /explainer/u, /`authorize-merge`/u, /`EXTERNAL_BLOCKER`/u, /\*\*before\*\* publishing/u, /`ready`/u, /`goal\.park`/u, /PR watcher/u])
+    /`review\.publish`/u, /Lead with the GitHub PR link/u, /managed labels/u, /`authorize-merge`/u, /`EXTERNAL_BLOCKER`/u, /\*\*before\*\* publishing/u, /`ready`/u, /`goal\.park`/u, /PR watcher/u])
     assert.match(hosted, step);
   for (const step of [/`warren handoff --cwd <workspace>`/u, /`await-delivery`/u, /original passing local code-health receipt/u, /`unsupported`/u,
     /Never push, open, update or merge a PR, run `review\.publish`/u, /record `goal\.park` without `pr`/u, /Do\s+not open a PR to park behind/u, /delivery-local-slice\.md/u])

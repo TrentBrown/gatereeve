@@ -310,7 +310,7 @@ test('R5: filing creates a marked, backlinked issue in the follow-up\'s reposito
   const { state } = await f.core.state();
   const local = `${f.root}/app/app.js`;
   await round(f, 1, [medium({ blocking: false, classStatement: `Acme Corp import breaks at ${local} on ${hostname()} in run ${state.runId}`,
-    failureScenario: `Run from ~/work/${basename(f.root)}/x with tools/ and ${f.home} -> /Users/someone/secret and /srv are read` })]);
+    evidence:'Import fails at OTHER_CLIENT', failureScenario: `Run from ~/work/${basename(f.root)}/x with tools/ and ${f.home} -> /Users/someone/secret and /srv are read` })]);
   const [record] = await records(f);
   const host = issues(f);
   await assert.rejects(decide(f, { followUps: [record.id], decision: 'new-work', pr: 12 }, 'no-pr-repo'), /pr needs prRepository/u);
@@ -360,12 +360,14 @@ test('R5: filing creates a marked, backlinked issue in the follow-up\'s reposito
   const view = await readFile(join(f.home, FOLLOW_UPS_FILE), 'utf8');
   const head = (await git(f.repo, ['rev-parse', 'HEAD'])).trim();
   openPr(f, 'topic', f.integration, head);
+  f.core.sourceContext.repositories[1].followUpRedactions=['OTHER_CLIENT'];
   const section = (await f.request('review.publish', { repository: 'app', number: 12 }, 'publish')).section;
+  assert.doesNotMatch(section,/OTHER(?:_|&#95;)CLIENT/u);
   const followUpSection = section.slice(section.indexOf('**Follow-ups**'));
-  for (const [label, surface] of [['follow-ups.md', view], ['PR summary', followUpSection]])
+  for (const [label, surface] of [['follow-ups.md', view], ['PR summary', section]])
     for (const secret of [f.root, f.home, basename(f.root), state.runId, hostname(), 'Acme Corp', '/Users/someone', '/srv', other])
       assert.ok(!surface.includes(secret), `${label} must not contain ${secret}`);
-  assert.ok(view.includes('<redacted> import breaks') && followUpSection.includes('<redacted> import breaks'));
+  assert.ok(view.includes('<redacted> import breaks') && followUpSection.includes('&lt;redacted&gt; import breaks'));
   // A repository alias that is itself a listed client name is redacted on the public surfaces too.
   const { redactedRecords } = await import('../../plugin-src/shared/resources/protocol/current/follow-ups.js');
   f.core.sourceContext.repositories[1].followUpRedactions = ['tools'];
@@ -436,7 +438,10 @@ test('R6: goal readiness and park advice; a decision or a new record makes a rea
   for (const [label, change] of [['decision', () => decide(f, { followUps: [highRecord.id], decision: 'accept-risk' }, 'change')],
     ['record', () => recordFollowUps(f.core, { origin: scanOrigin, findings: [scan()] })]]) {
     const { state } = await f.core.state();
-    await f.core.append(state, 'GOAL_READY', { candidate: state.candidate.hash, repository: 'app', number: 12, head: 'x', review: null, decisions: null }, { id: `ready-${label}`, hash: identity({ label }) });
+    const ready = { candidate: state.candidate.hash, repository: 'app', number: 12, head: 'x', review: null, decisions: null };
+    const published = await f.core.append(state, 'REVIEW_PUBLISHED', { ...ready, receiptDigest: identity(ready) },
+      { id: `published-${label}`, hash: identity(ready) });
+    await f.core.append(published.state, 'GOAL_READY', ready, { id: `ready-${label}`, hash: identity({ label }) });
     assert.ok((await f.core.state()).state.goalReady);
     await change();
     assert.equal((await f.core.state()).state.goalReady, null, label);
@@ -476,11 +481,14 @@ test('R7, R8: follow-ups.md and the PR summary list every follow-up with its det
   const filed = (await records(f)).find(row => row.decision?.tracking?.kind === 'issue');
   const { state: current } = await f.core.state();
   assert.equal((await redactFor(f.core, current, [filed], null))[0].decision.tracking.reference, host.issues[0].url, 'the committed view never uses #N, even for its own repository');
+  // A protected alias is still eligible for private identity matching.
+  f.core.sourceContext.repositories[0].followUpRedactions=['app'];
   // The published summary lists both, the accepted low included.
   const head = (await git(f.repo, ['rev-parse', 'HEAD'])).trim();
   openPr(f, 'topic', f.integration, head);
   const published = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish');
   assert.match(published.section, /\*\*Follow-ups\*\*/u);
+  assert.ok((await f.core.store.json(published.handoff.reference)).disqualifiers.includes('Outstanding follow-up'));
   for (const record of await records(f)) {
     const line = published.section.split('\n').find(row => row.includes(record.id));
     assert.ok(line, record.id);

@@ -30,6 +30,10 @@ test('routes users, developers, and release maintainers from the root README', a
 
 test('developer guide covers the complete canonical-to-PR lifecycle', async () => {
   const guide = await document('DEVELOPMENT.md');
+  const site = await document('workflow-site/index.html');
+  assert.match(guide, /GitHub review\s+section carries the assessment/u);
+  assert.match(site, /Expand the GitHub summary/u);
+  assert.doesNotMatch(site, /produces self-contained reviewer HTML|Default: <code>pr-explainer.html/u);
   for (const heading of [
     'The Development Model',
     'First Safe Change',

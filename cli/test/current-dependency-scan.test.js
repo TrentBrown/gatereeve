@@ -744,6 +744,9 @@ test('R7: summary lines cover applicability, declarations, reuse, quota, finding
     '- **Unsupported manifests:** `app/requirements.txt` (python)', '- **Unavailable (unsupported-manifest):** app/requirements.txt is a python manifest',
     'vulnicide deps build --target .']) assert.ok(section.includes(expected), `${expected}\n---\n${section}`);
   assert.doesNotMatch(section.slice(SUMMARY_START.length, -SUMMARY_END.length), /<!--|-->/u);
+  const scoped=structuredClone(record);
+  scoped.introduced[0].package='@example/my_module';
+  assert.ok(withDependencyScan(SUMMARY_START+SUMMARY_END,{ref,scan:compactDependencyScan(scoped)}).includes('@example/my_module@1.0.0'));
   // Applicability PASS and a required gate with no current result.
   const none = dependencyScanLines({ ref, scan: compactDependencyScan({ outcome: 'PASS', applicability: 'no-dependency-change', declarations: [], targets: [], introduced: [], preExisting: [], unsupported: [], unavailable: [], testsConsumed: 0 }) });
   assert.deepEqual(none, ['- **Outcome:** PASS (no dependency manifest changed; vulnicide was not run)', `- **Result:** \`${ref.hash}\``]);
@@ -769,17 +772,17 @@ test('R7: review.publish, the explainer, the MILESTONE outcome row and a waiver 
     'high `SNYK-OLD` in `lodash@1.0.0` (`app/package.json`) — still present', 'critical `SNYK-GONE` in `minimist@1.0.0` (`app/package.json`) — fixed by this branch',
     'Next step for app (from its repository root): run `vulnicide deps build --target .` and `vulnicide deps explain --target .`, then use the remediate-vuln skill on the matching packet, then rerun `gate.execute ["dependency-scan"]`.'])
     assert.ok(body.includes(expected), `${expected}\n---\n${body}`);
-  assert.equal(first.handoff, undefined, 'no explainer while acceptance is blocked');
+  assert.ok(first.handoff.receipt, 'blocked diagnostics also need a verified receipt');
   // A human waives both introduced findings; the waiver records what it saw.
   await waive(f, 'waive-findings', { findings: ['dependency-scan:app/package.json:SNYK-IGN:lodash', NEW_FINDING] });
   const recorded = (await f.core.state()).state.decisions.find(item => item.kind === 'waive');
   assert.equal(recorded.observed['dependency-scan'].outcome, 'FAIL');
   assert.deepEqual(recorded.observed['dependency-scan'].dependencyScan.introduced.map(item => item.vulnId), ['SNYK-IGN', 'SNYK-NEW']);
   const published = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish-waived');
-  const explainer = await readFile(published.handoff.path, 'utf8');
-  assert.match(explainer, /<section data-gate="dependency-scan"><h2>Dependency scan<\/h2>/u);
-  for (const expected of ['<strong>Outcome:</strong> FAIL', '<code>SNYK-NEW</code>', '<strong>suppressed on this branch:</strong> Unreachable in our use',
-    'fixed by this branch', 'still present', 'vulnicide deps build --target .', 'Waived by human decision: Reviewed the vulnerability (findings dependency-scan:app/package.json:SNYK-IGN:lodash, dependency-scan:app/package.json:SNYK-NEW:left)'])
+  const explainer = published.section;
+  assert.match(explainer, /\*\*Dependency scan\*\*/u);
+  for (const expected of ['**Outcome:** FAIL', 'SNYK-NEW', '**suppressed on this branch:** Unreachable in our use',
+    'fixed by this branch', 'still present', 'vulnicide deps build --target .', '**dependency-scan waived** — Reviewed the vulnerability (findings dependency-scan:app/package.json:SNYK-IGN:lodash, dependency-scan:app/package.json:SNYK-NEW:left)'])
     assert.ok(explainer.includes(expected), expected);
   const passed = await f.request('milestone.pass', { name: 'acceptance' }, 'acceptance');
   const row = passed.event.payload.outcomes.find(item => item.id === 'dependency-scan');
@@ -1222,7 +1225,7 @@ test('a checkout error during a forced scan supersedes a prior PASS', async t =>
   assert.doesNotMatch(section, /(?:not run|none|PASS)/u);
   await waive(f, 'interruption');
   const published = await f.request('review.publish', { repository: 'app', number: 12 }, 'interrupted-explainer');
-  const explainer = await readFile(published.handoff.path, 'utf8');
+  const explainer = published.section;
   assert.match(explainer, /UNAVAILABLE [(]execution interrupted/u);
   assert.ok(explainer.includes(failed.ref.hash));
 });

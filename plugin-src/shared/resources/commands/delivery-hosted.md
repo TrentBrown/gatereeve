@@ -34,14 +34,12 @@ repository). The steps, in order:
 5. **`publish`.** Once acceptance evidence qualifies, run `review.publish` so
    each PR description carries the current independent review summary for the
    candidate head. Without `--number` it selects the single open PR whose head
-   is the checked-out delivery branch. The operation returns the pinned local
-   HTML explainer and any configured Mutineer advisory; lead with the
-   explainer link for human or agent review. If generation fails, retry
-   publication using the retained verification and review. Republish after
-   any new review or candidate. For opted-in repositories, Mutineer runs
-   against the pinned target only at this handoff; the local explainer and
-   thread summary link to the detailed report retained in the acceptance
-   packet. Offer pruning separately when a maintainer requests it.
+   is the checked-out delivery branch. Lead with the GitHub PR link. Check
+   warnings, managed labels, expandable proof and any linked overflow before
+   handoff. Retry an interrupted publication against the same inputs. Republish
+   after a new candidate or review. For opted-in repositories, Mutineer runs
+   against the pinned target at handoff. Its detailed advisory stays in the
+   retained review packet. Offer pruning separately on request.
 6. **`authorize`, then `merge`.** Present the exact candidate and risks for
    human acceptance unless an applicable recorded standing acceptance grant
    already covers this work, or the run is delegated and the candidate is a

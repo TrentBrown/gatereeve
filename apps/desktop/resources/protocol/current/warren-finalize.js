@@ -1,3 +1,5 @@
+import { observeHead } from './publication.js';
+import { scopedReviewEffect } from './risk-github.js';
 // Host-only, exact delivered FEATURE finalization. The workload has already
 // ended; only hosted verification, acceptance and published review are allowed.
 import { mkdtemp,mkdir,rm,writeFile,realpath,lstat } from 'node:fs/promises';
@@ -160,6 +162,7 @@ export function warrenPublicationGithub(repository,number,run=gh,readRun=run===g
   // Only a read is reissued after a transient failure (#255); writes never are.
   const read=(root,args)=>retriedRunnerRead(readRun,root,args);
   return async(root,args)=>{
+    if(scopedReviewEffect(args,repository,number)) return run(root,args);
     if(args[0]==='pr'&&args[1]==='edit'){
       requireThat(args.length===7&&args[2]===String(number)&&args[3]==='--repo'
         &&args[4].toLowerCase()===repository.toLowerCase()&&args[5]==='--body'
@@ -226,8 +229,23 @@ export async function applyHostFollowUpAnswer(core,lifecycle,{operation,followUp
     reason:'Human answer to park question '+(answered.questionId??answered.parkId),authority:answered.authority,pr,prRepository:repository}});
   return true;
 }
+// Live upload effects outlast scratch and may precede a failed comment
+// or a checkpoint. Keep their recovery records under host control.
+export async function hostAssetJournal(checkpointRoot,workflowId) {
+  const home = join(await realpath(checkpointRoot),'media-'+identity([workflowId]).slice(7));
+  await mkdir(home,{mode:0o700}).catch(error=>{ if(error.code!=='EEXIST') throw error; });
+  return CurrentStore.at(home,null,home);
+}
+
+// Only the finalizer may invalidate its own earlier publication. A passive
+// CI observation remains read-only. Re-read the exact PR before editing.
+export async function invalidateHostPublication(repository,number,proof,run=gh) {
+  const core={runtime:{gh:warrenPublicationGithub(repository,number,run)}};
+  await observeHead(core,{path:process.cwd(),expectedBranch:proof.branch,markerOwner:proof.markerOwner},repository,number,proof.commit);
+}
+
 export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourceRoot,checkpointRoot,reviewRoot,run,attempt,fetchRun},{observeSet=observeWarrenHostedSet}={}){
-  const options={ledger,workflowId,client,...(tracker?{tracker}:{}),run,attempt,...(fetchRun?{fetchRun}:{})};
+  const options={ledger,workflowId,client,invalidatePublication:invalidateHostPublication,...(tracker?{tracker}:{}),run,attempt,...(fetchRun?{fetchRun}:{})};
   const observation=await observeSet(options);
   if(run!==undefined)requireThat(observation.rows.some(row=>row.run===String(run)&&row.attempt===String(attempt)),'Explicit CI attempt differs from current exact-head inventory');
   // #212 R14: every completed observation is recorded, red ones too, so the
@@ -268,7 +286,7 @@ export async function finalizeWarrenHost({ledger,workflowId,client,tracker,sourc
     await restoreFrozenWarrenSupport(store,handoff,context.featureHome);
     const snapshot=await exportWorkflowCheckpoint(lifecycle.checkpoint.directory,{runId:p.authority.runId});
     const restored=await restoreWorkflowCheckpoint(snapshot,join(scratch,'store'),{runId:p.authority.runId,...p.authority.store});
-    const runtime={gh:warrenPublicationGithub(p.repository,pr.number),...(fetchRun?{fetchValidationRun:fetchRun}:{}),
+    const runtime={assetStore:await hostAssetJournal(checkpointRoot,workflowId),gh:warrenPublicationGithub(p.repository,pr.number),...(fetchRun?{fetchValidationRun:fetchRun}:{}),
       [WARREN_FINAL_SOURCE]:{repositoryPath:path,originalPath:original.path,repositoryKey:'github.com/'+p.repository,
         sourceBindings,candidates,...(observation.retainedCodeHealth?{retainedCodeHealth:observation.retainedCodeHealth}:{}),runnerProofs:await frozenWarrenRunnerProofs(store,handoff,reviewRoot?{state,candidate,
           qualify:(resultRef,candidateRef)=>qualifyHistoricalWarrenReview({ledger,workflowId,reviewRoot,resultRef,candidateRef})}:null)}};

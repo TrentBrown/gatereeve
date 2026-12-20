@@ -14,7 +14,7 @@ import { registerScratchRoot } from '../../storage/scratch.js';
 import { admittedReviewCapabilities,managedWarrenBootstrap,dispatchWarrenWorkflow,connectWarrenWorkflow,advanceWarrenWorkflow } from './warren-controller.js';
 import { observeWarrenHostedCi,observeWarrenHostedSet,observeWarrenFinalDelivery,observeWarrenBlockedDelivery,publishWarrenBlockedDraft } from './warren-ci-host.js';
 import { githubIssueTracker } from './github-issues.js';
-import { finalizeWarrenHost } from './warren-finalize.js';
+import { finalizeWarrenHost,invalidateHostPublication } from './warren-finalize.js';
 import { reconcileWarrenDelivery } from './warren-delivery-host.js';
 import { settleLeaseDirectory,removeLeaseFiles } from './warren-lease-files.js';
 import { CurrentStore } from './store.js';
@@ -371,7 +371,7 @@ async function retryKnownUnsent({host,workflowId,policy=null,tracker=host.tracke
     // Exact CI cannot be observed against an advanced release target. First
     // observe the prior delivered PR and protected target, then discard the
     // obsolete CI intent so the normal target-refresh policy can decide.
-    const prior=await observeBlocked({...host,workflowId,tracker,allowKnownUnsent:requestId});
+    const prior=await observeBlocked({...host,invalidatePublication:invalidateHostPublication,workflowId,tracker,allowKnownUnsent:requestId});
     if(ci){
       requireThat(prior.proof.commit===ci.commit,'Retained CI source changed');
       if(prior.currentTarget!==prior.proof.target)
@@ -409,7 +409,7 @@ export async function continueWarrenAfterTargetDrift({host,workflowId,requestId,
     if(lifecycle.pending.submission==='reserved')return retryKnownUnsent({host,workflowId,tracker,observeBlocked});
     return dispatchWarrenWorkflow({...host,workflowId,requestId,continuation:lifecycle.pending.continuation,tracker});
   }
-  const prior=await observeBlocked({...host,workflowId,tracker}),{proof,admission,currentTarget}=prior;
+  const prior=await observeBlocked({...host,invalidatePublication:invalidateHostPublication,workflowId,tracker}),{proof,admission,currentTarget}=prior;
   requireThat(prior.lifecycle.workloads.at(-1).runId===proof.runId&&currentTarget!==proof.target
     &&!/^development(?:-|$)/u.test(proof.targetBranch),'No supported exact forward release-target drift');
   const ancestry=await tracker.observeFastForward(admission.preparation.repository,proof.target,currentTarget);
@@ -521,7 +521,7 @@ async function blockedHandback(host,workflowId,result,blockers,publish=publishWa
     host.ledger.recordHandback(workflowId,'handback-'+identity({handback,revision:lifecycle.revision}).slice(7),handback);
   if(!lifecycle.workloads.some(w=>w.delivery?.result?.outcome==='delivered'))return {...result,handback};
   try{
-    const receipt=await publish({...host,workflowId,blockers});
+    const receipt=await publish({...host,invalidatePublication:invalidateHostPublication,workflowId,blockers});
     const current=host.ledger.status(workflowId).lifecycle;
     if(!same(current.blockedDraft??null,receipt))
       host.ledger.recordBlockedDraft(workflowId,'blocked-draft-'+identity({receipt,revision:current.revision}).slice(7),receipt);
@@ -587,7 +587,7 @@ async function coordinateWithinWindow({host,workflowId,policy=null,timeoutSecond
     if(lifecycle.workloads.at(-1)?.delivery?.result?.outcome!=='delivered')
       return handback({ready:false,phase:lifecycle.phase,blocker:'No exact governed delivery'},['No exact governed delivery']);
     let prior;
-    try{prior=await observeBlocked({...host,workflowId})}catch(error){
+    try{prior=await observeBlocked({...host,invalidatePublication:invalidateHostPublication,workflowId})}catch(error){
       return handback({ready:false,phase:'blocked-delivery',blocker:String(error.message).slice(0,500)},
         ['Exact delivered PR, source or protected target unavailable; current readiness not qualified']);
     }

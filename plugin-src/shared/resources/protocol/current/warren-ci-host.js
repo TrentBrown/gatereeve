@@ -12,7 +12,19 @@ import { retriedRunnerRead,boundedGh } from './github-read.js';
 
 const same=(a,b)=>identity(a)===identity(b);
 
-export async function observeWarrenFinalDelivery({ledger,workflowId,client,tracker=githubIssueTracker(),allowKnownUnsent=null}){
+async function invalidateDrift({state,repo,prs,proof,p,ledger,workflowId,lifecycle},invalidatePublication){
+  const [pr]=prs;
+  if(prs.length!==1 || pr.state!=='open' || pr.target!==proof.targetBranch || pr.head===proof.commit) return;
+  const published=state.publicationHistory.findLast(row=>row.repository===repo.alias && row.head===proof.commit &&
+    row.number===pr.number && (!row.ownerRepo || row.ownerRepo===p.repository) && (!row.branch || row.branch===proof.branch));
+  // Checkpoint persistence follows readback. Until then the live section
+  // must prove ownership using the admitted run and exact delivered pin.
+  const markerOwner=published ? null : {runId:p.authority.runId,candidate:proof.candidate,alias:repo.alias};
+  requireThat(ledger.status(workflowId).lifecycle.revision===lifecycle.revision,'Lifecycle changed during terminal observation');
+  await invalidatePublication(p.repository,pr.number,{...proof,markerOwner});
+}
+
+export async function observeWarrenFinalDelivery({ledger,workflowId,client,tracker=githubIssueTracker(),allowKnownUnsent=null,invalidatePublication=null}){
   const {admission,lifecycle}=ledger.status(workflowId),p=admission.preparation;
   const work=lifecycle.workloads.at(-1),delivery=work?.delivery,proof=delivery?.proof;
   requireThat(lifecycle.verification?.admissionId===admission.admissionId&&!lifecycle.cancelled
@@ -40,10 +52,11 @@ export async function observeWarrenFinalDelivery({ledger,workflowId,client,track
     &&proof.targetBranch===p.source.target,'Delivered candidate differs from admitted feature or target');
   await store.closure(handoff);
   const target=await tracker.observeProtection(p.repository,proof.targetBranch);
-  requireThat(target.name===proof.targetBranch&&target.protected&&target.sha===proof.target
-    &&await tracker.observeBranch(p.repository,proof.branch)===proof.commit,
-    'Delivered source or protected release target changed');
+  const head=await tracker.observeBranch(p.repository,proof.branch);
   const prs=await tracker.observeTopicPullRequests(p.repository,proof.branch);
+  if (invalidatePublication) await invalidateDrift({state,repo,prs,proof,p,ledger,workflowId,lifecycle},invalidatePublication);
+  requireThat(target.name===proof.targetBranch&&target.protected&&target.sha===proof.target&&head===proof.commit,
+    'Delivered source or protected release target changed');
   requireThat(prs.length===1&&prs[0].state==='open'&&prs[0].head===proof.commit&&prs[0].target===proof.targetBranch,
     'Expected one open unmerged exact-head PR');
   requireThat(ledger.status(workflowId).lifecycle.revision===lifecycle.revision,'Lifecycle changed during terminal observation');
@@ -175,7 +188,7 @@ export async function assessWarrenCiAttempt({repository,alias,candidate,run,atte
 // A failed continuation may leave the earlier exact delivered PR in
 // place. Only its already-authorized head can carry a blocked draft;
 // it is explicitly not a claim that the newer withheld candidate arrived.
-export async function observeWarrenBlockedDelivery({ledger,workflowId,client,tracker=githubIssueTracker(),allowKnownUnsent=null}){
+export async function observeWarrenBlockedDelivery({ledger,workflowId,client,tracker=githubIssueTracker(),allowKnownUnsent=null,invalidatePublication=null}){
   const {admission,lifecycle}=ledger.status(workflowId),p=admission.preparation;
   const work=lifecycle.workloads.findLast(row=>row.delivery?.result?.outcome==='delivered'),delivery=work?.delivery,proof=delivery?.proof;
   requireThat(lifecycle.verification?.admissionId===admission.admissionId&&!lifecycle.cancelled
@@ -190,9 +203,15 @@ export async function observeWarrenBlockedDelivery({ledger,workflowId,client,tra
     &&proof.branch===p.source.branch&&proof.targetBranch===p.source.target,'Historical handoff differs from actual delivery');
   await store.closure(handoff.payload);
   const target=await tracker.observeProtection(p.repository,proof.targetBranch);
-  requireThat(target.protected&&target.name===proof.targetBranch&&await tracker.observeBranch(p.repository,proof.branch)===proof.commit,
-    'Prior delivered branch or protected target changed');
+  const head=await tracker.observeBranch(p.repository,proof.branch);
   const prs=await tracker.observeTopicPullRequests(p.repository,proof.branch);
+  if(invalidatePublication && prs.some(pr=>pr.head!==proof.commit)){
+    const [repo]=(await store.json(proof.candidate)).repositories;
+    requireThat(proof.commit===handoff.payload.commit,'Blocked delivery differs from retained commit');
+    await invalidateDrift({state,repo,prs,proof,p,ledger,workflowId,lifecycle},invalidatePublication);
+  }
+  requireThat(target.protected&&target.name===proof.targetBranch&&head===proof.commit,
+    'Prior delivered branch or protected target changed');
   requireThat(prs.length===1&&prs[0].state==='open'&&prs[0].head===proof.commit&&prs[0].target===proof.targetBranch,
     'No single open prior exact-head PR to mark blocked');
   requireThat(ledger.status(workflowId).lifecycle.revision===lifecycle.revision,'Lifecycle changed while observing blocked delivery');

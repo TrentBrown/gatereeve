@@ -214,7 +214,7 @@ each waived gate's outcome, reason and any `waivedCoverage` from the milestone
 check when the human decided. A waive-and-accept that is still blocked is refused
 naming what is missing. A PASS with `waivedCoverage` is not a passing gate for
 standing, delegated or autonomous acceptance, adjudication and merge (they still
-need every required gate to PASS), and the PR explainer shows each waived
+need every required gate to PASS), and the PR summary shows each waived
 residual.
 Optional `findings` narrows an exception to named current blocking findings; it
 cannot satisfy another finding. A findings-scoped waiver applies only to a FAIL:
@@ -604,7 +604,7 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   `isPrivate`. Metrics count tests consumed, targets and private targets per
   result.
 - **What people see.** The result, the `review.publish` PR summary, the PR
-  explainer, the acceptance `MILESTONE` outcome row and a waiver's `observed`
+  description, the acceptance `MILESTONE` outcome row and a waiver's `observed`
   all carry the same compact record:
   - the outcome, with applicability or the declaration;
   - the scan time and reuse, and the tests consumed;
@@ -2003,16 +2003,89 @@ review or merge authorization, run `review.publish`. It renders the latest
 qualifying `review` result (PASS or FAIL) for the current candidate and writes it
 between `<!-- gatereeve:review-summary:start -->` and
 `<!-- gatereeve:review-summary:end -->` in the PR description, replacing an
-earlier section and keeping all other text. The section opens with an "At a
-glance" gist of the explainer (the outcome with each reviewer's verdict, the
-blocking and nonblocking finding counts, and the changed-file count with the
-first five paths). It then names the outcome,
-reviewed head, candidate, result identity, evaluator and basis (rubric or brief),
-then the summary, criteria, dimensions and findings. For an accepted candidate,
-the operation also retains the exact-head HTML explainer and any advisory mutation
-report. Human `authorize-merge`, standing merge application and `merge.execute`
-require the retained handoff and the current hosted summary. Publication needs an
-open PR (draft or ready); closed-PR delivery is retired.
+earlier section and keeping the author's description. The visible assessment
+names the head, verdicts, focus, residual and inherent ratings, specialist
+needs, credible consequences, activation risks, limitations and gate findings.
+Expandable evidence shows the original reviews, requirement and decision
+records, local checks, mitigations, score trace and advisory mutation result.
+Long supporting sections use verified GitHub comments. Essentials must fit.
+The immutable packet and publication receipt replace generated HTML. Recheck
+the receipt, head, managed text, linked comments and misleading favorable
+labels before protected use. Missing labels alone produce a warning. Repeat
+publication after any changed review or failed write. Select an open PR.
+Write the managed section before changing labels for any rating. When a
+different head is observed, withdraw stale readiness before editing the PR
+or validating a park. Check the last published head even if a newly prepared
+candidate already matches the live head. A confirmed publication mismatch
+withdraws readiness even if the commit is unchanged. A temporary read failure
+blocks protected use until a successful retry and preserves the last receipt.
+This includes a failed read before any publication write. A write with an
+uncertain outcome still requires reconciliation. Confirmed closure withdraws
+the matching readiness record without editing the closed PR.
+On a push before the first Warren publication checkpoint, the active host
+requires the matching publication marker before removing stale content
+and labels. Passive observations remain read-only.
+
+**Risk evidence v1.** A PR-bound candidate retains one inventory per repository,
+including base policy and its digest. A local slice keeps the ordinary schema.
+Each selected provider independently supplies a JSON string in `verdict.risk`
+or null. The packet describes the report and scenario fields. Invalid optional
+evidence yields unknown without rewriting correctness. The initial pair receives
+no suggested rating. Delta reviews account for earlier scenario IDs. Only
+specific verified safeguards in pinned source or passing local proof can
+reduce the relevant dimension. A failed rerun revokes receipt credit. Keep
+previously observed receipt IDs as evidence of what reviewers considered,
+including their specialist requests. A failed guard regains credit only
+after the same repository, command and arguments pass locally. A run
+confined to a sibling cannot revoke unrelated proof. A deleted file or
+pinned symlink blob can ground a scenario but cannot prove an active
+guard. Never follow the link. Validate each reviewer against its own inputs
+before combining distinct checks and captures for display. With no scenarios,
+calculate low only for two independent high-confidence empty judgments.
+Otherwise the empty calculation is unknown. Link a finding and its follow-up
+by report and finding identity so the visible narrative appears once.
+Hosted CI gives no assessment credit.
+Retain local coverage gaps by repository before applying hosted delivery
+credit. A rejected replacement precludes expedited review in the repositories
+of both checks. If the scope is unknown, apply the rejection to all PRs.
+A partial dependency scan can establish an introduction on a successfully
+scanned manifest. A complete rerun must cover that manifest with the same
+scanner and configuration to confirm the repair. An unrelated scanner can
+change independently.
+
+`review.publish` accepts optional `groups`, an array of
+`{repository, ids: ["openai/a", "anthropic/b"], reason}` pairs. Use only for
+the same cause, consumer and harm. Keep other scenarios separate. Store both
+originals. Compare causes as well as effects for disagreement. Within each
+group use the highest exposure on each axis and consider every active
+modifier explanation, counting each axis and distinct reason at most once.
+Compare explanations without regard to case or differences in whitespace,
+both within a report and across reviewers. Score each exposure separately
+and use the greatest credible risk. Show the source rule for code health
+regressions and confirmed repairs, even when their counts match.
+The recommendation is advisory and never grants authorization.
+
+A local check may supply `visuals`, each with `path` relative to the repository,
+`scenario`, `viewport`, `caption`, `revision` (base or head), `reviewedForSharing:
+true` and `approvedDigest` (sha256 of the inspected derivative). Keep captures
+in an ignored location. Choose a fresh output path absent before the check.
+The reviewer can inspect each approved file in the sealed evidence directory.
+Preserve each frame position in the receipt, including repeated images.
+Reuse confirmed attachments by digest even when new uploads are unavailable.
+Only exact retained bytes can be uploaded. Bind the first attachment edit
+to the observed PR branch and head so a racing push can invalidate the
+draft before the first receipt exists. Preserve confirmed public revision
+IDs, current and reused receipt hashes and follow-up IDs when redacting
+private run names. Validate repository paths before encoding each segment
+for source links, including bracketed parameters and route groups. Missing
+GitHub CLI attachment capability leaves a visible gap and upgrade guidance.
+
+`risk.observe` reads GitHub reviews for retained publications on this run.
+Pass an assessment `id` with optional `feedback` (overclassified or
+underclassified), `reason` and measured `activeMs` to append a correction.
+Report the first subsequent same-head approval or change request relative to
+first verified publication. Preserve missing activity and incremental cost as
+null. Corrections leave the original report and authority unchanged.
 
 **External blockers.** When GitHub refuses an authorized merge because of a hosting
 rule (for example a required approving review the author cannot give, or a base

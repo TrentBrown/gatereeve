@@ -7,7 +7,7 @@ import { runTrustedPythonGuard } from '../python-guards.js';
 import { ExternalBlockerError, ContractError } from '../errors.js';
 import { resolveEntryPoints, recoveryText } from './entry-point.js';
 import { qualifyingDecisions, requireUnexpired, configuredGit, deliveryTarget, deliveryBranches } from './authorization.js';
-import { requirePublishedReview, branchPullRequest } from './publication.js';
+import { requirePublishedReview, branchPullRequest, observeHead, observeClosure } from './publication.js';
 import { passingGate } from './autonomous.js';
 
 const exec = promisify(execFile);
@@ -80,11 +80,13 @@ export async function prepareMerge(core, input) {
   const name = remoteName(await runGit(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`]));
   const read = core.runtime.gh ?? gh;
   const pr = JSON.parse(await read(repository.path, ['pr', 'view', String(input.number), '--repo', name,
-    '--json', 'number,url,state,headRefName,baseRefName,baseRefOid,headRefOid,isDraft']));
+    '--json', 'number,url,state,headRefName,baseRefName,baseRefOid,headRefOid,isDraft,isCrossRepository,body,labels']));
   requireThat(pr.number === input.number && pr.state !== 'MERGED', 'Selected PR is already merged or has changed identity');
+  await observeClosure(core,state,{repository:input.repository,ownerRepo:name,number:input.number},pr);
   const head = (await runGit(repository.path, ['branch', '--show-current'])).trim();
   mergeDirection(head, pr.baseRefName);
   requireThat(pr.headRefName === head, 'PR branches do not match configured delivery: the PR source is not the checked-out delivery branch');
+  if (pr.state === 'OPEN') await observeHead(core,repository,name,pr,pin.head);
   // Scope is bound to target (AC6): the final PR's head is the integration branch.
   const target = deliveryTarget(repository, candidate.scope, head, pr.baseRefName);
   const remoteHead = (await runGit(repository.path, ['ls-remote', '--exit-code', repository.remote ?? 'origin', `refs/heads/${head}`])).split(/\s/u)[0];
@@ -110,12 +112,15 @@ export async function prepareMerge(core, input) {
 // its original error.
 const REVIEW_RULE = /approving review|review(?:s)? (?:is |are )?required|changes requested|review required/iu;
 const POLICY_RULE = /base branch policy|protected branch|repository rule|rule violation|merge(?:s)? (?:is |are )?blocked/iu;
-export async function externalBlocker(run, root, action, error) {
+export async function externalBlocker(run, root, action, error, core = null) {
   let observed;
   try {
     observed = JSON.parse(await run(root, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
       '--json', 'number,state,headRefOid,mergeStateStatus,reviewDecision']));
   } catch { return null; }
+  if (core && observed?.state === 'CLOSED') await observeClosure(core,(await core.state()).state,action,observed);
+  if (core && observed?.number === action.number && observed.state === 'OPEN' && observed.headRefOid !== action.head)
+    await observeHead(core,{path:root,alias:action.repository},action.ownerRepo,action.number,action.head);
   if (observed?.number !== action.number || observed.state !== 'OPEN' || observed.headRefOid !== action.head) return null;
   const message = [error?.stderr, error?.message].filter(item => typeof item === 'string').join('\n').trim().slice(0, 2000);
   const blocked = observed.mergeStateStatus === 'BLOCKED';
@@ -177,6 +182,8 @@ export async function merge(core, input, operation) {
   await requireCurrentState(core, state);
   const current = JSON.parse(await run(repository.path, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
     '--json', 'number,state,headRefName,headRefOid,baseRefName,baseRefOid,isDraft']));
+  await observeClosure(core,state,action,current);
+  if (current.headRefOid !== action.head) await observeHead(core,repository,action.ownerRepo,action.number,action.head);
   requireThat(current.number === action.number && current.state === 'OPEN' && current.headRefOid === action.head
     && current.headRefName === action.headBranch && current.baseRefName === action.baseBranch && current.baseRefOid === action.base,
   'PR identity changed inside the merge window');
@@ -191,6 +198,8 @@ export async function merge(core, input, operation) {
   requireThat(latestBase === action.base, 'PR base changed while waiting for hosted checks; refresh review');
   const refreshed = JSON.parse(await run(repository.path, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
     '--json', 'number,state,headRefName,headRefOid,baseRefName,baseRefOid,isDraft']));
+  await observeClosure(core,state,action,refreshed);
+  if (refreshed.headRefOid !== action.head) await observeHead(core,repository,action.ownerRepo,action.number,action.head);
   requireThat(refreshed.number === action.number && refreshed.state === 'OPEN' && refreshed.headRefOid === action.head
     && refreshed.headRefName === action.headBranch && refreshed.baseRefName === action.baseBranch && refreshed.baseRefOid === action.base,
   'PR identity changed while waiting for hosted checks');
@@ -201,6 +210,8 @@ export async function merge(core, input, operation) {
     .some(item => item.event === authorization.event), 'Merge authorization expired or changed while waiting for hosted checks');
   await guard();
   await requireCurrentState(core, state);
+  // Only recheck required publication evidence in the final write window.
+  await requirePublishedReview(core, action, { observeDecisions:false });
   await core.assertLiveInputs(state, 'merge', currentProof.liveInputs);
   await requireCurrentState(core, state);
   core.assertLiveDeadlines(currentProof.liveInputs);
@@ -209,12 +220,13 @@ export async function merge(core, input, operation) {
     await run(repository.path, ['pr', 'merge', String(action.number), '--repo', action.ownerRepo,
       `--${action.method}`, '--match-head-commit', action.head]);
   } catch (error) {
-    const blocker = await externalBlocker(run, repository.path, action, error);
+    const blocker = await externalBlocker(run, repository.path, action, error, core);
     if (!blocker) throw error;
     throw await recordExternalBlocker(core, state, action, blocker, error);
   }
   const observed = JSON.parse(await run(repository.path, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
     '--json', 'number,state,mergeCommit,url']));
+  await observeClosure(core,state,action,observed);
   requireThat(observed.number === action.number && observed.state === 'MERGED' && observed.mergeCommit?.oid, 'Hosted merge outcome is not verified');
   await runGit(repository.path, ['fetch', repository.remote ?? 'origin', action.baseBranch]);
   return observeIntegration(core, { repository: action.repository, branch: action.baseBranch, hosted: observed, hostedChecks }, operation, state);

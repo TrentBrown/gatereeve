@@ -50,6 +50,7 @@ COPY .github/workflows/ci-dmg-retention.yml ./.github/workflows/ci-dmg-retention
 COPY plugin-src ./plugin-src
 COPY docs ./docs
 COPY ci ./ci
+COPY workflow-site/index.html ./workflow-site/index.html
 RUN chown -R workflow:workflow /workspace
 
 USER workflow

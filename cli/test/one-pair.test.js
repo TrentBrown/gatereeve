@@ -583,7 +583,12 @@ test('oversized provider recovery preserves the original grant, peer and remaini
   const measure = () => executeGates(f.core,{gates:['review'],configuration},{id:'preview'},
     { state,events,adapter,onePair:true,initialEstablished:false,preflight:true });
   const initial = await measure();
-  await writeFile(tracker,'x'.repeat(MAX_PROMPT_CHARACTERS_LIMIT-initial+1));
+  // Near the cap the inline risk packet moves to evidence/risk.json.
+  // Account for that change before testing the exact recovery boundary.
+  const offset = MAX_PROMPT_CHARACTERS_LIMIT-initial+1;
+  await writeFile(tracker,'x'.repeat(offset));
+  const remaining = MAX_PROMPT_CHARACTERS_LIMIT - await measure();
+  await writeFile(tracker,'x'.repeat(offset+remaining));
   assert.equal(await measure(), MAX_PROMPT_CHARACTERS_LIMIT);
   await f.request('review.execute', {}, 'at-limit');
   assert.equal(calls(),2);

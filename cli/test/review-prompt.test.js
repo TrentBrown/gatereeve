@@ -142,14 +142,19 @@ for (const larger of ['codex','claude-code']) test(larger+' alone can prevent re
     return preflightReview(f.core,{gates:['review'],configuration},{id:'preview-'+provider},
       {state,events,initialEstablished:false,onePair:false,adapter:adapters[provider]});
   };
+  // Risk evidence moves to a sealed file near the cap. Measure again
+  // after that transition so the exact one-character probe remains exact.
+  const inline=await Promise.all(Object.keys(adapters).map(measure));
+  const offset=limit-Math.max(...inline);
+  await writeFile(tracker,'x'.repeat(offset+1));
   const sizes=await Promise.all(Object.keys(adapters).map(measure));
   const pad=limit-Math.max(...sizes);
   assert.ok(sizes[0]!==sizes[1]);
-  await writeFile(tracker,'x'.repeat(pad+2));
+  await writeFile(tracker,'x'.repeat(offset+pad+2));
   await assert.rejects(f.request('review.execute',{},'overflow'),/524289.*524288/);
   assert.equal(calls(),0);
   assert.equal((await f.core.state()).events.length,events.length);
-  await writeFile(tracker,'x'.repeat(pad+1));
+  await writeFile(tracker,'x'.repeat(offset+pad+1));
   const observed={};
   for(const [provider,adapter] of Object.entries(adapters)){
     const run=adapter.runStage.bind(adapter);

@@ -5,6 +5,7 @@ import { basename, resolve } from 'node:path';
 import { projectWorkflow } from '../../performance/workflow-projection.js';
 import { observe } from '../../performance/observe.js';
 import { checkIdentity } from './coverage.js';
+import { isolatedLocalPass } from './risk-scope.js';
 import { protectedMerge, resumeDelivery } from './delivery.js';
 import { observeReleaseConductor } from '../../release/release-conductor-observer.js';
 import { workflowContextGuard } from '../context.js';
@@ -21,12 +22,13 @@ import { requirements, sourceCandidate, assertSourceIsolation, checkCandidate, c
 import { validatePlanning, assertPlanningProof, planningBinding, grandfatheredSpecification } from './planning.js';
 import { reviewContract, coreEvidence, retainedContractQualifies } from './execution.js';
 import { executeWithRepair } from './gate-repair.js';
-import { prepareMerge, merge, observeIntegration } from './actions.js';
+import { calibration } from './risk-observation.js';
+import { prepareMerge, merge, observeIntegration, gh } from './actions.js';
 import { abandonJob as abandonPendingJob } from './job-abandon.js';
 import { OUTSIDE_MERGE, reconcileOutsideMerge, recordOutsideMerge, closeOnOutsideMerge, closureText, deliveryMerged } from './outside-merge.js';
 import { captureStanding, applyStanding, standingValidity, standingReleaseRefusal, qualifyingDecisions, requireUnexpired, deliveryBranches } from './authorization.js';
 import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } from './follow-ups.js';
-import { publishReview, requirePublishedReview } from './publication.js';
+import { publishReview, requirePublishedReview, checkSiblingPublications } from './publication.js';
 import { selectReviewers, executeBoundaryReviews, outcomeRow, boundaryReviews, pairWaiverReport } from './boundary-review.js';
 import { qualifyCi, isCiVerification } from './ci-qualification.js';
 import { countRound, closeScope, recordRoundDecision, recordAttempt, scopeEpoch, planningScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
@@ -227,7 +229,12 @@ export function project(events, retained = planningRequests(events)) {
       // The verified Warren admission this run executes under (issue #220).
       case 'WARREN_ADMITTED': state.warren={...value,event:event.hash,at:event.recordedAt}; break;
       // A review summary published on a hosted PR; drives delivery guidance only.
-      case 'REVIEW_PUBLISHED': { const published={...value,event:event.hash,at:event.recordedAt}; state.publications.push(published); state.publicationHistory.push(published); break; }
+      case 'REVIEW_PUBLISHED': {
+        const published = { ...value,event:event.hash,at:event.recordedAt };
+        if (value.receiptDigest) state.publications.push(published);
+        state.publicationHistory.push(published);
+        break;
+      }
       case 'WORKSPACE_CONFIGURED': state.workspace = { ...value, at: event.recordedAt, event: event.hash }; break;
       case 'DIAL_SET': {
         const recorded = { ...normalizedDial(value), at: event.recordedAt, event: event.hash };
@@ -241,8 +248,21 @@ export function project(events, retained = planningRequests(events)) {
       }
       case 'PAUSED': state.paused = true; break;
       case 'RESUMED': state.paused = false; state.park = null; break;
-      case 'PARKED': state.lastPark = event.hash; state.park = { ...value, at: event.recordedAt, event: event.hash }; break;
-      case 'GOAL_READY': state.goalReady = { ...value, at: event.recordedAt, event: event.hash }; break;
+      case 'PARKED':
+        if (value.pr && state.publications.some(pub => pub.repository === value.pr.repository &&
+          pub.number === value.pr.number && pub.head !== value.pr.head)) {
+          state.goalReady = null;
+          state.publications = [];
+        }
+        state.lastPark = event.hash; state.park = { ...value, at: event.recordedAt, event: event.hash }; break;
+      case 'PUBLICATION_INVALIDATED': state.goalReady = null; state.publications = []; break;
+      case 'GOAL_READY':
+        // Legacy HTML publications remain historical until a verified risk
+        // report has been published for this exact PR.
+        state.goalReady = state.publications.some(pub => pub.candidate === value.candidate &&
+          pub.repository === value.repository && pub.number === value.number && pub.head === value.head)
+          ? { ...value, at:event.recordedAt, event:event.hash } : null;
+        break;
       // Follow-up records and decisions (issue #148) are read by follow-ups.js
       // from the journal; they carry no phase or authority state.
       case 'FOLLOW_UP_RECORDED': case 'FOLLOW_UP_DECIDED': break;
@@ -301,6 +321,31 @@ export function validateStart(input) {
   return { optionalGates, dials, codeHealth: codeHealth.record, sliceDelivery: sliceDeliveryPolicy(input.sliceDelivery === undefined ? 'local' : input.sliceDelivery),
     report: input.report === undefined ? null : reportInput(input.report) };
 }
+function publicationOperation(operation,state,value) {
+  return { id:'publication_'+identity([operation.id,state.eventCount]).slice(7),hash:identity(value) };
+}
+
+async function recordPublication(core,input,operation,progress) {
+  const published = await publishReview(core, input,progress);
+  let { state } = await core.state();
+  // Every run records the publication so delivery guidance can advance (issue #220).
+  const { at: _at, ...evidence } = published.handoff.receipt;
+  const record = { repository: published.repository, number: published.number, head: published.head,
+    branch:published.observed.branch,ownerRepo:published.ownerRepo,
+    candidate: state.candidate.hash, review: published.review, receiptDigest: identity(evidence) };
+  const last=state.publications.findLast(item => item.candidate === record.candidate && item.repository === record.repository);
+  if (last?.receiptDigest !== record.receiptDigest || last.number !== record.number || identity(last.review) !== identity(record.review)) {
+    progress.changed = true;
+    state = (await core.append(state,'REVIEW_PUBLISHED',record,publicationOperation(operation,state,record))).state;
+  }
+  // A multi-repository candidate is ready only once every repository's PR carries the current summary.
+  const ready = everyRepositoryPublished(state, await core.store.json(state.candidate)) && readyRecord(state, { scope: published.scope }, published, published.observed ?? {}, isGoal(state) ? await agentDecisions(core.context.featureHome, state) : []);
+  if (ready) await checkSiblingPublications(core,state,await core.store.json(state.candidate),published);
+  if (ready && JSON.stringify(state.goalReady && { ...state.goalReady, at: undefined, event: undefined }) !== JSON.stringify({ ...ready, at: undefined, event: undefined }))
+    await core.append(state, 'GOAL_READY', ready, publicationOperation(operation,state,ready));
+  return published;
+}
+
 export class CurrentCore {
   constructor(context, store, runtime = {}) {
     this.sourceContext = context;
@@ -816,7 +861,8 @@ export class CurrentCore {
   // evidence (its Verifications no longer apply, e.g. after host drift) is
   // returned as superseded instead of blocking. An identity whose latest
   // applicable evidence FAILED is current failure evidence and still blocks.
-  async verificationCoverage(candidate, state, memo, { supersede = false } = {}) {
+  async verificationCoverage(candidate, state, memo, { supersede = false, localCoverage } = {}) {
+    const isolated = new Set();
     const required = new Set(), covered = new Map(), described = new Map();
     for (const ref of state.results) {
       let result, inputs, prior;
@@ -836,9 +882,21 @@ export class CurrentCore {
       for (const id of ids) required.add(id);
       try {
         await this.currentResult(ref, candidate, state, new Set(), memo, false);
-        for (const id of ids) covered.set(id, result.outcome === 'PASS');
+        // Isolate a sibling or hosted failure only for local recommendations.
+        const passes = new Map();
+        for (const id of ids) {
+          const alias = described.get(id).repository;
+          covered.set(id, result.outcome === 'PASS');
+          isolated.delete(id);
+          if (!localCoverage || covered.get(id)) continue;
+          if (!passes.has(alias)) passes.set(alias,isolatedLocalPass(inputs,execution,alias));
+          if (passes.get(alias)) isolated.add(id);
+        }
       } catch { /* Historical success cannot fill current coverage. */ }
     }
+    // Coverage substitutions can qualify delivery but cannot repair the
+    // specific guard cited by a reviewer. Only its own later local pass can.
+    if (localCoverage) localCoverage.unverified = [...required].filter(id => !covered.get(id) && !isolated.has(id));
     const pairedReplacements = new Map();
     // Semantic supersession is established by an existing independent spec or
     // Judge result. A model-authored claim alone never satisfies coverage.
@@ -883,6 +941,12 @@ export class CurrentCore {
       }
     }
     for (const { identity: replaced, providers, required } of pairedReplacements.values()) if (providers.size >= 2 && providers.size === required) covered.set(replaced, true);
+    // Capture the repository of each unmet check before allowing any hosted
+    // evidence to qualify delivery. A replacement accepted locally still counts.
+    if (localCoverage) {
+      const gaps = [...required].filter(id => !covered.get(id) && !isolated.has(id));
+      localCoverage.repositories = [...new Set(gaps.map(id => described.get(id).repository))].sort();
+    }
     const superseded = supersede ? [...required].filter(id => !covered.has(id)) : [];
     requireThat([...required].every(id => covered.get(id) === true || superseded.includes(id)), 'Verification has uncovered prior behavior; rerun checks or qualify replacement coverage in the existing independent review');
     return superseded.map(id => ({ identity: id, ...described.get(id) }));
@@ -1425,7 +1489,7 @@ export class CurrentCore {
     // repositories, and it qualifies the scope the current converged (PASS)
     // pair assessed (qualifyCi). Hosted-CI FEATURE or hosted-slice candidates
     // only; a review exception never relaxes Verification coverage.
-    if (candidate && verificationOutcome?.outcome === 'PASS') {
+    if (candidate && verificationOutcome) {
       let supersede = false;
       if (!warrenDelivery && verified && currentContract && hostedCi && !isLocalSlice(state, candidate) && reviewPair?.outcome === 'PASS'
         && reviewPair.members.every(member => member.ref) && await isCiVerification(this, verified.result)) {
@@ -1443,10 +1507,17 @@ export class CurrentCore {
           }
         } catch { supersede = false; }
       }
+      const localCoverage = {};
       try {
-        const superseded = await this.verificationCoverage(candidate, state, memo, { supersede });
+        const superseded = await this.verificationCoverage(candidate, state, memo, { supersede, localCoverage });
         if (superseded.length) verificationOutcome.supersededCoverage = { policy: 'fresh-exact-head-ci/1', verification: verified.result.hash, checks: superseded };
-      } catch (error) { verificationMissing(error.message); }
+      } catch (error) {
+        verificationOutcome.coverageIncomplete = true;
+        if (verificationOutcome.outcome === 'PASS') verificationMissing(error.message);
+      }
+      if (localCoverage.unverified?.length) verificationOutcome.unverifiedLocalChecks = localCoverage.unverified;
+      if (localCoverage.repositories && (localCoverage.repositories.length || verificationOutcome.coverageIncomplete))
+        verificationOutcome.localCoverageGaps = localCoverage.repositories;
     }
     if (isLocalSlice(state, candidate) && outcomes.some(item => item.required !== false && !allowedRunOutcome(state, item)))
       missing.push('Local slice acceptance requires qualifying mandatory proof, not a waiver of missing or failing evidence');
@@ -1814,22 +1885,22 @@ export class CurrentCore {
       case 'milestone.check': return this.check(input.name);
       case 'milestone.pass': return this.pass(input.name, operation);
       case 'merge.prepare': return prepareMerge(this, input);
+      case 'risk.observe': return calibration(this,input,operation,this.runtime.gh ?? gh);
       case 'review.publish': {
         const { state: publicationState } = await this.state();
         if (publicationState.candidate && isLocalSlice(publicationState, await this.store.json(publicationState.candidate)))
           throw new ContractError('Local SLICE delivery uses a retained local checkpoint, not PR publication');
-        const published = await publishReview(this, input);
-        let { state } = await this.state();
-        // Every run records the publication so delivery guidance can advance (issue #220).
-        const record = { repository: published.repository, number: published.number, head: published.head, candidate: state.candidate.hash, review: published.review };
-        if (!state.publications.some(item => item.candidate === record.candidate && item.repository === record.repository && item.number === record.number
-          && item.head === record.head && identity(item.review) === identity(record.review)))
-          state = (await this.append(state, 'REVIEW_PUBLISHED', record, { id: `${operation.id}-published`, hash: identity(record) })).state;
-        // A multi-repository candidate is ready only once every repository's PR carries the current summary.
-        const ready = everyRepositoryPublished(state, await this.store.json(state.candidate)) && readyRecord(state, { scope: published.scope }, published, published.observed ?? {}, isGoal(state) ? await agentDecisions(this.context.featureHome, state) : []);
-        if (ready && JSON.stringify(state.goalReady && { ...state.goalReady, at: undefined, event: undefined }) !== JSON.stringify({ ...ready, at: undefined, event: undefined }))
-          await this.append(state, 'GOAL_READY', ready, { id: `${operation.id}-goal-ready`, hash: identity(ready) });
-        return published;
+        const progress = {};
+        try { return await recordPublication(this,input,operation,progress); }
+        catch (error) {
+          if (!progress.write && !progress.changed && !error.details?.publicationMismatch) throw error;
+          const { state } = await this.state();
+          if (state.goalReady && state.goalReady.event === publicationState.goalReady?.event) {
+            const lost = { candidate:state.candidate.hash, ready:state.goalReady.event };
+            await this.append(state,'PUBLICATION_INVALIDATED',lost,publicationOperation(operation,state,lost));
+          }
+          throw error;
+        }
       }
       case 'followup.list':
         requireThat(!Object.keys(input).length, 'followup.list accepts no input');

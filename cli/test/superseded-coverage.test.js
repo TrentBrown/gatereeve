@@ -12,6 +12,34 @@ import { fixture, candidate } from './helpers/lightweight-fixture.js';
 import { selection } from './helpers/paired-review-fixture.js';
 import { reviewers, focusedCheck, localVerification } from './helpers/round-fixture.js';
 
+test('local coverage keeps the failed repository and excludes hosted-only failures without relaxing delivery',async()=>{
+  const {CurrentCore}=await import('../../plugin-src/shared/resources/protocol/current/core.js');
+  const repositories=[{alias:'app'},{alias:'tools'}];
+  const candidate={repositories,criteria:['R1'],authorization:{subject:'s'}};
+  const checks=repositories.map(({alias})=>({repository:alias,command:'test',args:[]}));
+  const receipts=checks.map(check=>({...check,outcome:'PASS'}));
+  const runner={receipts,environmentCheck:'unchanged'};
+  const input={candidate,configuration:{checks,validation:{kind:'alternative'}}};
+  const result={gate:'verification',outcome:'FAIL',input,runner};
+  const core={store:{json:async ref=>ref},currentResult:async ref=>ref};
+  const expect=async expected=>{
+    const localCoverage={};
+    await assert.rejects(CurrentCore.prototype.verificationCoverage.call(core,candidate,{results:[result]},
+      new Map(),{localCoverage,supersede:true}),/uncovered prior behavior/);
+    assert.deepEqual(localCoverage.repositories,expected);
+  };
+  receipts[1].outcome='FAIL';
+  await expect(['tools']);
+  receipts[1].outcome='PASS';
+  receipts[0].outcome='FAIL';
+  await expect(['app']);
+  receipts[0].outcome='PASS';
+  await expect(['app','tools']);
+  input.configuration.validation.kind='ci';
+  runner.hostedFailure=true;
+  await expect([]);
+});
+
 const KEY = 'GATEREEVE_TEST_SUPERSEDED_HOST';
 const WORKFLOW = { '.github/workflows/ci.yml': 'on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps: [{ run: npm test }]\n' };
 const job = (name, conclusion = 'success') => ({ id: name.length, name, status: 'completed', conclusion, started_at: '2026-11-24T00:00:00Z', completed_at: '2026-11-24T00:01:00Z', html_url: `https://github.com/fixture/project/actions/runs/7/job/${name}` });
@@ -71,11 +99,20 @@ test('fresh exact-head CI qualifying the reviewed scope supersedes drifted histo
   const { f, head } = await drifted(t);
   const before = await acceptance(f);
   assert.match(verificationMissing(before).join('\n'), /uncovered prior behavior/, 'Without fresh CI the drifted history still blocks');
+  assert.equal(before.outcomes.find(row=>row.id==='verification').coverageIncomplete,true);
   const run = await ci(f, 'verify-ci', { head, treeId: await tree(f, head) });
   const check = await acceptance(f);
   assert.deepEqual(verificationMissing(check), [], check.missing.join('; '));
   const verification = check.outcomes.find(row => row.id === 'verification');
   assert.equal(verification.outcome, 'PASS');
+  assert.equal(verification.coverageIncomplete, undefined);
+  const prior=before.outcomes.find(row=>row.id==='verification');
+  assert.deepEqual(prior.localCoverageGaps,['app']);
+  assert.deepEqual(verification.localCoverageGaps,prior.localCoverageGaps);
+  const {limitations}=await import('../../plugin-src/shared/resources/protocol/current/risk-scope.js');
+  const target={pin:{alias:'app'},review:{pair:{members:[],outcome:'PASS'}}};
+  for (const row of [prior,verification])
+    assert.ok(limitations(target,[row],[]).includes('Incomplete verification coverage'));
   assert.equal(verification.exception, null);
   assert.equal(verification.waivedCoverage, undefined, 'Superseded history is not a waiver');
   assert.equal(verification.supersededCoverage.policy, 'fresh-exact-head-ci/1');
@@ -98,7 +135,11 @@ test('without drift, ordinary coverage satisfies acceptance unchanged and nothin
 test('a still-applicable failed prior check keeps blocking even with qualifying fresh CI', async t => {
   const { f, head } = await drifted(t, { failing: true });
   await ci(f, 'verify-ci', { head, treeId: await tree(f, head) });
-  assert.match(verificationMissing(await acceptance(f)).join('\n'), /uncovered prior behavior/);
+  const check=await acceptance(f);
+  assert.match(verificationMissing(check).join('\n'), /uncovered prior behavior/);
+  const verification=check.outcomes.find(row=>row.id==='verification');
+  assert.equal(verification.outcome,'PASS');
+  assert.ok(verification.unverifiedLocalChecks.length>0);
 });
 
 for (const [name, options, expected] of [

@@ -100,8 +100,8 @@ test('R2: two repositories: one outside stays open with it done; an ungoverned I
   await f.core.append(counted, 'ROUND_COUNTED', { roundPolicy: { scope: 'slice', revision: counted.candidate.hash, round: 1 }, candidate: counted.candidate }, { id: 'round-two-repos', hash: `sha256:${'8'.repeat(64)}` });
   // A published summary and a goal-ready record no longer describe the delivery once a PR merges outside (review round 3).
   const before = (await f.core.state()).state;
-  const published = await f.core.append(before, 'REVIEW_PUBLISHED', { repository: 'lib', candidate: before.candidate.hash, number: NUMBER }, { id: 'published', hash: `sha256:${'c'.repeat(64)}` });
-  await f.core.append(published.state, 'GOAL_READY', { candidate: before.candidate.hash, repository: 'lib', number: NUMBER }, { id: 'goal-ready', hash: `sha256:${'d'.repeat(64)}` });
+  const published = await f.core.append(before, 'REVIEW_PUBLISHED', { repository: 'lib', candidate: before.candidate.hash, number: NUMBER, head: lib.head, receiptDigest: 'sha256:' + 'e'.repeat(64) }, { id: 'published', hash: `sha256:${'c'.repeat(64)}` });
+  await f.core.append(published.state, 'GOAL_READY', { candidate: before.candidate.hash, repository: 'lib', number: NUMBER, head: lib.head }, { id: 'goal-ready', hash: `sha256:${'d'.repeat(64)}` });
   assert.ok((await f.request('status')).goalReady);
   await mergeAndReconcile(f, { repo: lib.repo, head: lib.head, base: f.release, alias: 'lib', name: 'lib' }, 'lib');
   const invalidated = await f.request('status');

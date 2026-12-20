@@ -483,10 +483,10 @@ export function blockingFindings(introduced) {
 export const manifestDir = item => posix.dirname(item.manifest.slice(item.repository.length + 1)) || '.';
 // What an agent does after a FAIL (spec AC7): build and explain the affected
 // manifest directory, remediate the matching packet, then rerun the gate.
-export function nextSteps(introduced) {
+export function nextSteps(introduced, escape = String) {
   const python = introduced.filter(item => item.severity === 'unknown');
   const dirs = [...new Map(introduced.filter(item => item.severity !== 'unknown').map(item => [`${item.repository}\u0000${manifestDir(item)}`, item])).values()];
-  const steps = dirs.map(item => `Next step for ${item.repository} (from its repository root): run \`vulnicide deps build --target ${manifestDir(item)}\` and \`vulnicide deps explain --target ${manifestDir(item)}\`, then use the remediate-vuln skill on the matching packet, then rerun \`gate.execute ["dependency-scan"]\`.`);
+  const steps = dirs.map(item => `Next step for ${escape(item.repository)} (from its repository root): run \`vulnicide deps build --target ${escape(manifestDir(item))}\` and \`vulnicide deps explain --target ${escape(manifestDir(item))}\`, then use the remediate-vuln skill on the matching packet, then rerun \`gate.execute ["dependency-scan"]\`.`);
   if (python.length) steps.push('Update the affected Python runtime pins to fixed versions and rerun dependency-scan.');
   return steps;
 }
@@ -902,10 +902,10 @@ function scannerLabel(scan, escape) {
   return tools.join(', ');
 }
 const APPLICABILITY = { 'no-dependency-change': 'no dependency manifest changed; vulnicide was not run', 'declined-by-repository': 'declined by the repository' };
-const finding = item => `${item.severity} \`${item.vulnId}\` in \`${item.package}@${item.versions.join(', ')}\` (\`${item.manifest}\`)`;
+const finding = (item,code) => `${code(item.severity)} \`${code(item.vulnId)}\` in \`${code(item.package)}@${code(item.versions.join(', '))}\` (\`${code(item.manifest)}\`)`;
 // Plain lines for a summary; `escape` sanitizes every value vulnicide or a
 // repository supplied (titles, reasons, details, paths).
-export function dependencyScanLines(report, escape = value => String(value ?? '')) {
+export function dependencyScanLines(report, escape = value => String(value ?? ''), code = escape) {
   if (!report) return ['- **Outcome:** not run on this candidate head; acceptance requires a current dependency-scan result'];
   const { scan, ref } = report;
   if (!scan || scan.interrupted) return ['- **Outcome:** UNAVAILABLE (execution interrupted before a scan record was produced)', `- **Result:** \`${ref.hash}\``];
@@ -918,16 +918,16 @@ export function dependencyScanLines(report, escape = value => String(value ?? ''
   if (!scan.applicability) {
     lines.push(`- **Scanned:** ${scan.reusedFrom ? `reused scan \`${scan.reusedFrom.result}\` from ${scan.reusedFrom.scannedAt} (reused at ${scan.reusedFrom.reusedAt})` : scan.scannedAt ?? 'not scanned'}; ${scannerLabel(scan, escape)}`,
       `- **Tests consumed:** ${scan.testsConsumed} (${scan.targets} target${scan.targets === 1 ? '' : 's'}, ${scan.privateTargets} private${scan.unknownPrivacyTargets ? `, ${scan.unknownPrivacyTargets} unknown` : ''})`);
-    if (scan.manifests.length) lines.push(`- **Manifests:** ${scan.manifests.map(item => `\`${escape(item)}\``).join(', ')}`);
-    for (const item of scan.unscannableBases ?? []) lines.push(`- **Base not scanned (\`${escape(item.manifest)}\`):** ${item.reason === 'no-lockfile'
+    if (scan.manifests.length) lines.push(`- **Manifests:** ${scan.manifests.map(item => `\`${code(item)}\``).join(', ')}`);
+    for (const item of scan.unscannableBases ?? []) lines.push(`- **Base not scanned (\`${code(item.manifest)}\`):** ${item.reason === 'no-lockfile'
       ? 'base had no lockfile' : 'base manifest or lockfile is not a regular file'}; head findings compared with an empty base`);
     lines.push((scan.python ? '- **Introduced advisories (blocking):**' : '- **Introduced high/critical (blocking):**') + (scan.introduced.length ? '' : ' none'));
-    for (const item of scan.introduced) lines.push(`  - ${escape(finding(item))}${item.title ? ` — ${escape(item.title)}` : ''}${item.suppressedOnBranch ? ` — **suppressed on this branch${escape(partialSuppression(item))}:** ${escape(item.suppressedOnBranch.reason ?? 'no reason given')} (still blocking; needs a human waiver naming \`${escape(item.id)}\`)` : ''}`);
+    for (const item of scan.introduced) lines.push(`  - ${finding(item,code)}${item.title ? ` — ${escape(item.title)}` : ''}${item.suppressedOnBranch ? ` — **suppressed on this branch${escape(partialSuppression(item))}:** ${escape(item.suppressedOnBranch.reason ?? 'no reason given')} (still blocking; needs a human waiver naming \`${code(item.id)}\`)` : ''}`);
     lines.push((scan.python ? '- **Pre-existing advisories (not blocking):**' : '- **Pre-existing high/critical (not blocking):**') + (scan.preExisting.length ? '' : ' none'));
-    for (const item of scan.preExisting) lines.push(`  - ${escape(finding(item))} — ${item.status === 'fixed' ? 'fixed by this branch' : 'still present'}`);
+    for (const item of scan.preExisting) lines.push(`  - ${finding(item,code)} — ${item.status === 'fixed' ? 'fixed by this branch' : 'still present'}`);
   }
-  if (scan.unsupported.length) lines.push(`- **Unsupported manifests:** ${scan.unsupported.map(item => `\`${escape(item.repository)}/${escape(item.path)}\` (${escape(item.ecosystem)})`).join(', ')}`);
+  if (scan.unsupported.length) lines.push(`- **Unsupported manifests:** ${scan.unsupported.map(item => `\`${code(item.repository)}/${code(item.path)}\` (${escape(item.ecosystem)})`).join(', ')}`);
   for (const item of scan.unavailable) lines.push(`- **Unavailable (${escape(item.reason)}):** ${escape(item.detail)}`);
-  for (const step of scan.nextSteps) lines.push(`- ${escape(step)}`);
+  for (const step of nextSteps(scan.introduced,code)) lines.push(`- ${step}`);
   return lines;
 }

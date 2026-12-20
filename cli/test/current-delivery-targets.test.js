@@ -79,9 +79,13 @@ async function candidate(f, scope, head, operationId = `candidate-${scope}`) {
 }
 // Stateful GitHub CLI double. Merge pushes the reviewed head to the base branch.
 function github(f) {
-  const host = { pr: null, calls: [], merge: null };
+  const host = { pr: null, calls: [], reviewReads: [], merge: null };
   f.core.runtime.gh = async (root, args) => {
     const command = args[1], pr = host.pr;
+    if (args[0] === 'api' && command === 'repos/fixture/project/pulls/12/reviews?per_page=100') {
+      host.reviewReads.push(args);
+      return '[[]]';
+    }
     // Branch PR selection (issue #220): open same-repository PRs from a head branch.
     if (command === 'list') return JSON.stringify([...(pr?.state === 'OPEN' ? [{ number: pr.number, headRefName: pr.headRefName, isCrossRepository: false }] : []),
       ...(host.extraOpen ?? [])].filter(row => row.headRefName === args[args.indexOf('--head') + 1]));
@@ -148,6 +152,11 @@ test('delivery pairing: SLICE targets integration; only FEATURE integration -> r
   const f = await fixture(t);
   const slice = await branchWith(f, 'topic', 'export const answer = 42;\n');
   await candidate(f, 'SLICE', slice, 'slice');
+  openPr(f,'another-topic',f.integration,f.base);
+  f.gh.pr.labels=[{name:'risk:high'},{name:'review:specialist'}];
+  await assert.rejects(f.request('merge.prepare',{repository:'app',number:12}),/PR source is not/);
+  assert.deepEqual(f.gh.pr.labels.map(row=>row.name),['risk:high','review:specialist']);
+  assert.deepEqual(f.gh.calls,[]);
   openPr(f, 'topic', f.integration, slice);
   const action = await f.request('merge.prepare', { repository: 'app', number: 12 });
   assert.equal(action.deliveryTarget, 'integration'); assert.equal(action.baseBranch, f.integration);
@@ -241,6 +250,8 @@ for (const rigor of ['full', 'light']) test(`per-PR human authorize-merge lets t
   assert.match(f.gh.pr.body, rigor === 'light' ? /light rigor, brief basis/ : /full rigor, rubric basis/);
   await authorizeMerge(f, subject, action);
   await f.request('merge.execute', { repository: 'app', number: 12 }, 'merge');
+  const observation = ['api', 'repos/fixture/project/pulls/12/reviews?per_page=100', '--paginate', '--slurp'];
+  assert.deepEqual(f.gh.reviewReads, [observation, observation]);
   assert.deepEqual(f.gh.calls, ['edit', 'ready', 'checks', 'merge']);
   const status = await f.request('status');
   assert.equal(status.integrations.app.branch, f.release); assert.equal(status.integrations.app.integrationSha, head);
@@ -560,7 +571,7 @@ test('review publication survives GitHub rewrites and still refuses any other re
   await assert.rejects(f.request('review.publish', { repository: 'app', number: 12 }, 'publish-altered'), /could not be verified on the PR/u);
 });
 
-test('final handoff leads with pinned HTML and reuses advisory mutation evidence', async t => {
+test('final handoff retains a pinned report and reuses advisory mutation evidence', async t => {
   const f = await fixture(t);
   const head = await branchWith(f, 'topic', 'export const answer = 42;\n');
   await candidate(f, 'SLICE', head);
@@ -583,10 +594,10 @@ test('final handoff leads with pinned HTML and reuses advisory mutation evidence
   assert.deepEqual(commands, []);
   const publish = f.core.store.publishReport.bind(f.core.store);
   f.core.store.publishReport = async (path, ref) => {
-    if (path.endsWith('pr-explainer.html')) throw new Error('Explainer storage unavailable');
+    if (path.endsWith('-packet.json')) throw new Error('Review packet storage unavailable');
     return publish(path, ref);
   };
-  await assert.rejects(f.request('review.publish', { repository: 'app', number: 12 }, 'failed-explainer'), /Explainer storage unavailable/);
+  await assert.rejects(f.request('review.publish', { repository: 'app', number: 12 }, 'failed-explainer'), /Review packet storage unavailable/);
   assert.deepEqual(f.gh.calls, []);
   f.core.store.publishReport = publish;
   const first = await f.request('review.publish', { repository: 'app', number: 12 }, 'final-handoff');
@@ -595,12 +606,16 @@ test('final handoff leads with pinned HTML and reuses advisory mutation evidence
   assert.equal(refreshed.handoff.path, first.handoff.path);
   const { requirePublishedReview } = await import('../../plugin-src/shared/resources/protocol/current/publication.js');
   const action = await f.request('merge.prepare', { repository: 'app', number: 12 });
-  assert.equal((await requirePublishedReview(f.core, action)).review.hash, first.review.hash);
+  const checked = await requirePublishedReview(f.core,action);
+  assert.equal(checked.review.hash, first.review.hash);
+  assert.ok(checked.warnings.includes('Missing GitHub label risk:unknown'));
   assert.equal(first.handoff.mutation.counts.survived, 2);
-  const markup = await readFile(first.handoff.path, 'utf8');
+  const markup = first.section;
+  const stored = JSON.parse(await readFile(first.handoff.path, 'utf8'));
+  assert.equal(stored.subject.head, head);
   assert.match(markup, new RegExp(head));
   assert.match(markup, /Mutation testing advisory/);
-  assert.match(markup, /href="mutineer\.json"/);
+  assert.match(first.handoff.mutation.path, /mutineer\.json$/u);
   const report = JSON.parse(await readFile(first.handoff.mutation.path, 'utf8'));
   assert.equal(report.record.commit, head);
   toolVersion = '1.2.4';
@@ -669,6 +684,12 @@ test('final handoff leads with mutation evidence scoped to each repository', asy
   await accepted(f);
   const first = await f.request('review.publish', { repository: 'app', number: 12 }, 'app-handoff');
   const mirror = await f.request('review.publish', { repository: 'mirror', number: 12 }, 'mirror-handoff');
+  const {checkSiblingPublications}=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
+  const {state}=await f.core.state();
+  const candidateRecord=await f.core.store.json(state.candidate);
+  await checkSiblingPublications(f.core,state,candidateRecord,first);
+  f.gh.pr.body=f.gh.pr.body.replace('residual risk','replacement text');
+  await assert.rejects(checkSiblingPublications(f.core,state,candidateRecord,first),/current independent review summary/);
   const refreshed = await f.request('review.publish', { repository: 'app', number: 12 }, 'app-refresh');
   assert.deepEqual(runs, [f.repo, second]);
   assert.equal(first.handoff.mutation.repository.alias, 'app');
