@@ -35,9 +35,13 @@ try {
   assert.ok(before.graph[path].dev && !after.graph[path].dev);
   assert.equal(after.graph[path].version, version);
   const oldRoot = before.source.workspaces[''], newRoot = after.source.workspaces[''];
-  const promotions = Object.keys(oldRoot.devDependencies).filter(key => Object.hasOwn(newRoot.dependencies, key));
+  // A direct promotion can leave the graph's dev flag unchanged when another
+  // runtime path already reaches the package.
+  const runtimeGroups = ['dependencies', 'optionalDependencies', 'peerDependencies'];
+  const promotions = Object.keys(oldRoot.devDependencies ?? {}).filter(key =>
+    runtimeGroups.some(group => Object.hasOwn(newRoot[group] ?? {}, key)));
   assert.deepEqual(promotions, [name]);
-  assert.ok(!Object.hasOwn(oldRoot.dependencies, name) && !Object.hasOwn(newRoot.devDependencies, name));
+  assert.ok(Object.hasOwn(newRoot.dependencies ?? {}, name) && !Object.hasOwn(newRoot.devDependencies ?? {}, name));
   console.log(JSON.stringify({ base: before.counts, head: after.counts, inventoryUnchanged: true, expectedDirectPromotions: promotions.length }));
 } catch {
   console.error('Offline pinned Bun pair verification failed. Private diagnostics withheld.');

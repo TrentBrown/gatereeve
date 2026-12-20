@@ -118,7 +118,7 @@ test('latest requires an actual pinned target even on an optional root peer', ()
   assert.equal(JSON.parse(project(input)).packages['node_modules/plugin'].version, '1.0.0');
 });
 
-test('pinned check rejects a second direct promotion hidden by existing runtime reachability', async () => {
+test('pinned check rejects a second direct promotion hidden by existing runtime reachability', async t => {
   const script = fileURLToPath(new URL('../scripts/check-bun-pair.js', import.meta.url));
   await withScratch({ purpose: 'dependency-scan' }, async ({ path }) => {
     const git = (...args) => {
@@ -129,27 +129,40 @@ test('pinned check rejects a second direct promotion hidden by existing runtime 
     git('init', '-q');
     git('config', 'user.email', 'test@example.invalid');
     git('config', 'user.name', 'Test');
-    const commit = async (runtime, second) => {
+    const commit = async (runtime, hostGroup = 'devDependencies') => {
       const { manifest, lock } = sample(runtime);
       for (const root of [manifest, lock.workspaces['']]) {
         // Host remains runtime-reachable through left even as a direct dev dependency.
-        if (!second) { root.devDependencies.host = root.dependencies.host; delete root.dependencies.host; }
+        const request = root.dependencies.host;
+        delete root.dependencies.host;
+        root[hostGroup].host = request;
       }
       await writeFile(join(path, 'package.json'), JSON.stringify(manifest));
       await writeFile(join(path, 'bun.lock'), JSON.stringify(lock));
+      const converted = project({ manifest, lock });
+      assert.equal(JSON.parse(converted).packages['node_modules/host'].dev, undefined);
+      await withScratch({ purpose: 'dependency-scan' }, async ({ path: scratch }) => {
+        await writeFile(join(scratch, 'package.json'), JSON.stringify(manifest));
+        await writeFile(join(scratch, 'package-lock.json'), converted);
+        await readback(scratch, lock);
+      });
       git('add', 'package.json', 'bun.lock');
       git('-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture');
       return git('rev-parse', 'HEAD');
     };
-    const base = await commit(false, false);
+    const base = await commit(false);
     const verify = head => spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...process.env,
       BUN_PAIR_INPUT: JSON.stringify({ repository: path, base, head, name: 'promoted', version: '1.0.0' }) } });
-    const good = verify(await commit(true, false));
+    const good = verify(await commit(true));
     assert.equal(good.status, 0, good.stderr);
     assert.equal(JSON.parse(good.stdout).expectedDirectPromotions, 1);
-    const extra = verify(await commit(true, true));
-    assert.equal(extra.status, 1);
-    assert.equal(extra.stdout, '');
-    assert.match(extra.stderr, /Private diagnostics withheld/u);
+    for (const group of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+      await t.test(group, async () => {
+        const extra = verify(await commit(true, group));
+        assert.equal(extra.status, 1);
+        assert.equal(extra.stdout, '');
+        assert.match(extra.stderr, /Private diagnostics withheld/u);
+      });
+    }
   });
 });
