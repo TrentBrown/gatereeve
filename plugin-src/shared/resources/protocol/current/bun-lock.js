@@ -64,13 +64,13 @@ function rootOf(manifest, lock) {
   fields(lock, ['lockfileVersion', 'workspaces', 'packages']);
   check(lock.lockfileVersion === 1 && object(lock.packages), 'expected a Bun text v1 lock');
   fields(lock.workspaces, ['']);
-  const root = lock.workspaces[''];
-  fields(root, ['name', ...groups, 'devDependencies']);
-  const unsupported = ['workspaces', 'overrides', 'resolutions', 'peerDependenciesMeta', 'bundledDependencies',
+  fields(lock.workspaces[''], ['name', ...groups, 'devDependencies', 'optionalPeers']);
+  const root = withPeerMetadata(lock.workspaces['']);
+  const unsupported = ['workspaces', 'overrides', 'resolutions', 'bundledDependencies',
     'bundleDependencies', 'patchedDependencies', 'trustedDependencies', 'catalog', 'catalogs'];
   check(!unsupported.some(key => Object.hasOwn(manifest, key)), 'unsupported manifest configuration');
   check(packageName(root.name) === manifest.name, 'workspace name mismatch');
-  for (const field of [...groups, 'devDependencies']) {
+  for (const field of [...groups, 'devDependencies', 'peerDependenciesMeta']) {
     check(isDeepStrictEqual(root[field], manifest[field]), 'workspace dependencies differ from manifest');
   }
   if (Object.hasOwn(manifest, 'version')) {
@@ -89,10 +89,7 @@ function registryNode(key, tuple) {
   check(typeof integrity === 'string' && /^sha512-[a-zA-Z0-9+/]{86}==$/u.test(integrity)
     && Buffer.from(integrity.slice(7), 'base64').toString('base64') === integrity.slice(7), 'invalid SHA-512 integrity');
   fields(metadata, [...groups, 'optionalPeers', 'os', 'cpu', 'bin']);
-  const { optionalPeers = [], ...options } = metadata;
-  check(Array.isArray(optionalPeers) && new Set(optionalPeers).size === optionalPeers.length
-    && optionalPeers.every(peer => typeof peer === 'string' && Object.hasOwn(options.peerDependencies ?? {}, peer)), 'invalid optional peers');
-  if (optionalPeers.length) options.peerDependenciesMeta = Object.fromEntries(optionalPeers.map(peer => [peer, { optional: true }]));
+  const options = withPeerMetadata(metadata);
   for (const axis of ['os', 'cpu']) if (Object.hasOwn(options, axis)) {
     check(typeof options[axis] === 'string' && /^[a-z0-9_-]+$/u.test(options[axis]) && !options[axis].startsWith('-'), 'unsupported platform restriction');
     options[axis] = [options[axis]];
@@ -156,14 +153,25 @@ function classify(root, nodes) {
   }
 }
 
-export function convertBun(manifestBytes, lockBytes) {
-  let manifest, lock;
-  try { manifest = parse(manifestBytes, false); lock = parse(lockBytes, true); }
+function decode(bytes, trailing) {
+  try { return parse(bytes, trailing); }
   catch (error) {
     // JSON.parse can quote private input in diagnostics.
     if (error instanceof SyntaxError || error instanceof TypeError) throw new Error('invalid JSON or UTF-8');
     throw error;
   }
+}
+
+export function readBunManifest(bytes) {
+  const manifest = decode(bytes, false);
+  for (const key of [...groups, 'devDependencies']) if (Object.hasOwn(manifest, key)) {
+    check(object(manifest[key]) && Object.values(manifest[key]).every(value => typeof value === 'string'), 'invalid dependency declarations');
+  }
+  return manifest;
+}
+
+export function convertBun(manifestBytes, lockBytes) {
+  const manifest = readBunManifest(manifestBytes), lock = decode(lockBytes, true);
   const root = { path: '', pkg: rootOf(manifest, lock) };
   const nodes = new Map([['', root]]);
   check(Object.keys(lock.packages).length <= 10000, 'too many packages');
@@ -188,4 +196,12 @@ function checkBins(options) {
       && typeof file === 'string' && /^(?:\.\/)?[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._-]+)*$/u.test(file)
       && !file.split('/').includes('..')), 'invalid binary map');
   }
+}
+
+function withPeerMetadata(metadata) {
+  const { optionalPeers = [], ...options } = metadata;
+  check(Array.isArray(optionalPeers) && new Set(optionalPeers).size === optionalPeers.length
+    && optionalPeers.every(peer => typeof peer === 'string' && Object.hasOwn(options.peerDependencies ?? {}, peer)), 'invalid optional peers');
+  if (optionalPeers.length) options.peerDependenciesMeta = Object.fromEntries(optionalPeers.map(peer => [peer, { optional: true }]));
+  return options;
 }

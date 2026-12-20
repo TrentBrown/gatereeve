@@ -31,7 +31,7 @@ test('offline npm readback retains each location, edge and flag on both pinned s
       await writeFile(join(path, 'package-lock.json'), converted);
       const observed = await readback(path, lock);
       assert.equal(observed.packages, 11);
-      assert.equal(observed.absent, 1);
+      assert.equal(observed.absent, 2);
     });
   }
 });
@@ -53,6 +53,7 @@ test('inconsistent or ambiguous inputs cannot produce partial graphs', () => {
     ({ lock }) => { lock.workspaces.sub = {}; },
     ({ manifest }) => { manifest.dependencies.left = '2'; },
     ({ manifest }) => { manifest.overrides = {}; },
+    ({ manifest }) => { delete manifest.peerDependenciesMeta; },
     ({ p }) => { p.left[0] = 'alias@1.0.0'; },
     ({ p }) => { p.left[1] = 'file:local'; },
     ({ p }) => { p.left[3] = 'sha512-short'; },
@@ -81,4 +82,14 @@ test('inconsistent or ambiguous inputs cannot produce partial graphs', () => {
   }
   assert.throws(() => convertBun(Buffer.from('{"name":"other",' + JSON.stringify(manifest).slice(1)), bytes(lock)), /duplicate/u);
   assert.throws(() => convertBun(bytes(manifest), Buffer.from([255])), /UTF-8/u);
+});
+
+test('Bun conversion refuses excessive package count, location depth and JSON nesting', () => {
+  const input = sample();
+  const tuple = registry('extra@1.0.0');
+  input.lock.packages = Object.fromEntries(Array.from({ length: 10001 }, (_, i) => ['p' + i, tuple]));
+  assert.throws(() => project(input), /too many packages/u);
+  input.lock.packages = { ['a/'.repeat(32) + 'extra']: tuple };
+  assert.throws(() => project(input), /invalid package location/u);
+  assert.throws(() => convertBun(bytes(input.manifest), Buffer.from('['.repeat(129) + ']'.repeat(129))), /excessive JSON depth/u);
 });

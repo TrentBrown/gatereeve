@@ -12,3 +12,5 @@ The actual converter ran twice on each of the two authorized pairs of Git blobs.
 All location, name, version, integrity, binary map and platform assertions passed. Each declared request had the expected type and destination or the expected absent optional peer. Independent traversals confirmed development, optional, peer and shared flags. The original package tuples were identical. The sole package promoted from development to runtime was the expected direct dependency at the same release.
 
 These are aggregate observations from private inputs. The public synthetic tests exercise the same reader with conflicting equal requests and a direct promotion. They can be repeated without the private project. No live service behavior was tested.
+
+The dedicated runner check uses `node cli/scripts/check-bun-pair.js` with a privately inherited reference. The reader verifies both revisions and the expected direct package and release before emitting counts. This local check must run again for hosted CI qualification.

@@ -2,7 +2,7 @@ import { auditPython, checkPythonProbe, checkPythonProof, probePython, pythonRun
 import { planPython, pythonCoverage, pythonInputs } from './python-pins.js';
 import { mkdir, open, realpath, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { BUN_CONVERTER, convertBun } from './bun-lock.js';
+import { BUN_CONVERTER, convertBun, readBunManifest } from './bun-lock.js';
 import { digest, identity, requireThat } from './contracts.js';
 import { withObjects } from './git-source.js';
 import { assertClean, git } from './evidence.js';
@@ -133,6 +133,20 @@ async function readBlob(reader, oid, limit, label) {
 }
 const parseJson = bytes => { try { const value = JSON.parse(bytes.toString('utf8')); return plain(value) ? value : null; } catch { return null; } };
 
+async function readPackage(reader, entry, manifest, bun, side) {
+  const bytes = await readBlob(reader, entry.oid, PACKAGE_JSON_LIMIT, manifest);
+  if (!bun) return parseJson(bytes);
+  try { return readBunManifest(bytes); }
+  catch (error) { throw new ScanUnavailable('input-preparation', manifest + ': ' + side + ' package.json: ' + error.message); }
+}
+
+function comparisonFields(manifest, bun) {
+  const fields = dependencyFields(manifest);
+  if (bun) for (const name of ['peerDependenciesMeta', 'patchedDependencies', 'trustedDependencies', 'catalog', 'catalogs',
+    'bundledDependencies', 'bundleDependencies']) if (Object.hasOwn(manifest, name)) fields[name] = manifest[name];
+  return fields;
+}
+
 async function projection(reader, input) {
   const manifest = await readBlob(reader, input.packageJson, PACKAGE_JSON_LIMIT, 'package.json');
   const lock = await readBlob(reader, input.lockfileOid, PACKAGE_JSON_LIMIT, 'bun.lock');
@@ -216,6 +230,34 @@ export async function planDependencyScan(context, candidate, runPython, bunOnly 
         if (bunOnly && !bun) continue;
         if (!headPackage && !after.some(name => !LOCKFILES.includes(name))) { skip('deleted'); continue; }
         const headLock = lockfileIn(head, dir), baseLock = lockfileIn(base, dir);
+        if (!headPackage) {
+          plan.unavailable.push(unavailable('input-preparation', manifest + ': Bun lockfile without package.json', { repository: repo.alias, manifest }));
+          continue;
+        }
+        const headPolicy = head.get(within(dir, '.snyk')) ?? null, basePolicy = base.get(within(dir, '.snyk')) ?? null;
+        const special = [headPackage, headLock?.entry, headPolicy, basePolicy].find(item => item?.entryKind);
+        if (special) {
+          plan.unavailable.push(unavailable('input-preparation', `${manifest}: a manifest, lockfile or .snyk is a ${special.entryKind}, not a regular file`, { repository: repo.alias, manifest }));
+          continue;
+        }
+        let headJson, baseJson = null;
+        try {
+          headJson = await readPackage(reader, headPackage, manifest, bun, 'head');
+          if (basePackage && !basePackage.entryKind) baseJson = await readPackage(reader, basePackage, manifest, bun, 'base');
+        } catch (error) {
+          if (!(error instanceof ScanUnavailable)) throw error;
+          plan.unavailable.push(unavailable(error.scanReason, error.message, { repository: repo.alias, manifest }));
+          continue;
+        }
+        if (!headJson) { plan.unavailable.push(unavailable('input-preparation', `${manifest} is not a valid JSON object at head`, { repository: repo.alias, manifest })); continue; }
+        // An unreadable base reads as unknown: it never lets a rule skip the scan.
+        const headFields = comparisonFields(headJson, bun), baseFields = baseJson ? comparisonFields(baseJson, bun) : null;
+        const lockChanged = SOURCE_LOCKS.some(name => identity(base.get(within(dir, name)) ?? null) !== identity(head.get(within(dir, name)) ?? null));
+        // Not a dependency manifest: no lockfile on either side and no dependency
+        // field in either version (GateReeve's own `{"type":"module"}` files).
+        if (!headLock && !baseLock && !declaresDependencies(headFields) && (!basePackage || baseFields && !declaresDependencies(baseFields))) { skip('dependency-free'); continue; }
+        // A package.json edit outside its dependency fields, lockfile unchanged.
+        if (basePackage && baseFields && !lockChanged && identity(baseFields) === identity(headFields)) { skip('dependencies-unchanged'); continue; }
         let proof;
         if (bun) {
           try {
@@ -226,30 +268,6 @@ export async function planDependencyScan(context, candidate, runPython, bunOnly 
             continue;
           }
         }
-        const headPolicy = head.get(within(dir, '.snyk')) ?? null, basePolicy = base.get(within(dir, '.snyk')) ?? null;
-        const special = [headPackage, headLock?.entry, headPolicy, basePolicy].find(item => item?.entryKind);
-        if (special) {
-          plan.unavailable.push(unavailable('input-preparation', `${manifest}: a manifest, lockfile or .snyk is a ${special.entryKind}, not a regular file`, { repository: repo.alias, manifest }));
-          continue;
-        }
-        let headJson, baseJson = null;
-        try {
-          headJson = parseJson(await readBlob(reader, headPackage.oid, PACKAGE_JSON_LIMIT, manifest));
-          if (basePackage && !basePackage.entryKind) baseJson = parseJson(await readBlob(reader, basePackage.oid, PACKAGE_JSON_LIMIT, manifest));
-        } catch (error) {
-          if (!(error instanceof ScanUnavailable)) throw error;
-          plan.unavailable.push(unavailable(error.scanReason, error.message, { repository: repo.alias, manifest }));
-          continue;
-        }
-        if (!headJson) { plan.unavailable.push(unavailable('input-preparation', `${manifest} is not a valid JSON object at head`, { repository: repo.alias, manifest })); continue; }
-        // An unreadable base reads as unknown: it never lets a rule skip the scan.
-        const headFields = dependencyFields(headJson), baseFields = baseJson ? dependencyFields(baseJson) : null;
-        const lockChanged = SOURCE_LOCKS.some(name => identity(base.get(within(dir, name)) ?? null) !== identity(head.get(within(dir, name)) ?? null));
-        // Not a dependency manifest: no lockfile on either side and no dependency
-        // field in either version (GateReeve's own `{"type":"module"}` files).
-        if (!headLock && !baseLock && !declaresDependencies(headFields) && (!basePackage || baseFields && !declaresDependencies(baseFields))) { skip('dependency-free'); continue; }
-        // A package.json edit outside its dependency fields, lockfile unchanged.
-        if (basePackage && baseFields && !lockChanged && identity(baseFields) === identity(headFields)) { skip('dependencies-unchanged'); continue; }
         if (!headLock) {
           if (declaresDependencies(headFields)) plan.unavailable.push(unavailable('missing-lockfile',
             `${manifest} declares dependencies but has no lockfile at head (${[...LOCKFILES, 'bun.lock'].join(', ')}); resolved versions are unknown`, { repository: repo.alias, manifest }));

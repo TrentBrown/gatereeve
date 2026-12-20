@@ -494,7 +494,8 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   edges, optional peers, binary maps and scalar OS/CPU allowlists are retained.
   The literal `none` stays restrictive. No packages are filtered by host.
   A malformed or inconsistent side, missing target (except an absent optional
-  peer), unsupported source, workspace layout, binary lock or second lock
+  peer), overlapping declaration groups on a parent, unsupported source,
+  workspace layout, binary lock or second lock
   alongside Bun makes that comparison UNAVAILABLE. Check the input named in
   the report. A manifest new on the branch or a missing base lock retains
   the empty comparison rule. Do not add a companion lockfile.

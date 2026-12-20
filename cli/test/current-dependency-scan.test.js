@@ -1690,3 +1690,33 @@ test('Bun malformed base is unavailable with no request or false empty compariso
   assert.equal(calls.length, 0);
   assert.match(result.dependencyScan.unavailable[0].detail, /base bun.lock/u);
 });
+
+test('Bun metadata skip precedes conversion while peer metadata changes and size limits are enforced', async t => {
+  const files = bunFiles(), manifest = JSON.parse(files['package.json']);
+  const metadata = { 'package.json': JSON.stringify({ ...manifest, description: 'only description' }) };
+  for (const locks of [{ 'bun.lockb': 'binary' }, { 'bun.lock': '{}' }, { 'bun.lock': '{}', 'yarn.lock': 'mixed' }]) {
+    const plan = await diff(t, { 'package.json': files['package.json'], ...locks }, metadata);
+    assert.equal(plan.skipped[0].rule, 'dependencies-unchanged');
+    assert.equal(planApplicability(plan), 'no-dependency-change');
+  }
+  delete manifest.peerDependenciesMeta;
+  const stale = await diff(t, files, { 'package.json': JSON.stringify(manifest) });
+  assert.match(stale.unavailable[0].detail, /workspace dependencies/u);
+  const huge = await diff(t, files, { 'bun.lock': ' '.repeat(8 * 1024 * 1024 + 1) });
+  assert.match(huge.unavailable[0].detail, /exceeds/u);
+});
+
+test('Bun migration validates manifests on the other side before scanner submission', async t => {
+  for (const invalid of ['{', '{"name":"first","name":"second"}', '{"dependencies":null}']) {
+    const files = { 'package.json': invalid, 'package-lock.json': lock('1.0.0') };
+    const migrated = await diff(t, files, { ...bunFiles(), 'package-lock.json': null });
+    assert.equal(migrated.manifests.length, 0);
+    assert.match(migrated.unavailable[0].detail, /base package.json/u);
+    const reverse = await diff(t, bunFiles(), { ...files, 'bun.lock': null });
+    assert.equal(reverse.manifests.length, 0);
+    assert.match(reverse.unavailable[0].detail, /head package.json/u);
+  }
+  const valid = await diff(t, BASE, { ...bunFiles(), 'package-lock.json': null });
+  assert.equal(valid.manifests[0].bun.base.lockfile, 'package-lock.json');
+  assert.equal(valid.manifests[0].bun.head.lockfile, 'bun.lock');
+});

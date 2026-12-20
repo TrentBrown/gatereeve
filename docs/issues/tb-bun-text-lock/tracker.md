@@ -1,0 +1,22 @@
+# Branch Tracker - tb-bun-text-lock
+
+**Spec:** [spec.md](spec.md)
+**Plan:** [plan.md](plan.md)
+**Issues:** [issues.md](issues.md)
+**Created:** 2026-12-20
+
+## Rubric Status
+
+| # | Criterion (short) | Status | Review | Notes |
+|---|-------------------|--------|--------|-------|
+| R1 | Discovery | NOT YET | Pending | Git histories |
+| R2 | Fidelity | NOT YET | Pending | Projection and scratch |
+| R3 | Isolation | NOT YET | Pending | Unsupported inputs |
+| R4 | Proof | NOT YET | Pending | Policy replay and reuse |
+| R5 | Interoperability | NOT YET | Pending | Offline Arborist |
+
+## Review Log
+
+Local verification passed. Initial dispatch refused before provider launch because this record was absent. Awaiting the independent pair.
+
+Round 1 completed. Codex requested changes to metadata-only skips, root peer support, migration validation and evidence. Claude passed with follow-ups on input limits and overlap guidance. All six have changes awaiting independent confirmation.
