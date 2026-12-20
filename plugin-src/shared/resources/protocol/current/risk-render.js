@@ -1,5 +1,3 @@
-import { digest, requireThat } from './contracts.js';
-
 export const redact = value => redactSecrets(value).replace(/(?:\/(?:Users|home|private|tmp|var|root|opt)\/|[A-Za-z]:\\)[^\s"'<>]+/gu,'[local path]');
 
 export function redactSecrets(value) {
@@ -14,7 +12,7 @@ export function publicText(value) {
 }
 const text = publicText;
 const bullets = lines => [...new Set(lines.filter(Boolean))].map(line => '- '+line).join('\n');
-const detail = (title,body) => '<details><summary>'+title+'</summary>\n\n'+body+'\n\n</details>';
+export const detail = (title,body) => '<details><summary>'+title+'</summary>\n\n'+body+'\n\n</details>';
 const untrusted = publicText;
 function exceptionLines(report,lines) {
   for (const exception of report.exceptions) {
@@ -137,14 +135,19 @@ function showAdjudication(focus,decision) {
     focus.push(text(item.findingId)+' · '+text(item.outcome)+' · Residual risk · '+untrusted(item.residualRisk));
 }
 
-export function renderRisk(report, attachments, warnings, clean = String) {
-  const { assessment: a, facts } = report;
+function publicIdentifiers({facts,gates}) {
   const identifiers = new Set([facts.head,facts.base,facts.target,...facts.checks.map(row => row.id)]);
-  for (const gate of report.gates) {
+  for (const gate of gates) {
     identifiers.add(gate.receipt?.hash);
     identifiers.add(gate.retained?.hash);
     for (const item of gate.findings) identifiers.add(item.prior?.hash);
   }
+  return identifiers;
+}
+
+export function renderRisk(report, attachments, warnings, clean = String) {
+  const { assessment: a, facts } = report;
+  const identifiers = publicIdentifiers(report);
   const publish = value => clean(value,identifiers);
   const views = a.reports.filter(r => r.value).map(r => r.value);
   const lines = ['### '+a.residual.toUpperCase()+' residual risk · '+a.recommendation+' review',
@@ -184,23 +187,4 @@ function support(report,attachments,clean) {
     detail('Independent reviews, criteria and decisions',report.detail),
     ...(files.length ? [detail('Changed files (first 100)',bullets(files))] : []),
   ];
-}
-
-// Split on paragraph/line boundaries. Refuse an unbreakable disclosure
-// instead of silently eliding it. Each fragment is independently readable.
-export function overflowParts(section) {
-  const match = section.match(/^<details><summary>(.*?)<\/summary>\n\n([\s\S]*)\n\n<\/details>$/u);
-  requireThat(match,'Unknown disclosure format');
-  const parts = [];
-  let current = '';
-  for (const line of match[2].split('\n')) {
-    requireThat(line.length < 58000,'One review detail exceeds the managed comment budget');
-    if (current.length + line.length >= 60000) { parts.push(current); current = ''; }
-    current += line+'\n';
-  }
-  if (current) parts.push(current);
-  return parts.map((body,i) => {
-    const part = detail(match[1]+' · '+(i+1)+'/'+parts.length,body.trimEnd());
-    return '<!-- gatereeve:review-detail:'+digest(part).slice(7)+' -->\n'+part;
-  });
 }

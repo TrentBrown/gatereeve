@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withScratch } from '../../storage/scratch.js';
 import { digest, identity, requireThat } from './contracts.js';
-import { overflowParts } from './risk-render.js';
+import { detail } from './risk-render.js';
 
 const managed = /^(?:risk:(?:low|moderate|high|critical|unknown)|review:(?:expedited|standard|detailed|specialist))$/u;
 const unsafe = ['risk:low','review:expedited'];
@@ -87,6 +87,25 @@ async function ensureComment(target,body) {
   requireThat(row,'Unable to verify managed review comment. Retry publication.');
   return commentReceipt(target,row,body);
 }
+// Split on paragraph/line boundaries. Refuse an unbreakable disclosure
+// instead of silently eliding it. Each fragment is independently readable.
+function overflowParts(section) {
+  const match = section.match(/^<details><summary>(.*?)<\/summary>\n\n([\s\S]*)\n\n<\/details>$/u);
+  requireThat(match,'Unknown disclosure format');
+  const parts = [];
+  let current = '';
+  for (const line of match[2].split('\n')) {
+    requireThat(line.length < 58000,'One review detail exceeds the managed comment budget');
+    if (current.length + line.length >= 60000) { parts.push(current); current = ''; }
+    current += line+'\n';
+  }
+  if (current) parts.push(current);
+  return parts.map((body,i) => {
+    const part = detail(match[1]+' · '+(i+1)+'/'+parts.length,body.trimEnd());
+    return '<!-- gatereeve:review-detail:'+digest(part).slice(7)+' -->\n'+part;
+  });
+}
+
 export async function budgetSections(target,rendered,limit) {
   const parts = [rendered.summary], receipts = [], pending = [];
   const budgets = [12000,18000,22000,6000];

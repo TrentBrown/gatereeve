@@ -81,14 +81,19 @@ function judgmentIdentity({value,scenarios,provider},groups) {
   return identity([value.inherent,value.residual,failures]);
 }
 
+function scenarioRating(trace,pair) {
+  if (trace.length) return worst(trace.map(row => row.residual));
+  // Only a validated pair can affirm that there are no scenarios.
+  return pair ? 'low' : 'unknown';
+}
+
 export function assess({ facts, reports, groups = [], disqualifiers = [], available = [] }) {
   const valid = reports.filter(r => r.value);
   const pair = reports.length === 2 && valid.length === 2 && unique(valid.map(r => r.provider));
   const policy = facts.policy;
   const trace = reconcile(reports,groups,facts);
   const values = valid.map(r => r.value);
-  // Only a validated pair can affirm that there are no scenarios.
-  const calculated = trace.length ? worst(trace.map(row => row.residual)) : pair ? 'low' : 'unknown';
+  const calculated = scenarioRating(trace,pair);
   const residual = pair ? worst([calculated,...values.map(v => v.residual)]) : 'unknown';
   const inherent = pair ? worst([...trace.map(row => row.inherent),...values.map(v => v.inherent)]) : 'unknown';
   const expertise = [...new Set([...policy.expertise,...values.flatMap(v => v.expertise)])];

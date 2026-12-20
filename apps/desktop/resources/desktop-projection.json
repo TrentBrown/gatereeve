@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:577c94ad39b9f2f3f667e64814dfb7507fffbe4e99616053ed4b1280e5c63ab6",
+  "protocolHash": "sha256:570eb489ff4fd67958adca6013b606b003aee1fef80e092bd6287ec305496726",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -377,8 +377,8 @@
     },
     {
       "path": "current/risk-github.js",
-      "size": 9077,
-      "sha256": "0a09cd506b9f1d08f9825a41acd0540d39fa4b70dc3bc95bc8c57408d0e229e7"
+      "size": 9934,
+      "sha256": "3fb90136eda9f8a681b1adf4ada55a7deaf29489ad2c39e67ea502acbac686b0"
     },
     {
       "path": "current/risk-input.js",
@@ -402,8 +402,8 @@
     },
     {
       "path": "current/risk-render.js",
-      "size": 13019,
-      "sha256": "a7e4c1bc4b6aefce79ba186e1c0e7f64799a88a16b76bffead0919442cad4765"
+      "size": 12211,
+      "sha256": "63dbcd4407296832b8d65dd29af832fd4f9a5f853cb6e12b1b282c608c60a02a"
     },
     {
       "path": "current/risk-scope.js",
@@ -412,8 +412,8 @@
     },
     {
       "path": "current/risk-score.js",
-      "size": 6285,
-      "sha256": "969ccee4b7d5500969444cc55237664b59b10023e534ad75197d36e3a3a79e8f"
+      "size": 6374,
+      "sha256": "5d4b74d9723c30ddff9310fdc852f38dbdefa93b01a823bcd710f0f76426de11"
     },
     {
       "path": "current/round-admission.js",
