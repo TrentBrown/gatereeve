@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:9377a0359f21fd5c97864038f28f0b5a70fceb801b9afb6cd1ccd6b4f865c543",
+  "protocolHash": "sha256:31d64d63c344d71f88402c59494e6c9954dff28c081ddf07b7887150a7fe61b5",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -377,8 +377,8 @@
     },
     {
       "path": "current/risk-fields.js",
-      "size": 1265,
-      "sha256": "787d1b6878d3fb49104d17886ee33fe6015c42a9dacf6b6191759e3f5a25cc08"
+      "size": 2823,
+      "sha256": "6dd5ea7a6d0491ea92034f541050ee1de8d2674d255deb021de08b3217f5a675"
     },
     {
       "path": "current/risk-gates.js",
@@ -392,8 +392,8 @@
     },
     {
       "path": "current/risk-input.js",
-      "size": 12529,
-      "sha256": "eee1976be0694240efbfb5c986297e1f7e3c706c7482dad524aa4b618cb2ba5c"
+      "size": 12570,
+      "sha256": "bc80c3189afcdc7ea48cf47046c9176a29ccd033e677464ee3575e66520f938e"
     },
     {
       "path": "current/risk-inventory.js",
@@ -412,18 +412,23 @@
     },
     {
       "path": "current/risk-render.js",
-      "size": 12899,
-      "sha256": "c5f47c3081f6de5ef9c56e85243da4983f33a5f16eb1f15eea778ee79cddc2ec"
+      "size": 11410,
+      "sha256": "c36510061dd6f9f1268c42fdf77a81493c5480ebe0cd414f178853a47d8e160c"
     },
     {
       "path": "current/risk-scope.js",
-      "size": 10830,
-      "sha256": "88f37f2bbe06fd520795d693ded8c8b9b579ac3520ea45e87f3faea767ed6af5"
+      "size": 9321,
+      "sha256": "5756a62dc18ca7c20d46e3f3f0f3cb8a65eac59f1d88fb4dcfc70b8a078286a9"
     },
     {
       "path": "current/risk-score.js",
       "size": 6374,
       "sha256": "5d4b74d9723c30ddff9310fdc852f38dbdefa93b01a823bcd710f0f76426de11"
+    },
+    {
+      "path": "current/risk-verification.js",
+      "size": 1598,
+      "sha256": "7c4df3cd5c8fcad2bdecabc808166047371b3b4c4d6ce90affcbe252be37b0f8"
     },
     {
       "path": "current/round-admission.js",

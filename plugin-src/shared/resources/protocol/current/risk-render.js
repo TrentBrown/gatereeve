@@ -1,18 +1,6 @@
-export const redact = value => redactSecrets(value).replace(/(?:\/(?:Users|home|private|tmp|var|root|opt)\/|[A-Za-z]:\\)[^\s"'<>]+/gu,'[local path]');
+import { publicText, sourceLink } from './risk-fields.js';
+export { publicText, redact, redactSecrets } from './risk-fields.js';
 
-export function redactSecrets(value) {
-  return String(value ?? '').replace(/\b(?:gh[pousr]_[\w-]{8,}|github_pat_\S+|sk-[\w-]{12,}|AKIA[A-Z0-9]{16})/gu,'[redacted]')
-    .replace(/\b(?:(?:api[-_ ]?key|token|password|secret|authorization)\s*[:=]\s*(?:bearer\s+)?|bearer\s+)\S+/giu,'[redacted]')
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/gu,'�');
-}
-export function publicText(value) {
-  return escapeLabel(redact(value).replace(/(?:https?|file|javascript|data):[^\s]+/giu,'[external reference]'));
-}
-function escapeLabel(value) {
-  return value.replace(/&/gu,'&amp;').replace(/</gu,'&lt;').replace(/>/gu,'&gt;')
-    .replace(/[\x60\[\]@*~_#|]/gu,char => '&#'+char.charCodeAt(0)+';')
-    .replace(/\s+/gu,' ').trim();
-}
 const text = publicText;
 const bullets = lines => [...new Set(lines.filter(Boolean))].map(line => '- '+line).join('\n');
 export const detail = (title,body) => '<details><summary>'+title+'</summary>\n\n'+body+'\n\n</details>';
@@ -172,21 +160,6 @@ export function renderRisk(report, attachments, warnings, clean = String) {
   const gates = gateLines(report);
   if (gates.length) lines.push('**Gate findings**\n\n'+bullets(gates));
   return { summary: publish(lines.filter(Boolean).join('\n\n')).replace(/<[^>\n]*>/gu,text), sections: support(report,attachments,publish,clean.repositoryPath) };
-}
-
-export function publicPath(path,allowed) {
-  const parts = path.split('/');
-  if (parts.some(part => !part || part === '.' || part === '..' || part === '~') || /[\\:\x00-\x1f]|[\s=]\//u.test(path)
-    || redactSecrets(path) !== path || !allowed(path)) return null;
-  return path;
-}
-
-function sourceLink(report,path,allowed) {
-  if (!publicPath(path,allowed)) return 'File path withheld';
-  const parts = path.split('/');
-  const revision = report.removed.includes(path) ? report.facts.base : report.facts.head;
-  const encoded = parts.map(part => encodeURIComponent(part).replaceAll('(','%28').replaceAll(')','%29')).join('/');
-  return '['+escapeLabel(path)+'](https://github.com/'+report.ownerRepo+'/blob/'+revision+'/'+encoded+')';
 }
 
 function support(report,attachments,clean,pathFilter = path => clean(path) === path) {

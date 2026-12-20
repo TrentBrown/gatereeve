@@ -1,5 +1,6 @@
 import { checkIdentity } from './coverage.js';
-import { localVerification, verificationTest } from './risk-scope.js';
+import { localVerification } from './risk-scope.js';
+import { verificationTest } from './risk-verification.js';
 import { digest, identity, requireThat } from './contracts.js';
 import { lstat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
