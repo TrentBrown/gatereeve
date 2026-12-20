@@ -158,8 +158,8 @@ function sourceInput(pkg, lock) {
   return { packageJson: pkg?.oid ?? null, lockfile: lock?.name ?? null, lockfileOid: lock?.entry.oid ?? null };
 }
 
-async function checkMigration(reader, side, { lock, formats, json }) {
-  if (!['package-lock.json', 'npm-shrinkwrap.json'].includes(lock.name) || formats.length !== 1)
+async function checkMigration(reader, side, { lock, json }) {
+  if (!['package-lock.json', 'npm-shrinkwrap.json'].includes(lock.name))
     throw new Error(side + ' unsupported Bun lock migration');
   const bytes = await readBlob(reader, lock.entry.oid, PACKAGE_JSON_LIMIT, lock.name);
   try { checkNpmCounterpart(bytes, json); }

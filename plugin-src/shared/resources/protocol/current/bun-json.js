@@ -29,7 +29,12 @@ function parse(bytes, trailing) {
     }
     previous = value;
   }
-  const data = JSON.parse(pieces.join('') + text.slice(from));
+  // Exponent overflow is legal JSON syntax, but cannot be compared as a
+  // canonical evidence value. Report it while the manifest scope is known.
+  const data = JSON.parse(pieces.join('') + text.slice(from), (_, value) => {
+    check(typeof value !== 'number' || Number.isFinite(value), 'non-finite JSON number');
+    return value;
+  });
   check(object(data), 'expected an object');
   return data;
 }

@@ -24,3 +24,5 @@ Round 1 completed. Codex requested changes to metadata-only skips, root peer sup
 Round 2 closed the original six findings. Codex requested additional changes to deletion handling, nonregular lock skips, required peer metadata, migration inputs and the direct promotion count. Claude passed. Regression checks cover the new cases, with a separate count of direct declarations in the private check.
 
 Round 3 confirmed the five prior repairs. Codex requested four changes. Metadata applicability now precedes declaration validation, npm migration inputs share graph checks, root latest requires a target and an executable test rejects hidden extra promotions. Claude passed. The paired reviewers will assess these fixes.
+
+Round 4 closed the four prior cases. Codex identified native preference, installed-record validation and scoped rejection of non-finite numbers. Claude passed. Added bidirectional preference tests, malformed native metadata and a mixed candidate whose valid sibling still reaches the scanner.

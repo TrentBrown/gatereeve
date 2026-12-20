@@ -40,7 +40,7 @@ function edges(node, nodes) {
 
 // Track the kinds of paths that actually exist. At most eight combinations
 // reach each location, even through cycles and shared dependencies.
-function classify(root, nodes) {
+function classify(root, nodes, native) {
   const dev = 1, optional = 2, peer = 4;
   const pending = [[root, 0]];
   while (pending.length) {
@@ -55,19 +55,21 @@ function classify(root, nodes) {
   for (const node of nodes.values()) {
     check(node.paths.size, 'unreachable package');
     const every = mask => [...node.paths].every(flags => flags & mask);
-    if (every(dev)) node.pkg.dev = true;
-    if (every(optional)) node.pkg.optional = true;
-    if (every(peer)) node.pkg.peer = true;
-    if (!node.pkg.dev && !node.pkg.optional && every(dev | optional)) node.pkg.devOptional = true;
+    const flags = { dev: every(dev), optional: every(optional), peer: every(peer) };
+    flags.devOptional = !flags.dev && !flags.optional && every(dev | optional);
+    for (const [key, expected] of Object.entries(flags)) {
+      if (native) check((node.pkg[key] === undefined ? false : node.pkg[key]) === expected, 'inconsistent npm dependency flags');
+      else if (expected) node.pkg[key] = true;
+    }
   }
 }
 
-export function checkGraph(nodes) {
+export function checkGraph(nodes, native = false) {
   const root = nodes.get('');
   for (const node of nodes.values()) {
     check(node === root || nodes.has(node.parent), 'missing location parent');
     node.paths = new Set();
     node.edges = edges(node, nodes);
   }
-  classify(root, nodes);
+  classify(root, nodes, native);
 }

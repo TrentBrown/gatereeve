@@ -1776,3 +1776,41 @@ test('Bun migration checks direct and transitive destinations in native npm grap
     }
   }
 });
+
+test('Bun migrations preserve preferred native locks in both directions', async t => {
+  const preferred = JSON.stringify({ lockfileVersion: 3, packages: {
+    '': { dependencies: { lodash: '^4.0.0' } }, 'node_modules/lodash': { version: '4.17.20' } } });
+  for (const name of ['package-lock.json', 'npm-shrinkwrap.json']) {
+    const native = { 'package.json': BASE['package.json'], 'yarn.lock': 'old', 'package-lock.json': 'stale', [name]: preferred };
+    const removeNative = { ...bunFiles(), 'yarn.lock': null, 'package-lock.json': null, [name]: null };
+    const forward = await diff(t, native, removeNative);
+    const reverse = await diff(t, bunFiles(), { ...native, 'bun.lock': null });
+    assert.equal(forward.manifests[0].base.lockfile, name);
+    assert.equal(reverse.manifests[0].head.lockfile, name);
+  }
+});
+
+test('Bun migrations refuse unsupported installed npm declarations and metadata', async t => {
+  for (const extra of [{ devDependencies: { hidden: '*' } }, { resolved: {} }, { resolved: 'file:local' },
+    { integrity: [] }, { dev: true }, { optional: null }, { link: false }, { bin: 1 }, { cpu: 2 }]) {
+    const packages = { '': { dependencies: { lodash: '^4.0.0' } }, 'node_modules/lodash': { version: '4.17.20', ...extra } };
+    if (extra.devDependencies) packages['node_modules/hidden'] = { version: '1.0.0' };
+    const native = { 'package.json': BASE['package.json'], 'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages }) };
+    const plan = await diff(t, native, { ...bunFiles(), 'package-lock.json': null });
+    assert.equal(plan.manifests.length, 0);
+    assert.match(plan.unavailable[0].detail, /base package-lock.json/u);
+  }
+});
+
+test('Bun overflow is scoped and cannot discard a sibling scan', async t => {
+  const files = bunFiles();
+  const f = await fixture(t, { files: { ...files, 'sibling/package.json': BASE['package.json'], 'sibling/package-lock.json': BASE['package-lock.json'] } });
+  await candidate(f, 'SLICE', await branchWith(f, 'overflow', {
+    'package.json': files['package.json'].replace('"left": "1"', '"left": 1e400'), 'sibling/package-lock.json': lock('4.17.21') }));
+  const calls = stub(f);
+  const { result } = await scan(f, 'overflow');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.unavailable[0].manifest, 'app/package.json');
+  assert.match(result.dependencyScan.unavailable[0].detail, /non-finite/u);
+  assert.deepEqual(scans(calls)[0].request.targets.map(row => row.key), ['app/sibling/package.json#base', 'app/sibling/package.json#head']);
+});

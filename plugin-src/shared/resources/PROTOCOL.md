@@ -497,9 +497,12 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   peer), overlapping declaration groups on a parent, unsupported source,
   workspace layout, binary lock or second lock
   alongside Bun makes that comparison UNAVAILABLE. When a directory
-  switches formats, only a single npm v3 lock with matching root declarations
-  and a complete, reachable graph in the supported range subset
-  can be compared with Bun. Other transitions are unsupported. A deleted
+  switches formats, the preferred native lock must be npm v3 with matching root declarations
+  and a complete, reachable graph in the supported range subset. Native
+  ordering still selects shrinkwrap before package-lock, then Yarn and pnpm.
+  For migrations, nested dev declarations, inconsistent dependency flags,
+  non-default resolutions and non-SHA-512 integrity are unsupported.
+  Other transitions are unsupported. A deleted
   manifest with its original unchanged lock is skipped. A changed orphan
   Bun lock is unavailable. Check the input named in
   the report. A manifest new on the branch or a missing base lock retains

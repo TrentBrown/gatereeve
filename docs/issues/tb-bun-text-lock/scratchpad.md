@@ -60,3 +60,22 @@ Accept migrations with a structurally validated npm v3 counterpart. Reject other
 
 **Alternatives considered:**
 Trust arbitrary native bytes, refuse every transition, or validate npm v3 and refuse unknown counterparts.
+
+## [4] Preserve native precedence during a Bun migration
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** The choice is confined to the migration check and its tests.
+
+**Blast Radius:** Supersedes the single-native-lock restriction in decision 3
+
+Apply the ordinary native preference first, then validate that selected npm v3 graph and its declared metadata. A side mixing Bun with another lock remains unavailable.
+
+**Triggered by:** The native side can retain a lower-priority lock without ambiguity.
+
+**Alternatives considered:**
+Require one native file or apply the existing native precedence.

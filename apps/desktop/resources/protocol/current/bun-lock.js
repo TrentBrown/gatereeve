@@ -44,8 +44,7 @@ function registryNode(key, tuple) {
   const [id, locator, metadata, integrity] = tuple;
   check(typeof id === 'string' && id.startsWith(name + '@') && locator === '', 'unsupported registry identity');
   const version = id.slice(name.length + 1), release = stableRelease(version);
-  check(typeof integrity === 'string' && /^sha512-[a-zA-Z0-9+/]{86}==$/u.test(integrity)
-    && Buffer.from(integrity.slice(7), 'base64').toString('base64') === integrity.slice(7), 'invalid SHA-512 integrity');
+  checkIntegrity(integrity);
   fields(metadata, [...groups, 'optionalPeers', 'os', 'cpu', 'bin']);
   const options = withPeerMetadata(metadata);
   for (const axis of ['os', 'cpu']) if (Object.hasOwn(options, axis)) {
@@ -56,7 +55,7 @@ function registryNode(key, tuple) {
   const parent = path.reduce(child, '');
   // Arborist validates historical tag edges by the presence of a registry
   // tarball URL. The default locator and exact release determine this URL.
-  const resolved = 'https://registry.npmjs.org/' + name + '/-/' + name.split('/').at(-1) + '-' + version + '.tgz';
+  const resolved = registryUrl(name, version);
   return { parent, path: child(parent, name), release, pkg: { name, version, resolved, integrity, ...options } };
 }
 
@@ -93,7 +92,7 @@ export function checkNpmCounterpart(bytes, manifest) {
   check(Object.keys(lock.packages).length <= 10001, 'too many npm packages');
   const nodes = new Map();
   for (const [path, pkg] of Object.entries(lock.packages)) {
-    check(object(pkg) && !pkg.link, 'invalid npm package record');
+    check(object(pkg) && !Object.hasOwn(pkg, 'link'), 'invalid npm package record');
     declarations(pkg);
     if (!path) { nodes.set('', { path, pkg }); continue; }
     const ancestry = path.split(/(?:^|\/)node_modules\//u);
@@ -102,12 +101,30 @@ export function checkNpmCounterpart(bytes, manifest) {
     const parent = ancestry.map(packageName).reduce(child, '');
     check(child(parent, name) === path && (pkg.name === undefined || pkg.name === name)
       && typeof pkg.version === 'string', 'invalid npm package identity');
-    nodes.set(path, { path, parent, pkg, release: stableRelease(pkg.version) });
+    validateNativeRecord(pkg, name);
+    nodes.set(path, { path, parent, pkg: { ...pkg }, release: stableRelease(pkg.version) });
   }
   for (const group of [...groups, 'devDependencies', 'peerDependenciesMeta']) {
     check(isDeepStrictEqual(lock.packages[''][group] ?? {}, manifest[group] ?? {}), 'npm root declarations differ');
   }
-  checkGraph(nodes);
+  checkGraph(nodes, true);
+}
+
+function registryUrl(name, version) {
+  return 'https://registry.npmjs.org/' + name + '/-/' + name.split('/').at(-1) + '-' + version + '.tgz';
+}
+
+function validateNativeRecord(pkg, name) {
+  for (const key of ['devDependencies', 'optionalPeers', 'workspaces', 'overrides', 'resolutions', 'bundledDependencies', 'bundleDependencies']) {
+    check(!Object.hasOwn(pkg, key), 'unsupported nested npm declarations');
+  }
+  if (Object.hasOwn(pkg, 'resolved')) check(pkg.resolved === registryUrl(name, pkg.version), 'unsupported npm registry resolution');
+  if (Object.hasOwn(pkg, 'integrity')) checkIntegrity(pkg.integrity);
+  for (const axis of ['os', 'cpu']) if (Object.hasOwn(pkg, axis)) {
+    check(Array.isArray(pkg[axis]) && pkg[axis].length && pkg[axis].every(item => typeof item === 'string' && /^!?[a-z0-9_-]+$/u.test(item)),
+      'invalid npm platform restriction');
+  }
+  checkBins(pkg);
 }
 
 export function convertBun(manifestBytes, lockBytes) {
@@ -139,4 +156,9 @@ function withPeerMetadata(metadata) {
     && optionalPeers.every(peer => typeof peer === 'string' && Object.hasOwn(options.peerDependencies ?? {}, peer)), 'invalid optional peers');
   if (optionalPeers.length) options.peerDependenciesMeta = Object.fromEntries(optionalPeers.map(peer => [peer, { optional: true }]));
   return options;
+}
+
+function checkIntegrity(integrity) {
+  check(typeof integrity === 'string' && /^sha512-[a-zA-Z0-9+/]{86}==$/u.test(integrity)
+    && Buffer.from(integrity.slice(7), 'base64').toString('base64') === integrity.slice(7), 'invalid SHA-512 integrity');
 }
