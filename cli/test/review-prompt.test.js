@@ -168,7 +168,7 @@ async function verifyProjection(request,fitted,packet) {
   assert.deepEqual(original,{claims,sweepRecords:packet.sweepRecords});
   assert.equal(pointer.digest,identity(original));
   assert.equal((await stat(path)).mode&0o222,0);
-  assert.ok((await readFile(join(request.repositoryPath,'validation/context.json'),'utf8')).includes(sites[1].path));
+  assert.ok((await readFile(join(request.repositoryPath,'validation/context.json'),'utf8')).includes(claims[0].sweep.sites[1].path));
 }
 
 // Exercise the same sealed materialization entry used on a Warren host,
