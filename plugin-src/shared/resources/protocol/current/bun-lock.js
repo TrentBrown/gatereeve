@@ -38,7 +38,7 @@ function rootOf(manifest, lock) {
   check(!unsupported.some(key => Object.hasOwn(manifest, key)), 'unsupported manifest configuration');
   check(packageName(root.name) === manifest.name, 'workspace name mismatch');
   for (const field of [...groups, 'devDependencies', 'peerDependenciesMeta']) {
-    check(isDeepStrictEqual(root[field], manifest[field]), 'workspace dependencies differ from manifest');
+    check(isDeepStrictEqual(root[field] === undefined ? {} : root[field], manifest[field] === undefined ? {} : manifest[field]), 'workspace dependencies differ from manifest');
   }
   if (Object.hasOwn(manifest, 'version')) {
     check(typeof manifest.version === 'string', 'invalid root version');
@@ -120,12 +120,44 @@ function classify(root, nodes) {
   }
 }
 
-export function readBunManifest(bytes) {
-  const manifest = decode(bytes, false);
+function peerMetadata(manifest) {
+  const meta = manifest.peerDependenciesMeta;
+  check(object(meta), 'invalid peer metadata');
+  const optional = [];
+  for (const [name, options] of Object.entries(meta)) {
+    fields(options, ['optional']);
+    check(Object.hasOwn(manifest.peerDependencies ?? {}, name)
+      && (options.optional === undefined || typeof options.optional === 'boolean'), 'invalid peer metadata');
+    if (options.optional) optional.push([name, { optional: true }]);
+  }
+  return Object.fromEntries(optional);
+}
+
+function declarations(manifest) {
   for (const key of [...groups, 'devDependencies']) if (Object.hasOwn(manifest, key)) {
     check(object(manifest[key]) && Object.values(manifest[key]).every(value => typeof value === 'string'), 'invalid dependency declarations');
   }
+  if (Object.hasOwn(manifest, 'peerDependenciesMeta')) manifest.peerDependenciesMeta = peerMetadata(manifest);
   return manifest;
+}
+
+export function readBunManifest(bytes) {
+  return declarations(decode(bytes, false));
+}
+
+// A format change can compare two npm v3 targets. Check the shape of the
+// native input first. Its ordinary scanner still owns native lock semantics.
+export function checkNpmCounterpart(bytes, manifest) {
+  const lock = decode(bytes, false);
+  check(lock.lockfileVersion === 3 && object(lock.packages) && object(lock.packages['']), 'expected npm lock v3');
+  for (const [path, pkg] of Object.entries(lock.packages)) {
+    check(object(pkg) && (!path || path.startsWith('node_modules/') && typeof pkg.version === 'string' && pkg.version.length),
+      'invalid npm package record');
+    declarations(pkg);
+  }
+  for (const group of [...groups, 'devDependencies', 'peerDependenciesMeta']) {
+    check(isDeepStrictEqual(lock.packages[''][group] ?? {}, manifest[group] ?? {}), 'npm root declarations differ');
+  }
 }
 
 export function convertBun(manifestBytes, lockBytes) {

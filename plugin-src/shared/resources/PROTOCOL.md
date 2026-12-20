@@ -496,7 +496,11 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   A malformed or inconsistent side, missing target (except an absent optional
   peer), overlapping declaration groups on a parent, unsupported source,
   workspace layout, binary lock or second lock
-  alongside Bun makes that comparison UNAVAILABLE. Check the input named in
+  alongside Bun makes that comparison UNAVAILABLE. When a directory
+  switches formats, only a single npm v3 lock with matching root declarations
+  can be compared with Bun. Other transitions are unsupported. A deleted
+  manifest with its original unchanged lock is skipped. A changed orphan
+  Bun lock is unavailable. Check the input named in
   the report. A manifest new on the branch or a missing base lock retains
   the empty comparison rule. Do not add a companion lockfile.
 - **Python coverage.** A changed `pyproject.toml`, even a console-script edit,

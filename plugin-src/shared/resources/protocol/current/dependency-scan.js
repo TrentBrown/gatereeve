@@ -2,7 +2,7 @@ import { auditPython, checkPythonProbe, checkPythonProof, probePython, pythonRun
 import { planPython, pythonCoverage, pythonInputs } from './python-pins.js';
 import { mkdir, open, realpath, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { BUN_CONVERTER, convertBun, readBunManifest } from './bun-lock.js';
+import { BUN_CONVERTER, checkNpmCounterpart, convertBun, readBunManifest } from './bun-lock.js';
 import { digest, identity, requireThat } from './contracts.js';
 import { withObjects } from './git-source.js';
 import { assertClean, git } from './evidence.js';
@@ -169,6 +169,12 @@ async function bunInputs(reader, sides) {
       try { input.conversion = { version: BUN_CONVERTER, digest: digest(await projection(reader, input)) }; }
       catch (error) { throw new Error(side + ' bun.lock: ' + error.message); }
     }
+    if (lock && !isBun(lock)) {
+      if (!['package-lock.json', 'npm-shrinkwrap.json'].includes(lock.name) || formats.length !== 1)
+        throw new Error(side + ' unsupported Bun lock migration');
+      try { checkNpmCounterpart(await readBlob(reader, input.lockfileOid, PACKAGE_JSON_LIMIT, lock.name), sides[side].json); }
+      catch (error) { throw new Error(side + ' ' + lock.name + ': ' + error.message); }
+    }
     proof[side] = input;
   }
   return proof;
@@ -228,7 +234,8 @@ export async function planDependencyScan(context, candidate, runPython, bunOnly 
         const before = formats(base), after = formats(head);
         const bun = [...before, ...after].some(name => !LOCKFILES.includes(name));
         if (bunOnly && !bun) continue;
-        if (!headPackage && !after.some(name => !LOCKFILES.includes(name))) { skip('deleted'); continue; }
+        const changedLock = name => identity(base.get(within(dir, name)) ?? null) !== identity(head.get(within(dir, name)) ?? null);
+        if (!headPackage && !after.some(name => !LOCKFILES.includes(name) && changedLock(name))) { skip('deleted'); continue; }
         const headLock = lockfileIn(head, dir), baseLock = lockfileIn(base, dir);
         if (!headPackage) {
           plan.unavailable.push(unavailable('input-preparation', manifest + ': Bun lockfile without package.json', { repository: repo.alias, manifest }));
@@ -236,7 +243,7 @@ export async function planDependencyScan(context, candidate, runPython, bunOnly 
         }
         const headPolicy = head.get(within(dir, '.snyk')) ?? null, basePolicy = base.get(within(dir, '.snyk')) ?? null;
         const special = [headPackage, headLock?.entry, headPolicy, basePolicy].find(item => item?.entryKind);
-        if (special) {
+        if (special && (!bun || headPackage.entryKind)) {
           plan.unavailable.push(unavailable('input-preparation', `${manifest}: a manifest, lockfile or .snyk is a ${special.entryKind}, not a regular file`, { repository: repo.alias, manifest }));
           continue;
         }
@@ -252,17 +259,21 @@ export async function planDependencyScan(context, candidate, runPython, bunOnly 
         if (!headJson) { plan.unavailable.push(unavailable('input-preparation', `${manifest} is not a valid JSON object at head`, { repository: repo.alias, manifest })); continue; }
         // An unreadable base reads as unknown: it never lets a rule skip the scan.
         const headFields = comparisonFields(headJson, bun), baseFields = baseJson ? comparisonFields(baseJson, bun) : null;
-        const lockChanged = SOURCE_LOCKS.some(name => identity(base.get(within(dir, name)) ?? null) !== identity(head.get(within(dir, name)) ?? null));
+        const lockChanged = SOURCE_LOCKS.some(changedLock);
         // Not a dependency manifest: no lockfile on either side and no dependency
         // field in either version (GateReeve's own `{"type":"module"}` files).
         if (!headLock && !baseLock && !declaresDependencies(headFields) && (!basePackage || baseFields && !declaresDependencies(baseFields))) { skip('dependency-free'); continue; }
         // A package.json edit outside its dependency fields, lockfile unchanged.
         if (basePackage && baseFields && !lockChanged && identity(baseFields) === identity(headFields)) { skip('dependencies-unchanged'); continue; }
+        if (special) {
+          plan.unavailable.push(unavailable('input-preparation', manifest + ': nonregular Bun comparison input', { repository: repo.alias, manifest }));
+          continue;
+        }
         let proof;
         if (bun) {
           try {
-            proof = await bunInputs(reader, { base: { pkg: basePackage, lock: baseLock, formats: before },
-              head: { pkg: headPackage, lock: headLock, formats: after } });
+            proof = await bunInputs(reader, { base: { pkg: basePackage, lock: baseLock, formats: before, json: baseJson },
+              head: { pkg: headPackage, lock: headLock, formats: after, json: headJson } });
           } catch (error) {
             plan.unavailable.push(unavailable('input-preparation', manifest + ': ' + error.message, { repository: repo.alias, manifest }));
             continue;

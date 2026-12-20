@@ -20,3 +20,5 @@
 Local verification passed. Initial dispatch refused before provider launch because this record was absent. Awaiting the independent pair.
 
 Round 1 completed. Codex requested changes to metadata-only skips, root peer support, migration validation and evidence. Claude passed with follow-ups on input limits and overlap guidance. All six have changes awaiting independent confirmation.
+
+Round 2 closed the original six findings. Codex requested additional changes to deletion handling, nonregular lock skips, required peer metadata, migration inputs and the direct promotion count. Claude passed. Regression checks cover the new cases, with a separate count of direct declarations in the private check.

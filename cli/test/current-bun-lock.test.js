@@ -93,3 +93,16 @@ test('Bun conversion refuses excessive package count, location depth and JSON ne
   assert.throws(() => project(input), /invalid package location/u);
   assert.throws(() => convertBun(bytes(input.manifest), Buffer.from('['.repeat(129) + ']'.repeat(129))), /excessive JSON depth/u);
 });
+
+test('required peer metadata supports omitted, empty and explicit false on both root representations', () => {
+  for (const marker of [undefined, {}, { plugin: {} }, { plugin: { optional: false } }]) {
+    const input = sample();
+    delete input.lock.workspaces[''].optionalPeers;
+    input.lock.packages.plugin = registry('plugin@1.0.0');
+    input.manifest.peerDependenciesMeta = marker;
+    const { packages } = JSON.parse(project(input));
+    assert.equal(packages['node_modules/plugin'].peer, true);
+    assert.equal(packages['node_modules/plugin'].optional, undefined);
+    assert.equal(packages[''].peerDependenciesMeta, undefined);
+  }
+});

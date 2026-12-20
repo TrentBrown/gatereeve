@@ -8,7 +8,7 @@ import { auditFindings, checkPythonProof, probePython } from '../../plugin-src/s
 // real shebang stub on PATH to prove the default stdin path. No Snyk call runs.
 import assert from 'node:assert/strict';
 import { isolatedTests } from './helpers/isolated-tests.js';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, realpath, chmod, lstat } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, realpath, chmod, lstat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, isAbsolute } from 'node:path';
 import { git, checkCandidate } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
@@ -42,6 +42,7 @@ async function diff(t, before, after) {
   const commit = async files => {
     for (const [path, body] of Object.entries(files)) {
       if (body === null) { await git(root, ['rm', '-q', path]); continue; }
+      if (typeof body.link === 'string') { await symlink(body.link, join(root, path)); continue; }
       await mkdir(dirname(join(root, path)), { recursive: true }); await writeFile(join(root, path), body);
     }
     await git(root, ['add', '-A']); await git(root, ['commit', '--allow-empty', '-m', 'step']);
@@ -1707,7 +1708,7 @@ test('Bun metadata skip precedes conversion while peer metadata changes and size
 });
 
 test('Bun migration validates manifests on the other side before scanner submission', async t => {
-  for (const invalid of ['{', '{"name":"first","name":"second"}', '{"dependencies":null}']) {
+  for (const invalid of ['{"peerDependenciesMeta":[]}', '{"peerDependenciesMeta":{"plugin":{"optional":"false"}}}', '{', '{"name":"first","name":"second"}', '{"dependencies":null}']) {
     const files = { 'package.json': invalid, 'package-lock.json': lock('1.0.0') };
     const migrated = await diff(t, files, { ...bunFiles(), 'package-lock.json': null });
     assert.equal(migrated.manifests.length, 0);
@@ -1716,7 +1717,36 @@ test('Bun migration validates manifests on the other side before scanner submiss
     assert.equal(reverse.manifests.length, 0);
     assert.match(reverse.unavailable[0].detail, /head package.json/u);
   }
-  const valid = await diff(t, BASE, { ...bunFiles(), 'package-lock.json': null });
+  const native = { ...BASE, 'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: {
+    '': { dependencies: { lodash: '^4.0.0' } }, 'node_modules/lodash': { version: '4.17.20' } } }) };
+  const valid = await diff(t, native, { ...bunFiles(), 'package-lock.json': null });
   assert.equal(valid.manifests[0].bun.base.lockfile, 'package-lock.json');
   assert.equal(valid.manifests[0].bun.head.lockfile, 'bun.lock');
+});
+
+test('Bun distinguishes changed orphan inputs from deleted manifests and ignores untouched symlinks', async t => {
+  const old = bunFiles();
+  for (const name of ['bun.lock', 'bun.lockb']) {
+    const files = { 'package.json': old['package.json'], [name]: old['bun.lock'] };
+    assert.equal((await diff(t, files, { 'package.json': null })).skipped[0].rule, 'deleted');
+    const orphan = await diff(t, files, { 'package.json': null, [name]: 'changed' });
+    assert.match(orphan.unavailable[0].detail, /without package.json/u);
+    files[name] = { link: 'absent' };
+    const same = await diff(t, files, { 'package.json': old['package.json'].replace('literal', 'description') });
+    assert.equal(same.skipped[0].rule, 'dependencies-unchanged');
+    const changed = await diff(t, files, { 'package.json': bunFiles(true)['package.json'] });
+    assert.match(changed.unavailable[0].detail, /nonregular/u);
+  }
+});
+
+test('Bun format changes refuse malformed or unverifiable native lock counterparts', async t => {
+  for (const [name, contents] of [['package-lock.json', '{'], ['npm-shrinkwrap.json', '[]'],
+    ['package-lock.json', '{"lockfileVersion":3,"packages":{"":{}}}'], ['yarn.lock', 'unknown'], ['pnpm-lock.yaml', 'unknown']]) {
+    const native = { 'package.json': BASE['package.json'], [name]: contents };
+    for (const [before, after] of [[native, { ...bunFiles(), [name]: null }], [bunFiles(), { ...native, 'bun.lock': null }]]) {
+      const plan = await diff(t, before, after);
+      assert.equal(plan.manifests.length, 0);
+      assert.equal(plan.unavailable[0].reason, 'input-preparation');
+    }
+  }
 });

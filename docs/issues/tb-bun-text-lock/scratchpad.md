@@ -41,3 +41,22 @@ Pass a private reference through named inheritance to an offline helper. Record 
 
 **Alternatives considered:**
 Keep a manual note alone, share inputs, or add an aggregate-only execution receipt.
+
+## [3] Bound cross-format comparisons
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Add validators for other formats when supported by pinned evidence.
+
+**Blast Radius:** Changes between Bun and a native lock in one directory
+
+Accept migrations with a structurally validated npm v3 counterpart. Reject other cross-format transitions explicitly because this adapter cannot establish the other input structure. Native-only directories retain existing handling.
+
+**Triggered by:** Incomplete migration inputs can contaminate the pinned comparison.
+
+**Alternatives considered:**
+Trust arbitrary native bytes, refuse every transition, or validate npm v3 and refuse unknown counterparts.

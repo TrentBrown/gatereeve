@@ -34,8 +34,11 @@ try {
   assert.deepEqual(Object.keys(after.graph).filter(key => key && after.graph[key].dev !== before.graph[key].dev), [path]);
   assert.ok(before.graph[path].dev && !after.graph[path].dev);
   assert.equal(after.graph[path].version, version);
-  assert.ok(before.source.workspaces[''].devDependencies[name] && after.source.workspaces[''].dependencies[name]);
-  console.log(JSON.stringify({ base: before.counts, head: after.counts, inventoryUnchanged: true, expectedDirectPromotions: 1 }));
+  const oldRoot = before.source.workspaces[''], newRoot = after.source.workspaces[''];
+  const promotions = Object.keys(oldRoot.devDependencies).filter(key => Object.hasOwn(newRoot.dependencies, key));
+  assert.deepEqual(promotions, [name]);
+  assert.ok(!Object.hasOwn(oldRoot.dependencies, name) && !Object.hasOwn(newRoot.devDependencies, name));
+  console.log(JSON.stringify({ base: before.counts, head: after.counts, inventoryUnchanged: true, expectedDirectPromotions: promotions.length }));
 } catch {
   console.error('Offline pinned Bun pair verification failed. Private diagnostics withheld.');
   process.exitCode = 1;
