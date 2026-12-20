@@ -58,6 +58,21 @@ KiB inline) become a prompt under 75% of the limit. The open finding stays
 inline, and every report stays readable in the view. A synthetic 2,000-round
 history still fits.
 
+### Long repair histories
+
+In a read-only reconstruction of PR #301, moving all 23 earlier reports to
+the index still left 576,324 characters per request. The 190 repair records
+alone accounted for 393,728. Grouping repeated locations and referencing
+matching current claims reduced each request to 451,538 characters, with
+eight claims and all 155 required disposition IDs. This measurement used
+the saved inputs with default history priorities. No reviewer was launched.
+
+When no history tier fits, the reviewer can read every original claim and
+repair in `history/repairs.json`. GateReeve first tries the grouped view,
+then a reference to the file. Each new pair is sized before reservation.
+Only the dispatched jobs persist full review inputs. This avoids adding
+two provisional copies to the managed checkpoint.
+
 ## 2. Runtime fingerprints re-hashed about 2.5 GB per check
 
 **Failure.** Re-qualifying a runner result fingerprints its declared runtime
@@ -135,7 +150,7 @@ New labels in the performance store (`performance/store.js`):
 | `environment-fingerprint` | setup | Span per computed fingerprint. `count` = bound entries. Requests answered from the operation's shared observation add no record. |
 | `environment-hash` | setup | Files read and hashed by one observation. Absent when every hash came from the cache. |
 | `environment-hash-bytes` | setup | Bytes hashed by one observation. Absent when nothing was read. |
-| `review-prompt` | review | Measured prompt characters. `REJECTED` if no history tier fits the limit. |
+| `review-prompt` | review | Characters in a materialized prompt. Earlier size refusals give the size and limit in the operation error without a prompt metric. |
 | `review-history` | review | Selected history entries. `SKIPPED` when some were carried by reference or index only. |
 
 Records are kept few on purpose. rc.23's per-file metrics store reconciled its

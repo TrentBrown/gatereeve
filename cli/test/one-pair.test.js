@@ -566,3 +566,33 @@ test('a new candidate record for the same revision keeps a completed final pair,
   checkPairEvidence(refreshed, { ...pair.roundPolicy, revision: identity('new content') }, members);
   assert.ok(members.every(m => m.qualification));
 });
+
+test('oversized provider recovery preserves the original grant, peer and remaining recovery', async t => {
+  const f = await held(t, true);
+  await f.answer();
+  const calls = pairedAdapters(f, { unavailable: 'claude-code' });
+  const provider = 'claude-code';
+  const adapter = f.core.runtime.evaluators[provider];
+  const { executeGates } = await import('../../plugin-src/shared/resources/protocol/current/execution.js');
+  const { MAX_PROMPT_CHARACTERS_LIMIT } = await import('../../plugin-src/shared/resources/protocol/local-agent-adapters.js');
+  const { state, events } = await f.core.state();
+  const { modelProvider, reason, ...configuration } = state.reviewerSelection.selection.reviewers.find(row => row.provider === provider);
+  configuration.reviewerSelection = state.reviewerSelection.event;
+  const tracker = join(f.home,'tracker.md');
+  await writeFile(tracker,'x');
+  const measure = () => executeGates(f.core,{gates:['review'],configuration},{id:'preview'},
+    { state,events,adapter,onePair:true,initialEstablished:false,preflight:true });
+  const initial = await measure();
+  await writeFile(tracker,'x'.repeat(MAX_PROMPT_CHARACTERS_LIMIT-initial+1));
+  assert.equal(await measure(), MAX_PROMPT_CHARACTERS_LIMIT);
+  await f.request('review.execute', {}, 'at-limit');
+  assert.equal(calls(),2);
+  const snapshot = await f.core.state();
+  const option = (await budget(f)).providerRecovery.find(o=>o.provider===provider);
+  const approval = {provider,subject:option.subject,authority:human};
+  adapter.selfValidation = true;
+  await assert.rejects(f.request('review.recover',approval,'too-large'), /prompt.*524288/i);
+  assert.equal(calls(),2);
+  assert.equal((await f.core.state()).events.length,snapshot.events.length);
+  assert.deepEqual((await budget(f)).providerRecovery,[option]);
+});

@@ -251,6 +251,14 @@ preserve the findings and stop before repairs. Decide whether to stop,
 split or redesign. Restarting or editing requirements preserves the budget.
 Only start a new scope for genuinely different work approved by the human.
 
+Before reserving a new pair, GateReeve checks that both review prompts fit.
+On long reviews, it can group repeated locations or direct reviewers to
+`history/repairs.json` in their read-only workspace. Every repair and required
+decision still counts. If even the smallest presentation is too large, the
+error reports the size and limit. Check planning and verification inputs for
+unnecessary bulk before trying again. The same check runs before a new
+recovery attempt. This does not restore previously spent attempts.
+
 The agent does not decide how a qualified candidate is delivered. GateReeve's
 `status` (and `next`) reports `delivery`: the procedure for this run, chosen from
 its recorded state, and the exact next command. There are three procedures:
