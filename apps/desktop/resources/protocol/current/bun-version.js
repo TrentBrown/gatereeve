@@ -35,8 +35,8 @@ function matches(actual, op, numbers) {
   return difference >= 0 && below;
 }
 
-export function checkRequest(request, actual, root) {
-  if (root && actual && request === 'latest') return;
+export function checkRequest(request, actual, root, resolved) {
+  if (root && request === 'latest') return checkTag(actual, resolved);
   if (typeof request !== 'string' || request.length > 256) throw new Error('invalid version request');
   // Validate even unused alternatives and edges to absent optional peers.
   let accepted = false;
@@ -64,4 +64,11 @@ function upperBound(op, numbers, lower) {
     if (nonzero !== -1) index = nonzero;
   }
   return lower.map((n, i) => i < index ? n : i === index ? n + 1 : 0);
+}
+
+// Bun supplies a validated registry URL during projection. Native locks
+// must already contain it because the scanner receives unchanged bytes.
+function checkTag(actual, resolved) {
+  if (!actual) throw new Error('unsupported version request without a locked target');
+  if (!resolved) throw new Error('latest target lacks a registry resolution');
 }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:f9e3ef47daf41ab3654a95b16d426ac7c225cb2f43d8d334eea8c3ca0dd4c996",
+  "protocolHash": "sha256:1ffa6ecf406e5150eeee7c043ff9d0cef49dd4465a5d6342119bd8ab087c8c92",
   "contract": "gatereeve/current/8",
   "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
   "files": [
@@ -47,8 +47,8 @@
     },
     {
       "path": "current/bun-graph.js",
-      "size": 3157,
-      "sha256": "f9aee76bdd98884f80c43cbebddeb839ba2f6762cc9921b8579a156c51363103"
+      "size": 3179,
+      "sha256": "5cd07e7796addd2f6126c81efc6ff080872dc76936e08e2a71d8bb63bf46a73f"
     },
     {
       "path": "current/bun-json.js",
@@ -67,8 +67,8 @@
     },
     {
       "path": "current/bun-version.js",
-      "size": 2672,
-      "sha256": "1d2a3f5273d77fbc993f1c2acc9bd7ea60fdd58fc8bab4bf402617ef2f4527ca"
+      "size": 3052,
+      "sha256": "c68fc0c4ce4ba9cf8b20643a014709749987e75fd1598a4d6224ceea1839dda7"
     },
     {
       "path": "current/ci-qualification.js",

@@ -28,3 +28,5 @@ Round 3 confirmed the five prior repairs. Codex requested four changes. Metadata
 Round 4 closed the four prior cases. Codex identified native preference, installed-record validation and scoped rejection of non-finite numbers. Claude passed. Added bidirectional preference tests, malformed native metadata and a mixed candidate whose valid sibling still reaches the scanner.
 
 Round 5 resolved native priority and scoped validation cases. Codex identified two remaining instances of the migration class, bundled sources and unchecked root metadata. Claude passed. Migration validation now uses separate explicit field sets for lock, root and installed records. The control and negative cases run in both directions.
+
+Round 6 closed both prior findings. A single remaining Codex finding concerned a native latest edge without a registry URL. Claude passed. The shared request check now requires the validated URL alongside the release. Regression coverage includes all four root groups and both migration directions.

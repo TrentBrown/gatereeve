@@ -31,7 +31,7 @@ function edges(node, nodes) {
       }
       check(target || optionalPeer, 'missing dependency target');
       check(!peer || !node.path || owner !== node, 'invalid nested peer');
-      checkRequest(request, target?.release, !node.path);
+      checkRequest(request, target?.release, !node.path, target?.pkg.resolved);
       if (target) result.push({ target, peer, dev: group === 'devDependencies', optional: optionalPeer || group === 'optionalDependencies' });
     }
   }

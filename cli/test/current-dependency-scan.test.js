@@ -1839,3 +1839,25 @@ test('Bun migration rejects bundled and unknown sources and malformed native roo
     }
   }
 });
+
+test('Bun migration needs an existing registry URL for a native root latest edge', async t => {
+  const resolved = 'https://registry.npmjs.org/tool/-/tool-1.0.0.tgz';
+  const integrity = 'sha512-' + Buffer.alloc(64, 42).toString('base64');
+  for (const [group, flags] of [['dependencies', {}], ['devDependencies', { dev: true }], ['optionalDependencies', { optional: true }], ['peerDependencies', { peer: true }]]) {
+    const root = { name: 'app', version: '1.0.0', [group]: { tool: 'latest' } };
+    for (const location of [undefined, resolved, 'file:alternate']) {
+      const packages = { '': root, 'node_modules/tool': { version: '1.0.0', resolved: location, integrity, ...flags } };
+      const native = { 'package.json': JSON.stringify(root), 'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages }) };
+      for (const [base, head] of [[native, { ...bunFiles(), 'package-lock.json': null }], [bunFiles(), { ...native, 'bun.lock': null }]]) {
+        const plan = await diff(t, base, head);
+        if (location === resolved) {
+          assert.equal(plan.manifests.length, 1);
+          assert.deepEqual(plan.unavailable, []);
+        } else {
+          assert.equal(plan.manifests.length, 0);
+          assert.match(plan.unavailable[0].detail, /registry resolution/u);
+        }
+      }
+    }
+  }
+});

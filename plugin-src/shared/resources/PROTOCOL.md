@@ -504,7 +504,8 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   set of npm registry metadata. Bundled packages, links, nested dev declarations,
   inconsistent dependency flags, unknown lock fields, non-default resolutions
   and non-SHA-512 integrity are unsupported.
-  Other transitions are unsupported. A deleted
+  A native root `latest` request requires a pinned target with its default
+  registry tarball URL. Other transitions are unsupported. A deleted
   manifest with its original unchanged lock is skipped. A changed orphan
   Bun lock is unavailable. Check the input named in
   the report. A manifest new on the branch or a missing base lock retains
