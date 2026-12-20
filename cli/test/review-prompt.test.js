@@ -49,6 +49,9 @@ test('a large pair retains complete repeated sites and sealed originals for each
   const {event} = await f.request('review.execute', {claims}, 'repair');
   assert.equal(retained.length,2,'Only dispatched jobs persist the full review input');
   assert.ok(retained[0] && retained[0] === retained[1]);
+  const reused = await f.request('review.execute', {claims}, 'reuse-repair');
+  assert.ok(reused.event.payload.outcomes.every(row => row.reused));
+  assert.equal(retained.length,2,'Reusing both verdicts must not persist another pair of full inputs');
   assert.equal(seen.length, 2, event.payload.outcomes.map(o=>o.reason).join(' '));
   assert.equal(calls(), 2);
   assert.notEqual(seen[0].root,seen[1].root);

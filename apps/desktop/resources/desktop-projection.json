@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:41ba48cb6c7d60a728b294d7e3623222e1a4afe1fc829f806f76e81700eaf242",
+  "protocolHash": "sha256:86cf1f28b89214becff295e3a73959bc3337fb57516e190998405533c0f2de00",
   "contract": "gatereeve/current/8",
   "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
   "files": [
@@ -167,8 +167,8 @@
     },
     {
       "path": "current/execution.js",
-      "size": 143424,
-      "sha256": "620fc1cb873a7e0cd7ad3b1bb189d7738cba1cbb7d92b0bf75f9a29595fa05ef"
+      "size": 143377,
+      "sha256": "65428018bb5b45a4d939eba5177d7db93c14f0a138b32c402c5dd3eaf06a4a19"
     },
     {
       "path": "current/final-handoff.js",

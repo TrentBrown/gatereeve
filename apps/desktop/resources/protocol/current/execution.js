@@ -1323,11 +1323,6 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   if (value.validUntil) requireThat(Number.isFinite(Date.parse(value.validUntil)) && Date.parse(value.validUntil) > Date.now(), 'Invalid external validity window');
   if (reviewBaseline?.recovery) requireThat(identity(value) === reviewBaseline.recovery.expectedInput,
     'Recovery inputs differ from the retained assessment.');
-  // A provisional input lacks the eventual round hash. Storing it would
-  // duplicate both full inputs in Warren checkpoints. Check the storage
-  // bound in memory, allowing for the fixed-width hash of the new round.
-  if (reviewBaseline?.preflight) retainedJson({ ...value, reviewRound:identity(null) });
-  const prepared = reviewBaseline?.preflight ? null : await core.store.putJson(value);
   // Reuse all requested verdicts only when each latest applicable result is
   // passing under these exact declared inputs. Never reach behind a later FAIL.
   // The dependency scan decides its own 24-hour reuse from its inputs and tool versions.
@@ -1391,6 +1386,9 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     }
   }
   if (reviewBaseline?.preflight) {
+    // Account for the fixed-width round hash without retaining provisional
+    // inputs. Reused results above need neither sizing nor a new object.
+    retainedJson({ ...value, reviewRound:identity(null) });
     return sizeReview({core,state,candidate,value,history,changes,priorities,adapter:reviewBaseline.adapter,ordinary:!reviewBaseline.onePair});
   }
   const jobId = identity({ run: state.runId, operation }).slice(7);
@@ -1408,6 +1406,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   const adapter = role === 'independent' || role === 'assessment'
     ? reviewBaseline?.adapter ?? await prepareReviewer(core.runtime, configuration) : null;
   if (reviewBaseline?.recovery) await sizeReview({core,state,candidate,value,history,changes,priorities,adapter});
+  let prepared;
   while (true) {
     const live = await core.state(), starting = live.state;
     requireThat(starting.runId === state.runId && starting.candidate?.hash === state.candidate?.hash
@@ -1423,6 +1422,8 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
       const grant = roundPolicy && pairGrant(starting, roundPolicy);
       const launch = grant && reviewBaseline ? { ...reviewBaseline, decisions: identity(agentDecisionInput.agentDecisions?.entries ?? null) } : reviewBaseline;
       if (roundPolicy) await checkAdmission(core, live, roundPolicy, launch);
+      // Persist once, after reuse, reconnection and admission checks.
+      prepared ??= await core.store.putJson(value);
       await core.append(starting, 'JOB_STARTED', { jobId, input: prepared, gates: input.gates, owner,
         ...(grant ? { pairGrant: grant.event } : {}), ...(launch?.recovery ? { recovery: launch.recovery } : {}), ...(roundPolicy ? { slot: roundPolicy } : {}) }, { id: `start_${jobId}`, hash: identity({ jobId, prepared }) });
       break;
