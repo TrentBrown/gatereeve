@@ -1,4 +1,6 @@
 import './helpers/private-scratch.js';
+import { bunFiles } from './helpers/bun-fixture.js';
+import { digest } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { spawnSync } from 'node:child_process';
 import { auditFindings, checkPythonProof, probePython } from '../../plugin-src/shared/resources/protocol/current/python-audit.js';
 // Dependency-scan gate (tb-dependency-scan-gate spec AC2-AC6, rubric R2-R6).
@@ -6,7 +8,7 @@ import { auditFindings, checkPythonProof, probePython } from '../../plugin-src/s
 // real shebang stub on PATH to prove the default stdin path. No Snyk call runs.
 import assert from 'node:assert/strict';
 import { isolatedTests } from './helpers/isolated-tests.js';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, realpath, chmod, lstat } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, realpath, chmod, lstat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, isAbsolute } from 'node:path';
 import { git, checkCandidate } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
@@ -40,6 +42,7 @@ async function diff(t, before, after) {
   const commit = async files => {
     for (const [path, body] of Object.entries(files)) {
       if (body === null) { await git(root, ['rm', '-q', path]); continue; }
+      if (typeof body.link === 'string') { await symlink(body.link, join(root, path)); continue; }
       await mkdir(dirname(join(root, path)), { recursive: true }); await writeFile(join(root, path), body);
     }
     await git(root, ['add', '-A']); await git(root, ['commit', '--allow-empty', '-m', 'step']);
@@ -1583,4 +1586,281 @@ auditTest('Hatch set overrides cannot hide dependency or private index changes',
   assert.equal(result.outcome, 'UNAVAILABLE');
   assert.equal(result.dependencyScan.reusedFrom, null);
   assert.equal((await calls()).length, 1);
+});
+
+test('Bun discovery includes lock-only changes, scoped refusals and real empty comparisons', async t => {
+  const before = bunFiles(), after = bunFiles(true);
+  const plan = await diff(t, before, { 'bun.lock': before['bun.lock'].replace('2.0.3', '2.0.2') });
+  const [{ bun }] = plan.manifests;
+  assert.notEqual(bun.base.conversion.digest, bun.head.conversion.digest);
+  assert.equal(bun.base.packageJson, bun.head.packageJson);
+  const changed = structuredClone(plan);
+  changed.manifests[0].bun.head.conversion.version = 'other';
+  assert.notEqual(reuseKey(plan, VERSIONS, {}), reuseKey(changed, VERSIONS, {}));
+  for (const [base, head, reason] of [
+    [before, { 'bun.lockb': 'bytes' }, /binary/u],
+    [before, { 'yarn.lock': 'mixed' }, /mixed/u],
+    [{ ...before, 'package-lock.json': '{}' }, after, /base mixed/u],
+    [{ ...before, 'bun.lock': '{}' }, after, /base bun.lock/u],
+    [before, { 'package.json': after['package.json'] }, /head bun.lock/u],
+    [before, { 'bun.lock': null }, /no lockfile/u],
+    [{}, { 'bun.lock': '{}' }, /without package.json/u],
+  ]) {
+    const failed = await diff(t, base, head);
+    assert.equal(failed.manifests.length, 0);
+    assert.equal(failed.unavailable[0].manifest, 'app/package.json');
+    assert.match(failed.unavailable[0].detail, reason);
+  }
+  for (const base of [{}, { 'package.json': before['package.json'] }]) {
+    const [item] = (await diff(t, base, after)).manifests;
+    assert.equal(item.base, null);
+    assert.equal(item.bun.base.lockfileOid, null);
+    assert.equal(Boolean(item.bun.base.packageJson), Boolean(base['package.json']));
+    assert.equal(item.baseUnscannable, base['package.json'] ? 'no-lockfile' : null);
+  }
+  const unrelated = await diff(t, before, { 'package.json': before['package.json'].replace('literal', 'metadata') });
+  assert.equal(unrelated.skipped[0].rule, 'dependencies-unchanged');
+  assert.equal((await diff(t, before, { 'package.json': null, 'bun.lock': null })).skipped[0].rule, 'deleted');
+  assert.throws(() => buildRequest({ includeDev: true, policyPath: null, annotatePolicyPath: null, remoteRepoUrl: null,
+    targets: [{ key: 'a', dir: '/target', lockfile: 'bun.lock' }] }), /lockfile/u);
+});
+
+test('Bun pinned side scratch, source proof, policy upgrade, reuse and forced rescan', async t => {
+  const before = bunFiles(), after = bunFiles(true);
+  const f = await fixture(t, { files: { ...before, '.snyk': 'base',
+    [DECLARATION_PATH]: JSON.stringify({ devDependencies: false, reason: 'runtime' }) } });
+  const head = await branchWith(f, 'promote', { ...after, '.snyk': 'head' });
+  await candidate(f, 'SLICE', head);
+  const projections = [];
+  const calls = stub(f, { respond: async ({ request }) => {
+    if (!request.targets.length) return;
+    const pair = [];
+    for (const target of request.targets) {
+      const input = await readFile(join(target.dir, 'package.json'), 'utf8');
+      const output = await readFile(join(target.dir, 'package-lock.json'), 'utf8');
+      pair.push({ key: target.key, lockfile: target.lockfile, input, output });
+    }
+    projections.push(pair);
+  } });
+  const first = await scan(f, 'bun-first');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  assert.equal((await qualifies(f, first.ref)).outcome, 'PASS');
+  const [call] = scans(calls);
+  assert.equal(call.request.includeDev, false);
+  assert.deepEqual(call.policies, { policyPath: 'base', annotatePolicyPath: 'head' });
+  const record = first.result.dependencyScan;
+  assert.equal(record.policy, 'dependency-scan/3');
+  assert.equal(record.testsConsumed, 2);
+  const { bun } = record.manifests[0];
+  for (const [index, side, files, revision] of [[0, 'base', before, f.base], [1, 'head', after, head]]) {
+    const { key, lockfile, input, output } = projections[0][index];
+    assert.equal(key, 'app/package.json#' + side);
+    assert.equal(lockfile, 'package-lock.json');
+    assert.deepEqual(call.files[key], ['package-lock.json', 'package.json']);
+    assert.equal(input, files['package.json']);
+    assert.equal(JSON.parse(output).packages['node_modules/promoted'].dev, index === 0 ? true : undefined);
+    assert.equal(bun[side].conversion.digest, digest(output));
+    assert.equal(bun[side].packageJson, (await git(f.repo, ['rev-parse', revision + ':package.json'])).trim());
+    assert.equal(bun[side].lockfileOid, (await git(f.repo, ['rev-parse', revision + ':bun.lock'])).trim());
+    await assert.rejects(lstat(call.request.targets[index].dir), /ENOENT/u);
+  }
+  const { state } = await f.core.state();
+  const pin = await checkCandidate(f.core.store, f.core.context, state.candidate);
+  const qualify = dependencyScan => qualifyDependencyScan(f.core, state, { ...first.result, dependencyScan },
+    { configuration: DEPENDENCY_SCAN_CONFIGURATION }, pin);
+  for (const legacy of [record, { ...record, manifests: [], applicability: 'no-dependency-change' }])
+    await assert.rejects(qualify({ ...legacy, policy: 'dependency-scan/2' }), /built-in policy/u);
+  await assert.rejects(qualify({ ...record, manifests: [], applicability: 'no-dependency-change' }), /Bun proof/u);
+  const bad = structuredClone(record);
+  bad.manifests[0].bun.base.conversion.digest = bun.head.conversion.digest;
+  await assert.rejects(qualify(bad), /Bun proof/u);
+  const reused = await scan(f, 'bun-reuse');
+  assert.deepEqual(reused.result.dependencyScan.reusedFrom.result, first.ref);
+  assert.equal((await qualifies(f, reused.ref)).outcome, 'PASS');
+  assert.equal(projections.length, 1);
+  const forced = await scan(f, 'bun-force', { forceRescan: true });
+  assert.equal(forced.result.dependencyScan.reusedFrom, null);
+  assert.equal(projections.length, 2);
+  assert.deepEqual(projections[0], projections[1]);
+  assert.equal((await git(f.repo, ['status', '--porcelain'])).trim(), '');
+});
+
+test('Bun malformed base is unavailable with no request or false empty comparison', async t => {
+  const f = await fixture(t, { files: { ...bunFiles(), 'bun.lock': '{}' } });
+  await candidate(f, 'SLICE', await branchWith(f, 'fix', bunFiles(true)));
+  const calls = stub(f);
+  const { result } = await scan(f, 'invalid-bun');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(calls.length, 0);
+  assert.match(result.dependencyScan.unavailable[0].detail, /base bun.lock/u);
+});
+
+test('Bun metadata skip precedes conversion while peer metadata changes and size limits are enforced', async t => {
+  const files = bunFiles(), manifest = JSON.parse(files['package.json']);
+  const metadata = { 'package.json': JSON.stringify({ ...manifest, description: 'only description' }) };
+  for (const locks of [{ 'bun.lockb': 'binary' }, { 'bun.lock': '{}' }, { 'bun.lock': '{}', 'yarn.lock': 'mixed' }]) {
+    const plan = await diff(t, { 'package.json': files['package.json'], ...locks }, metadata);
+    assert.equal(plan.skipped[0].rule, 'dependencies-unchanged');
+    assert.equal(planApplicability(plan), 'no-dependency-change');
+  }
+  delete manifest.peerDependenciesMeta;
+  const stale = await diff(t, files, { 'package.json': JSON.stringify(manifest) });
+  assert.match(stale.unavailable[0].detail, /workspace dependencies/u);
+  const huge = await diff(t, files, { 'bun.lock': ' '.repeat(8 * 1024 * 1024 + 1) });
+  assert.match(huge.unavailable[0].detail, /exceeds/u);
+});
+
+test('Bun migration validates manifests on the other side before scanner submission', async t => {
+  for (const invalid of ['{"peerDependenciesMeta":[]}', '{"peerDependenciesMeta":{"plugin":{"optional":"false"}}}', '{', '{"name":"first","name":"second"}', '{"dependencies":null}']) {
+    const files = { 'package.json': invalid, 'package-lock.json': lock('1.0.0') };
+    const migrated = await diff(t, files, { ...bunFiles(), 'package-lock.json': null });
+    assert.equal(migrated.manifests.length, 0);
+    assert.match(migrated.unavailable[0].detail, /base package.json/u);
+    const reverse = await diff(t, bunFiles(), { ...files, 'bun.lock': null });
+    assert.equal(reverse.manifests.length, 0);
+    assert.match(reverse.unavailable[0].detail, /head package.json/u);
+  }
+  const native = { ...BASE, 'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: {
+    '': { dependencies: { lodash: '^4.0.0' } }, 'node_modules/lodash': { version: '4.17.20' } } }) };
+  const valid = await diff(t, native, { ...bunFiles(), 'package-lock.json': null });
+  assert.equal(valid.manifests[0].bun.base.lockfile, 'package-lock.json');
+  assert.equal(valid.manifests[0].bun.head.lockfile, 'bun.lock');
+});
+
+test('Bun distinguishes changed orphan inputs from deleted manifests and ignores untouched symlinks', async t => {
+  const old = bunFiles();
+  for (const name of ['bun.lock', 'bun.lockb']) {
+    const files = { 'package.json': old['package.json'], [name]: old['bun.lock'] };
+    assert.equal((await diff(t, files, { 'package.json': null })).skipped[0].rule, 'deleted');
+    const orphan = await diff(t, files, { 'package.json': null, [name]: 'changed' });
+    assert.match(orphan.unavailable[0].detail, /without package.json/u);
+    files[name] = { link: 'absent' };
+    const same = await diff(t, files, { 'package.json': old['package.json'].replace('literal', 'description') });
+    assert.equal(same.skipped[0].rule, 'dependencies-unchanged');
+    const changed = await diff(t, files, { 'package.json': bunFiles(true)['package.json'] });
+    assert.match(changed.unavailable[0].detail, /nonregular/u);
+  }
+});
+
+test('Bun format changes refuse malformed or unverifiable native lock counterparts', async t => {
+  for (const [name, contents] of [['package-lock.json', '{'], ['npm-shrinkwrap.json', '[]'],
+    ['package-lock.json', '{"lockfileVersion":3,"packages":{"":{}}}'], ['yarn.lock', 'unknown'], ['pnpm-lock.yaml', 'unknown']]) {
+    const native = { 'package.json': BASE['package.json'], [name]: contents };
+    for (const [before, after] of [[native, { ...bunFiles(), [name]: null }], [bunFiles(), { ...native, 'bun.lock': null }]]) {
+      const plan = await diff(t, before, after);
+      assert.equal(plan.manifests.length, 0);
+      assert.equal(plan.unavailable[0].reason, 'input-preparation');
+    }
+  }
+});
+
+test('Bun ignores unchanged stale peer declarations only for unrelated edits', async t => {
+  const before = bunFiles();
+  const manifest = JSON.parse(before['package.json']);
+  manifest.peerDependenciesMeta.retired = { optional: true };
+  before['package.json'] = JSON.stringify(manifest);
+  const skip = await diff(t, before, { 'package.json': JSON.stringify({ ...manifest, description: 'only this changes' }) });
+  assert.equal(skip.skipped[0].rule, 'dependencies-unchanged');
+  assert.equal(planApplicability(skip), 'no-dependency-change');
+  const selected = await diff(t, before, { 'bun.lock': before['bun.lock'] + '\n' });
+  assert.match(selected.unavailable[0].detail, /peer metadata/u);
+});
+
+test('Bun migration checks direct and transitive destinations in native npm graphs', async t => {
+  const root = { dependencies: { lodash: '^4.0.0' } };
+  for (const record of [null, { version: '4.17.20', dependencies: { missing: '*' } }, { version: '5.0.0' }]) {
+    const packages = { '': root };
+    if (record) packages['node_modules/lodash'] = record;
+    const native = { 'package.json': BASE['package.json'], 'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages }) };
+    for (const [base, head] of [[native, { ...bunFiles(), 'package-lock.json': null }], [bunFiles(), { ...native, 'bun.lock': null }]]) {
+      const plan = await diff(t, base, head);
+      assert.equal(plan.manifests.length, 0);
+      assert.match(plan.unavailable[0].detail, /missing dependency target|does not satisfy/u);
+    }
+  }
+});
+
+test('Bun migrations preserve preferred native locks in both directions', async t => {
+  const preferred = JSON.stringify({ lockfileVersion: 3, packages: {
+    '': { dependencies: { lodash: '^4.0.0' } }, 'node_modules/lodash': { version: '4.17.20' } } });
+  for (const name of ['package-lock.json', 'npm-shrinkwrap.json']) {
+    const native = { 'package.json': BASE['package.json'], 'yarn.lock': 'old', 'package-lock.json': 'stale', [name]: preferred };
+    const removeNative = { ...bunFiles(), 'yarn.lock': null, 'package-lock.json': null, [name]: null };
+    const forward = await diff(t, native, removeNative);
+    const reverse = await diff(t, bunFiles(), { ...native, 'bun.lock': null });
+    assert.equal(forward.manifests[0].base.lockfile, name);
+    assert.equal(reverse.manifests[0].head.lockfile, name);
+  }
+});
+
+test('Bun migrations refuse unsupported installed npm declarations and metadata', async t => {
+  for (const extra of [{ devDependencies: { hidden: '*' } }, { resolved: {} }, { resolved: 'file:local' },
+    { integrity: [] }, { dev: true }, { optional: null }, { link: false }, { bin: 1 }, { cpu: 2 }]) {
+    const packages = { '': { dependencies: { lodash: '^4.0.0' } }, 'node_modules/lodash': { version: '4.17.20', ...extra } };
+    if (extra.devDependencies) packages['node_modules/hidden'] = { version: '1.0.0' };
+    const native = { 'package.json': BASE['package.json'], 'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages }) };
+    const plan = await diff(t, native, { ...bunFiles(), 'package-lock.json': null });
+    assert.equal(plan.manifests.length, 0);
+    assert.match(plan.unavailable[0].detail, /base package-lock.json/u);
+  }
+});
+
+test('Bun overflow is scoped and cannot discard a sibling scan', async t => {
+  const files = bunFiles();
+  const f = await fixture(t, { files: { ...files, 'sibling/package.json': BASE['package.json'], 'sibling/package-lock.json': BASE['package-lock.json'] } });
+  await candidate(f, 'SLICE', await branchWith(f, 'overflow', {
+    'package.json': files['package.json'].replace('"left": "1"', '"left": 1e400'), 'sibling/package-lock.json': lock('4.17.21') }));
+  const calls = stub(f);
+  const { result } = await scan(f, 'overflow');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(result.dependencyScan.unavailable[0].manifest, 'app/package.json');
+  assert.match(result.dependencyScan.unavailable[0].detail, /non-finite/u);
+  assert.deepEqual(scans(calls)[0].request.targets.map(row => row.key), ['app/sibling/package.json#base', 'app/sibling/package.json#head']);
+});
+
+test('Bun migration rejects bundled and unknown sources and malformed native roots in both directions', async t => {
+  const identity = { name: 'app', version: '1.0.0' };
+  const root = { ...identity, dependencies: { lodash: '^4.0.0' }, license: 'MIT', engines: { node: '>=22' } };
+  const native = (rootDelta, installedDelta, lockDelta) => ({ 'package.json': BASE['package.json'],
+    'package-lock.json': JSON.stringify({ ...identity, lockfileVersion: 3, requires: true, packages: {
+      '': { ...root, ...rootDelta }, 'node_modules/lodash': { version: '4.17.20', dependencies: { nested: '*' } },
+      'node_modules/nested': { version: '1.0.0', ...installedDelta } }, ...lockDelta }) });
+  const target = { ...bunFiles(), 'package-lock.json': null };
+  const control = await diff(t, native(), target);
+  assert.equal(control.manifests.length, 1);
+  for (const bad of [
+    ...[{ name: [] }, { version: {} }, { name: 'wrong' }, { version: '2.0.0' }, { resolved: {} },
+      { integrity: [] }, { engines: [] }, { inBundle: true }, { bundleDependencies: ['lodash'] }].map(delta => native(delta)),
+    ...[{ inBundle: true }, { inBundle: [] }, { hasShrinkwrap: true }, { source: 'elsewhere' }].map(delta => native({}, delta)),
+    native({}, {}, { requires: [] }), native({}, {}, { name: {} }),
+  ]) {
+    for (const [base, head] of [[bad, target], [bunFiles(), { ...bad, 'bun.lock': null }]]) {
+      const plan = await diff(t, base, head);
+      assert.equal(plan.manifests.length, 0);
+      assert.equal(plan.unavailable[0].manifest, 'app/package.json');
+      assert.match(plan.unavailable[0].detail, /package-lock.json/u);
+    }
+  }
+});
+
+test('Bun migration needs an existing registry URL for a native root latest edge', async t => {
+  const resolved = 'https://registry.npmjs.org/tool/-/tool-1.0.0.tgz';
+  const integrity = 'sha512-' + Buffer.alloc(64, 42).toString('base64');
+  for (const [group, flags] of [['dependencies', {}], ['devDependencies', { dev: true }], ['optionalDependencies', { optional: true }], ['peerDependencies', { peer: true }]]) {
+    const root = { name: 'app', version: '1.0.0', [group]: { tool: 'latest' } };
+    for (const location of [undefined, resolved, 'file:alternate']) {
+      const packages = { '': root, 'node_modules/tool': { version: '1.0.0', resolved: location, integrity, ...flags } };
+      const native = { 'package.json': JSON.stringify(root), 'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages }) };
+      for (const [base, head] of [[native, { ...bunFiles(), 'package-lock.json': null }], [bunFiles(), { ...native, 'bun.lock': null }]]) {
+        const plan = await diff(t, base, head);
+        if (location === resolved) {
+          assert.equal(plan.manifests.length, 1);
+          assert.deepEqual(plan.unavailable, []);
+        } else {
+          assert.equal(plan.manifests.length, 0);
+          assert.match(plan.unavailable[0].detail, /registry resolution/u);
+        }
+      }
+    }
+  }
 });

@@ -1,8 +1,11 @@
 import { auditPython, checkPythonProbe, checkPythonProof, probePython, pythonRunner } from './python-audit.js';
 import { planPython, pythonCoverage, pythonInputs } from './python-pins.js';
-import { mkdir, open, realpath } from 'node:fs/promises';
+import { mkdir, open, realpath, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { identity, requireThat } from './contracts.js';
+import { checkNpmCounterpart } from './bun-migration.js';
+import { BUN_CONVERTER, convertBun, declarations } from './bun-lock.js';
+import { decode } from './bun-json.js';
+import { digest, identity, requireThat } from './contracts.js';
 import { withObjects } from './git-source.js';
 import { assertClean, git } from './evidence.js';
 import { withScratch } from '../../storage/scratch.js';
@@ -13,7 +16,7 @@ import { runnerDiagnostics } from './diagnostics.js';
 // vulnicide (`vulnicide deps gate --json`, schemaVersion 1) is the only part
 // that knows about Snyk. The pure functions below never run a process; the
 // executor at the end runs vulnicide through the injected runner.
-export const DEPENDENCY_SCAN_POLICY = 'dependency-scan/2';
+export const DEPENDENCY_SCAN_POLICY = 'dependency-scan/3';
 // Content-equivalent commits may reuse observations, but the result and
 // waiver belong to this exact repository revision and scanner policy.
 export const dependencyScope = candidate => identity({ policy: DEPENDENCY_SCAN_POLICY,
@@ -39,6 +42,9 @@ export const DEPENDENCY_SCAN_CONFIGURATION = Object.freeze({ builtIn: DEPENDENCY
   environment: Object.freeze({ inherit: Object.freeze(['SNYK_TOKEN']) }) });
 // Lockfile preference when a directory has more than one (npm's own order first).
 export const LOCKFILES = Object.freeze(['npm-shrinkwrap.json', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml']);
+// These source names must never be sent as scanner lockfile names.
+const SOURCE_LOCKS = [...LOCKFILES, 'bun.lock', 'bun.lockb'];
+const isBun = lock => lock?.name === 'bun.lock';
 export const DEPENDENCY_FIELDS = Object.freeze(['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies',
   'overrides', 'resolutions', 'workspaces']);
 // Recognized manifests of ecosystems this version cannot scan (design item 3).
@@ -118,7 +124,7 @@ export function unsupportedEcosystem(path) {
   return UNSUPPORTED_MANIFESTS.find(([, pattern]) => pattern.test(name))?.[0] ?? null;
 }
 const lockfileIn = (files, dir) => {
-  for (const name of LOCKFILES) { const entry = files.get(within(dir, name)); if (entry) return { name, entry }; }
+  for (const name of SOURCE_LOCKS) { const entry = files.get(within(dir, name)); if (entry) return { name, entry }; }
   return null;
 };
 async function readBlob(reader, oid, limit, label) {
@@ -129,11 +135,69 @@ async function readBlob(reader, oid, limit, label) {
 }
 const parseJson = bytes => { try { const value = JSON.parse(bytes.toString('utf8')); return plain(value) ? value : null; } catch { return null; } };
 
+async function readPackage(reader, entry, manifest, bun, side) {
+  const bytes = await readBlob(reader, entry.oid, PACKAGE_JSON_LIMIT, manifest);
+  if (!bun) return parseJson(bytes);
+  try { return decode(bytes, false); }
+  catch (error) { throw new ScanUnavailable('input-preparation', manifest + ': ' + side + ' package.json: ' + error.message); }
+}
+
+function comparisonFields(manifest, bun) {
+  const fields = dependencyFields(manifest);
+  if (bun) for (const name of ['peerDependenciesMeta', 'patchedDependencies', 'trustedDependencies', 'catalog', 'catalogs',
+    'bundledDependencies', 'bundleDependencies']) if (Object.hasOwn(manifest, name)) fields[name] = manifest[name];
+  return fields;
+}
+
+async function projection(reader, input) {
+  const manifest = await readBlob(reader, input.packageJson, PACKAGE_JSON_LIMIT, 'package.json');
+  const lock = await readBlob(reader, input.lockfileOid, PACKAGE_JSON_LIMIT, 'bun.lock');
+  return convertBun(manifest, lock);
+}
+
+function sourceInput(pkg, lock) {
+  return { packageJson: pkg?.oid ?? null, lockfile: lock?.name ?? null, lockfileOid: lock?.entry.oid ?? null };
+}
+
+async function checkMigration(reader, side, { lock, json }) {
+  if (!['package-lock.json', 'npm-shrinkwrap.json'].includes(lock.name))
+    throw new Error(side + ' unsupported Bun lock migration');
+  const bytes = await readBlob(reader, lock.entry.oid, PACKAGE_JSON_LIMIT, lock.name);
+  try { checkNpmCounterpart(bytes, json); }
+  catch (error) { throw new Error(side + ' ' + lock.name + ': ' + error.message); }
+}
+
+function validateManifests(sides) {
+  for (const [side, { json }] of Object.entries(sides)) {
+    if (!json) continue;
+    try { declarations(json); }
+    catch (error) { throw new Error(side + ' package.json: ' + error.message); }
+  }
+}
+
+async function bunInputs(reader, sides) {
+  validateManifests(sides);
+  const proof = {};
+  for (const [side, { pkg, lock, formats }] of Object.entries(sides)) {
+    if (formats.includes('bun.lockb')) throw new Error(side + ' binary bun.lockb is unsupported');
+    if (formats.includes('bun.lock') && formats.length > 1) throw new Error(side + ' mixed Bun lockfiles');
+    if (pkg?.entryKind || lock?.entry.entryKind) throw new Error(side + ' inputs must be regular files');
+    if (lock && !pkg) throw new Error(side + ' lockfile without package.json');
+    const input = sourceInput(pkg, lock);
+    if (isBun(lock)) {
+      try { input.conversion = { version: BUN_CONVERTER, digest: digest(await projection(reader, input)) }; }
+      catch (error) { throw new Error(side + ' bun.lock: ' + error.message); }
+    } else if (lock) await checkMigration(reader, side, sides[side]);
+    proof[side] = input;
+  }
+  return proof;
+}
+
 // Deterministic for pinned source. Reads only git objects, never the checkout.
 // Returns the per-repository declaration, the npm manifests to scan, the skipped
 // manifests with the rule that skipped them, unsupported manifests and every
 // input-level unavailability (each with its reason).
-export async function planDependencyScan(context, candidate, runPython) {
+export async function planDependencyScan(context, candidate, runPython, bunOnly = false) {
   const plan = { policy: DEPENDENCY_SCAN_POLICY, repositories: [], manifests: [], python: [], skipped: [], unsupported: [], unavailable: [] };
   for (const repo of candidate.repositories) {
     const repository = context.repositories.find(item => item.alias === repo.alias);
@@ -157,7 +221,7 @@ export async function planDependencyScan(context, candidate, runPython) {
         return;
       }
       if (record.declaration.scanner === 'none') return;
-      for (const path of changed) {
+      if (!bunOnly) for (const path of changed) {
         if (posix.basename(path) === 'pyproject.toml') {
           runPython ??= await pythonRunner(context.repositories, process.env, {}, (await import('./execution.js')).runCheckProcess);
           await planPython(plan, reader, { repository: repo.alias, path, base: base.get(path), head: head.get(path) }, runPython);
@@ -171,7 +235,7 @@ export async function planDependencyScan(context, candidate, runPython) {
             { repository: repo.alias, path }));
         }
       }
-      const npm = new Set(['package.json', ...LOCKFILES]);
+      const npm = new Set(['package.json', ...SOURCE_LOCKS]);
       const dirs = [...new Set(changed.filter(path => npm.has(posix.basename(path))).map(path => {
         const dir = posix.dirname(path); return dir === '.' ? '' : dir;
       }))].sort();
@@ -179,18 +243,27 @@ export async function planDependencyScan(context, candidate, runPython) {
         const manifest = manifestPath(repo.alias, dir);
         const skip = rule => plan.skipped.push({ repository: repo.alias, manifest, rule });
         const headPackage = head.get(within(dir, 'package.json')), basePackage = base.get(within(dir, 'package.json'));
-        if (!headPackage) { skip('deleted'); continue; } // Deleted manifests (or a lockfile alone) are not scanned.
+        const formats = files => SOURCE_LOCKS.filter(name => files.has(within(dir, name)));
+        const before = formats(base), after = formats(head);
+        const bun = [...before, ...after].some(name => !LOCKFILES.includes(name));
+        if (bunOnly && !bun) continue;
+        const changedLock = name => identity(base.get(within(dir, name)) ?? null) !== identity(head.get(within(dir, name)) ?? null);
+        if (!headPackage && !after.some(name => !LOCKFILES.includes(name) && changedLock(name))) { skip('deleted'); continue; }
         const headLock = lockfileIn(head, dir), baseLock = lockfileIn(base, dir);
+        if (!headPackage) {
+          plan.unavailable.push(unavailable('input-preparation', manifest + ': Bun lockfile without package.json', { repository: repo.alias, manifest }));
+          continue;
+        }
         const headPolicy = head.get(within(dir, '.snyk')) ?? null, basePolicy = base.get(within(dir, '.snyk')) ?? null;
         const special = [headPackage, headLock?.entry, headPolicy, basePolicy].find(item => item?.entryKind);
-        if (special) {
+        if (special && (!bun || headPackage.entryKind)) {
           plan.unavailable.push(unavailable('input-preparation', `${manifest}: a manifest, lockfile or .snyk is a ${special.entryKind}, not a regular file`, { repository: repo.alias, manifest }));
           continue;
         }
         let headJson, baseJson = null;
         try {
-          headJson = parseJson(await readBlob(reader, headPackage.oid, PACKAGE_JSON_LIMIT, manifest));
-          if (basePackage && !basePackage.entryKind) baseJson = parseJson(await readBlob(reader, basePackage.oid, PACKAGE_JSON_LIMIT, manifest));
+          headJson = await readPackage(reader, headPackage, manifest, bun, 'head');
+          if (basePackage && !basePackage.entryKind) baseJson = await readPackage(reader, basePackage, manifest, bun, 'base');
         } catch (error) {
           if (!(error instanceof ScanUnavailable)) throw error;
           plan.unavailable.push(unavailable(error.scanReason, error.message, { repository: repo.alias, manifest }));
@@ -198,16 +271,30 @@ export async function planDependencyScan(context, candidate, runPython) {
         }
         if (!headJson) { plan.unavailable.push(unavailable('input-preparation', `${manifest} is not a valid JSON object at head`, { repository: repo.alias, manifest })); continue; }
         // An unreadable base reads as unknown: it never lets a rule skip the scan.
-        const headFields = dependencyFields(headJson), baseFields = baseJson ? dependencyFields(baseJson) : null;
-        const lockChanged = LOCKFILES.some(name => identity(base.get(within(dir, name)) ?? null) !== identity(head.get(within(dir, name)) ?? null));
+        const headFields = comparisonFields(headJson, bun), baseFields = baseJson ? comparisonFields(baseJson, bun) : null;
+        const lockChanged = SOURCE_LOCKS.some(changedLock);
         // Not a dependency manifest: no lockfile on either side and no dependency
         // field in either version (GateReeve's own `{"type":"module"}` files).
         if (!headLock && !baseLock && !declaresDependencies(headFields) && (!basePackage || baseFields && !declaresDependencies(baseFields))) { skip('dependency-free'); continue; }
         // A package.json edit outside its dependency fields, lockfile unchanged.
         if (basePackage && baseFields && !lockChanged && identity(baseFields) === identity(headFields)) { skip('dependencies-unchanged'); continue; }
+        if (special) {
+          plan.unavailable.push(unavailable('input-preparation', manifest + ': nonregular Bun comparison input', { repository: repo.alias, manifest }));
+          continue;
+        }
+        let proof;
+        if (bun) {
+          try {
+            proof = await bunInputs(reader, { base: { pkg: basePackage, lock: baseLock, formats: before, json: baseJson },
+              head: { pkg: headPackage, lock: headLock, formats: after, json: headJson } });
+          } catch (error) {
+            plan.unavailable.push(unavailable('input-preparation', manifest + ': ' + error.message, { repository: repo.alias, manifest }));
+            continue;
+          }
+        }
         if (!headLock) {
           if (declaresDependencies(headFields)) plan.unavailable.push(unavailable('missing-lockfile',
-            `${manifest} declares dependencies but has no lockfile at head (${LOCKFILES.join(', ')}); resolved versions are unknown`, { repository: repo.alias, manifest }));
+            `${manifest} declares dependencies but has no lockfile at head (${[...LOCKFILES, 'bun.lock'].join(', ')}); resolved versions are unknown`, { repository: repo.alias, manifest }));
           else skip('no-dependencies-at-head');
           continue;
         }
@@ -217,8 +304,8 @@ export async function planDependencyScan(context, candidate, runPython) {
         const baseUnscannable = !basePackage || usableBase ? null : !baseLock ? 'no-lockfile' : 'not-regular-file';
         plan.manifests.push({ repository: repo.alias, dir, manifest, includeDev: record.declaration.devDependencies,
           // A manifest new on the branch (or with no base lockfile) has an empty base: one test.
-          base: usableBase ? { packageJson: basePackage.oid, lockfile: baseLock.name, lockfileOid: baseLock.entry.oid } : null, baseUnscannable,
-          head: { packageJson: headPackage.oid, lockfile: headLock.name, lockfileOid: headLock.entry.oid },
+          base: usableBase ? sourceInput(basePackage, baseLock) : null, baseUnscannable,
+          head: sourceInput(headPackage, headLock), ...(proof ? { bun: proof } : {}),
           basePolicy: basePolicy?.oid ?? null, headPolicy: headPolicy?.oid ?? null });
       }
     });
@@ -428,7 +515,7 @@ export function reuseKey(plan, versions, remotes) {
   return identity({ policy: DEPENDENCY_SCAN_POLICY, tool: versions.tool, scanner: versions.scanner,
     pipAudit: versions.pipAudit ?? null, python: plan.python.map(pythonInputs),
     declarations: plan.repositories.map(item => ({ repository: item.alias, oid: item.declarationOid, declaration: item.declaration })),
-    remotes: plan.manifests.length ? remotes : {}, manifests: plan.manifests.map(({ manifest, includeDev, base, head, basePolicy, headPolicy }) => ({ manifest, includeDev, base, head, basePolicy, headPolicy })) });
+    remotes: plan.manifests.length ? remotes : {}, manifests: plan.manifests.map(({ manifest, includeDev, base, head, basePolicy, headPolicy, bun }) => ({ manifest, includeDev, base, head, basePolicy, headPolicy, bun: bun ?? null })) });
 }
 export const reusable = (scannedAt, now = Date.now()) => Number.isFinite(Date.parse(scannedAt)) && now - Date.parse(scannedAt) >= 0 && now - Date.parse(scannedAt) < REUSE_MS;
 
@@ -544,8 +631,8 @@ export async function executeDependencyScan(core, state, candidate, { configurat
       catch (error) { throw error instanceof ScanUnavailable ? error : new ScanUnavailable('input-preparation', `Writing dependency-scan inputs failed: ${error.message}`); }
       for (const [index, manifest] of plan.manifests.entries()) {
         const dirs = materialised[index];
-        const targets = [...(manifest.base ? [{ key: targetKey(manifest.manifest, 'base'), dir: dirs.base, lockfile: manifest.base.lockfile }] : []),
-          { key: targetKey(manifest.manifest, 'head'), dir: dirs.head, lockfile: manifest.head.lockfile }];
+        const targets = [...(manifest.base ? [{ key: targetKey(manifest.manifest, 'base'), dir: dirs.base, lockfile: scannerLock(manifest.base) }] : []),
+          { key: targetKey(manifest.manifest, 'head'), dir: dirs.head, lockfile: scannerLock(manifest.head) }];
         const request = buildRequest({ includeDev: manifest.includeDev, policyPath: dirs.basePolicy, annotatePolicyPath: dirs.headPolicy,
           remoteRepoUrl: remotes[manifest.repository], targets });
         const ran = await call(CHECK.args, { input: JSON.stringify(request), cwd: root, timeoutMs: targets.length * TARGET_TIMEOUT_MS + TIMEOUT_MARGIN_MS,
@@ -593,7 +680,7 @@ export async function executeDependencyScan(core, state, candidate, { configurat
       branchDeclarationChanged: item.branchDeclarationChanged })),
     manifests: [...(plan?.manifests ?? []).map(item => ({ repository: item.repository, manifest: item.manifest, newOnBranch: !item.base && !item.baseUnscannable,
       baseUnscannable: item.baseUnscannable ?? null, includeDev: item.includeDev,
-      baseLockfile: item.base?.lockfile ?? null, headLockfile: item.head.lockfile })), ...(plan?.python ?? []).map(item => {
+      baseLockfile: item.base?.lockfile ?? null, headLockfile: item.head.lockfile, ...(item.bun ? { bun: item.bun } : {}) })), ...(plan?.python ?? []).map(item => {
       const pin = candidate.repositories.find(repo => repo.alias === item.repository);
       return { ...pythonCoverage(item), baseCommit: pin.base, headCommit: pin.head };
     })],
@@ -607,11 +694,24 @@ export async function executeDependencyScan(core, state, candidate, { configurat
     introduced: decided.introduced, preExisting: decided.preExisting, unavailable: decided.unavailable };
   const runner = { policy: DEPENDENCY_SCAN_POLICY, probe, receipts, python,
     // Retained validated responses: a later reuse re-decides from these, never from a summary.
-    scans: reusedFrom ? [] : scans.map(scan => ({ manifest: scan.manifest.manifest, base: scan.base, head: scan.head })) };
+    scans: reusedFrom ? [] : scans.map(scan => ({ manifest: scan.manifest.manifest, ...(scan.manifest.bun ? { bun: scan.manifest.bun } : {}), base: scan.base, head: scan.head })) };
   const verdict = { gate: DEPENDENCY_SCAN_GATE, outcome: record.outcome, summary: summarize(record), findings: blockingFindings(record.introduced), dispositions: [],
     dependencyScan: record, ...(record.outcome === 'UNAVAILABLE' ? { unavailableReason: unavailableCode(record.unavailable.map(item => item.reason)) } : {}) };
   return { verdict, runner };
 }
+const scannerLock = input => input.lockfile === 'bun.lock' ? 'package-lock.json' : input.lockfile;
+
+async function writeTarget(reader, manifest, side, dir) {
+  const input = manifest[side];
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await writeBlob(reader, input.packageJson, join(dir, 'package.json'));
+  const file = join(dir, scannerLock(input));
+  if (input.lockfile !== 'bun.lock') return writeBlob(reader, input.lockfileOid, file);
+  const bytes = await projection(reader, input);
+  requireThat(digest(bytes) === manifest.bun[side].conversion.digest, 'Bun projection changed during preparation');
+  await writeFile(file, bytes, { flag: 'wx', mode: 0o600 });
+}
+
 async function materialise(core, plan, root) {
   const dirs = [];
   for (const [index, manifest] of plan.manifests.entries()) {
@@ -620,14 +720,10 @@ async function materialise(core, plan, root) {
     // manifest and lockfile; both policies live in a sibling tree.
     const entry = { base: null, head: join(root, 'targets', `${index}-head`), basePolicy: null, headPolicy: null };
     await withObjects(repository, {}, async reader => {
-      await mkdir(entry.head, { recursive: true, mode: 0o700 });
-      await writeBlob(reader, manifest.head.packageJson, join(entry.head, 'package.json'));
-      await writeBlob(reader, manifest.head.lockfileOid, join(entry.head, manifest.head.lockfile));
+      await writeTarget(reader, manifest, 'head', entry.head);
       if (manifest.base) {
         entry.base = join(root, 'targets', `${index}-base`);
-        await mkdir(entry.base, { recursive: true, mode: 0o700 });
-        await writeBlob(reader, manifest.base.packageJson, join(entry.base, 'package.json'));
-        await writeBlob(reader, manifest.base.lockfileOid, join(entry.base, manifest.base.lockfile));
+        await writeTarget(reader, manifest, 'base', entry.base);
       }
       for (const side of ['base', 'head']) {
         const oid = manifest[`${side}Policy`];
@@ -670,7 +766,8 @@ function checkOriginalScan(record, runner) {
   requireThat(runner.policy === DEPENDENCY_SCAN_POLICY && Array.isArray(runner.scans)
     && runner.receipts.length === npm.length && runner.receipts.every((row, i) => fresh(row) && row.repository === npm[i].repository)
     && runner.scans.length === record.manifests.length
-    && runner.scans.every((row, i) => row.manifest === record.manifests[i].manifest),
+    && runner.scans.every((row, i) => row.manifest === record.manifests[i].manifest
+      && identity(row.bun ?? null) === identity(record.manifests[i].bun ?? null)),
   'Prior dependency scan lacks matching retained receipts');
   checkPythonProof(record.manifests, runner.python, runner.scans);
 }
@@ -691,6 +788,23 @@ function checkPythonCandidate(record, runner, candidate) {
   }
 }
 
+// Replay only Bun discovery and conversion against pinned Git data. This
+// also rejects an applicability result that omitted a changed Bun lock.
+async function checkBunCandidate(core, record, candidate) {
+  const evidence = record.manifests.filter(item => item.bun || [item.baseLockfile, item.headLockfile].includes('bun.lock'));
+  if (!evidence.length && !candidate.repositories.some(repo => [repo.files, repo.baseFiles]
+    .some(files => files.some(file => /(?:^|\/)bun\.lockb?$/u.test(file.path))))) return;
+  const plan = await planDependencyScan(core.context, candidate, undefined, true);
+  requireThat(!plan.unavailable.length && plan.manifests.length === evidence.length && (!record.applicability || !evidence.length)
+    && plan.manifests.every((item, i) => {
+      const proof = evidence[i];
+      return item.manifest === proof.manifest && item.repository === proof.repository && item.includeDev === proof.includeDev
+        && item.head.lockfile === proof.headLockfile && (item.base?.lockfile ?? null) === proof.baseLockfile
+        && item.baseUnscannable === proof.baseUnscannable && (!item.base && !item.baseUnscannable) === proof.newOnBranch
+        && identity(item.bun) === identity(proof.bun ?? null);
+    }), 'Bun proof does not match candidate blobs or conversion');
+}
+
 // Qualification of a dependency-scan PASS (core.qualifyResult). A no-change or
 // declined PASS has zero receipts; a reused PASS cites a recorded fresh scan
 // with the same key that was under 24 hours old when reused; a fresh PASS has
@@ -708,6 +822,7 @@ export async function qualifyDependencyScan(core, state, result, inputs, candida
   if (result.outcome !== 'PASS') return;
   const npmCount = record.manifests.filter(item => item.ecosystem !== 'python').length;
   checkPythonCandidate(record, runner, candidate);
+  await checkBunCandidate(core, record, candidate);
   if (record.applicability) {
     requireThat(['no-dependency-change', 'declined-by-repository'].includes(record.applicability) && runner.receipts.length === 0
       && record.introduced.length === 0 && record.unavailable.length === 0, 'Dependency-scan applicability proof is inconsistent');
@@ -724,6 +839,8 @@ export async function qualifyDependencyScan(core, state, result, inputs, candida
       && reusable(original.scannedAt, Date.parse(record.reusedFrom.reusedAt)), 'Reused dependency scan does not qualify');
     const priorRunner = await core.store.json(prior.runner);
     checkOriginalScan(original, priorRunner);
+    requireThat(identity(original.manifests.map(row => row.bun ?? null)) === identity(record.manifests.map(row => row.bun ?? null)),
+      'Reused Bun conversion differs from original');
     checkPythonProof(record.manifests, priorRunner.python, priorRunner.scans);
     requireThat(priorRunner.policy === record.policy && original.policy === record.policy && original.outcome === 'PASS' && original.python?.version === record.python?.version
       && priorRunner.receipts.length === npmCount && priorRunner.receipts.every(item => fresh(item) && aliases.has(item.repository)),
