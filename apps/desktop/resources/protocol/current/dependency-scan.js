@@ -157,6 +157,14 @@ function sourceInput(pkg, lock) {
   return { packageJson: pkg?.oid ?? null, lockfile: lock?.name ?? null, lockfileOid: lock?.entry.oid ?? null };
 }
 
+async function checkMigration(reader, side, { lock, formats, json }) {
+  if (!['package-lock.json', 'npm-shrinkwrap.json'].includes(lock.name) || formats.length !== 1)
+    throw new Error(side + ' unsupported Bun lock migration');
+  const bytes = await readBlob(reader, lock.entry.oid, PACKAGE_JSON_LIMIT, lock.name);
+  try { checkNpmCounterpart(bytes, json); }
+  catch (error) { throw new Error(side + ' ' + lock.name + ': ' + error.message); }
+}
+
 async function bunInputs(reader, sides) {
   const proof = {};
   for (const [side, { pkg, lock, formats }] of Object.entries(sides)) {
@@ -168,13 +176,7 @@ async function bunInputs(reader, sides) {
     if (isBun(lock)) {
       try { input.conversion = { version: BUN_CONVERTER, digest: digest(await projection(reader, input)) }; }
       catch (error) { throw new Error(side + ' bun.lock: ' + error.message); }
-    }
-    if (lock && !isBun(lock)) {
-      if (!['package-lock.json', 'npm-shrinkwrap.json'].includes(lock.name) || formats.length !== 1)
-        throw new Error(side + ' unsupported Bun lock migration');
-      try { checkNpmCounterpart(await readBlob(reader, input.lockfileOid, PACKAGE_JSON_LIMIT, lock.name), sides[side].json); }
-      catch (error) { throw new Error(side + ' ' + lock.name + ': ' + error.message); }
-    }
+    } else if (lock) await checkMigration(reader, side, sides[side]);
     proof[side] = input;
   }
   return proof;
