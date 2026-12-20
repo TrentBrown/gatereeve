@@ -135,8 +135,8 @@ function showAdjudication(focus,decision) {
     focus.push(text(item.findingId)+' · '+text(item.outcome)+' · Residual risk · '+untrusted(item.residualRisk));
 }
 
-function publicIdentifiers({facts,gates}) {
-  const identifiers = new Set([facts.head,facts.base,facts.target,...facts.checks.map(row => row.id)]);
+function publicIdentifiers({facts,gates,followUpIds = []}) {
+  const identifiers = new Set([facts.head,facts.base,facts.target,...followUpIds,...facts.checks.map(row => row.id)]);
   for (const gate of gates) {
     identifiers.add(gate.receipt?.hash);
     identifiers.add(gate.retained?.hash);
@@ -168,10 +168,19 @@ export function renderRisk(report, attachments, warnings, clean = String) {
   lines.push(bullets(focus));
   const gates = gateLines(report);
   if (gates.length) lines.push('**Gate findings**\n\n'+bullets(gates));
-  return { summary: publish(lines.filter(Boolean).join('\n\n')).replace(/<[^>\n]*>/gu,text), sections: support(report,attachments,publish) };
+  return { summary: publish(lines.filter(Boolean).join('\n\n')).replace(/<[^>\n]*>/gu,text), sections: support(report,attachments,publish,clean.repositoryPath) };
 }
 
-function support(report,attachments,clean) {
+function sourceLink(report,path,allowed) {
+  const parts = path.split('/');
+  if (parts.some(part => !part || part === '.' || part === '..') || /[\\:\x00-\x1f]|^~\//u.test(path)
+    || redact(path) !== path || !allowed(path)) return 'File path withheld';
+  const revision = report.removed.includes(path) ? report.facts.base : report.facts.head;
+  const encoded = parts.map(part => encodeURIComponent(part).replaceAll('(','%28').replaceAll(')','%29')).join('/');
+  return '['+text(path)+'](https://github.com/'+report.ownerRepo+'/blob/'+revision+'/'+encoded+')';
+}
+
+function support(report,attachments,clean,pathFilter = path => clean(path) === path) {
   const { facts } = report;
   const safe = value => text(clean(value));
   const visual = facts.visuals.flatMap(v => {
@@ -180,7 +189,7 @@ function support(report,attachments,clean) {
     const caption = [v.revision === facts.head ? 'Current' : 'Base',v.outcome,v.scenario,v.caption,v.viewport,v.revision,v.test].map(safe).join(' · ');
     return [caption+'\n\n'+(v.type === 'mp4' ? asset.url : '!['+safe(v.caption)+']('+asset.url+')')];
   });
-  const files = facts.paths.slice(0,100).map(path => clean(path) !== path ? safe(path) : '['+text(path)+'](https://github.com/'+report.ownerRepo+'/blob/'+(report.removed.includes(path)?facts.base:facts.head)+'/'+path.split('/').map(x=>encodeURIComponent(x).replaceAll(')','%29')).join('/')+')');
+  const files = facts.paths.slice(0,100).map(path => sourceLink(report,path,pathFilter));
   return [
     ...(visual.length ? [detail('Visual evidence',visual.join('\n\n'))] : []),
     detail('Risk calculation and local evidence',clean(evidenceLines(report)).replace(/<[^>\n]*>/gu,text)),

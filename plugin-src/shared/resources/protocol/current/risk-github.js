@@ -157,9 +157,11 @@ async function supportsAttachments(target) {
 }
 export async function visualAssets(target,visuals) {
   const journal = target.assetStore ?? target.store;
+  // Reuse one upload per digest, regardless of how often a frame appears.
+  const unique = new Map(visuals.filter(media => media.approved).map(media => [media.digest,media]));
   const entries = new Map(), warnings = [];
-  for (const media of visuals) {
-    if (!media.approved || entries.has(media.digest)) continue;
+  let supported;
+  for (const media of unique.values()) {
     const key = 'asset_'+identity([target.ownerRepo,target.number,media.digest]).slice(7);
     const saved = await journal.handoff(key);
     const cached = saved ? await journal.json(saved.handoff) : null;
@@ -171,9 +173,10 @@ export async function visualAssets(target,visuals) {
     exact(target,pr);
     const tag = cached?.tag ?? marker(media.digest,crypto.randomUUID());
     if (!rewritten(pr.body,tag)) {
-      if (!await supportsAttachments(target)) {
-        warnings.push('Upgrade GitHub CLI to a release with gh pr edit --attach. Visual proof could not be published.');
-        break;
+      supported ??= await supportsAttachments(target);
+      if (!supported) {
+        warnings.push('Upgrade GitHub CLI to a release with gh pr edit --attach. Some visual proof could not be published.');
+        continue;
       }
       requireThat(pr.headRefName,'Cannot attach evidence without the PR branch');
       await journal.saveHandoff(key,{handoff:await journal.putJson({tag,digest:media.digest})});

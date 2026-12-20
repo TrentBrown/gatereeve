@@ -160,3 +160,22 @@ A pinned link can explain harm without proving a live guard. Validate each revie
 
 **Alternatives considered:**
 Sharing receipts before validation can give credit for an unseen check. Choosing one reviewer hides evidence. Following link targets would leave the pinned tree. Skipping redaction or accepting unbound drafts could disclose private text or edit another branch.
+
+## [9] Keep public evidence distinct by its meaning and position
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Recompute disclosure and scoring from the existing inputs. No migration or change to prior receipts is needed.
+
+**Blast Radius:** Local scoring, visual sequences and disclosure on the reviewed PR.
+
+Normalize whitespace and case before comparing modifier explanations. Keep the source rule visible with each health finding. Preserve the order of captures within each receipt while reusing uploads by content. Treat pinned repository paths and verified receipt and follow-up IDs as structured fields. Continue to filter secrets, excluded names and local paths in public output.
+
+**Triggered by:** Round eleven reproduced inflated scores, collapsed rules and frames, lost cached evidence, and damaged source links and identifiers.
+
+**Alternatives considered:**
+Comparing raw prose can double count one concern. Comparing only rendered text or image bytes can erase distinct evidence. Broad run-name or path exceptions could disclose private content.

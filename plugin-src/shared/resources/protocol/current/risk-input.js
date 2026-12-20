@@ -82,8 +82,9 @@ export async function localFacts(store, pin, references, verification = {}) {
     for (const item of runner.receipts ?? []) {
       if (item.repository !== pin.alias || item.evaluatedSource !== pin.head || !item.command || item.purpose === 'code-health') continue;
       const id = recordReceipt(proof,item,ref,local);
-      for (const capture of item.visuals ?? []) {
-        if (verified(capture,pin,item)) visuals.push({ ...capture, receipt: id });
+      // Equal bytes at two positions are distinct evidence within a receipt.
+      for (const [frame,capture] of (item.visuals ?? []).entries()) {
+        if (verified(capture,pin,item)) visuals.push({ ...capture, receipt: id, frame });
         else withheld = true;
       }
     }

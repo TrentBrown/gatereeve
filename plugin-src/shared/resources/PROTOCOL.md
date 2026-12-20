@@ -2028,7 +2028,10 @@ the same cause, consumer and harm. Keep other scenarios separate. Store both
 originals. Compare causes as well as effects for disagreement. Within each
 group use the highest exposure on each axis and consider every active
 modifier explanation, counting each axis and distinct reason at most once.
-Score each exposure separately and use the greatest credible risk.
+Compare explanations without regard to case or differences in whitespace,
+both within a report and across reviewers. Score each exposure separately
+and use the greatest credible risk. Show the source rule for code health
+regressions and confirmed repairs, even when their counts match.
 The recommendation is advisory and never grants authorization.
 
 A local check may supply `visuals`, each with `path` relative to the repository,
@@ -2036,10 +2039,14 @@ A local check may supply `visuals`, each with `path` relative to the repository,
 true` and `approvedDigest` (sha256 of the inspected derivative). Keep captures
 in an ignored location. Choose a fresh output path absent before the check.
 The reviewer can inspect each approved file in the sealed evidence directory.
+Preserve each frame position in the receipt, including repeated images.
+Reuse confirmed attachments by digest even when new uploads are unavailable.
 Only exact retained bytes can be uploaded. Bind the first attachment edit
 to the observed PR branch and head so a racing push can invalidate the
 draft before the first receipt exists. Preserve confirmed public revision
-and receipt IDs when redacting private run names. Missing
+IDs, current and reused receipt hashes and follow-up IDs when redacting
+private run names. Validate repository paths before encoding each segment
+for source links, including bracketed parameters and route groups. Missing
 GitHub CLI attachment capability leaves a visible gap and upgrade guidance.
 
 `risk.observe` reads GitHub reviews for retained publications on this run.

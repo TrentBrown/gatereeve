@@ -285,7 +285,7 @@ export function redactor(core, state, repository, ownName = null, encoders = [])
     .filter(alias => typeof alias === 'string' && alias.trim().length > 1);
   const paths = variants(exact), names = variants([...words,...aliases]);
   const runs = variants(state.runId?.length > 1 ? [state.runId] : []);
-  const clean = (value,terms,identifiers) => {
+  const clean = (value,terms,identifiers,relative = false) => {
     let result = String(value ?? '');
     for (const item of paths) result = result.split(item).join('<path>');
     // A short run name can occur inside a reviewed Git ID or receipt.
@@ -295,18 +295,21 @@ export function redactor(core, state, repository, ownName = null, encoders = [])
       return part;
     };
     result = identifiers instanceof Set
-      ? result.split(/(\b(?:sha256:[a-f0-9]{64}|[a-f0-9]{40}|[a-f0-9]{64})\b)/gu)
+      ? result.split(/(\b(?:sha256:[a-f0-9]{64}|(?:fu-)?[a-f0-9]{12}|[a-f0-9]{40}|[a-f0-9]{64})\b)/gu)
         .map((part,i) => i % 2 && identifiers.has(part) ? part : mask(part)).join('')
       : mask(result);
     // Every absolute or home path, one segment included (/srv): conservative,
     // since a repository-relative path never starts with a separator.
-    result = result.replace(/(?<![\w.-])(?:~|[A-Za-z]:)?[\\/][^\s'"`<>()[\]]+/gu, '<path>');
+    if (!relative) result = result.replace(/(?<![\w.-])(?:~|[A-Za-z]:)?[\\/][^\s'"`<>()[\]]+/gu, '<path>');
     for (const word of terms) result = result.replace(new RegExp(`(?<![\\w])${escape(word)}(?![\\w])`, 'giu'), '<redacted>');
     return result;
   };
   const redact = (value,identifiers) => clean(value,names,identifiers);
   // Public issue names can coincide with a host or checkout name.
   // Explicit exclusions still apply across the whole workspace.
+  // The renderer validates path segments first. A slash following a route
+  // parameter is a separator, even when the preceding character is ] or ).
+  redact.repositoryPath = value => !withheldIssue(core,value) && clean(value,names,null,true) === value;
   redact.issue = value => withheldIssue(core,value) ? '<redacted>' : value;
   return redact;
 }

@@ -241,7 +241,7 @@ async function reviewTarget(core, input) {
   // Match private aliases before redaction. Only sanitized prose reaches GitHub.
   const scoped = found.records.filter(row => row.repository === pin.alias);
   return { state, candidate, pin, repository, ownerRepo, review, number: input.number, dependencyScan,
-    followUps:{ records:scoped }, groups:input.groups,
+    followUps:{ records:scoped, ids:followUps.records.map(row => row.id) }, groups:input.groups,
     references:followUps.records.map(row => row.decision?.tracking?.reference),
     section: withFollowUps(withDependencyScan(withCodeHealth(withHumanAmendments(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), state), codeHealthStatus(state)),
       dependencyScan, (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE)), followUps) };
@@ -278,6 +278,22 @@ export async function branchPullRequest(core, alias) {
   return found[0].number;
 }
 
+function amendmentIdentifiers(state) {
+  const hashes = humanAnswerAmendments(state).flatMap(item => [item.previousDocuments,item.documents]);
+  return hashes.map(docs => docs?.['spec.md']?.hash?.slice(7,19));
+}
+
+// The expanded section includes all public follow-ups, while the main
+// assessment only considers records belonging to this PR.
+function reviewIdentifiers({pin = {},state,review = {},dependencyScan,followUps = {}}) {
+  const ids = followUps.ids ?? (followUps.records ?? []).map(row => row.id);
+  const identifiers = new Set([...ids,pin.head,pin.base,pin.target,state.candidate?.hash,review.ref?.hash,
+    dependencyScan?.ref?.hash,dependencyScan?.scan?.reusedFrom?.result]);
+  for (const member of review.pair?.members ?? []) identifiers.add(member.ref?.hash);
+  for (const hash of amendmentIdentifiers(state)) identifiers.add(hash);
+  return identifiers;
+}
+
 // Only retain links generated from filed issues and recorded human answers.
 // Clean every other segment normally, including arbitrary reviewer URLs.
 export function publicationDetail(t,clean) {
@@ -290,8 +306,7 @@ export function publicationDetail(t,clean) {
       return clean.issue?.(url) === url;
     return questions.includes(url) && redact(url) === url && clean(url.slice(8)) === url.slice(8);
   }));
-  const identifiers = new Set([t.pin?.head,t.pin?.base,t.pin?.target,t.state.candidate?.hash,t.review?.ref?.hash,
-    ...(t.review?.pair?.members ?? []).map(member => member.ref?.hash)]);
+  const identifiers = reviewIdentifiers(t);
   const raw = t.section.slice(SUMMARY_START.length,-SUMMARY_END.length).trim();
   return raw.split(/(https:\/\/[^\s()<>;]+)/gu).map(part => {
     if (allowed.has(part)) return part;

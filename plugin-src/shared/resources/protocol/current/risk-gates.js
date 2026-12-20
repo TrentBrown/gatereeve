@@ -19,7 +19,7 @@ function dependencyRows(scan,alias,single) {
 }
 function healthRows(record,alias) {
   const regressions = (record?.groups ?? []).map(item => ({ key: identity([alias,item.file,item.smell,item.source ?? null]), path:item.file,
-    label:item.smell+' ('+item.base+' → '+item.head+')', severity:item.enforced === false ? 'low' : 'high',
+    label:item.smell+(item.source ? ' ('+item.source+')' : '')+' ('+item.base+' → '+item.head+')', severity:item.enforced === false ? 'low' : 'high',
     disposition:item.head > item.base ? 'introduced' : 'pre-existing' }));
   const other = new Map();
   for (const bucket of ['preExisting','advisory']) {

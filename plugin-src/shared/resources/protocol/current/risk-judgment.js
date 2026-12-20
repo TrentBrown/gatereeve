@@ -19,6 +19,9 @@ const rank = (values, value) => {
 const max = (values, items) => values[Math.max(0,...items.map(item => rank(values,item)))];
 export const worst = items => max(ratings,items);
 
+// Use the same equivalence for selecting explanations and scoring them.
+const concernCount = reasons => new Set(reasons.map(value => value.trim().replace(/\s+/gu,' ').toLowerCase())).size;
+
 export function score(profile, floors = []) {
   for (const key of dimensions) rank(levels[key],profile[key]);
   const severity = max(levels.severity,[profile.severity,...floors]);
@@ -27,7 +30,7 @@ export function score(profile, floors = []) {
   const modifiers = harm ? ['reach','recovery','detection'].filter(k => levels[k].indexOf(profile[k]) >= 2) : [];
   const reasons = modifiers.map(key => profile.reasons?.[key]);
   requireThat(reasons.every(note), 'Independent modifier reasons are required');
-  const concerns = new Set(reasons.map(x => x.trim().toLowerCase())).size;
+  const concerns = concernCount(reasons);
   const irreversible = harm > 0 && profile.recovery === 'impossible';
   return { severity, baseline: ratings[baseline], modifiers, concerns, irreversible,
     rating: ratings[Math.min(3,Math.max(irreversible ? 2 : 0, baseline + Math.min(2,concerns)))] };
@@ -45,7 +48,7 @@ export function combine(profiles) {
     const reasons = profiles.filter(p => levels[key].indexOf(p[key]) >= 2).map(p => p.reasons[key]).sort();
     alternatives = alternatives.flatMap(before => reasons.map(reason => ({ ...before,[key]:reason })));
   }
-  const distinct = reasons => new Set(Object.values(reasons).map(value => value.trim().toLowerCase())).size;
+  const distinct = reasons => concernCount(Object.values(reasons));
   return { ...combined, reasons:alternatives.sort((a,b) => distinct(b)-distinct(a))[0] };
 }
 

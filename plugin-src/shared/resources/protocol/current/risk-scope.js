@@ -158,7 +158,7 @@ export function summaryFindings(target) {
     if (item) item.followUp = row.status;
     else material.push(row.id+' · '+(row.finding.failureScenario ?? row.finding.class ?? row.status));
   }
-  return {findings,material};
+  return {findings,material,followUpIds:(target.followUps.records ?? []).map(row => row.id)};
 }
 
 function reviewLimitations(target,reasons,row) {
