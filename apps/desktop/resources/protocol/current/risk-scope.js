@@ -1,4 +1,11 @@
+import { identity } from './contracts.js';
 import { compactDependencyScan, DEPENDENCY_SCAN_GATE as scanId } from './dependency-scan.js';
+
+export function dependencyTool(scan) {
+  const node = scan.tool && scan.scanner && !scan.scanner.includes('unknown');
+  return { node:node ? identity([scan.tool,scan.scanner]) : null,
+    python:scan.python?.version ? identity(scan.python) : null };
+}
 
 export function scopedScanOutcome(local) {
   if (local.unavailable.length || local.unsupported.length) return 'UNAVAILABLE';

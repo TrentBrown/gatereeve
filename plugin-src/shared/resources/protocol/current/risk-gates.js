@@ -1,4 +1,4 @@
-import { scopedScan, scopedScanOutcome } from './risk-scope.js';
+import { dependencyTool, scopedScan, scopedScanOutcome } from './risk-scope.js';
 import { gate, identity } from './contracts.js';
 import { consumedCodeHealth } from './code-health.js';
 import { compactDependencyResult } from './dependency-scan.js';
@@ -79,12 +79,6 @@ async function previousFailures(core,target,record) {
     } catch { break; }
   }
   return failures;
-}
-
-function dependencyTool(scan) {
-  const node = scan.tool && scan.scanner && !scan.scanner.includes('unknown');
-  return { node:node ? identity([scan.tool,scan.scanner]) : null,
-    python:scan.python?.version ? identity(scan.python) : null };
 }
 
 function sameTool(record,old,path) {
