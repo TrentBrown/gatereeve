@@ -134,12 +134,18 @@ export async function riskPacket(store,candidate,input) {
 
 // Large policies and sets of prior obligations stay readable even when
 // the inline prompt is full. This file enters the same sealed view.
-export async function fitRisk(root,risk,overBudget) {
+export function prepareRisk(risk,overBudget) {
   const body = JSON.stringify(risk);
-  if (body.length <= 48000 && !overBudget()) return risk;
+  if (body.length <= 48000 && !overBudget()) return { input:risk };
   const path = 'evidence/risk.json';
-  await writeFile(join(root,path),body,{ mode:0o400, flag:'wx' });
-  return { path, instructions:'Read '+path+' for independent risk instructions, per-repository policy, facts, local proof and prior IDs. Return verdict.risk.' };
+  const write = root => writeFile(join(root,path),body,{ mode:0o400, flag:'wx' });
+  return { write, input:{ path, instructions:'Read '+path+' for independent risk instructions, per-repository policy, facts, local proof and prior IDs. Return verdict.risk.' } };
+}
+
+export async function fitRisk(root,risk,overBudget) {
+  const prepared = prepareRisk(risk,overBudget);
+  await prepared.write?.(root);
+  return prepared.input;
 }
 
 // Merge for disclosure only. Each reviewer has already been validated

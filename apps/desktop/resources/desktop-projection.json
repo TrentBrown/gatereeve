@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:56254a23dac351df5f9c807dd2ce19094d88e923240176787e676f68d194f461",
+  "protocolHash": "sha256:73d3aef76370ab978dd947c5a8c2e909ef22d8159000f2339f5d45d386f400c2",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -42,8 +42,8 @@
     },
     {
       "path": "current/boundary-review.js",
-      "size": 33507,
-      "sha256": "fd9d331af3305213f5e0f1d52cf0c255e66098b8c2768e493f4f55075e6a2bb9"
+      "size": 34002,
+      "sha256": "99991c7d37f417ba7d1a0fe0050e1c45be19a9342091a32642b2bf62e928766c"
     },
     {
       "path": "current/bun-graph.js",
@@ -167,8 +167,8 @@
     },
     {
       "path": "current/execution.js",
-      "size": 143806,
-      "sha256": "d843e964825d4946d81e6dce4e31d64518a434f1a5f6af4d809c62fe1375f2e5"
+      "size": 145021,
+      "sha256": "2842293acb12e0f0c3f4e472ff800e2341a3b21cd82a4e88d58a1c8b4135e73a"
     },
     {
       "path": "current/final-handoff.js",
@@ -356,6 +356,11 @@
       "sha256": "b6267f59225b4835ffce5f65a5012d40c152821b1e6ff2b623c910ece7b09c05"
     },
     {
+      "path": "current/review-prompt.js",
+      "size": 5102,
+      "sha256": "ec300aef551f2f3eb8402f69fc61ab8c1e93c85f98812dd80c9cb322d15bd3f5"
+    },
+    {
       "path": "current/review-repair.js",
       "size": 4971,
       "sha256": "fe4e70c7ffd986d7250a3bc5188f60933c1dcfc5fb320c5820923560c1a23fda"
@@ -382,8 +387,8 @@
     },
     {
       "path": "current/risk-input.js",
-      "size": 12319,
-      "sha256": "cacc69948207ad1e299a5e267b8e73d977d9ddf3cb438aba6e83575e04abeb1b"
+      "size": 12518,
+      "sha256": "079872d51dfc0431e7da22e9dc20fc90edafc3b0509722a27f2e1d52195fe0c0"
     },
     {
       "path": "current/risk-inventory.js",
@@ -482,8 +487,8 @@
     },
     {
       "path": "current/store.js",
-      "size": 22047,
-      "sha256": "14fc87a469df6a08233b2012b2b16c3a45c7338c5d70516a08e12472e0c448a8"
+      "size": 22137,
+      "sha256": "f286925c2d125815f1147a03202a02abc519731277dd300ed731670f7596689d"
     },
     {
       "path": "current/sweep-records.js",

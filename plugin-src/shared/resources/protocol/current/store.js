@@ -8,6 +8,12 @@ import { CONTRACT, HASH, canonical, digest, identity, identifier, requireThat } 
 const MAX_BYTES = 64 * 1024 * 1024;
 const AREA = '.gatereeve-current';
 
+export function retainedJson(value) {
+  const json = canonical(value);
+  requireThat(Buffer.byteLength(json) <= MAX_BYTES, 'JSON metadata exceeds the 64 MiB retained-object size limit');
+  return json;
+}
+
 export function localPath(path) {
   requireThat(typeof path === 'string' && path.length > 0 && !isAbsolute(path)
     && !path.includes('\\') && !path.includes('\0')
@@ -176,8 +182,7 @@ export class CurrentStore {
     return bytes;
   }
   async putJson(value) {
-    const json = canonical(value);
-    requireThat(Buffer.byteLength(json) <= MAX_BYTES, 'JSON metadata exceeds the 64 MiB retained-object size limit');
+    const json = retainedJson(value);
     return { ...await this.put(json), format: 'json' };
   }
   async closure(value, seen = new Set()) {

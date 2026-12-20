@@ -323,6 +323,7 @@
       "current/review-repair.js",
       "current/review-history.js",
       "current/review-packet.js",
+      "current/review-prompt.js",
       "current/risk-gates.js",
       "current/risk-github.js",
       "current/risk-input.js",
