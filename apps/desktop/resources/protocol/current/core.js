@@ -5,7 +5,7 @@ import { basename, resolve } from 'node:path';
 import { projectWorkflow } from '../../performance/workflow-projection.js';
 import { observe } from '../../performance/observe.js';
 import { checkIdentity } from './coverage.js';
-import { isolatedLocalPass } from './risk-scope.js';
+import { recordLocalAttempts } from './risk-verification.js';
 import { protectedMerge, resumeDelivery } from './delivery.js';
 import { observeReleaseConductor } from '../../release/release-conductor-observer.js';
 import { workflowContextGuard } from '../context.js';
@@ -862,7 +862,7 @@ export class CurrentCore {
   // returned as superseded instead of blocking. An identity whose latest
   // applicable evidence FAILED is current failure evidence and still blocks.
   async verificationCoverage(candidate, state, memo, { supersede = false, localCoverage } = {}) {
-    const isolated = new Set();
+    const attempts = new Map();
     const required = new Set(), covered = new Map(), described = new Map();
     for (const ref of state.results) {
       let result, inputs, prior;
@@ -882,21 +882,13 @@ export class CurrentCore {
       for (const id of ids) required.add(id);
       try {
         await this.currentResult(ref, candidate, state, new Set(), memo, false);
-        // Isolate a sibling or hosted failure only for local recommendations.
-        const passes = new Map();
-        for (const id of ids) {
-          const alias = described.get(id).repository;
-          covered.set(id, result.outcome === 'PASS');
-          isolated.delete(id);
-          if (!localCoverage || covered.get(id)) continue;
-          if (!passes.has(alias)) passes.set(alias,isolatedLocalPass(inputs,execution,alias));
-          if (passes.get(alias)) isolated.add(id);
-        }
+        for (const id of ids) covered.set(id, result.outcome === 'PASS');
+        if (localCoverage) recordLocalAttempts(attempts,inputs,execution,result.outcome,candidate.repositories);
       } catch { /* Historical success cannot fill current coverage. */ }
     }
     // Coverage substitutions can qualify delivery but cannot repair the
     // specific guard cited by a reviewer. Only its own later local pass can.
-    if (localCoverage) localCoverage.unverified = [...required].filter(id => !covered.get(id) && !isolated.has(id));
+    if (localCoverage) localCoverage.unverified = [...required].filter(id => !attempts.get(id));
     const pairedReplacements = new Map();
     // Semantic supersession is established by an existing independent spec or
     // Judge result. A model-authored claim alone never satisfies coverage.
@@ -944,7 +936,7 @@ export class CurrentCore {
     // Capture the repository of each unmet check before allowing any hosted
     // evidence to qualify delivery. A replacement accepted locally still counts.
     if (localCoverage) {
-      const gaps = [...required].filter(id => !covered.get(id) && !isolated.has(id));
+      const gaps = [...required].filter(id => !covered.get(id) && !attempts.get(id));
       localCoverage.repositories = [...new Set(gaps.map(id => described.get(id).repository))].sort();
     }
     const superseded = supersede ? [...required].filter(id => !covered.has(id)) : [];

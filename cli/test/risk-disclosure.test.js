@@ -165,14 +165,19 @@ async function disclosed(runId,reuse,filter=filterFor(runId)) {
   const records=[124,125].map(number=>({id:'fu-'+String(number).padStart(12,'0'),repository:'app',origin:{},
     finding:{severity:'medium',class:'review run '+runId},status:'open',decision:{authorityKind:'policy-default',
       tracking:{kind:'issue',reference:'#'+number}}}));
+  const url='https://github.com/owner/other/issues/124';
+  records.push({...records[0],id:'fu-123456789abc',decision:{tracking:{kind:'issue',reference:url}}});
   const followUps={records,unavailable:[]};
   const summary='Untrusted run '+runId+' #124 #924 '+scanTime+' '+paths[0]+' https://other.test/24 /home/private/leak';
-  const review={ref:{hash:identity('review')},receipt:{},result:{outcome:'PASS',summary}};
-  const target={state:{runId,decisions:[]},references:['#124','#125'],pin:current,review,dependencyScan,followUps,
+  const findings=[{path:'app/'+paths[0],id:'f',criterion:'R4',evidence:'ghp_abcdefghijk '+url+' token=private-value'}];
+  const review={ref:{hash:identity('review')},receipt:{},result:{outcome:'PASS',summary,findings}};
+  const target={state:{runId,decisions:[]},references:['#124','#125',url],pin:current,review,dependencyScan,followUps,
     candidate:{criteria:['R1'],scope:'FEATURE'},candidateRef:{hash:identity('pin')}};
   const render=fields=>withFollowUps(withDependencyScan(publication.renderSummary({...target,fields}),dependencyScan,true,fields),followUps,fields);
   const detail=publicationDetail({...target,section:render(),render},filter);
-  const rendered=renderRisk({...packet,detail,facts:{...pin.risk,paths}},[],[],filter);
+  const gates=[{gate:'code-health',version:1,observed:'FAIL',impact:'review',gaps:[],coverage:[paths[0]],
+    findings:[{path:paths[0],severity:'high',disposition:'introduced',label:'large'}]}];
+  const rendered=renderRisk({...packet,gates,detail,facts:{...pin.risk,paths}},[],[],filter);
   return [rendered.summary,...rendered.sections].join('\n');
 }
 
@@ -192,4 +197,17 @@ test('#311 preserve tracked issue autolinks, scan and reuse times and changed pa
   assert.doesNotMatch(auth,/run auth|Untrusted.*src\/auth/u);
   const hidden=await disclosed('24',true,filterFor('24',['124','24px','home',scanTime]));
   assert.doesNotMatch(hidden,/#124|24px|app\/home|11:24:00Z/u);
+});
+
+
+test('#311 pinned gate and finding paths survive, quoted issue URLs and escaped secrets do not',async()=>{
+  for(const [runId,path] of Object.entries(pathsForRun)) {
+    const body=await disclosed(runId,true);
+    assert.ok(body.includes('large — '+path+' · review'),body);
+    assert.ok(body.includes('files or manifests · '+path),body);
+    assert.ok(body.includes('large · '+path+' · introduced'),body);
+    assert.ok(body.includes('`app/'+path+'`'),body);
+    assert.equal(body.split('https://github.com/owner/other/issues/124').length-1,1);
+    assert.doesNotMatch(body,/abcdefghijk|private-value/u);
+  }
 });

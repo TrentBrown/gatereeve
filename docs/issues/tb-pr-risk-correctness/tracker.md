@@ -22,3 +22,7 @@ Run the two test files with Node's test runner. For the before state use the new
 - R3 through R5 in `cli/test/risk-disclosure.test.js` had 3 failures out of 9 before the disclosure fixes. Home routes disappeared, the numeric run hid the icon and the issue reference was corrupted. All 9 passed after the fixes, including pinned link targets, fresh and reused times, auth, configured terms and lookalike prose.
 
 The existing hosted Plugin CI matrix remains the backstop after the local pair. It includes automated package validation. No separate app build, release, deployment or change to merge policy is part of this feature.
+
+### Local review round 1
+
+Both reviewers requested preservation of pinned paths in additional displays. New regressions failed on 594ec111 for the health and finding displays and for missing guard history. The repair tracks the most recent local attempt separately from delivery coverage. It restricts issue link exemptions to the tracking field and redacts secret text before escaping it. Recheck the full publication and coverage suites, the tracked projection, plugin inventory and packaging. A disposable dependency fixture needs isolated Git configuration because it creates a local main branch. No hooks or repository configuration were changed.

@@ -34,21 +34,56 @@ export function sourceLink(report,path,allowed) {
 // Only the producer knows which occurrences are structured evidence. Split
 // before cleaning prose, even if it quotes the very same issue, path or time.
 // The temporary separator never enters the retained section or public output.
+function slots() {
+  const nonce = randomUUID();
+  const values = new Map();
+  const split = new RegExp('('+nonce+'\\d+:)','gu');
+  return {
+    keep(value) {
+      const token = nonce+values.size+':';
+      values.set(token,value);
+      return token;
+    },
+    publish(raw,filter) {
+      return raw.split(split).map(part => values.get(part) ?? filter(part)).join('');
+    },
+  };
+}
+
+export function evidencePaths(facts,clean) {
+  const pinned = new Set(facts.paths);
+  const {keep,publish} = slots();
+  const allowed = clean.repositoryPath ?? (path => clean(path) === path);
+  const path = value => {
+    if (!pinned.has(value)) return publicText(value);
+    return publicPath(value,allowed) ? keep(escapeLabel(value)) : 'File path withheld';
+  };
+  return {path,publish};
+}
+
+function findingPath(pin,clean,keep,codeValue) {
+  const paths = new Set([...(pin.files ?? []),...(pin.baseFiles ?? [])].map(file=>file.path));
+  return value => {
+    if (typeof value !== 'string') return codeValue(value);
+    const prefix = pin.alias+'/';
+    const local = value.startsWith(prefix) ? value.slice(prefix.length) : value;
+    if (!paths.has(local)) return codeValue(value);
+    if (!publicPath(local,clean.repositoryPath)) return 'File path withheld';
+    return (value === local ? '' : codeValue(pin.alias)+'/')+keep(codeValue(local));
+  };
+}
+
 export function publicFields(target,clean,codeValue) {
   if (!target.render) return {section:target.section,publish:(raw,filter)=>filter(raw)};
-  const separator = randomUUID();
-  const values = [];
-  const keep = value => {
-    values.push(value);
-    return separator;
-  };
+  const {keep,publish} = slots();
   const evidence = value => clean.issue?.(value) === value && redactSecrets(value) === value ? keep(value) : '[withheld]';
   const section = target.render({
     path: path => publicPath(path,clean.repositoryPath) ? keep('`'+codeValue(path)+'`') : 'File path withheld',
-    issue: value => /^#[1-9]\d*$/u.test(value) ? evidence(value) : value,
+    finding: findingPath(target.pin,clean,keep,codeValue),
+    issue: value => /^(?:#|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/)[1-9]\d*$/u.test(value)
+      && target.references.includes(value) ? evidence(value) : value,
     time: value => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/u.test(value) && Number.isFinite(Date.parse(value))
       ? evidence(value) : value,
   });
-  const publish = (raw,filter) => raw.split(separator).map((chunk,i) => (i ? values[i-1] : '')+filter(chunk)).join('');
   return {section,publish};
 }

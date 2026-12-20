@@ -45,7 +45,7 @@ const ESCAPED_CONTROL = /\\(?=u00(?:[01][0-9a-fA-F]|7[fF]|[89][0-9a-fA-F]))/gu;
 const RAW_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu;
 const neutralize = text => text.replace(ESCAPED_CONTROL, '&#92;').replace(RAW_CONTROL, '\uFFFD');
 // Model-authored text cannot forge or close the delimited section.
-const inline = value => neutralize(normalize(value).replace(/<!--/gu, '&lt;!--').replace(/-->/gu, '--&gt;')
+const inline = value => neutralize(redactSecrets(normalize(value)).replace(/<!--/gu, '&lt;!--').replace(/-->/gu, '--&gt;')
   .replace(/[\x60*~_@|]|#(?=[#\s])/gu,c => '&#'+c.charCodeAt(0)+';').replace(/[\r\n]+/gu, ' ').trim());
 const block = inline;
 // Emphasis and mentions are already inert inside code spans. Character
@@ -109,7 +109,7 @@ export function renderSummary({ candidateRef, candidate, pin, review, fields }) 
       for (const dimension of member.result.dimensions ?? []) lines.push(`- ${inline(dimension.name)}: ${inline(dimension.outcome)} — ${inline(dimension.evidence)}`);
       for (const criterion of member.result.criteria ?? []) lines.push(`- ${inline(criterion.id)}: ${inline(criterion.outcome)} — ${inline(criterion.evidence)}`);
       if (member.result.mandateAssessment) lines.push(`- **Mandate assessment:** ${inline(member.result.mandateAssessment.outcome)} — ${inline(member.result.mandateAssessment.evidence)}`);
-      for (const finding of member.result.findings ?? []) lines.push(`- ${finding.blocking ? 'Blocking' : 'Nonblocking'} \`${codeValue(finding.id)}\` (${inline(finding.criterion)}, \`${codeValue(finding.path)}\`): ${inline(finding.evidence)}`);
+      for (const finding of member.result.findings ?? []) lines.push(`- ${finding.blocking ? 'Blocking' : 'Nonblocking'} \`${codeValue(finding.id)}\` (${inline(finding.criterion)}, \`${(fields?.finding ?? codeValue)(finding.path)}\`): ${inline(finding.evidence)}`);
       for (const disposition of member.result.dispositions ?? []) lines.push(`- Finding \`${codeValue(disposition.id)}\`: ${inline(disposition.status)} — ${inline(disposition.evidence)}`);
       if (member.unreconciledFindings?.length) lines.push(`- **Unreconciled prior findings:** ${member.unreconciledFindings.map(inline).join(', ')}`);
       if (member.incompleteDelta) lines.push('- **Incomplete delta:** changed-path or interaction coverage is missing.');
@@ -154,7 +154,7 @@ export function renderSummary({ candidateRef, candidate, pin, review, fields }) 
   }
   lines.push('', '**Findings**');
   if (!result.findings?.length) lines.push('- None reported.');
-  for (const finding of result.findings ?? []) lines.push(`- ${finding.blocking ? 'Blocking' : 'Nonblocking'} \`${codeValue(finding.id)}\` (${inline(finding.criterion)}, \`${codeValue(finding.path)}\`): ${inline(finding.evidence)}`);
+  for (const finding of result.findings ?? []) lines.push(`- ${finding.blocking ? 'Blocking' : 'Nonblocking'} \`${codeValue(finding.id)}\` (${inline(finding.criterion)}, \`${(fields?.finding ?? codeValue)(finding.path)}\`): ${inline(finding.evidence)}`);
   lines.push('', '_Published by GateReeve from the retained review result; edits inside this section are replaced._', SUMMARY_END);
   return lines.join('\n');
 }
@@ -307,10 +307,12 @@ function reviewIdentifiers({pin = {},state,review = {},dependencyScan,followUps 
 export function publicationDetail(t,clean) {
   const questions = humanAnswerAmendments(t.state).map(item =>
     /https:\/\/[a-z0-9.-]+(?::\d+)?\/[\w./-]+(?=[\s()<>]|$)/iu.exec(item.authority.context)?.[0]);
-  const allowed = new Set([...t.references,...questions].filter(url => {
+  // Production renders tracked links only in their originating fields.
+  const references = t.render ? [] : t.references;
+  const allowed = new Set([...references,...questions].filter(url => {
     if (!url || !/^https:\/\/[\w.-]+(?::\d+)?\/[\w./-]+$/u.test(url) || redactSecrets(url) !== url) return false;
     // A filed GitHub owner or repository is not a local path segment.
-    if (t.references.includes(url) && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/[1-9]\d*$/u.test(url))
+    if (references.includes(url) && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/[1-9]\d*$/u.test(url))
       return clean.issue?.(url) === url;
     return questions.includes(url) && redact(url) === url && clean(url.slice(8)) === url.slice(8);
   }));

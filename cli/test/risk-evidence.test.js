@@ -179,7 +179,7 @@ function verification(receipts,outcome,checks=receipts) {
     input:{candidate,configuration:{checks,validation:{kind:'alternative'}}}};
 }
 
-async function guardAssessment(current) {
+async function guardAssessment(current,history=[]) {
   const {CurrentCore}=await import('../../plugin-src/shared/resources/protocol/current/core.js');
   const {localVerification}=await import('../../plugin-src/shared/resources/protocol/current/risk-scope.js');
   const reviewed=verification([guard],'PASS');
@@ -192,7 +192,7 @@ async function guardAssessment(current) {
   const members=['a','b'].map(provider=>member(provider,report({scenarios:[s]}),[reviewed]));
   const localCoverage={};
   const coverage=CurrentCore.prototype.verificationCoverage.call({store,currentResult:async ref=>ref},
-    candidate,{results:[reviewed,current]},new Map(),{localCoverage,supersede:true});
+    candidate,{results:[reviewed,...history,current]},new Map(),{localCoverage,supersede:true});
   if(current.outcome==='PASS') await coverage;
   else await assert.rejects(coverage,/uncovered prior behavior/);
   const row=await localVerification(store,{id:'verification',result:current,outcome:current.outcome,
@@ -262,4 +262,16 @@ test('#309 malformed clearances and reference fields outside the direct clearanc
   }
   for(const extra of [ref,{extra:ref},{extra:{clearances:{hash:'nested'}}},{bytes:'text'},{clearances:{constructor:'blocked'}}])
     assert.ok(parseRisk(JSON.stringify([report(extra)]),facts).error);
+});
+
+
+test('#308 missing guard stays revoked across an unrelated pass until its own rerun',async()=>{
+  const healthOnly=health('app','PASS');
+  const unrelated=verification([{...guard,args:['other']}],'PASS');
+  const missing=verification([healthOnly],'UNAVAILABLE',[guard,healthOnly]);
+  assert.deepEqual((await guardAssessment(unrelated,[missing])).slice(0,3),['high',false,[]]);
+  const stale=verification([{...guard,evaluatedSource:'old'}],'PASS');
+  assert.deepEqual((await guardAssessment(unrelated,[missing,stale])).slice(0,3),['high',false,[]]);
+  const restored=await guardAssessment(verification([guard],'PASS'),[missing,unrelated]);
+  assert.deepEqual(restored.slice(0,3),['low',true,[restored[3]]]);
 });

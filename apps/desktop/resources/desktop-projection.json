@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:31d64d63c344d71f88402c59494e6c9954dff28c081ddf07b7887150a7fe61b5",
+  "protocolHash": "sha256:2039adcf85c795cf39e724dc60e69ad31ec6be07b007d10187c1b2eb6be45ea8",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -97,8 +97,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 149764,
-      "sha256": "4e13770a93c67a805760050d8b90e19d7fac57df57829f1895856d1d663dfea3"
+      "size": 149441,
+      "sha256": "9cd57829325c5f4b817660c82e2102641021e599aa5b2d3a1c220ed3852ba3e0"
     },
     {
       "path": "current/coverage.js",
@@ -302,8 +302,8 @@
     },
     {
       "path": "current/publication.js",
-      "size": 39646,
-      "sha256": "15d345acf20abc31e3c3f1f3078ca7836c12d641d125be138f3323b36dfbee08"
+      "size": 39822,
+      "sha256": "116c4ec9ce91fc05e63241c30d7ab280f4108af28bf8684f88e6a1570e7f41e8"
     },
     {
       "path": "current/python-audit.js",
@@ -377,8 +377,8 @@
     },
     {
       "path": "current/risk-fields.js",
-      "size": 2823,
-      "sha256": "6dd5ea7a6d0491ea92034f541050ee1de8d2674d255deb021de08b3217f5a675"
+      "size": 4103,
+      "sha256": "12b24f7f24bc4a1045b1e91c66da370c86f372c8e8b7ae28843ced79a029aafa"
     },
     {
       "path": "current/risk-gates.js",
@@ -412,8 +412,8 @@
     },
     {
       "path": "current/risk-render.js",
-      "size": 11410,
-      "sha256": "c36510061dd6f9f1268c42fdf77a81493c5480ebe0cd414f178853a47d8e160c"
+      "size": 11555,
+      "sha256": "2de03a1462cde98f0bc0095a8e9182f090819b683b251e3ff79ab37d1502bde5"
     },
     {
       "path": "current/risk-scope.js",
@@ -427,8 +427,8 @@
     },
     {
       "path": "current/risk-verification.js",
-      "size": 1598,
-      "sha256": "7c4df3cd5c8fcad2bdecabc808166047371b3b4c4d6ce90affcbe252be37b0f8"
+      "size": 2575,
+      "sha256": "15ee284240578cbbe9a3ab457ad3f3e9758c656bdd92899a64e08643d2e9fa0c"
     },
     {
       "path": "current/round-admission.js",

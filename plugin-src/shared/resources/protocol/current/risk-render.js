@@ -1,4 +1,4 @@
-import { publicText, sourceLink } from './risk-fields.js';
+import { evidencePaths, publicText, sourceLink } from './risk-fields.js';
 export { publicText, redact, redactSecrets } from './risk-fields.js';
 
 const text = publicText;
@@ -14,7 +14,7 @@ function exceptionLines(report,lines) {
   }
 }
 
-function gateLines(report) {
+function gateLines(report,path) {
   const lines = [];
   for (const row of report.gates) {
     const title = row.gate === 'code-health' ? 'Habit Hooks' : 'Dependency scan';
@@ -23,7 +23,7 @@ function gateLines(report) {
     for (const item of row.findings) {
       if (item.disposition === 'pre-existing' || item.severity === 'low') continue;
       const duplicate = report.findings.some(f => f.path.endsWith(item.path) && f.evidence.includes(item.label));
-      if (!duplicate) lines.push(title+' · '+text(item.severity)+' · '+text(item.label)+' — '+text(item.path)+
+      if (!duplicate) lines.push(title+' · '+text(item.severity)+' · '+text(item.label)+' — '+path(item.path)+
         (item.disposition === 'fixed by rerun' ? ' · fixed on rerun' : ' · '+row.impact+' Resolve or review the exception.'));
     }
   }
@@ -67,25 +67,25 @@ function reviewerLines(r,lines) {
     for (const scenario of r.scenarios) assessmentLines(r.provider,scenario,lines);
 }
 
-function gateDetails(report,lines) {
+function gateDetails(report,lines,path) {
   for (const row of report.gates) {
     lines.push(row.gate+' v'+row.version+' · '+row.impact+' '+row.observed+' · '+text(row.applicability)+' · '+(row.receipt?.hash ?? 'no current receipt'));
-    lines.push(row.gate+' scope · '+row.coverage.length+' files or manifests · '+row.coverage.slice(0,10).map(text).join(', '));
+    lines.push(row.gate+' scope · '+row.coverage.length+' files or manifests · '+row.coverage.slice(0,10).map(path).join(', '));
     if (row.retained) lines.push('Retained local code-health receipt · '+row.retained.hash);
     if (Number.isSafeInteger(row.preExisting)) lines.push(row.preExisting+' pre-existing health findings · '+row.advisory+' advisories');
-    for (const found of row.findings) lines.push(text(found.label)+' · '+text(found.path)+' · '+text(found.disposition)+(found.count ? ' × '+found.count : '')+(found.prior ? ' · '+found.prior.hash : ''));
+    for (const found of row.findings) lines.push(text(found.label)+' · '+path(found.path)+' · '+text(found.disposition)+(found.count ? ' × '+found.count : '')+(found.prior ? ' · '+found.prior.hash : ''));
   }
 }
 
-function evidenceLines(report) {
+function evidenceLines(report,path) {
   const { assessment, facts, mutation } = report;
   const lines = ['Inherent '+assessment.inherent+' → residual '+assessment.residual+' · calculated '+assessment.calculated,
     facts.paths.length+' changed files · '+(facts.counts ? '+'+facts.counts.added+' / −'+facts.counts.deleted : 'line counts unavailable')+
     ' · '+facts.modules.length+' top-level areas · consumer count unavailable'];
-  for (const path of facts.policy.hard) lines.push('Mandatory review · '+text(path));
+  for (const file of facts.policy.hard) lines.push('Mandatory review · '+path(file));
   if (facts.policy.floors.length) lines.push('Applicable severity floors · '+facts.policy.floors.join(', '));
   for (const test of facts.checks) lines.push((facts.historicalReceipts?.includes(test.id) ? 'Historical · ' : '')+test.outcome+' · '+text(test.test)+' · '+test.id);
-  gateDetails(report,lines);
+  gateDetails(report,lines,path);
   for (const r of assessment.reports) reviewerLines(r,lines);
   for (const row of assessment.trace) {
     lines.push(row.ids.map(text).join(' + ')+' · '+text(row.reason)+' · '+row.inherent+' → '+row.residual+
@@ -139,7 +139,8 @@ function publicIdentifiers({facts,gates,followUpIds = []}) {
 export function renderRisk(report, attachments, warnings, clean = String) {
   const { assessment: a, facts } = report;
   const identifiers = publicIdentifiers(report);
-  const publish = value => clean(value,identifiers);
+  const fields = evidencePaths(facts,clean);
+  const publish = value => fields.publish(value,chunk => clean(chunk,identifiers));
   const views = a.reports.filter(r => r.value).map(r => r.value);
   const lines = ['### '+a.residual.toUpperCase()+' residual risk · '+a.recommendation+' review',
     '**Reviewed head** \x60'+facts.head+'\x60 · '+report.verdict+' · inherent '+a.inherent+' → residual '+a.residual];
@@ -157,12 +158,12 @@ export function renderRisk(report, attachments, warnings, clean = String) {
   for (const item of report.material) focus.push('Follow-up · '+untrusted(item));
   focus.push(...a.disqualifiers.map(text),...warnings.map(text));
   lines.push(bullets(focus));
-  const gates = gateLines(report);
+  const gates = gateLines(report,fields.path);
   if (gates.length) lines.push('**Gate findings**\n\n'+bullets(gates));
-  return { summary: publish(lines.filter(Boolean).join('\n\n')).replace(/<[^>\n]*>/gu,text), sections: support(report,attachments,publish,clean.repositoryPath) };
+  return { summary: publish(lines.filter(Boolean).join('\n\n')).replace(/<[^>\n]*>/gu,text), sections: support(report,attachments,publish,fields.path,clean.repositoryPath) };
 }
 
-function support(report,attachments,clean,pathFilter = path => clean(path) === path) {
+function support(report,attachments,clean,path,pathFilter = path => clean(path) === path) {
   const { facts } = report;
   const safe = value => text(clean(value));
   const visual = facts.visuals.flatMap(v => {
@@ -174,7 +175,7 @@ function support(report,attachments,clean,pathFilter = path => clean(path) === p
   const files = facts.paths.slice(0,100).map(path => sourceLink(report,path,pathFilter));
   return [
     ...(visual.length ? [detail('Visual evidence',visual.join('\n\n'))] : []),
-    detail('Risk calculation and local evidence',clean(evidenceLines(report)).replace(/<[^>\n]*>/gu,text)),
+    detail('Risk calculation and local evidence',clean(evidenceLines(report,path)).replace(/<[^>\n]*>/gu,text)),
     detail('Independent reviews, criteria and decisions',report.detail),
     ...(files.length ? [detail('Changed files (first 100)',bullets(files))] : []),
   ];
