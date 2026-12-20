@@ -1,3 +1,4 @@
+import { checkIdentity } from './coverage.js';
 import { localVerification } from './risk-scope.js';
 import { digest, identity, requireThat } from './contracts.js';
 import { lstat, writeFile } from 'node:fs/promises';
@@ -56,8 +57,22 @@ function verified(capture,pin,item) {
           && [pin.base,pin.head].includes(capture.revision) && capture.outcome === item.outcome;
 }
 
-export async function localFacts(store, pin, references) {
+function recordReceipt(proof,item,ref,local) {
+  const id = identity({ verification:ref.hash, receipt:item });
+  proof.checks.push({id,test:item.purpose,outcome:item.outcome});
+  if (item.outcome === 'PASS' && local.outcome === 'PASS') {
+    const key = checkIdentity({...item,args:item.args ?? []});
+    const list = proof.unavailable.has(key) ? proof.historicalReceipts : proof.receipts;
+    list.push(id);
+  }
+  return id;
+}
+
+export async function localFacts(store, pin, references, verification = {}) {
+  const unavailable = new Set(verification.unverifiedLocalChecks);
+  const historicalReceipts = [];
   const receipts = [], visuals = [], checks = [];
+  const proof = {receipts,checks,unavailable,historicalReceipts};
   let withheld = false;
   for (const ref of references) {
     const result = await store.json(ref);
@@ -66,16 +81,16 @@ export async function localFacts(store, pin, references) {
     const local = await localVerification(store,{id:result.gate,result:ref,outcome:result.outcome},pin.alias);
     for (const item of runner.receipts ?? []) {
       if (item.repository !== pin.alias || item.evaluatedSource !== pin.head || !item.command || item.purpose === 'code-health') continue;
-      const id = identity({ verification: ref.hash, receipt: item });
-      checks.push({ id, test: item.purpose, outcome: item.outcome });
-      if (item.outcome === 'PASS' && local.outcome === 'PASS') receipts.push(id);
+      const id = recordReceipt(proof,item,ref,local);
       for (const capture of item.visuals ?? []) {
         if (verified(capture,pin,item)) visuals.push({ ...capture, receipt: id });
         else withheld = true;
       }
     }
   }
-  return { ...pin.risk, receipts, visuals, checks, withheld, sources: pin.files.filter(file => !file.entryKind).map(file => file.path) };
+  const revoked = historicalReceipts.length ? { historicalReceipts, revoked:true } : {};
+  return { ...pin.risk, receipts, visuals, checks, withheld, ...revoked,
+    sources: pin.files.filter(file => !file.entryKind).map(file => file.path) };
 }
 
 const instructions = [
@@ -83,9 +98,9 @@ const instructions = [
   'Report {version:1,repository,head,policy:policy.digest,purpose,focus,reason,inherent,residual,confidence,verification,visible,protectedEffects,clearances,decisions,expertise,dependencies,sequencing,visuals,assumptions,scenarios,previous,none}.',
   'Overall ratings low/moderate/high/critical. Confidence low/moderate/high. Verification weak/adequate/strong. visible boolean. decisions, expertise (who and why), known external dependencies, sequencing risks, assumptions and visuals (capture digests) are string arrays. State exposure assumptions and lower confidence for unresolved dependencies.',
   'Evaluate indirect effects too. protectedEffects lists enabled categories whose behavior changes. access=identity/permissions, secrets=credentials/crypto, integrity=destructive data operations, privacy=sensitive data, finance=payments, infrastructure=production/deployment/network exposure, contract=breaking public contracts, governance=workflow enforcement. Apply category overrides and hard paths. clearances maps each false positive signal to a specific reason.',
-  'Each credible scenario {id,trigger,cause,consumer,harm,evidence,assumptions,immediate,activation?,approval?}. Ground the cause in implementation. Use stable IDs, evidence array of relative pinned file paths or local passing receipt IDs, and assumptions array. For no scenarios give an explicit high-confidence none rationale. Do not invent scenarios.',
+  'Each credible scenario {id,trigger,cause,consumer,harm,evidence,assumptions,immediate,activation?,approval?}. Ground the cause in implementation. Use stable IDs, evidence array of relative pinned file paths (including removed base files) or local passing receipt IDs, and assumptions array. For no scenarios give an explicit high-confidence none rationale. Do not invent scenarios.',
   'Each immediate or materially different activation profile {inherent,residual,credits}. Each side {likelihood:low/moderate/high,severity:minor/material/severe/critical,reach:isolated/limited/broad/system-wide,recovery:easy/coordinated/difficult/impossible,detection:immediate/delayed/difficult,reasons:{reach,recovery,detection}}. Explain independent concerns separately. Consider workload and diversity, harm per consumer, existing damage vs code rollback, and detection reliability.',
-  'credits maps each reduced dimension to {reference,reason,verified:true} for a local passing check ID or an independently verified existing guard at a pinned source path. Only mark verified after checking the actual safeguard or result, never for plans or unsupported claims. Explain exactly how it protects this scenario. Separate activation approval requires {independentlyEnforced:true,reference,reason,verified:true} proving an enforced independent gate. Flags and promises are insufficient.',
+  'credits maps each reduced dimension to {reference,reason,verified:true} for a local passing check ID or an independently verified existing guard at a current head path (never a deleted file). Only mark verified after checking the actual safeguard or result, never for plans or unsupported claims. Explain exactly how it protects this scenario. Separate activation approval requires {independentlyEnforced:true,reference,reason,verified:true} proving an enforced independent gate. Flags and promises are insufficient.',
   'Return a complete current set. Inspect cleared captures under evidence/<digest without sha256 prefix>. When prior evidence is malformed or absent, reassess the full PR. For each previous scenario ID include {id,status:confirmed/reassessed/retired,reason} in previous, cover interactions with the fix and use the same ID unless retired. If previous evidence is unavailable perform a full reassessment.',
 ].join('\n');
 
@@ -130,19 +145,23 @@ export async function assessmentInputs(store, pin, members, verification) {
   const reports = [], proof = [];
   for (const { result, reviewer } of members) {
     const input = result.input ? await store.json(result.input) : {};
-    const facts = await localFacts(store,pin,input.consumed ?? []);
+    const facts = await localFacts(store,pin,input.consumed ?? [],verification);
     // The reviewers saw these receipts, but later local verification can
     // invalidate them. Never substitute a new receipt they did not inspect.
-    if (verification && verification.outcome !== 'PASS') {
+    if (verification && (verification.outcome !== 'PASS' ||
+        (!verification.unverifiedLocalChecks && (verification.localCoverageGaps?.includes(pin.alias) ||
+          (verification.coverageIncomplete && !verification.localCoverageGaps))))) {
       // Retain only the IDs the reviewer actually saw for scenario provenance.
-      facts.historicalReceipts = facts.receipts;
+      facts.historicalReceipts = [...(facts.historicalReceipts ?? []),...facts.receipts];
       facts.receipts = [];
       facts.revoked = true;
     }
     proof.push(facts);
     const prior = await previousIds(store,input.prior,pin.alias);
+    // Base paths can explain a removal. Do not add them to live safeguards.
+    const baseSources = (pin.baseFiles ?? []).filter(file => !file.entryKind).map(file => file.path);
     reports.push({ provider: reviewer.modelProvider, model: reviewer.model, verdict:result.outcome,
-      ...parseRisk(result.outcome === 'UNAVAILABLE' ? null : result.risk,facts,prior) });
+      ...parseRisk(result.outcome === 'UNAVAILABLE' ? null : result.risk,{...facts,baseSources},prior) });
   }
   return { facts: proof[0], reports };
 }

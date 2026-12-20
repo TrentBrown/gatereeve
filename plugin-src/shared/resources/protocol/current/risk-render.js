@@ -16,7 +16,6 @@ const text = publicText;
 const bullets = lines => [...new Set(lines.filter(Boolean))].map(line => '- '+line).join('\n');
 const detail = (title,body) => '<details><summary>'+title+'</summary>\n\n'+body+'\n\n</details>';
 const untrusted = publicText;
-
 function exceptionLines(report,lines) {
   for (const exception of report.exceptions) {
     lines.push('**'+text(exception.gate)+' waived** — '+text(exception.reason)
@@ -96,7 +95,7 @@ function evidenceLines(report) {
     ' · '+facts.modules.length+' top-level areas · consumer count unavailable'];
   for (const path of facts.policy.hard) lines.push('Mandatory review · '+text(path));
   if (facts.policy.floors.length) lines.push('Applicable severity floors · '+facts.policy.floors.join(', '));
-  for (const test of facts.checks) lines.push((facts.revoked ? 'Historical · ' : '')+test.outcome+' · '+text(test.test)+' · '+test.id);
+  for (const test of facts.checks) lines.push((facts.historicalReceipts?.includes(test.id) ? 'Historical · ' : '')+test.outcome+' · '+text(test.test)+' · '+test.id);
   gateDetails(report,lines);
   for (const r of assessment.reports) reviewerLines(r,lines);
   for (const row of assessment.trace) {
@@ -144,14 +143,15 @@ export function renderRisk(report, attachments, warnings, clean = String) {
   const lines = ['### '+a.residual.toUpperCase()+' residual risk · '+a.recommendation+' review',
     '**Reviewed head** \x60'+facts.head+'\x60 · '+report.verdict+' · inherent '+a.inherent+' → residual '+a.residual];
   const focus = [];
-  if (facts.revoked) focus.push('Current local verification did not pass. Earlier test receipts receive no credit.');
+  if (facts.revoked) focus.push('Earlier test receipts receive no credit for checks without a current local pass.');
   if (report.adjudication) showAdjudication(focus,report.adjudication);
   if (!views.length) focus.push('Inspect the diff and test results. Neither reviewer supplied a usable risk assessment.');
   showExposure(focus,a,views);
   if (a.expertise.length) focus.push('**Expertise** '+a.expertise.map(untrusted).join(', '));
   if (a.disagreement) focus.push('Assessments differ. See both judgments below.');
   for (const finding of report.findings) if (finding.severity !== 'low')
-    focus.push(text(finding.severity)+' finding · '+untrusted(finding.failureScenario ?? finding.evidence));
+    focus.push(text(finding.severity)+' finding '+text(finding.id)+(finding.followUp ? ' · follow-up '+text(finding.followUp) : '')+
+      ' · '+untrusted(finding.failureScenario ?? finding.evidence));
   for (const gap of report.limitations ?? []) focus.push('Review limitation · '+untrusted(gap));
   for (const item of report.material) focus.push('Follow-up · '+untrusted(item));
   focus.push(...a.disqualifiers.map(text),...warnings.map(text));

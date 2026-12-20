@@ -1955,6 +1955,9 @@ or validating a park. Check the last published head even if a newly prepared
 candidate already matches the live head. A confirmed publication mismatch
 withdraws readiness even if the commit is unchanged. A temporary read failure
 blocks protected use until a successful retry and preserves the last receipt.
+This includes a failed read before any publication write. A write with an
+uncertain outcome still requires reconciliation. Confirmed closure withdraws
+the matching readiness record without editing the closed PR.
 On a push before the first Warren publication checkpoint, the active host
 requires the matching publication marker before removing stale content
 and labels. Passive observations remain read-only.
@@ -1968,7 +1971,12 @@ no suggested rating. Delta reviews account for earlier scenario IDs. Only
 specific verified safeguards in pinned source or passing local proof can
 reduce the relevant dimension. A failed rerun revokes receipt credit. Keep
 previously observed receipt IDs as evidence of what reviewers considered,
-including their specialist requests. Hosted CI gives no assessment credit.
+including their specialist requests. A failed guard regains credit only
+after the same repository, command and arguments pass locally. A run
+confined to a sibling cannot revoke unrelated proof. A deleted file in
+the pinned base can ground a risk scenario but cannot prove an active
+guard. Link a finding and its follow-up by report and finding identity
+so the visible narrative appears once. Hosted CI gives no assessment credit.
 Retain local coverage gaps by repository before applying hosted delivery
 credit. A rejected replacement precludes expedited review in the repositories
 of both checks. If the scope is unknown, apply the rejection to all PRs.

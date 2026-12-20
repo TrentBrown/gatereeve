@@ -325,8 +325,8 @@ function publicationOperation(operation,state,value) {
   return { id:'publication_'+identity([operation.id,state.eventCount]).slice(7),hash:identity(value) };
 }
 
-async function recordPublication(core,input,operation) {
-  const published = await publishReview(core, input);
+async function recordPublication(core,input,operation,progress) {
+  const published = await publishReview(core, input,progress);
   let { state } = await core.state();
   // Every run records the publication so delivery guidance can advance (issue #220).
   const { at: _at, ...evidence } = published.handoff.receipt;
@@ -334,8 +334,10 @@ async function recordPublication(core,input,operation) {
     branch:published.observed.branch,ownerRepo:published.ownerRepo,
     candidate: state.candidate.hash, review: published.review, receiptDigest: identity(evidence) };
   const last=state.publications.findLast(item => item.candidate === record.candidate && item.repository === record.repository);
-  if (last?.receiptDigest !== record.receiptDigest || last.number !== record.number || identity(last.review) !== identity(record.review))
+  if (last?.receiptDigest !== record.receiptDigest || last.number !== record.number || identity(last.review) !== identity(record.review)) {
+    progress.changed = true;
     state = (await core.append(state,'REVIEW_PUBLISHED',record,publicationOperation(operation,state,record))).state;
+  }
   // A multi-repository candidate is ready only once every repository's PR carries the current summary.
   const ready = everyRepositoryPublished(state, await core.store.json(state.candidate)) && readyRecord(state, { scope: published.scope }, published, published.observed ?? {}, isGoal(state) ? await agentDecisions(core.context.featureHome, state) : []);
   if (ready) await checkSiblingPublications(core,state,await core.store.json(state.candidate),published);
@@ -892,6 +894,9 @@ export class CurrentCore {
         }
       } catch { /* Historical success cannot fill current coverage. */ }
     }
+    // Coverage substitutions can qualify delivery but cannot repair the
+    // specific guard cited by a reviewer. Only its own later local pass can.
+    if (localCoverage) localCoverage.unverified = [...required].filter(id => !covered.get(id) && !isolated.has(id));
     const pairedReplacements = new Map();
     // Semantic supersession is established by an existing independent spec or
     // Judge result. A model-authored claim alone never satisfies coverage.
@@ -1510,6 +1515,7 @@ export class CurrentCore {
         verificationOutcome.coverageIncomplete = true;
         if (verificationOutcome.outcome === 'PASS') verificationMissing(error.message);
       }
+      if (localCoverage.unverified?.length) verificationOutcome.unverifiedLocalChecks = localCoverage.unverified;
       if (localCoverage.repositories && (localCoverage.repositories.length || verificationOutcome.coverageIncomplete))
         verificationOutcome.localCoverageGaps = localCoverage.repositories;
     }
@@ -1884,8 +1890,10 @@ export class CurrentCore {
         const { state: publicationState } = await this.state();
         if (publicationState.candidate && isLocalSlice(publicationState, await this.store.json(publicationState.candidate)))
           throw new ContractError('Local SLICE delivery uses a retained local checkpoint, not PR publication');
-        try { return await recordPublication(this,input,operation); }
+        const progress = {};
+        try { return await recordPublication(this,input,operation,progress); }
         catch (error) {
+          if (!progress.write && !progress.changed && !error.details?.publicationMismatch) throw error;
           const { state } = await this.state();
           if (state.goalReady && state.goalReady.event === publicationState.goalReady?.event) {
             const lost = { candidate:state.candidate.hash, ready:state.goalReady.event };

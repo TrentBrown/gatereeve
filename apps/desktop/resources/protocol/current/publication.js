@@ -313,6 +313,20 @@ async function publicationTarget(core,input) {
     read:() => observeHead(core,t.repository,t.ownerRepo,t.number,t.pin.head) };
 }
 
+// A closed PR cannot remain ready. Match the selected repository and PR
+// against the original snapshot, and never edit a closed PR on GitHub.
+export async function observeClosure(core,state,action,pr) {
+  if (pr?.state !== 'CLOSED' || pr.number !== action.number || pr.isCrossRepository) return state;
+  const active = state.publications.findLast(row => row.repository === action.repository &&
+    row.number === action.number && row.candidate === state.candidate?.hash &&
+    (!row.ownerRepo || row.ownerRepo === action.ownerRepo));
+  if (!active) return state;
+  const lost = {candidate:active.candidate,repository:active.repository,number:active.number,
+    publication:active.event,observed:'CLOSED'};
+  return (await core.append(state,'PUBLICATION_INVALIDATED',lost,{
+    id:'drift_'+identity([state.eventCount,lost]).slice(7),hash:identity(lost) })).state;
+}
+
 export async function observeHead(core,repository,ownerRepo,selection,head) {
   const pr = typeof selection === 'number' ? await readPullRequest(core,repository.path,ownerRepo,selection) : selection;
   const { number } = pr;
@@ -346,7 +360,10 @@ function staleMarker({state,events},subject,pr) {
 // the park uses only the state returned by our append, never a newer writer.
 async function reconcilePublication(core,repository,ownerRepo,pr,snapshot) {
   let { state } = snapshot;
-  if (pr.state !== 'OPEN' || pr.isCrossRepository) return { state,pr };
+  if (pr.state !== 'OPEN' || pr.isCrossRepository) {
+    state = await observeClosure(core,state,{repository:repository.alias,ownerRepo,number:pr.number},pr);
+    return { state,pr };
+  }
   const { number,headRefOid:observed } = pr;
   const alias = repository.alias;
   const matches = row => row.number === number && row.repository === alias &&
@@ -414,7 +431,7 @@ async function writeSection(target,live,report,attachments,warnings) {
     }
   }
   const published = await liveHead(target);
-  requireThat(publishedSection(published.body) === section,'Published review summary could not be verified on the PR');
+  requireThat(publishedSection(published.body) === section,'Published review summary could not be verified on the PR',{publicationMismatch:true});
   return { section,comments,changed,published };
 }
 
@@ -429,14 +446,24 @@ async function applyClassification(target,live,report,attachments,warnings) {
   return { ...output,changed:output.changed || Boolean(prior?.changed),labels };
 }
 
-export async function publishReview(core,input) {
+export async function publishReview(core,input,progress = {}) {
   requireThat(input && Object.keys(input).every(key => ['repository','number','groups'].includes(key)),'Unsupported review publication field');
   await core.assertContext();
   if (input.number === undefined) input = { ...input,number:await branchPullRequest(core,input.repository) };
   const target = await publicationTarget(core,input);
+  const run = target.run;
+  target.run = (path,args) => {
+    // A lost write response needs reconciliation. An inconclusive read alone
+    // says nothing about whether the previously verified PR has changed.
+    if ((args[0] === 'pr' && args[1] === 'edit' && args[2] !== '--help') ||
+        (args[0] === 'api' && args.includes('--method'))) progress.write = true;
+    return run(path,args);
+  };
   const { pin,review,state,ownerRepo,number } = target;
   const original = await liveHead(target);
-  publishedSection(original.body);
+  const existing = publishedSection(original.body);
+  const previous = state.publications.findLast(row => row.repository === pin.alias && row.number === number);
+  if (previous && !existing?.includes('<!-- gatereeve:source:'+identity(target.section)+' -->')) progress.changed = true;
   const prepared = await finalHandoff(core,target);
   const { report } = prepared;
   const { attachments,warnings } = await visualAssets(target,report.facts.visuals);

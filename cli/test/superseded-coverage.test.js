@@ -135,7 +135,11 @@ test('without drift, ordinary coverage satisfies acceptance unchanged and nothin
 test('a still-applicable failed prior check keeps blocking even with qualifying fresh CI', async t => {
   const { f, head } = await drifted(t, { failing: true });
   await ci(f, 'verify-ci', { head, treeId: await tree(f, head) });
-  assert.match(verificationMissing(await acceptance(f)).join('\n'), /uncovered prior behavior/);
+  const check=await acceptance(f);
+  assert.match(verificationMissing(check).join('\n'), /uncovered prior behavior/);
+  const verification=check.outcomes.find(row=>row.id==='verification');
+  assert.equal(verification.outcome,'PASS');
+  assert.ok(verification.unverifiedLocalChecks.length>0);
 });
 
 for (const [name, options, expected] of [

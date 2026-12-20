@@ -7,7 +7,7 @@ import { runTrustedPythonGuard } from '../python-guards.js';
 import { ExternalBlockerError, ContractError } from '../errors.js';
 import { resolveEntryPoints, recoveryText } from './entry-point.js';
 import { qualifyingDecisions, requireUnexpired, configuredGit, deliveryTarget, deliveryBranches } from './authorization.js';
-import { requirePublishedReview, branchPullRequest, observeHead } from './publication.js';
+import { requirePublishedReview, branchPullRequest, observeHead, observeClosure } from './publication.js';
 import { passingGate } from './autonomous.js';
 
 const exec = promisify(execFile);
@@ -82,6 +82,7 @@ export async function prepareMerge(core, input) {
   const pr = JSON.parse(await read(repository.path, ['pr', 'view', String(input.number), '--repo', name,
     '--json', 'number,url,state,headRefName,baseRefName,baseRefOid,headRefOid,isDraft,isCrossRepository,body,labels']));
   requireThat(pr.number === input.number && pr.state !== 'MERGED', 'Selected PR is already merged or has changed identity');
+  await observeClosure(core,state,{repository:input.repository,ownerRepo:name,number:input.number},pr);
   const head = (await runGit(repository.path, ['branch', '--show-current'])).trim();
   mergeDirection(head, pr.baseRefName);
   requireThat(pr.headRefName === head, 'PR branches do not match configured delivery: the PR source is not the checked-out delivery branch');
@@ -117,6 +118,7 @@ export async function externalBlocker(run, root, action, error, core = null) {
     observed = JSON.parse(await run(root, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
       '--json', 'number,state,headRefOid,mergeStateStatus,reviewDecision']));
   } catch { return null; }
+  if (core && observed?.state === 'CLOSED') await observeClosure(core,(await core.state()).state,action,observed);
   if (core && observed?.number === action.number && observed.state === 'OPEN' && observed.headRefOid !== action.head)
     await observeHead(core,{path:root,alias:action.repository},action.ownerRepo,action.number,action.head);
   if (observed?.number !== action.number || observed.state !== 'OPEN' || observed.headRefOid !== action.head) return null;
@@ -180,6 +182,7 @@ export async function merge(core, input, operation) {
   await requireCurrentState(core, state);
   const current = JSON.parse(await run(repository.path, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
     '--json', 'number,state,headRefName,headRefOid,baseRefName,baseRefOid,isDraft']));
+  await observeClosure(core,state,action,current);
   if (current.headRefOid !== action.head) await observeHead(core,repository,action.ownerRepo,action.number,action.head);
   requireThat(current.number === action.number && current.state === 'OPEN' && current.headRefOid === action.head
     && current.headRefName === action.headBranch && current.baseRefName === action.baseBranch && current.baseRefOid === action.base,
@@ -195,6 +198,7 @@ export async function merge(core, input, operation) {
   requireThat(latestBase === action.base, 'PR base changed while waiting for hosted checks; refresh review');
   const refreshed = JSON.parse(await run(repository.path, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
     '--json', 'number,state,headRefName,headRefOid,baseRefName,baseRefOid,isDraft']));
+  await observeClosure(core,state,action,refreshed);
   if (refreshed.headRefOid !== action.head) await observeHead(core,repository,action.ownerRepo,action.number,action.head);
   requireThat(refreshed.number === action.number && refreshed.state === 'OPEN' && refreshed.headRefOid === action.head
     && refreshed.headRefName === action.headBranch && refreshed.baseRefName === action.baseBranch && refreshed.baseRefOid === action.base,
@@ -222,6 +226,7 @@ export async function merge(core, input, operation) {
   }
   const observed = JSON.parse(await run(repository.path, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
     '--json', 'number,state,mergeCommit,url']));
+  await observeClosure(core,state,action,observed);
   requireThat(observed.number === action.number && observed.state === 'MERGED' && observed.mergeCommit?.oid, 'Hosted merge outcome is not verified');
   await runGit(repository.path, ['fetch', repository.remote ?? 'origin', action.baseBranch]);
   return observeIntegration(core, { repository: action.repository, branch: action.baseBranch, hosted: observed, hostedChecks }, operation, state);

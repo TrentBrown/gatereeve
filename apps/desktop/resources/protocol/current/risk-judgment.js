@@ -91,7 +91,7 @@ function scenario(row, facts) {
   requireThat(object(row) && note(row.id) && /^[\w.-]{1,80}$/u.test(row.id)
     && [row.trigger,row.cause,row.consumer,row.harm].every(note)
     && notes(row.assumptions) && notes(row.evidence) && row.evidence.length > 0
-    && row.evidence.every(ref => facts.sources.includes(ref) || facts.receipts.includes(ref) || facts.historicalReceipts?.includes(ref)), 'Ungrounded risk scenario');
+    && row.evidence.every(ref => facts.sources.includes(ref) || facts.baseSources?.includes(ref) || facts.receipts.includes(ref) || facts.historicalReceipts?.includes(ref)), 'Ungrounded risk scenario');
   const immediate = normalizeProfile(row.immediate,facts);
   requireThat([null,undefined].includes(row.activation) || object(row.activation), 'Invalid activation profile');
   const activation = row.activation ? normalizeProfile(row.activation,facts) : null;

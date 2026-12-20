@@ -10,15 +10,8 @@ import { fitRisk, riskPacket, assessmentInputs } from '../../plugin-src/shared/r
 import { prepared, pairedAdapters } from './helpers/paired-review-fixture.js';
 import { boundaryReviews } from '../../plugin-src/shared/resources/protocol/current/boundary-review.js';
 
-const facts = { repository:'app', head:'abc', base:'base', sources:['app.js'], receipts:['pass'], visuals:[], policy:riskPolicy({},[]) };
-const profile = { likelihood:'low', severity:'minor', reach:'isolated', recovery:'easy', detection:'immediate',
-  reasons:{reach:'many users', recovery:'repair data', detection:'no alert'} };
-const scenario = (change={}, residual=change) => ({ id:'one', trigger:'save', cause:'empty input resets state',
-  consumer:'reader', harm:'layout resets', assumptions:[], evidence:['app.js'],
-  immediate:{ inherent:{ ...profile,...change },residual:{ ...profile,...residual } } });
-const report = (change={},f=facts) => ({ version:1,repository:f.repository,head:f.head,policy:f.policy.digest,
-  inherent:'low',residual:'low',confidence:'high',verification:'adequate',visible:false,reason:'local only',purpose:'sort',focus:'order',
-  protectedEffects:[],clearances:{},decisions:[],expertise:[],dependencies:[],sequencing:[],visuals:[],assumptions:[],scenarios:[],none:'no executable code',...change });
+import { facts,profile,scenario,report } from './helpers/risk-assessment.js';
+
 const read = (change={},f=facts,ids=[]) => parseRisk(JSON.stringify([report(change,f)]),f,ids);
 function pair(a={},b={},f=facts) {
   return [{provider:'a',...read(a,f)},{provider:'b',...read(b,f)}];

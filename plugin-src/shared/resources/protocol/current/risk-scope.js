@@ -53,7 +53,9 @@ export function isolatedLocalPass(input,runner,alias) {
   const own = item => !item.repository || item.repository === alias;
   const local = runner.receipts.filter(own);
   const expected = (input.configuration.checks ?? []).filter(own);
-  if (!local.length && input.configuration.validation?.kind !== 'ci') return false;
+  // A focused alternative run can omit this repository entirely. An
+  // expected check without a receipt is still missing, even on a sibling failure.
+  if (!local.length) return !expected.length;
   return local.length >= expected.length && local.every(r => r.outcome === 'PASS');
 }
 
@@ -140,6 +142,23 @@ export async function scopedOutcomes(store,target,outcomes) {
 
 export function outstanding(row,alias) {
   return row.repository === alias && row.finding.severity !== 'low' && !row.origin.preExisting && row.status !== 'fixed';
+}
+
+// A retained follow-up may be another view of a current finding. Match
+// both the original ID and a report that raised it, never the prose alone.
+export function summaryFindings(target) {
+  const findings = reviewFindings(target).map(item => ({...item}));
+  const current = new Set(target.review.pair.members.map(member => member.ref?.hash).filter(Boolean));
+  const material = [];
+  for (const row of target.followUps.records ?? []) {
+    if (!outstanding(row,target.pin.alias)) continue;
+    const id = row.origin.findingId;
+    const raised = (row.reports ?? [row.origin.result]).some(hash => current.has(hash));
+    const item = raised && id && findings.find(f => f.id === id && f.severity !== 'low');
+    if (item) item.followUp = row.status;
+    else material.push(row.id+' · '+(row.finding.failureScenario ?? row.finding.class ?? row.status));
+  }
+  return {findings,material};
 }
 
 function reviewLimitations(target,reasons,row) {

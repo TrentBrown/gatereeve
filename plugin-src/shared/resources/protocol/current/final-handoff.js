@@ -1,4 +1,4 @@
-import { scopedOutcomes, reviewFindings, limitations, outstanding } from './risk-scope.js';
+import { scopedOutcomes, summaryFindings, limitations } from './risk-scope.js';
 import { identity, requireThat } from './contracts.js';
 import { runCheckProcess } from './execution.js';
 import { configuredGit } from './authorization.js';
@@ -111,9 +111,7 @@ export async function finalHandoff(core, target) {
     verdict:review.result.outcome,detail:target.detail,detailIdentity:identity(target.section),
     removed:facts.paths.filter(path => !sources.includes(path)),
     limitations:review.pair.members.flatMap(m => m.result.coverage?.limitations ?? []),
-    findings:reviewFindings(target),
-    material:(target.followUps.records ?? []).filter(row => outstanding(row,pin.alias))
-      .map(row => row.finding.failureScenario ?? row.finding.class ?? row.id) };
+    ...summaryFindings(target) };
   const latest = (await core.state()).state;
   requireThat(latest.runId === state.runId && latest.eventCount === state.eventCount, 'Acceptance evidence changed while preparing review');
   if (allowed) await core.assertLiveInputs(state,'acceptance',check.liveInputs);

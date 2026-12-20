@@ -95,6 +95,44 @@ test('a goal run renews authority through an in-mandate amendment without a huma
   assert.equal((await f.request('milestone.check', { name: 'implementation' })).allowed, true);
 });
 
+test('closure withdraws readiness while a failed initial publication read preserves it', async t => {
+  const f = await prepared(t, 'light', 'FEATURE');
+  await git(f.repo, ['switch', '-c', f.integration, f.base]);
+  await grant(f);
+  await f.request('candidate.ready', {}, 'ready');
+  pairedAdapters(f);
+  await f.request('review.execute', {}, 'reviews');
+  openPr(f, f.integration, f.release, f.base);
+  assert.equal((await snapshot(f)).goal.terminal, null, 'an unpublished summary is not a ready final PR');
+  await f.request('review.publish', { repository: 'app', number: 12 }, 'publish');
+  const {state}=await f.core.state();
+  const read=f.core.runtime.gh;
+  f.core.runtime.gh=async (cwd,args)=>{
+    if (args[1]==='view') throw Error('initial PR read 502');
+    return read(cwd,args);
+  };
+  await assert.rejects(f.request('review.publish',{repository:'app',number:12},'read-502'),/initial PR read 502/);
+  f.core.runtime.gh=read;
+  assert.deepEqual((await f.core.state()).state.publications,state.publications);
+  const merge={repository:'app',number:12,method:'merge'};
+  assert.equal((await f.request('delivery.resume',{merge},'retry-view')).status,'ready-for-human');
+  assert.equal((await snapshot(f)).goal.terminal,'ready-pr');
+  f.gh.pr.state='CLOSED';
+  const before=structuredClone(f.gh.pr);
+  for (const id of ['closed-pr','still-closed']) {
+    const result=await f.request('delivery.resume',{merge},id);
+    assert.equal(result.status,'needs-attention');
+    assert.match(result.reason,/must be open/);
+    assert.equal((await snapshot(f)).goal.terminal,null);
+  }
+  const {state:after,events}=await f.core.state();
+  assert.deepEqual(after.publications,[]);
+  assert.equal(events.filter(e=>e.type==='PUBLICATION_INVALIDATED').length,1);
+  assert.deepEqual(f.gh.pr,before);
+  const runtime={contextFor:async()=>f.context,core:{gh:read},stallDirectory:await mkdtemp(join(tmpdir(),'closed-hook-'))};
+  assert.equal((await stopHook({cwd:'/unused'},runtime)).decision,'block');
+});
+
 test('goal delivery reports ready-pr at a published final PR and never authorizes its release merge', async t => {
   const f = await prepared(t, 'light', 'FEATURE');
   await git(f.repo, ['switch', '-c', f.integration, f.base]);

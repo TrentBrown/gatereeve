@@ -122,3 +122,22 @@ Block delivery on any failed read. Withdraw the recorded readiness on a confirme
 
 **Alternatives considered:**
 Automatically republishing on every transient error creates unnecessary writes. Proceeding without verification could use stale evidence.
+
+## [7] Restore guard credit only after its own local pass
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Future reports can recompute from the original checks and reviews. No existing receipt or reviewer decision changes.
+
+**Blast Radius:** Risk reductions, activation approval and visual evidence for the affected PR. Existing delivery qualification stays in force.
+
+Use the existing repository, command and arguments identity for each local guard. Capture unmet commands before coverage replacement. Keep their reviewed receipt IDs as history until the same command qualifies again. A cited deletion can explain risk but cannot demonstrate an active guard.
+
+**Triggered by:** A passing verification without the failed command revived an earlier safeguard. A sibling-only failure also revoked unrelated proof.
+
+**Alternatives considered:**
+The latest aggregate outcome misses earlier failures. Matching test names conflates distinct commands. Substituting a different receipt would overstate what reviewers examined.

@@ -1,4 +1,4 @@
-import { observeHead } from './publication.js';
+import { observeClosure, observeHead } from './publication.js';
 import { hostname } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { identity, requireThat, decisionHas, autonomousValue, unattendedValue } from './contracts.js';
@@ -29,6 +29,7 @@ export async function protectedMerge(core, input, operation) {
       const run = core.runtime.gh ?? (await import('./actions.js')).gh;
       const observed = JSON.parse(await run(repository.path, ['pr', 'view', String(action.number), '--repo', action.ownerRepo,
         '--json', 'number,state,isDraft,headRefOid,baseRefName,mergeCommit,url']));
+      await observeClosure(core,claimed.state,action,observed);
       if (observed.number === action.number && observed.state === 'OPEN' && observed.headRefOid !== action.head)
         await observeHead(core,repository,action.ownerRepo,action.number,action.head);
       requireThat(observed.number === action.number && observed.headRefOid === action.head && observed.baseRefName === action.baseBranch,
