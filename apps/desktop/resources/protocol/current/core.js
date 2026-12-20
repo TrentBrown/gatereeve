@@ -1488,7 +1488,10 @@ export class CurrentCore {
       try {
         const superseded = await this.verificationCoverage(candidate, state, memo, { supersede });
         if (superseded.length) verificationOutcome.supersededCoverage = { policy: 'fresh-exact-head-ci/1', verification: verified.result.hash, checks: superseded };
-      } catch (error) { verificationMissing(error.message); }
+      } catch (error) {
+        verificationOutcome.coverageIncomplete = true;
+        verificationMissing(error.message);
+      }
     }
     if (isLocalSlice(state, candidate) && outcomes.some(item => item.required !== false && !allowedRunOutcome(state, item)))
       missing.push('Local slice acceptance requires qualifying mandatory proof, not a waiver of missing or failing evidence');

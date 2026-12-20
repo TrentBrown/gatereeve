@@ -120,6 +120,24 @@ test('goal delivery reports ready-pr at a published final PR and never authorize
   // The Stop hook admits a ready-pr goal run.
   const hookRuntime = { contextFor: async () => f.context, core: { gh: f.core.runtime.gh }, stallDirectory: await mkdtemp(join(tmpdir(), 'gatereeve-stop-ready-')) };
   assert.deepEqual(await stopHook({ cwd: '/unused' }, hookRuntime), {});
+  // Same-head edits can remove protected publication evidence too.
+  const expectStale = async id => {
+    const result=await f.request('delivery.resume', {merge:{repository:'app',number:12,method:'merge'}}, id);
+    assert.equal(result.status,'needs-attention');
+    assert.match(result.reason,/does not carry the current independent review/);
+    assert.equal((await snapshot(f)).goal.terminal,null);
+  };
+  f.gh.pr.body = 'Only the author text remains.';
+  await expectStale('missing-body');
+  assert.deepEqual((await f.core.state()).state.publications,[]);
+  await expectStale('still-missing');
+  assert.equal((await f.core.state()).events.filter(e=>e.type==='PUBLICATION_INVALIDATED').length,1);
+  await f.request('review.publish',{repository:'app',number:12},'restore-body');
+  assert.equal((await snapshot(f)).goal.terminal,'ready-pr');
+  f.gh.pr.body=f.gh.pr.body.replace('Independent reviews, criteria and decisions','Edited review');
+  await expectStale('changed-body');
+  await f.request('review.publish',{repository:'app',number:12},'restore-detail');
+  assert.equal((await snapshot(f)).goal.terminal,'ready-pr');
   // Acceptance that no longer qualifies withdraws ready-pr.
   await f.request('run.pause', { authority: { ...human, instruction: 'Pause for a moment.' } }, 'pause');
   let goalState = (await snapshot(f)).goal;

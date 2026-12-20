@@ -71,9 +71,13 @@ function sameRound(target,member) {
   return refs.length === 2 && members.every(m => m.ref && refs.some(ref => ref.hash === m.ref.hash));
 }
 
+// Replacement coverage is qualified by the pair as a whole. A sibling
+// finding says nothing about a rejected comparison of verification receipts.
+const rejectedCoverage = member => member.result.coverageDecisions?.some(row => row.outcome !== 'PASS');
+
 function reviewedScope(member,target) {
   const { coverage, outcome, mandateAssessment } = member.result;
-  return sameRound(target,member) && !member.incompleteDelta && !member.unreconciledFindings?.length &&
+  return !rejectedCoverage(member) && sameRound(target,member) && !member.incompleteDelta && !member.unreconciledFindings?.length &&
     coverage?.complete === true && coverage.limitations?.length === 0 &&
     outcome !== 'UNAVAILABLE' && mandateAssessment?.outcome !== 'FAIL';
 }
@@ -113,6 +117,7 @@ export function outstanding(row,alias) {
 
 function reviewLimitations(target,reasons) {
   const { pin,review,followUps } = target;
+  if (review.pair.members.some(rejectedCoverage)) reasons.push('Replacement coverage rejected');
   if (review.pair.outcome !== 'PASS' && !siblingOnly(target)) reasons.push('Review did not pass');
   for (const f of reviewFindings(target))
     if (f.severity !== 'low') reasons.push('Outstanding '+f.severity+' finding');
@@ -125,6 +130,7 @@ function reviewLimitations(target,reasons) {
 export function limitations(target,outcomes,gates) {
   const reasons = [];
   for (const row of outcomes) {
+    if (row.coverageIncomplete) reasons.push('Incomplete verification coverage');
     if (row.exception || row.waivedCoverage?.length) reasons.push(row.id+' waiver');
     if (row.required && row.outcome !== 'PASS' && !['code-health',scanId].includes(row.id)) reasons.push(row.id+' incomplete');
   }

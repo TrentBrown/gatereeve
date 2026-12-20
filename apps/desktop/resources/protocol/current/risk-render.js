@@ -123,10 +123,16 @@ function showExposure(focus,a,views) {
   }
 }
 
-function showAdjudication(focus,{dispositions,reason}) {
-  const heading = dispositions.length && dispositions.every(row=>row.outcome==='accepted-risk')
-    ? 'Autonomous adjudication accepted residual risk' : 'Autonomous adjudication';
-  focus.push('**'+heading+'** · '+untrusted(reason));
+export function adjudicationHeading({dispositions}) {
+  if (dispositions.length && dispositions.every(row=>row.outcome==='accepted-risk'))
+    return 'Autonomous adjudication accepted residual risk';
+  return dispositions.some(row=>row.outcome==='accepted-risk')
+    ? 'Autonomous adjudication with mixed dispositions' : 'Autonomous adjudication rebutted the objections';
+}
+
+function showAdjudication(focus,decision) {
+  const {dispositions,reason} = decision;
+  focus.push('**'+adjudicationHeading(decision)+'** · '+untrusted(reason));
   for (const item of dispositions)
     focus.push(text(item.findingId)+' · '+text(item.outcome)+' · Residual risk · '+untrusted(item.residualRisk));
 }

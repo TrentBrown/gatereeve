@@ -1952,7 +1952,11 @@ publication after any changed review or failed write. Select an open PR.
 Write the managed section before changing labels for any rating. When a
 different head is observed, withdraw stale readiness before editing the PR
 or validating a park. Check the last published head even if a newly prepared
-candidate already matches the live head.
+candidate already matches the live head. A failed protected read of the
+current publication withdraws readiness even if the commit is unchanged.
+On a push before the first Warren publication checkpoint, the active host
+requires the matching publication marker before removing stale content
+and labels. Passive observations remain read-only.
 
 **Risk evidence v1.** A PR-bound candidate retains one inventory per repository,
 including base policy and its digest. A local slice keeps the ordinary schema.
@@ -1964,6 +1968,11 @@ specific verified safeguards in pinned source or passing local proof can
 reduce the relevant dimension. A failed rerun revokes receipt credit. Keep
 previously observed receipt IDs as evidence of what reviewers considered,
 including their specialist requests. Hosted CI gives no assessment credit.
+A rejected coverage comparison or an unmet historical verification obligation
+precludes expedited review even if all current commands succeeded and the
+blocking code findings concern another repository. An incomplete dependency
+scan can establish an introduction on a successfully scanned manifest.
+Only a qualifying complete rerun can confirm its repair.
 
 `review.publish` accepts optional `groups`, an array of
 `{repository, ids: ["openai/a", "anthropic/b"], reason}` pairs. Use only for

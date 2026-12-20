@@ -141,7 +141,8 @@ for(const rating of ['low','moderate']) test('the full hosted handoff refuses dr
       const response=await run(req);
       const [repo]=req.input.risk.repositories;
       const clearances=Object.fromEntries(repo.policy.signals.map(s=>[s,'unchanged fixture']));
-      response.output.verdicts[0].risk=JSON.stringify([report({clearances,inherent:rating,residual:rating},repo)]);
+      const scenarios=rating==='low' ? [] : [{...scenario({severity:'material'}),evidence:[repo.receipts[0]]}];
+      response.output.verdicts[0].risk=JSON.stringify([report({clearances,inherent:rating,residual:rating,scenarios},repo)]);
       response.receipt.digests.output=sha256Digest(response.output);
       return response;
     };
@@ -160,16 +161,19 @@ for(const rating of ['low','moderate']) test('the full hosted handoff refuses dr
   f.core.runtime.gh=run;
   const old=f.gh.pr.headRefOid, body=f.gh.pr.body;
   f.gh.pr.labels=[];
+  let posted;
   f.core.runtime.gh=async(root,args)=>{
     if(args[0]!=='api') return run(root,args);
     if(args.includes('DELETE')) f.gh.pr.labels=[];
     else {
-      f.gh.pr.labels=[{name:'risk:'+rating}];
+      posted=args.at(-1);
+      f.gh.pr.labels=[{name:posted.slice('labels[]='.length)}];
       f.gh.pr.headRefOid='d'.repeat(40);
     }
     return '';
   };
   await assert.rejects(f.request('review.publish',{repository:'app',number:12},'push-during-label'),/differs from the reviewed/);
+  assert.equal(posted,'labels[]='+ 'risk:'+rating);
   assert.deepEqual(f.gh.pr.labels,[]);
   assert.match(f.gh.pr.body,/Assessment stale/);
   assert.equal((await f.core.state()).state.publicationHistory.length,0);
@@ -411,6 +415,13 @@ test('actual local findings, waivers, and rerun outcomes select exact labels per
   };
   await check([waiver],'expedited');
   assert.deepEqual(reviewFindings(target),[]);
+  member.result.coverageDecisions=[{id:'check-replacement:app:prior',outcome:'FAIL'}];
+  const passed={id:'verification',required:true,outcome:'PASS'};
+  await check([waiver,passed],'standard');
+  assert.ok(limitations(target,[passed],[]).includes('Replacement coverage rejected'));
+  member.result.coverageDecisions[0].outcome='PASS';
+  await check([waiver,{...passed,coverageIncomplete:true}],'standard');
+  await check([waiver,passed],'expedited');
   member.result.coverage.complete=false;
   await check([waiver],'standard');
   member.result.coverage.complete=true;

@@ -135,6 +135,14 @@ test('separate observed outcome, applicable coverage, matching rerun and waiver.
   const rows=[{id:'dependency-scan',result:ref,outcome:'PASS'}];
   const read=async()=> (await gateEvidence({store},target,rows))[0];
   assert.equal((await read()).findings[0].disposition,'fixed by rerun');
+  const partial=await store.putJson({input,gate:'dependency-scan',dependencyScan:{
+    ...(await store.json(old)).dependencyScan,outcome:'UNAVAILABLE',unavailable:[{repository:'app',manifest:'other',reason:'missing lockfile'}]}});
+  target.state.results=[partial,ref];
+  scan.manifests=['other'];
+  assert.deepEqual((await read()).findings,[]);
+  scan.manifests=['pkg','other'];
+  assert.deepEqual((await read()).findings.map(row=>[row.disposition,row.prior.hash]),[['fixed by rerun',partial.hash]]);
+  scan.manifests=['pkg'];
   const passing=await store.putJson({input,gate:'dependency-scan',dependencyScan:{
     ...(await store.json(old)).dependencyScan,outcome:'PASS',introduced:[]}});
   target.state.results=[old,passing,ref];
@@ -174,6 +182,7 @@ test('separate observed outcome, applicable coverage, matching rerun and waiver.
   assert.match(visible(),/F1 · unsupported/);
   assert.doesNotMatch(visible(),/accepted residual risk/);
   report.adjudication.dispositions.push({findingId:'F2',outcome:'accepted-risk',residualRisk:'Deferred'});
+  assert.match(visible(),/mixed dispositions/);
   assert.match(visible(),/F2 · accepted-risk/);
   assert.match(visible(),/F1 · unsupported/);
   report.limitations=['Untested comparison view'];
@@ -396,13 +405,14 @@ test('combined publication keeps trusted issue and question links and filters pr
   const {publicationDetail,withHumanAmendments}=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
   const {redactor}=await import('../../plugin-src/shared/resources/protocol/current/follow-ups.js');
   const issue='https://github.com/example/second-repo/issues/99';
-  const question='https://warren.example/questions/q1';
+  const question='https://warren.test/questions/q_1';
   const state={runId:'run',decisions:[{kind:'amend',authority:{kind:'human-confirmed',
-    instruction:'Add export',context:'Warren question q1 ('+question+') answer revision 2'}}]};
-  const core={context:{repositories:[{alias:'app',followUpRedactions:['PRIVATE']},{alias:'second-repo'}]},store:{}};
+    instruction:'Add export',context:'Warren question q_1 ('+question+') answer revision 2'}}]};
+  const core={context:{workspaceRoot:'/src/example',repositories:[{alias:'app',followUpRedactions:['PRIVATE']},{alias:'second-repo',followUpRedactions:['Z']}]},store:{}};
   const clean=redactor(core,state,'app','project',[publicText]);
   assert.doesNotMatch(clean('a second-repo dependency'),/second-repo/);
   const hidden='https://github.com/example/PRIVATE/issues/1';
+  assert.notEqual(clean.issue('github.com/example/Z_repo/issues/3'),'github.com/example/Z_repo/issues/3');
   const section=withHumanAmendments(SUMMARY_START+'\n'+issue+' '+hidden+' /srv /Users/somebody https://elsewhere.example/no\n'+SUMMARY_END,state);
   const detail=publicationDetail({state,section,references:[issue,hidden]},clean);
   assert.ok(detail.includes(issue),detail);
@@ -410,33 +420,53 @@ test('combined publication keeps trusted issue and question links and filters pr
   assert.doesNotMatch(detail,/PRIVATE|\/srv|somebody|elsewhere/);
 });
 
-test('active Warren coordination clears a published rating before refusing drifted delivery',async t=>{
+for (const mode of ['checkpoint','first write','foreign','absent','wrong head'])
+test('active Warren coordination checks ownership before rejecting drift · '+mode,async t=>{
   const {deliveredOperatorFixture}=await import('./helpers/warren-delivered-fixture.js');
   const {CurrentStore}=await import('../../plugin-src/shared/resources/protocol/current/store.js');
-  const {observeWarrenBlockedDelivery}=await import('../../plugin-src/shared/resources/protocol/current/warren-ci-host.js');
+  const {observeWarrenBlockedDelivery,observeWarrenFinalDelivery}=await import('../../plugin-src/shared/resources/protocol/current/warren-ci-host.js');
   const f=await deliveredOperatorFixture(t,'drift');
   const {proof,pr,host}=f;
   const changed='a'.repeat(40);
   const published={repository:'app',head:proof.commit,number:pr.number,receiptDigest:identity('report')};
   const events=[{type:'STARTED',payload:{optionalGates:[]}},
+    {type:'CANDIDATE',payload:proof.candidate},
     {type:'WARREN_DELIVERY_READY',hash:proof.eventId,payload:{commit:proof.commit,candidate:proof.candidate}},
     {type:'REVIEW_PUBLISHED',payload:published}];
+  if(mode!=='checkpoint') events.pop();
   t.mock.method(CurrentStore.prototype,'events',async()=>events);
   t.mock.method(CurrentStore.prototype,'closure',async()=>{});
-  t.mock.method(CurrentStore.prototype,'json',async()=>({repositories:[{alias:'app'}]}));
+  t.mock.method(CurrentStore.prototype,'json',async()=>({scope:'FEATURE',repositories:[{alias:'app',head:proof.commit,target:proof.target}]}));
   host.tracker.observeBranch=async()=>changed;
   host.tracker.observeTopicPullRequests=async()=>[{...pr,head:changed}];
   const live={number:pr.number,headRefOid:changed,headRefName:proof.branch,state:'OPEN',
     body:SUMMARY_START+'\nold\n'+SUMMARY_END,labels:[{name:'review:expedited'}]};
+  const old=mode==='wrong head'?'f'.repeat(40):proof.commit;
+  const marker=identity([mode==='foreign'?'other':'run-one',proof.candidate.hash,'app','example/project',pr.number,proof.branch,old]);
+  if (!['checkpoint','absent'].includes(mode)) live.body=[SUMMARY_START,'<!-- gatereeve:head:'+old+' -->',
+    '<!-- gatereeve:publication:'+marker+' -->','Low',SUMMARY_END].join('\n');
+  const before=structuredClone(live);
   const transport=async(_,args)=>{
     if(args[1]==='view')return JSON.stringify(live);
     if(args.includes('PATCH'))live.body=args.at(-1).slice(5);
     if(args.includes('DELETE'))live.labels=[];
     return '';
   };
+  if (mode==='first write') {
+    const {invalidateHostPublication}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
+    const options={...host,workflowId:f.id};
+    await assert.rejects(observeWarrenFinalDelivery(options),/Delivered source/);
+    assert.deepEqual(live,before);
+    await assert.rejects(observeWarrenFinalDelivery({...options,
+      invalidatePublication:(...args)=>invalidateHostPublication(...args,transport)}),/differs from the reviewed candidate/);
+    assert.match(live.body,/Assessment stale/);
+    assert.deepEqual(live.labels,[]);
+    Object.assign(live,structuredClone(before));
+  }
   const result=await f.run({observeBlocked:options=>observeWarrenBlockedDelivery({...options,
     invalidatePublication:(...args)=>options.invalidatePublication(...args,transport)})});
   assert.equal(result.ready,false);
+  if(!['checkpoint','first write'].includes(mode)) return assert.deepEqual(live,before);
   assert.match(live.body,/Assessment stale/,JSON.stringify(result));
   assert.deepEqual(live.labels,[]);
 });

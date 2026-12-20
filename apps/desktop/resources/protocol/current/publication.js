@@ -7,7 +7,7 @@ import { gh, remoteName } from './actions.js';
 import { boundaryReviews } from './boundary-review.js';
 import { currentAdjudication } from './autonomous.js';
 import { classify, assertSafeLabels, visualAssets, budgetSections, checkComments } from './risk-github.js';
-import { publicText, redact, renderRisk } from './risk-render.js';
+import { adjudicationHeading, publicText, redact, renderRisk } from './risk-render.js';
 import { assess } from './risk-score.js';
 import { calibration } from './risk-observation.js';
 import { pathsChanged } from './risk-inventory.js';
@@ -74,13 +74,13 @@ const OUTCOME_NOTE = {
 };
 const GLANCE_FILES = 5;
 export const changedPaths = pathsChanged;
-function atAGlance({ pin, outcome, verdicts, findings, adjudicated = false }) {
+function atAGlance({ pin, outcome, verdicts, findings, adjudication }) {
   const blocking = findings.filter(finding => finding.blocking).length;
   const paths = changedPaths(pin);
   const shown = paths.slice(0, GLANCE_FILES).map(path => `\`${codeValue(path)}\``).join(', ');
   const more = paths.length > GLANCE_FILES ? ` and ${paths.length - GLANCE_FILES} more` : '';
   return ['**At a glance**',
-    `- **Verdict:** ${outcome}${verdicts.length ? ` (${verdicts.join('; ')})` : ''}${adjudicated ? '; residual risk accepted by autonomous adjudication' : ''}`,
+    `- **Verdict:** ${outcome}${verdicts.length ? ` (${verdicts.join('; ')})` : ''}${adjudication ? ' — '+adjudicationHeading(adjudication) : ''}`,
     `- **Findings${verdicts.length > 1 ? ', summed over the reviewers' : ''}:** ${blocking} blocking, ${findings.length - blocking} nonblocking`,
     `- **Changed:** ${paths.length} file${paths.length === 1 ? '' : 's'}${paths.length ? `: ${shown}${more}` : ''}`,
     ''];
@@ -91,8 +91,8 @@ export function renderSummary({ candidateRef, candidate, pin, review }) {
     const lines = [SUMMARY_START, '### GateReeve independent reviews', '',
       ...atAGlance({ pin, outcome: pair.outcome,
         verdicts: pair.members.map(member => `${inline(member.reviewer.modelProvider)} ${member.result.outcome}`),
-        findings: pair.members.flatMap(member => member.result.findings ?? []), adjudicated: Boolean(adjudication) }),
-      `- **Outcome:** ${pair.outcome}${adjudication ? ' — autonomous adjudication accepts the documented residual risk; original reviewer verdicts are preserved' : ''}`,
+        findings: pair.members.flatMap(member => member.result.findings ?? []), adjudication }),
+      `- **Outcome:** ${pair.outcome}${adjudication ? ' — '+adjudicationHeading(adjudication)+'. Original reviewer verdicts are preserved.' : ''}`,
       `- **Reviewed head:** \`${pin.alias}\` \`${pin.head}\` (base \`${pin.base}\`, target \`${pin.target}\`)`,
       `- **Candidate:** \`${candidateRef.hash}\` (${candidate.scope}; ${briefBased(candidate) ? 'light rigor, brief basis' : 'full rigor, rubric basis'})`,
       `- **Selection:** ${inline(pair.selection.selection.reason)}`];
@@ -181,9 +181,10 @@ export function withHumanAmendments(section, state) {
   for (const item of amendments) {
     const context = String(item.authority.context);
     const link = /https?:\/\/[^\s()<>]+/u.exec(context)?.[0] ?? /Warren question \S+|CLI answer \S+/u.exec(context)?.[0] ?? 'question';
+    const reference = /^https:\/\/[a-z0-9.-]+(?::\d+)?\/[\w./-]+$/iu.test(link) ? link : inline(link);
     const before = item.previousDocuments?.['spec.md']?.hash, after = item.documents?.['spec.md']?.hash;
     const diff = before && after ? `spec.md ${before.slice(7, 19)} → ${after.slice(7, 19)}` : 'spec.md unchanged';
-    lines.push(`- "${inline(item.authority.instruction)}" (${inline(link)}; ${diff})`);
+    lines.push(`- "${inline(item.authority.instruction)}" (${reference}; ${diff})`);
   }
   return section.replace(SUMMARY_END, () => `${lines.join('\n')}\n${SUMMARY_END}`);
 }
@@ -319,7 +320,9 @@ export async function observeHead(core,repository,ownerRepo,selection,head) {
   requireThat(!repository.expectedBranch || pr.headRefName === repository.expectedBranch,'Selected PR branch changed');
   let live = pr;
   if (repository.expectedBranch) {
-    if (pr.headRefOid !== head) await clearStale(core,repository,ownerRepo,number,pr);
+    const owner = repository.markerOwner;
+    if (pr.headRefOid !== head && (!owner || staleMarker({state:owner,events:[]},
+      {alias:owner.alias,ownerRepo,number,expectedHead:head},pr))) await clearStale(core,repository,ownerRepo,number,pr);
   } else {
     live = (await reconcilePublication(core,repository,ownerRepo,pr,await core.state())).pr;
   }
@@ -332,7 +335,7 @@ export async function observeHead(core,repository,ownerRepo,selection,head) {
 function staleMarker({state,events},subject,pr) {
   const lines = publishedSection(pr.body)?.split('\n') ?? [];
   const head = /^<!-- gatereeve:(?:stale-)?head:([a-f0-9]{40,64}) -->$/u.exec(lines[1])?.[1];
-  if (!head || head === pr.headRefOid || !pr.headRefName) return false;
+  if (!head || head === pr.headRefOid || !pr.headRefName || (subject.expectedHead && head !== subject.expectedHead)) return false;
   const matches = candidate => lines.includes(publicationMarker({runId:state.runId,candidate},{...subject,head},pr.headRefName));
   return Boolean(state.candidate && matches(state.candidate)) ||
     events.some(event => event.type === 'CANDIDATE' && matches(event.payload));
@@ -454,16 +457,36 @@ export async function publishReview(core,input) {
     observed:{ state:published.state,branch:published.headRefName ?? null,isDraft:Boolean(published.isDraft),headRefOid:published.headRefOid },scope:target.candidate.scope };
 }
 
+async function checkedPublication(core,t) {
+  try {
+    const pr = await liveHead(t);
+    requireThat(publishedSection(pr.body)?.includes('<!-- gatereeve:source:'+identity(t.section)+' -->'),
+      'PR #'+t.number+' does not carry the current independent review summary for head '+t.pin.head+'. Run review.publish.');
+    const handoff = await requireFinalHandoff(core,t);
+    requireThat(handoff.receipt.ownerRepo === t.ownerRepo && handoff.receipt.number === t.number
+      && identity(handoff.reference) === identity(handoff.receipt.report),'Review receipt differs from the selected PR');
+    return {warnings:await verifyPublication(t,pr,handoff.receipt),handoff};
+  } catch (error) {
+    // Head drift may already have withdrawn the publication. Never revoke a
+    // replacement receipt or readiness recorded while this read was in flight.
+    const saved = state => state.publications.findLast(row => row.candidate === t.state.candidate.hash &&
+      row.repository === t.pin.alias && row.number === t.number && row.head === t.pin.head);
+    const previous = saved(t.state);
+    const {state} = await core.state();
+    if (previous && saved(state)?.event === previous.event && state.candidate?.hash === t.state.candidate.hash &&
+        state.goalReady?.event === t.state.goalReady?.event) {
+      const lost = { candidate:state.candidate.hash,repository:t.pin.alias,number:t.number,publication:previous.event };
+      await core.append(state,'PUBLICATION_INVALIDATED',lost,{
+        id:'drift_'+identity([state.eventCount,lost]).slice(7),hash:identity(lost) });
+    }
+    throw error;
+  }
+}
+
 export async function requirePublishedReview(core,action,{ observeDecisions = true } = {}) {
   const t = await publicationTarget(core,{repository:action.repository,number:action.number});
   requireThat(t.ownerRepo === action.ownerRepo && t.pin.head === action.head,'Prepared merge action differs from the current candidate');
-  const pr = await liveHead(t);
-  requireThat(publishedSection(pr.body)?.includes('<!-- gatereeve:source:'+identity(t.section)+' -->'),
-    'PR #'+action.number+' does not carry the current independent review summary for head '+t.pin.head+'. Run review.publish.');
-  const handoff = await requireFinalHandoff(core,t);
-  requireThat(handoff.receipt.ownerRepo === t.ownerRepo && handoff.receipt.number === action.number
-    && identity(handoff.reference) === identity(handoff.receipt.report),'Review receipt differs from the selected PR');
-  const warnings = await verifyPublication(t,pr,handoff.receipt);
+  const {warnings,handoff} = await checkedPublication(core,t);
   for (const warning of warnings) if (!handoff.receipt.warnings.includes(warning)) process.emitWarning(warning);
   // Harvest already-submitted review outcomes when a protected consumer
   // checks the receipt. An observation failure cannot affect authorization.
@@ -478,9 +501,7 @@ export async function checkSiblingPublications(core,state,candidate,published) {
     const saved = state.publications.findLast(item => item.candidate === state.candidate.hash && item.repository === pin.alias);
     requireThat(saved && saved.head === pin.head,'Publish the current review in '+pin.alias);
     const other = await publicationTarget(core,{repository:pin.alias,number:saved.number});
-    const live = await liveHead(other);
-    const handoff = await requireFinalHandoff(core,other);
-    const gaps = await verifyPublication(other,live,handoff.receipt);
+    const {warnings:gaps} = await checkedPublication(core,other);
     for (const gap of gaps) published.warnings.push(pin.alias+' · '+gap);
   }
 }

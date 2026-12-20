@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:c8653a05b038ff9149206e01e0808e350afc67f6ed0c7fab186159c3babb5cc8",
+  "protocolHash": "sha256:d4b7b9151cda32cc2f069bf0079ee0533372474be2bb2a95454f2809f3544a98",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -72,8 +72,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 147949,
-      "sha256": "72ab4b398a5da606f05dc142a139ca1023949a0b9bdffb324685e9c691e23fa2"
+      "size": 148018,
+      "sha256": "e8e329175c7ea2f70fd6f63bdbe54959bca0c49b0d7568ecd34a370527fab675"
     },
     {
       "path": "current/coverage.js",
@@ -152,8 +152,8 @@
     },
     {
       "path": "current/follow-ups.js",
-      "size": 37979,
-      "sha256": "f2f419ecfecfd2391ca61c16308cadfc1891318c87d96c364dcdaf9fb5bb3218"
+      "size": 38099,
+      "sha256": "61d711a7ac4bde0b823a9c326abdf361da76d922d9d113ea13ff0994d7919a2c"
     },
     {
       "path": "current/gate-repair.js",
@@ -277,8 +277,8 @@
     },
     {
       "path": "current/publication.js",
-      "size": 34885,
-      "sha256": "9fa502463bf731586ef5f131814d2ff8a26074a73253162a029752f195a13ef9"
+      "size": 36118,
+      "sha256": "0c4f0b1567f942833fa393111fc8d19ca975a855e11a6cab3a375de2152e5386"
     },
     {
       "path": "current/python-audit.js",
@@ -347,8 +347,8 @@
     },
     {
       "path": "current/risk-gates.js",
-      "size": 9124,
-      "sha256": "c4a9a7daaf1eb202864554c2521db2bbda7e112996d9c7597f15a08b7a2865c6"
+      "size": 9297,
+      "sha256": "9847321659d4e0fb48f59b60244efc804a475c598f05fb8dc2dfe16c5d63bdee"
     },
     {
       "path": "current/risk-github.js",
@@ -377,13 +377,13 @@
     },
     {
       "path": "current/risk-render.js",
-      "size": 12237,
-      "sha256": "9070e49bf085a7687b3ed40f6f603b8c26d27e0ea07824037320e64ac89e518c"
+      "size": 12483,
+      "sha256": "82bb2a99b1313d4d525d5b50a3515ea7e04dc3cb0930ef71e87da1c4b9d8a090"
     },
     {
       "path": "current/risk-scope.js",
-      "size": 7056,
-      "sha256": "413823ad81c2cde268e2a3435233d457c01efcec7d378f6f118a96c215e1b198"
+      "size": 7519,
+      "sha256": "847e8596c77c17675b98bfa645bd846fc27eca012df37caec203a92d9d812e2f"
     },
     {
       "path": "current/risk-score.js",
@@ -517,8 +517,8 @@
     },
     {
       "path": "current/warren-ci-host.js",
-      "size": 23249,
-      "sha256": "d1620067eb481a0ffee24b0446d0588fcdb3d152e7cd3605119649488c5337ac"
+      "size": 23705,
+      "sha256": "d76f3f093da2d90ca07ca60739b352485a865172abeba87c073a964c8f09a293"
     },
     {
       "path": "current/warren-console.js",
@@ -552,8 +552,8 @@
     },
     {
       "path": "current/warren-finalize.js",
-      "size": 24163,
-      "sha256": "df1834bc4f4f7c1e555a245429f7584ee66f65d29118f8f5093ba11713bbe489"
+      "size": 24193,
+      "sha256": "c51db66cb12fc8f28c0c58897cafca75a3578626e5fe6d0ef651edca2449ac05"
     },
     {
       "path": "current/warren-host-receipts.js",

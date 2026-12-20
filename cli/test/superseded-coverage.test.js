@@ -71,11 +71,13 @@ test('fresh exact-head CI qualifying the reviewed scope supersedes drifted histo
   const { f, head } = await drifted(t);
   const before = await acceptance(f);
   assert.match(verificationMissing(before).join('\n'), /uncovered prior behavior/, 'Without fresh CI the drifted history still blocks');
+  assert.equal(before.outcomes.find(row=>row.id==='verification').coverageIncomplete,true);
   const run = await ci(f, 'verify-ci', { head, treeId: await tree(f, head) });
   const check = await acceptance(f);
   assert.deepEqual(verificationMissing(check), [], check.missing.join('; '));
   const verification = check.outcomes.find(row => row.id === 'verification');
   assert.equal(verification.outcome, 'PASS');
+  assert.equal(verification.coverageIncomplete, undefined);
   assert.equal(verification.exception, null);
   assert.equal(verification.waivedCoverage, undefined, 'Superseded history is not a waiver');
   assert.equal(verification.supersededCoverage.policy, 'fresh-exact-head-ci/1');

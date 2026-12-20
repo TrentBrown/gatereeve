@@ -294,8 +294,9 @@ export function redactor(core, state, repository, ownName = null, encoders = [])
     return result;
   };
   const redact = value => clean(value,names);
-  // Only the exact filed issue reference can intentionally name its repository.
-  redact.issue = value => clean(value,variants(words));
+  // Public issue names can coincide with a host or checkout name.
+  // Explicit exclusions still apply across the whole workspace.
+  redact.issue = value => withheldIssue(core,value) ? '<redacted>' : value;
   return redact;
 }
 // How a public surface refers to a filed issue. `host` is the PR's repository
@@ -307,9 +308,12 @@ export function issueReference(core, tracking, host) {
   if (tracking?.kind === 'seed') return 'seed for the next feature';
   if (tracking?.kind !== 'issue') return null;
   if (host && tracking.repository === host) return `#${tracking.number}`;
+  return withheldIssue(core,tracking.url) ? `issue ${tracking.number} (repository name withheld)` : tracking.url;
+}
+
+function withheldIssue(core,url) {
   const listed = core.context.repositories.flatMap(item => item.followUpRedactions ?? []);
-  const named = listed.some(term => new RegExp(`(?<![A-Za-z0-9])${escape(term)}(?![A-Za-z0-9])`, 'iu').test(String(tracking.url ?? '')));
-  return named ? `issue ${tracking.number} (repository name withheld)` : tracking.url;
+  return listed.some(term => new RegExp(`(?<![A-Za-z0-9])${escape(term)}(?![A-Za-z0-9])`, 'iu').test(String(url ?? '')));
 }
 
 // One redactor per follow-up repository, for every public surface: filed

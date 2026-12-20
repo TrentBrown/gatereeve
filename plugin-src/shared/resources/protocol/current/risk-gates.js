@@ -71,7 +71,9 @@ async function previousFailures(core,target,record) {
     try {
       const prior = await earlierCheck(core,target,record.gate,results[index]);
       if (!prior) continue;
-      if (confirmed && prior.outcome === 'FAIL' && prior.tool === record.tool) failures.push(prior);
+      // An unrelated unavailable manifest does not erase known introductions.
+      const partial = record.gate === scanId && prior.outcome === 'UNAVAILABLE';
+      if (confirmed && (prior.outcome === 'FAIL' || partial) && prior.tool === record.tool) failures.push(prior);
       if (!confirmed && !prior.reused && prior.ref.hash === record.reuse.result)
         confirmed = prior.sameHead && prior.outcome === 'PASS' && prior.tool === record.tool;
     } catch { break; }

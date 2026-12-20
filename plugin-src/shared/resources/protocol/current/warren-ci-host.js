@@ -13,12 +13,15 @@ import { retriedRunnerRead,boundedGh } from './github-read.js';
 const same=(a,b)=>identity(a)===identity(b);
 
 async function invalidateDrift({state,repo,prs,proof,p,ledger,workflowId,lifecycle},invalidatePublication){
-  const published=state.publicationHistory.findLast(row=>row.repository===repo.alias&&row.head===proof.commit);
-  if(published && prs.length===1 && prs[0].state==='open' &&
-      prs[0].number===published.number && prs[0].target===proof.targetBranch && prs[0].head!==proof.commit){
-    requireThat(ledger.status(workflowId).lifecycle.revision===lifecycle.revision,'Lifecycle changed during terminal observation');
-    await invalidatePublication(p.repository,published.number,proof);
-  }
+  const [pr]=prs;
+  if(prs.length!==1 || pr.state!=='open' || pr.target!==proof.targetBranch || pr.head===proof.commit) return;
+  const published=state.publicationHistory.findLast(row=>row.repository===repo.alias && row.head===proof.commit &&
+    row.number===pr.number && (!row.ownerRepo || row.ownerRepo===p.repository) && (!row.branch || row.branch===proof.branch));
+  // Checkpoint persistence follows readback. Until then the live section
+  // must prove ownership using the admitted run and exact delivered pin.
+  const markerOwner=published ? null : {runId:p.authority.runId,candidate:proof.candidate,alias:repo.alias};
+  requireThat(ledger.status(workflowId).lifecycle.revision===lifecycle.revision,'Lifecycle changed during terminal observation');
+  await invalidatePublication(p.repository,pr.number,{...proof,markerOwner});
 }
 
 export async function observeWarrenFinalDelivery({ledger,workflowId,client,tracker=githubIssueTracker(),allowKnownUnsent=null,invalidatePublication=null}){
@@ -202,8 +205,9 @@ export async function observeWarrenBlockedDelivery({ledger,workflowId,client,tra
   const target=await tracker.observeProtection(p.repository,proof.targetBranch);
   const head=await tracker.observeBranch(p.repository,proof.branch);
   const prs=await tracker.observeTopicPullRequests(p.repository,proof.branch);
-  if(invalidatePublication && state.publicationHistory.length){
+  if(invalidatePublication && prs.some(pr=>pr.head!==proof.commit)){
     const [repo]=(await store.json(proof.candidate)).repositories;
+    requireThat(proof.commit===handoff.payload.commit,'Blocked delivery differs from retained commit');
     await invalidateDrift({state,repo,prs,proof,p,ledger,workflowId,lifecycle},invalidatePublication);
   }
   requireThat(target.protected&&target.name===proof.targetBranch&&head===proof.commit,

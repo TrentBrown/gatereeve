@@ -179,6 +179,13 @@ for (const objection of ['mandate', 'scope', 'evidence']) test(`unsupported ${ob
   await assert.rejects(f.request('review.adjudicate', input, 'cannot-accept-violation'), /known violation/);
   input.dispositions[0].outcome = 'unsupported';
   await f.request('review.adjudicate', input, 'supported-rebuttal');
+  if (objection === 'scope') {
+    openPr(f, 'topic', f.integration, f.base);
+    const {section} = await f.request('review.publish', { repository:'app', number:12 }, 'publish-rebuttal');
+    assert.match(section,/Verdict:.*FAIL.*rebutted/u);
+    assert.match(section,/Outcome:.*FAIL.*rebutted/u);
+    assert.doesNotMatch(section,/accepted residual risk|residual risk accepted|accepts the documented residual risk/iu);
+  }
   const checked = await f.request('milestone.check', { name: 'acceptance' });
   assert.equal(checked.allowed, true);
   assert.equal(checked.outcomes.find(row => row.id === 'review').outcome, 'FAIL');
