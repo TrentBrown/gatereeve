@@ -283,14 +283,17 @@ function amendmentIdentifiers(state) {
   return hashes.map(docs => docs?.['spec.md']?.hash?.slice(7,19));
 }
 
+function scanIdentifiers(dependencyScan) {
+  return [dependencyScan?.ref?.hash,dependencyScan?.scan?.reusedFrom?.result];
+}
+
 // The expanded section includes all public follow-ups, while the main
 // assessment only considers records belonging to this PR.
 function reviewIdentifiers({pin = {},state,review = {},dependencyScan,followUps = {}}) {
   const ids = followUps.ids ?? (followUps.records ?? []).map(row => row.id);
   const identifiers = new Set([...ids,pin.head,pin.base,pin.target,state.candidate?.hash,review.ref?.hash,
-    dependencyScan?.ref?.hash,dependencyScan?.scan?.reusedFrom?.result]);
+    ...scanIdentifiers(dependencyScan),...amendmentIdentifiers(state)]);
   for (const member of review.pair?.members ?? []) identifiers.add(member.ref?.hash);
-  for (const hash of amendmentIdentifiers(state)) identifiers.add(hash);
   return identifiers;
 }
 
