@@ -1,3 +1,4 @@
+import { publicFields } from './risk-fields.js';
 import { scopedScan } from './risk-scope.js';
 import { outsideMerged } from './outside-merge.js';
 import { digest, identity, requireThat, latestImplementation, currentDesignApproval } from './contracts.js';
@@ -74,10 +75,10 @@ const OUTCOME_NOTE = {
 };
 const GLANCE_FILES = 5;
 export const changedPaths = pathsChanged;
-function atAGlance({ pin, outcome, verdicts, findings, adjudication }) {
+function atAGlance({ fields, pin, outcome, verdicts, findings, adjudication }) {
   const blocking = findings.filter(finding => finding.blocking).length;
   const paths = changedPaths(pin);
-  const shown = paths.slice(0, GLANCE_FILES).map(path => `\`${codeValue(path)}\``).join(', ');
+  const shown = paths.slice(0, GLANCE_FILES).map(path => fields ? fields.path(path) : `\`${codeValue(path)}\``).join(', ');
   const more = paths.length > GLANCE_FILES ? ` and ${paths.length - GLANCE_FILES} more` : '';
   return ['**At a glance**',
     `- **Verdict:** ${outcome}${verdicts.length ? ` (${verdicts.join('; ')})` : ''}${adjudication ? ' — '+adjudicationHeading(adjudication) : ''}`,
@@ -85,11 +86,11 @@ function atAGlance({ pin, outcome, verdicts, findings, adjudication }) {
     `- **Changed:** ${paths.length} file${paths.length === 1 ? '' : 's'}${paths.length ? `: ${shown}${more}` : ''}`,
     ''];
 }
-export function renderSummary({ candidateRef, candidate, pin, review }) {
+export function renderSummary({ candidateRef, candidate, pin, review, fields }) {
   if (review.pair) {
     const { pair, adjudication } = review;
     const lines = [SUMMARY_START, '### GateReeve independent reviews', '',
-      ...atAGlance({ pin, outcome: pair.outcome,
+      ...atAGlance({ fields, pin, outcome: pair.outcome,
         verdicts: pair.members.map(member => `${inline(member.reviewer.modelProvider)} ${member.result.outcome}`),
         findings: pair.members.flatMap(member => member.result.findings ?? []), adjudication }),
       `- **Outcome:** ${pair.outcome}${adjudication ? ' — '+adjudicationHeading(adjudication)+'. Original reviewer verdicts are preserved.' : ''}`,
@@ -136,7 +137,7 @@ export function renderSummary({ candidateRef, candidate, pin, review }) {
   const { result, receipt, ref } = review;
   const evaluator = receipt.evaluator ?? {};
   const lines = [SUMMARY_START, '### GateReeve independent review', '',
-    ...atAGlance({ pin, outcome: result.outcome, verdicts: [], findings: result.findings ?? [] }),
+    ...atAGlance({ fields, pin, outcome: result.outcome, verdicts: [], findings: result.findings ?? [] }),
     `- **Outcome:** ${result.outcome}${OUTCOME_NOTE[result.outcome] ?? ''}`,
     `- **Reviewed head:** \`${pin.alias}\` \`${pin.head}\` (base \`${pin.base}\`, target \`${pin.target}\`)`,
     `- **Candidate:** \`${candidateRef.hash}\` (${candidate.scope}; ${briefBased(candidate) ? 'light rigor, brief basis' : 'full rigor, rubric basis'}; criteria ${candidate.criteria.join(', ')})`,
@@ -199,15 +200,15 @@ export function withCodeHealth(section, status) {
 // applicability or declaration, scan time and reuse, tests consumed, introduced
 // findings with branch suppressions, pre-existing findings and unsupported
 // manifests. Shown whenever the run requires the gate or a result exists.
-export function withDependencyScan(section, report, required = true) {
+export function withDependencyScan(section, report, required = true, fields) {
   if (!report && !required) return section;
-  const lines = ['', '**Dependency scan**', ...dependencyScanLines(report, inline, codeValue)];
+  const lines = ['', '**Dependency scan**', ...dependencyScanLines(report, inline, codeValue, fields?.time)];
   return section.replace(SUMMARY_END, () => `${lines.join('\n')}\n${SUMMARY_END}`);
 }
 // Every follow-up of the run, accepted lows included (issue #148, spec AC8):
 // GitHub is the visible surface; the gates read the local record.
-export function withFollowUps(section, followUps) {
-  return section.replace(SUMMARY_END, () => `${followUpLines(followUps, inline).join('\n')}\n${SUMMARY_END}`);
+export function withFollowUps(section, followUps, fields) {
+  return section.replace(SUMMARY_END, () => `${followUpLines(followUps, inline, fields).join('\n')}\n${SUMMARY_END}`);
 }
 export function publishedSection(body) {
   const text = normalize(body);
@@ -240,11 +241,15 @@ async function reviewTarget(core, input) {
   const followUps = followUpSummary({ ...found, records: await redactedRecords(core, state, found.records, input.repository) });
   // Match private aliases before redaction. Only sanitized prose reaches GitHub.
   const scoped = found.records.filter(row => row.repository === pin.alias);
+  const render = fields => {
+    const summary = renderSummary({ candidateRef: state.candidate, candidate, pin, review, fields });
+    const amended = withCodeHealth(withHumanAmendments(withDecisions(summary, decisions), state), codeHealthStatus(state));
+    const scanned = withDependencyScan(amended, dependencyScan, (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE), fields);
+    return withFollowUps(scanned, followUps, fields);
+  };
   return { state, candidate, pin, repository, ownerRepo, review, number: input.number, dependencyScan,
     followUps:{ records:scoped, ids:followUps.records.map(row => row.id) }, groups:input.groups,
-    references:followUps.records.map(row => row.decision?.tracking?.reference),
-    section: withFollowUps(withDependencyScan(withCodeHealth(withHumanAmendments(withDecisions(renderSummary({ candidateRef: state.candidate, candidate, pin, review }), decisions), state), codeHealthStatus(state)),
-      dependencyScan, (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE)), followUps) };
+    references:followUps.records.map(row => row.decision?.tracking?.reference), render, section:render() };
 }
 async function readPullRequest(core, path, ownerRepo, number) {
   const run = core.runtime.gh ?? gh;
@@ -310,13 +315,14 @@ export function publicationDetail(t,clean) {
     return questions.includes(url) && redact(url) === url && clean(url.slice(8)) === url.slice(8);
   }));
   const identifiers = reviewIdentifiers(t);
-  const raw = t.section.slice(SUMMARY_START.length,-SUMMARY_END.length).trim();
-  return raw.split(/(https:\/\/[^\s()<>;]+)/gu).map(part => {
+  const fields = publicFields(t,clean,codeValue);
+  const raw = fields.section.slice(SUMMARY_START.length,-SUMMARY_END.length).trim();
+  return fields.publish(raw,chunk => chunk.split(/(https:\/\/[^\s()<>;]+)/gu).map(part => {
     if (allowed.has(part)) return part;
     return redact(clean(part,identifiers)).replace(/<[^>\n]*>/gu,publicText)
       .replace(/\](?=\s*[\[(])/gu,'&#93;').replace(/(?:https?|file):\/\/[^\s)]+/giu,'[external reference]')
       .replace(/(?:\/(?:Users|private|tmp|home|var|root)\/|[A-Za-z]:\\)\S+/gu,'[local path]');
-  }).join('');
+  }).join(''));
 }
 
 function publicationMarker(state,{alias,ownerRepo,number,head},branch) {

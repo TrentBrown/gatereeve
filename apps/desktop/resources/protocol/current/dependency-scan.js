@@ -905,7 +905,7 @@ const APPLICABILITY = { 'no-dependency-change': 'no dependency manifest changed;
 const finding = (item,code) => `${code(item.severity)} \`${code(item.vulnId)}\` in \`${code(item.package)}@${code(item.versions.join(', '))}\` (\`${code(item.manifest)}\`)`;
 // Plain lines for a summary; `escape` sanitizes every value vulnicide or a
 // repository supplied (titles, reasons, details, paths).
-export function dependencyScanLines(report, escape = value => String(value ?? ''), code = escape) {
+export function dependencyScanLines(report, escape = value => String(value ?? ''), code = escape, time = String) {
   if (!report) return ['- **Outcome:** not run on this candidate head; acceptance requires a current dependency-scan result'];
   const { scan, ref } = report;
   if (!scan || scan.interrupted) return ['- **Outcome:** UNAVAILABLE (execution interrupted before a scan record was produced)', `- **Result:** \`${ref.hash}\``];
@@ -916,7 +916,7 @@ export function dependencyScanLines(report, escape = value => String(value ?? ''
     ? `- **Declaration (${escape(item.repository)}):** changed on this branch only; the base declaration applies`
     : `- **Declaration (${escape(item.repository)}):** scanner ${escape(item.scanner)}, devDependencies ${item.devDependencies} — ${escape(item.reason)}${item.branchDeclarationChanged ? ' (a branch change to it has no effect)' : ''}`);
   if (!scan.applicability) {
-    lines.push(`- **Scanned:** ${scan.reusedFrom ? `reused scan \`${scan.reusedFrom.result}\` from ${scan.reusedFrom.scannedAt} (reused at ${scan.reusedFrom.reusedAt})` : scan.scannedAt ?? 'not scanned'}; ${scannerLabel(scan, escape)}`,
+    lines.push(`- **Scanned:** ${scan.reusedFrom ? `reused scan \`${scan.reusedFrom.result}\` from ${time(scan.reusedFrom.scannedAt)} (reused at ${time(scan.reusedFrom.reusedAt)})` : time(scan.scannedAt ?? 'not scanned')}; ${scannerLabel(scan, escape)}`,
       `- **Tests consumed:** ${scan.testsConsumed} (${scan.targets} target${scan.targets === 1 ? '' : 's'}, ${scan.privateTargets} private${scan.unknownPrivacyTargets ? `, ${scan.unknownPrivacyTargets} unknown` : ''})`);
     if (scan.manifests.length) lines.push(`- **Manifests:** ${scan.manifests.map(item => `\`${code(item)}\``).join(', ')}`);
     for (const item of scan.unscannableBases ?? []) lines.push(`- **Base not scanned (\`${code(item.manifest)}\`):** ${item.reason === 'no-lockfile'

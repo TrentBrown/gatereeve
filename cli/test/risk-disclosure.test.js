@@ -124,3 +124,72 @@ test('numeric runs preserve current, reused and follow-up IDs only from publishe
   assert.ok(!detail.includes(untrusted));
   assert.doesNotMatch(detail,/run 24/);
 });
+
+function fileLinks(paths,removed=[],filter=clean) {
+  const files=renderRisk({...packet,facts:{...pin.risk,paths},removed},[],[],filter).sections.at(-1);
+  return [...files.matchAll(/^- \[([^\]]+)\]\(([^)]+)\)$/gmu)].map(([,label,url])=>[label,url]);
+}
+
+test('#310 home routes retain escaped labels and exact GitHub destinations at both revisions',()=>{
+  const paths=['app/home/page.tsx','app/start/page.tsx','app/(tabs)/home/[id]/page.tsx','app/[id]/home/a #1.tsx'];
+  const labels=[paths[0],paths[1],'app/(tabs)/home/&#91;id&#93;/page.tsx','app/&#91;id&#93;/home/a &#35;1.tsx'];
+  const urls=[paths[0],paths[1],'app/%28tabs%29/home/%5Bid%5D/page.tsx','app/%5Bid%5D/home/a%20%231.tsx'];
+  for(const [revision,removed] of [['abc',[]],['base',paths]]) {
+    assert.deepEqual(fileLinks(paths,removed),labels.map((label,i)=>[label,'https://github.com/owner/repo/blob/'+revision+'/'+urls[i]]));
+  }
+  assert.deepEqual(fileLinks(['/home/user/private','/Users/me/key','~/secret','C:\\Users\\name','app/../home/x','app//home/x','file /home/user/x','tmp/~/home/user',
+    'app/home/client-name/key','app/home/private-sibling/test','app/home/ghp_aaaaaaaaaaa/file','app/file://host/a']),[]);
+});
+
+const scanTime='2026-12-20T11:24:00Z', reuseTime='2026-12-20T12:24:12.456Z';
+const pathsForRun = {'24':'icons/24px.svg',auth:'src/auth/login.js'};
+const filterFor = (runId,terms=[])=>redactor({context:{repositories:[{alias:'app',followUpRedactions:terms}]}},
+  {runId},'app','project',[publicText]);
+
+test('#311 public file links survive run names while configured terms and arbitrary prose stay private',()=>{
+  for(const [runId,path] of Object.entries(pathsForRun)) {
+    const filter=filterFor(runId);
+    assert.deepEqual(fileLinks([path],[],filter),[[path,'https://github.com/owner/repo/blob/abc/'+path]]);
+    assert.deepEqual(fileLinks([path],[],filterFor(runId,[path.split('/')[1]])),[]);
+    assert.ok(!filter('run '+runId+' saw '+path).includes(runId));
+  }
+});
+
+async function disclosed(runId,reuse,filter=filterFor(runId)) {
+  const publication=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
+  const paths=[pathsForRun[runId],'app/home/page.tsx','/home/private/local','../escape'];
+  const current={...pin,baseFiles:[],files:paths.map(path=>({path,oid:'new'}))};
+  const times={scannedAt:scanTime,reusedFrom:reuse?{result:identity('old'),scannedAt:scanTime,reusedAt:reuseTime}:null};
+  const dependencyScan={ref:{hash:identity('scan')},scan:{...times,outcome:'PASS',declarations:[],targets:0,
+    manifests:[],introduced:[],preExisting:[],unsupported:[],unavailable:[]}};
+  const records=[124,125].map(number=>({id:'fu-'+String(number).padStart(12,'0'),repository:'app',origin:{},
+    finding:{severity:'medium',class:'review run '+runId},status:'open',decision:{authorityKind:'policy-default',
+      tracking:{kind:'issue',reference:'#'+number}}}));
+  const followUps={records,unavailable:[]};
+  const summary='Untrusted run '+runId+' #124 #924 '+scanTime+' '+paths[0]+' https://other.test/24 /home/private/leak';
+  const review={ref:{hash:identity('review')},receipt:{},result:{outcome:'PASS',summary}};
+  const target={state:{runId,decisions:[]},references:['#124','#125'],pin:current,review,dependencyScan,followUps,
+    candidate:{criteria:['R1'],scope:'FEATURE'},candidateRef:{hash:identity('pin')}};
+  const render=fields=>withFollowUps(withDependencyScan(publication.renderSummary({...target,fields}),dependencyScan,true,fields),followUps,fields);
+  const detail=publicationDetail({...target,section:render(),render},filter);
+  const rendered=renderRisk({...packet,detail,facts:{...pin.risk,paths}},[],[],filter);
+  return [rendered.summary,...rendered.sections].join('\n');
+}
+
+test('#311 preserve tracked issue autolinks, scan and reuse times and changed paths only in their public fields',async()=>{
+  for(const reuse of [false,true]) {
+    const body=await disclosed('24',reuse);
+    assert.match(body,/ — #124\n/u);
+    assert.match(body,/ — #125\n/u);
+    assert.ok(body.includes(reuse?'from '+scanTime+' (reused at '+reuseTime+')':'**Scanned:** '+scanTime+';'),body);
+    assert.ok(body.includes('`icons/24px.svg`') && body.includes('`app/home/page.tsx`'));
+    assert.equal(body.split(scanTime).length-1,1);
+    assert.equal(body.split('#124').length-1,1);
+    assert.doesNotMatch(body,/run 24|#924|other\.test|private\/|escape|\/home\/private/);
+  }
+  const auth=await disclosed('auth',true);
+  assert.ok(auth.includes('`src/auth/login.js`'));
+  assert.doesNotMatch(auth,/run auth|Untrusted.*src\/auth/u);
+  const hidden=await disclosed('24',true,filterFor('24',['124','24px','home',scanTime]));
+  assert.doesNotMatch(hidden,/#124|24px|app\/home|11:24:00Z/u);
+});

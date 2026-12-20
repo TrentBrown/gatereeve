@@ -294,7 +294,7 @@ export function redactor(core, state, repository, ownName = null, encoders = [])
       for (const run of runs) part = part.replaceAll(run,'<path>');
       return part;
     };
-    result = identifiers instanceof Set
+    if (!relative) result = identifiers instanceof Set
       ? result.split(/(\b(?:sha256:[a-f0-9]{64}|(?:fu-)?[a-f0-9]{12}|[a-f0-9]{40}|[a-f0-9]{64})\b)/gu)
         .map((part,i) => i % 2 && identifiers.has(part) ? part : mask(part)).join('')
       : mask(result);
@@ -307,6 +307,7 @@ export function redactor(core, state, repository, ownName = null, encoders = [])
   const redact = (value,identifiers) => clean(value,names,identifiers);
   // Public issue names can coincide with a host or checkout name.
   // Explicit exclusions still apply across the whole workspace.
+  // Only a pinned path bypasses run masking and the absolute-path heuristic.
   // The renderer validates path segments first. A slash following a route
   // parameter is a separator, even when the preceding character is ] or ).
   redact.repositoryPath = value => !withheldIssue(core,value) && clean(value,names,null,true) === value;
@@ -527,12 +528,14 @@ export async function renderFollowUps(core) {
 }
 
 // The PR summary section (spec AC8): every follow-up, accepted lows included.
-export function followUpLines(summary, inline = cell) {
+export function followUpLines(summary, inline = cell, fields) {
   const lines = ['', '**Follow-ups**'];
   if (summary.unavailable.length) lines.push(`- **Unavailable:** ${summary.unavailable.length} unreadable review record(s); their follow-ups are unknown and Completion refuses until they are restored.`);
   if (!summary.records.length) { if (!summary.unavailable.length) lines.push('- This run has no follow-ups.'); return lines; }
   for (const record of summary.records) {
-    const tracking = record.decision?.tracking?.reference ? ` — ${record.decision.tracking.reference}` : '';
+    const link = record.decision?.tracking;
+    const reference = fields && link?.kind === 'issue' ? fields.issue(link.reference) : link?.reference;
+    const tracking = reference ? ` — ${reference}` : '';
     lines.push(`- \`${record.id}\` ${record.finding.severity} ${record.status}${record.decision ? ` (${record.decision.authorityKind})` : ''}: ${inline(record.finding.class ?? record.origin.kind)}${tracking}`);
   }
   return lines;

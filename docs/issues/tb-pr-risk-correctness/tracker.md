@@ -1,0 +1,24 @@
+# Branch Tracker - tb-pr-risk-correctness
+
+| # | Criterion | Status | Issue |
+|---|-----------|--------|-------|
+| R1 | Repository evidence | Focused tests pass | #308 |
+| R2 | Clearance names | Focused tests pass | #309 |
+| R3 | Pinned links | Focused tests pass | #310 |
+| R4 | Evidence collisions | Focused tests pass | #311 |
+| R5 | Privacy controls | Focused tests pass | #310, #311 |
+
+## Review log
+
+Design passed independent review. Specification validated on 2026-12-20.
+
+The spec and implementation plan passed independent review. The four GitHub issues remain open for closure by one PR. Implementation is complete locally and the combined candidate awaits review.
+
+### Before and after
+
+Run the two test files with Node's test runner. For the before state use the new test files with the protocol at 348446f2.
+
+- R1 and R2 in `cli/test/risk-evidence.test.js` had 3 failures out of 11 before the assessment fixes. A lost the guard receipt, went high and lost separate activation when B failed. Duplicate unrelated checks could mask a missing guard. The hash category gave unknown risk and standard review. All 11 passed after the fixes, including both orders, the bytes case and navigation control.
+- R3 through R5 in `cli/test/risk-disclosure.test.js` had 3 failures out of 9 before the disclosure fixes. Home routes disappeared, the numeric run hid the icon and the issue reference was corrupted. All 9 passed after the fixes, including pinned link targets, fresh and reused times, auth, configured terms and lookalike prose.
+
+The existing hosted Plugin CI matrix remains the backstop after the local pair. It includes automated package validation. No separate app build, release, deployment or change to merge policy is part of this feature.

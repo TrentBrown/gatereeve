@@ -6,7 +6,10 @@ export function redactSecrets(value) {
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/gu,'�');
 }
 export function publicText(value) {
-  return redact(value).replace(/(?:https?|file|javascript|data):[^\s]+/giu,'[external reference]').replace(/&/gu,'&amp;').replace(/</gu,'&lt;').replace(/>/gu,'&gt;')
+  return escapeLabel(redact(value).replace(/(?:https?|file|javascript|data):[^\s]+/giu,'[external reference]'));
+}
+function escapeLabel(value) {
+  return value.replace(/&/gu,'&amp;').replace(/</gu,'&lt;').replace(/>/gu,'&gt;')
     .replace(/[\x60\[\]@*~_#|]/gu,char => '&#'+char.charCodeAt(0)+';')
     .replace(/\s+/gu,' ').trim();
 }
@@ -171,13 +174,19 @@ export function renderRisk(report, attachments, warnings, clean = String) {
   return { summary: publish(lines.filter(Boolean).join('\n\n')).replace(/<[^>\n]*>/gu,text), sections: support(report,attachments,publish,clean.repositoryPath) };
 }
 
-function sourceLink(report,path,allowed) {
+export function publicPath(path,allowed) {
   const parts = path.split('/');
-  if (parts.some(part => !part || part === '.' || part === '..') || /[\\:\x00-\x1f]|^~\//u.test(path)
-    || redact(path) !== path || !allowed(path)) return 'File path withheld';
+  if (parts.some(part => !part || part === '.' || part === '..' || part === '~') || /[\\:\x00-\x1f]|[\s=]\//u.test(path)
+    || redactSecrets(path) !== path || !allowed(path)) return null;
+  return path;
+}
+
+function sourceLink(report,path,allowed) {
+  if (!publicPath(path,allowed)) return 'File path withheld';
+  const parts = path.split('/');
   const revision = report.removed.includes(path) ? report.facts.base : report.facts.head;
   const encoded = parts.map(part => encodeURIComponent(part).replaceAll('(','%28').replaceAll(')','%29')).join('/');
-  return '['+text(path)+'](https://github.com/'+report.ownerRepo+'/blob/'+revision+'/'+encoded+')';
+  return '['+escapeLabel(path)+'](https://github.com/'+report.ownerRepo+'/blob/'+revision+'/'+encoded+')';
 }
 
 function support(report,attachments,clean,pathFilter = path => clean(path) === path) {
