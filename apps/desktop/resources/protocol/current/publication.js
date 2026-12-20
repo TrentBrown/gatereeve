@@ -175,14 +175,14 @@ export function humanAnswerAmendments(state) {
   return (state.decisions ?? []).filter(item => item.kind === 'amend' && item.authority?.kind === 'human-confirmed'
     && PARK_ANSWER_CONTEXT.test(String(item.authority.context ?? '')));
 }
-export function withHumanAmendments(section, state) {
+export function withHumanAmendments(section, state, fields) {
   const amendments = humanAnswerAmendments(state);
   if (!amendments.length) return section;
   const lines = ['', '**Requirements changed mid-run by human answer**'];
   for (const item of amendments) {
     const context = String(item.authority.context);
     const link = /https?:\/\/[^\s()<>]+/u.exec(context)?.[0] ?? /Warren question \S+|CLI answer \S+/u.exec(context)?.[0] ?? 'question';
-    const reference = /^https:\/\/[a-z0-9.-]+(?::\d+)?\/[\w./-]+$/iu.test(link) ? link : inline(link);
+    const reference = /^https:\/\/[a-z0-9.-]+(?::\d+)?\/[\w./-]+$/iu.test(link) ? (fields?.question(link) ?? link) : inline(link);
     const before = item.previousDocuments?.['spec.md']?.hash, after = item.documents?.['spec.md']?.hash;
     const diff = before && after ? `spec.md ${before.slice(7, 19)} → ${after.slice(7, 19)}` : 'spec.md unchanged';
     lines.push(`- "${inline(item.authority.instruction)}" (${reference}; ${diff})`);
@@ -202,7 +202,7 @@ export function withCodeHealth(section, status) {
 // manifests. Shown whenever the run requires the gate or a result exists.
 export function withDependencyScan(section, report, required = true, fields) {
   if (!report && !required) return section;
-  const lines = ['', '**Dependency scan**', ...dependencyScanLines(report, inline, codeValue, fields?.time)];
+  const lines = ['', '**Dependency scan**', ...dependencyScanLines(report, inline, codeValue, fields)];
   return section.replace(SUMMARY_END, () => `${lines.join('\n')}\n${SUMMARY_END}`);
 }
 // Every follow-up of the run, accepted lows included (issue #148, spec AC8):
@@ -243,7 +243,7 @@ async function reviewTarget(core, input) {
   const scoped = found.records.filter(row => row.repository === pin.alias);
   const render = fields => {
     const summary = renderSummary({ candidateRef: state.candidate, candidate, pin, review, fields });
-    const amended = withCodeHealth(withHumanAmendments(withDecisions(summary, decisions), state), codeHealthStatus(state));
+    const amended = withCodeHealth(withHumanAmendments(withDecisions(summary, decisions), state, fields), codeHealthStatus(state));
     const scanned = withDependencyScan(amended, dependencyScan, (state.introducedGates ?? []).includes(DEPENDENCY_SCAN_GATE), fields);
     return withFollowUps(scanned, followUps, fields);
   };
@@ -305,7 +305,7 @@ function reviewIdentifiers({pin = {},state,review = {},dependencyScan,followUps 
 // Only retain links generated from filed issues and recorded human answers.
 // Clean every other segment normally, including arbitrary reviewer URLs.
 export function publicationDetail(t,clean) {
-  const questions = humanAnswerAmendments(t.state).map(item =>
+  const questions = t.render ? [] : humanAnswerAmendments(t.state).map(item =>
     /https:\/\/[a-z0-9.-]+(?::\d+)?\/[\w./-]+(?=[\s()<>]|$)/iu.exec(item.authority.context)?.[0]);
   // Production renders tracked links only in their originating fields.
   const references = t.render ? [] : t.references;
@@ -447,7 +447,7 @@ async function verifyPublication(t,pr,receipt) {
 async function writeSection(target,live,report,attachments,warnings) {
   const { ownerRepo,number } = target;
   const limit = BODY_LIMIT - withSummary(live.body,target.wrap('',live.headRefName)).length;
-  const { content,comments } = await budgetSections(target,renderRisk(report,attachments,warnings,target.clean),limit);
+  const { content,comments } = await budgetSections(target,renderRisk({...report,pin:target.pin},attachments,warnings,target.clean),limit);
   const section = target.wrap(content,live.headRefName);
   const body = withSummary(live.body,section);
   const changed = body !== normalize(live.body);

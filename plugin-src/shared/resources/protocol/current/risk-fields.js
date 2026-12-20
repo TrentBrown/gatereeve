@@ -50,27 +50,25 @@ function slots() {
   };
 }
 
-export function evidencePaths(facts,clean) {
-  const pinned = new Set(facts.paths);
-  const {keep,publish} = slots();
-  const allowed = clean.repositoryPath ?? (path => clean(path) === path);
-  const path = value => {
-    if (!pinned.has(value)) return publicText(value);
-    return publicPath(value,allowed) ? keep(escapeLabel(value)) : 'File path withheld';
+// Only explicit path fields may use the head/base inventory. A citation
+// can refer to an unchanged file or to a manifest qualified by its alias.
+function pinnedPath(pin,changed,allowed,keep,encode,fallback = encode) {
+  const pinned = new Set(changed);
+  for (const file of [...(pin?.files ?? []),...(pin?.baseFiles ?? [])]) pinned.add(file.path);
+  return value => {
+    if (typeof value !== 'string') return fallback(value);
+    const prefix = pin && value.startsWith(pin.alias+'/') ? pin.alias+'/' : '';
+    const local = pinned.has(value) ? value : value.slice(prefix.length);
+    if (!pinned.has(local)) return fallback(value);
+    if (!publicPath(local,allowed)) return 'File path withheld';
+    return (value === local ? '' : encode(prefix))+keep(encode(local));
   };
-  return {path,publish};
 }
 
-function findingPath(pin,clean,keep,codeValue) {
-  const paths = new Set([...(pin.files ?? []),...(pin.baseFiles ?? [])].map(file=>file.path));
-  return value => {
-    if (typeof value !== 'string') return codeValue(value);
-    const prefix = pin.alias+'/';
-    const local = value.startsWith(prefix) ? value.slice(prefix.length) : value;
-    if (!paths.has(local)) return codeValue(value);
-    if (!publicPath(local,clean.repositoryPath)) return 'File path withheld';
-    return (value === local ? '' : codeValue(pin.alias)+'/')+keep(codeValue(local));
-  };
+export function evidencePaths({facts,pin},clean) {
+  const {keep,publish} = slots();
+  const allowed = clean.repositoryPath ?? (path => clean(path) === path);
+  return {path:pinnedPath(pin,facts.paths,allowed,keep,escapeLabel,publicText),publish};
 }
 
 export function publicFields(target,clean,codeValue) {
@@ -79,7 +77,9 @@ export function publicFields(target,clean,codeValue) {
   const evidence = value => clean.issue?.(value) === value && redactSecrets(value) === value ? keep(value) : '[withheld]';
   const section = target.render({
     path: path => publicPath(path,clean.repositoryPath) ? keep('`'+codeValue(path)+'`') : 'File path withheld',
-    finding: findingPath(target.pin,clean,keep,codeValue),
+    finding: pinnedPath(target.pin,[],clean.repositoryPath,keep,codeValue),
+    question: value => redact(value) === value && clean(value.slice(8)) === value.slice(8)
+      ? evidence(value) : '[withheld]',
     issue: value => /^(?:#|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/)[1-9]\d*$/u.test(value)
       && target.references.includes(value) ? evidence(value) : value,
     time: value => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/u.test(value) && Number.isFinite(Date.parse(value))

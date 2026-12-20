@@ -26,3 +26,7 @@ The existing hosted Plugin CI matrix remains the backstop after the local pair. 
 ### Local review round 1
 
 Both reviewers requested preservation of pinned paths in additional displays. New regressions failed on 594ec111 for the health and finding displays and for missing guard history. The repair tracks the most recent local attempt separately from delivery coverage. It restricts issue link exemptions to the tracking field and redacts secret text before escaping it. Recheck the full publication and coverage suites, the tracked projection, plugin inventory and packaging. A disposable dependency fixture needs isolated Git configuration because it creates a local main branch. No hooks or repository configuration were changed.
+
+### Local review round 2
+
+Three new tests failed at 54eb0a08. The expanded evidence now checks scenario citations, mitigation and approval references and scan manifests against the pinned head and base, including unchanged files. A copied question URL stays filtered outside its human amendment. Parent paths in diagnostics are filtered before run masking. The 13 disclosure tests passed after repair. The disagreement on automatic package validation is addressed in the scratchpad.

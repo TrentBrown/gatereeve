@@ -19,7 +19,7 @@ function gateLines(report,path) {
   for (const row of report.gates) {
     const title = row.gate === 'code-health' ? 'Habit Hooks' : 'Dependency scan';
     if (row.observed !== 'PASS' || row.gaps.length)
-      lines.push('**'+title+' '+row.observed+'** — '+row.impact+' '+(row.gaps.length ? 'Coverage gap in '+row.gaps.map(text).join(', ')+'. ' : '')+'Review the evidence or rerun this check.');
+      lines.push('**'+title+' '+row.observed+'** — '+row.impact+' '+(row.gaps.length ? 'Coverage gap in '+row.gaps.map(path).join(', ')+'. ' : '')+'Review the evidence or rerun this check.');
     for (const item of row.findings) {
       if (item.disposition === 'pre-existing' || item.severity === 'low') continue;
       const duplicate = report.findings.some(f => f.path.endsWith(item.path) && f.evidence.includes(item.label));
@@ -31,14 +31,14 @@ function gateLines(report,path) {
   return lines;
 }
 
-function scenarioLines(s,lines) {
-      lines.push(text(s.id)+' · '+untrusted(s.trigger)+' → '+untrusted(s.cause)+' → '+untrusted(s.harm)+' ('+untrusted(s.consumer)+') · '+s.evidence.map(text).join(', '));
+function scenarioLines(s,lines,path) {
+      lines.push(text(s.id)+' · '+untrusted(s.trigger)+' → '+untrusted(s.cause)+' → '+untrusted(s.harm)+' ('+untrusted(s.consumer)+') · '+s.evidence.map(path).join(', '));
       for (const p of [s.immediate,s.activation].filter(Boolean)) {
         for (const [key,proof] of Object.entries(p.credits ?? {})) {
-          if (proof?.reason) lines.push(text(key)+' mitigation claim · '+untrusted(proof.reason)+' · '+text(proof.reference));
+          if (proof?.reason) lines.push(text(key)+' mitigation claim · '+untrusted(proof.reason)+' · '+path(proof.reference));
         }
       }
-      if (s.approval?.reason) lines.push('Activation approval claim · '+untrusted(s.approval.reason)+' · '+text(s.approval.reference));
+      if (s.approval?.reason) lines.push('Activation approval claim · '+untrusted(s.approval.reason)+' · '+path(s.approval.reference));
       if (s.assumptions.length) lines.push('Assumptions · '+s.assumptions.map(untrusted).join(', '));
     }
 
@@ -56,11 +56,11 @@ function assessmentLines(provider,scenario,lines) {
   }
 }
 
-function reviewerLines(r,lines) {
+function reviewerLines(r,lines,path) {
     if (r.error) { lines.push(text(r.provider)+' · '+r.error); return; }
     const v = r.value;
     lines.push('**'+text(r.provider)+'** · '+v.inherent+' → '+v.residual+' · '+v.confidence+' confidence · '+v.verification+' verification · '+untrusted(v.reason));
-    for (const s of v.scenarios) scenarioLines(s,lines);
+    for (const s of v.scenarios) scenarioLines(s,lines,path);
     for (const row of v.previous ?? []) lines.push(text(row.id)+' · '+text(row.status)+' · '+untrusted(row.reason));
     for (const [key,why] of Object.entries(v.clearances)) lines.push(text(key)+' clearance · '+untrusted(why));
     if (!v.scenarios.length) lines.push('No credible scenario · '+untrusted(v.none));
@@ -86,7 +86,7 @@ function evidenceLines(report,path) {
   if (facts.policy.floors.length) lines.push('Applicable severity floors · '+facts.policy.floors.join(', '));
   for (const test of facts.checks) lines.push((facts.historicalReceipts?.includes(test.id) ? 'Historical · ' : '')+test.outcome+' · '+text(test.test)+' · '+test.id);
   gateDetails(report,lines,path);
-  for (const r of assessment.reports) reviewerLines(r,lines);
+  for (const r of assessment.reports) reviewerLines(r,lines,path);
   for (const row of assessment.trace) {
     lines.push(row.ids.map(text).join(' + ')+' · '+text(row.reason)+' · '+row.inherent+' → '+row.residual+
       ' · '+['likelihood','severity','reach','recovery','detection'].map(k => k+' '+row.before[k]+' → '+row.after[k]).join(', '));
@@ -139,7 +139,7 @@ function publicIdentifiers({facts,gates,followUpIds = []}) {
 export function renderRisk(report, attachments, warnings, clean = String) {
   const { assessment: a, facts } = report;
   const identifiers = publicIdentifiers(report);
-  const fields = evidencePaths(facts,clean);
+  const fields = evidencePaths(report,clean);
   const publish = value => fields.publish(value,chunk => clean(chunk,identifiers));
   const views = a.reports.filter(r => r.value).map(r => r.value);
   const lines = ['### '+a.residual.toUpperCase()+' residual risk · '+a.recommendation+' review',

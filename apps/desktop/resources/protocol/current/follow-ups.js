@@ -287,6 +287,10 @@ export function redactor(core, state, repository, ownName = null, encoders = [])
   const runs = variants(state.runId?.length > 1 ? [state.runId] : []);
   const clean = (value,terms,identifiers,relative = false) => {
     let result = String(value ?? '');
+    // A parent segment can start a diagnostic or sit inside either
+    // platform's relative path. Filter before masking changes its edges.
+    if (!relative) result = result.replace(/[^\s'"`<>()[\]]+/gu, token =>
+      /(?:^|[\\/=:])\.\.(?:[\\/]|$)/u.test(token) ? '<path>' : token);
     for (const item of paths) result = result.split(item).join('<path>');
     // A short run name can occur inside a reviewed Git ID or receipt.
     // Exempt only exact public identifiers, and only from run-name masking.
