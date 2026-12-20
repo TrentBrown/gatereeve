@@ -78,7 +78,7 @@ Reports distinguish observed elapsed time and worker time; neither is CPU time o
 
 ## Protocol operation detail
 
-Adapter operations record child spans for work that previously showed only as operation time. `environment-fingerprint` spans cover each computed runtime-input fingerprint (count: bound entries); requests answered from an operation's shared observation add no record. `environment-hash` and `environment-hash-bytes` count the files and bytes an observation actually read, and are absent when every hash came from the stat-validated cache. Independent reviews record `review-prompt` (measured prompt characters; `REJECTED` when no history tier fits the provider limit) and `review-history` (selected entries; `SKIPPED` when some were carried by reference or index only). Counts are sizes, not durations; see `docs/RUN-SCALING.md` in the source repository for their meaning.
+Adapter operations record child spans for work that previously showed only as operation time. `environment-fingerprint` spans cover each computed runtime-input fingerprint (count: bound entries); requests answered from an operation's shared observation add no record. `environment-hash` and `environment-hash-bytes` count the files and bytes an observation actually read, and are absent when every hash came from the stat-validated cache. Independent reviews record `review-prompt` (measured characters for a materialized prompt, with size refusals reported in the operation error before this metric) and `review-history` (selected entries; `SKIPPED` when some were carried by reference or index only). Counts are sizes, not durations; see `docs/RUN-SCALING.md` in the source repository for their meaning.
 
 ## Local MCP
 

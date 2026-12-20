@@ -1234,7 +1234,11 @@ dispositions, self-validation and evidence identity are unchanged.
 An unreadable required file precludes a passing assessment.
 
 Before reserving a new pair, GateReeve checks the fit for both initial
-requests on their common baseline. A recovery must fit before the extra
+requests on their common baseline. An invalid provider-specific input such
+as a delta prior from the other provider rejects the entire request at this
+stage. Neither peer starts. Correct the input before resubmitting. Ordinary
+packet-assembly contract refusals still produce per-peer results. Sizing
+does not persist provisional full gate inputs. A recovery must fit before the extra
 job starts. A size refusal reports the measured length and limit. Check
 large planning and verification inputs. Keep the required evidence intact.
 A size refusal grants no retry or change in scope. For an existing reserved

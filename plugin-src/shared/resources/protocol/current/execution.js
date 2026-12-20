@@ -19,7 +19,7 @@ import { CONTRACT, canonical, identity, requireThat, gate, text, autonomousValue
 import { agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { newView } from './source-views.js';
 import { incorporatedDocuments, afterMergeCriteria } from './review-packet.js';
-import { localPath } from './store.js';
+import { localPath, retainedJson } from './store.js';
 import { assertSourceIsolation, checkCandidate, checkSource, contentIdentity, git, assertClean, briefBased, WARREN_FINAL_SOURCE } from './evidence.js';
 import { ROUND_POLICY, boundaryScope, scheduledRound, assertRoundOpen, scopeEpoch, band as roundBand } from './round-policy.js';
 import { openEvidence } from './round-replay.js';
@@ -523,7 +523,7 @@ async function independent({ adapter, core }, state, candidate, prepared, config
     core,state,candidate,prepared,configuration,packet,jobId,history,priorities,ledgers,contractContext,documents,selfValidation
   });
   const metric = { category: 'review', startedAt: Date.now(), durationMs: 0, worker: false, project: core.context.workspaceRoot, feature: core.context.featureId };
-  await record({ ...metric, label: 'review-prompt', count: fitted.characters, outcome: fitted.fits ? 'PASS' : 'REJECTED' });
+  await record({ ...metric, label: 'review-prompt', count: fitted.characters, outcome: 'PASS' });
   // SKIPPED: some selected history was carried by reference or index only.
   await record({ ...metric, label: 'review-history', count: history.length, outcome: fitted.summary.inline === history.length ? 'PASS' : 'SKIPPED' });
   // Corrections the adapter made while parsing (issue #141: prose unwrap),
@@ -1323,7 +1323,11 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   if (value.validUntil) requireThat(Number.isFinite(Date.parse(value.validUntil)) && Date.parse(value.validUntil) > Date.now(), 'Invalid external validity window');
   if (reviewBaseline?.recovery) requireThat(identity(value) === reviewBaseline.recovery.expectedInput,
     'Recovery inputs differ from the retained assessment.');
-  const prepared = await core.store.putJson(value);
+  // A provisional input lacks the eventual round hash. Storing it would
+  // duplicate both full inputs in Warren checkpoints. Check the storage
+  // bound in memory, allowing for the fixed-width hash of the new round.
+  if (reviewBaseline?.preflight) retainedJson({ ...value, reviewRound:identity(null) });
+  const prepared = reviewBaseline?.preflight ? null : await core.store.putJson(value);
   // Reuse all requested verdicts only when each latest applicable result is
   // passing under these exact declared inputs. Never reach behind a later FAIL.
   // The dependency scan decides its own 24-hour reuse from its inputs and tool versions.

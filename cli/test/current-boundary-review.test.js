@@ -298,6 +298,11 @@ test('each provider supplies its own delta after source changes and cannot borro
   } }, 'changed-verification');
   await assert.rejects(f.request('gate.execute', { gates: ['review'], prior: prior.members[1].ref,
     configuration: { provider: 'codex', model: 'fixture', reviewerSelection: before.reviewerSelection.event } }, 'wrong-prior'), /own provider perspective/);
+  const eventsBefore = (await f.core.state()).events.length;
+  await assert.rejects(f.request('review.execute', { prior: { codex: prior.members[1].ref } }, 'wrong-pair-prior'),
+    /own provider perspective/);
+  assert.equal((await f.core.state()).events.length,eventsBefore);
+  assert.equal(launches(),2,'An invalid prior on one side prevents either launch');
   const targeted = await f.request('gate.execute', { gates: ['review'], prior: prior.members[0].ref,
     configuration: { provider: 'codex', model: 'fixture', reasoningEffort: 'high', reviewerSelection: before.reviewerSelection.event } }, 'targeted-delta');
   await f.request('review.execute', { prior: { 'claude-code': prior.members[1].ref } }, 'deltas');

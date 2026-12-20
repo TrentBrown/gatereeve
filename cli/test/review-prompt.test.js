@@ -40,7 +40,15 @@ test('a large pair retains complete repeated sites and sealed originals for each
       return run(request);
     };
   }
+  const retained = [];
+  const put = f.core.store.putJson.bind(f.core.store);
+  t.mock.method(f.core.store,'putJson',async value => {
+    if (value?.sweepRecords && value.gates?.includes('review')) retained.push(value.reviewRound);
+    return put(value);
+  });
   const {event} = await f.request('review.execute', {claims}, 'repair');
+  assert.equal(retained.length,2,'Only dispatched jobs persist the full review input');
+  assert.ok(retained[0] && retained[0] === retained[1]);
   assert.equal(seen.length, 2, event.payload.outcomes.map(o=>o.reason).join(' '));
   assert.equal(calls(), 2);
   assert.notEqual(seen[0].root,seen[1].root);
