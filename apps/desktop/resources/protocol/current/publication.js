@@ -7,7 +7,7 @@ import { gh, remoteName } from './actions.js';
 import { boundaryReviews } from './boundary-review.js';
 import { currentAdjudication } from './autonomous.js';
 import { classify, assertSafeLabels, visualAssets, budgetSections, checkComments } from './risk-github.js';
-import { adjudicationHeading, publicText, redact, renderRisk } from './risk-render.js';
+import { adjudicationHeading, publicText, redact, redactSecrets, renderRisk } from './risk-render.js';
 import { assess } from './risk-score.js';
 import { calibration } from './risk-observation.js';
 import { pathsChanged } from './risk-inventory.js';
@@ -214,7 +214,7 @@ export function publishedSection(body) {
   if (!occurrences(text, SUMMARY_START) && !occurrences(text, SUMMARY_END)) return null;
   requireThat(occurrences(text, SUMMARY_START) === 1 && occurrences(text, SUMMARY_END) === 1
     && text.indexOf(SUMMARY_START) < text.indexOf(SUMMARY_END),
-  'The PR description has repeated or unbalanced GateReeve review-summary markers; remove the damaged section and publish again');
+  'The PR description has repeated or unbalanced GateReeve review-summary markers; remove the damaged section and publish again',{publicationMismatch:true});
   return text.slice(text.indexOf(SUMMARY_START), text.indexOf(SUMMARY_END) + SUMMARY_END.length);
 }
 // Replace the delimited section in place, or append it. Text outside is kept.
@@ -249,7 +249,7 @@ async function reviewTarget(core, input) {
 async function readPullRequest(core, path, ownerRepo, number) {
   const run = core.runtime.gh ?? gh;
   const pr = JSON.parse(await run(path, ['pr', 'view', String(number), '--repo', ownerRepo, '--json', 'number,state,isDraft,headRefName,headRefOid,isCrossRepository,body,labels']));
-  requireThat(pr.number === number, 'Selected PR has changed identity');
+  requireThat(pr.number === number, 'Selected PR has changed identity',{publicationMismatch:true});
   return pr;
 }
 // Observe a configured repository's PR for a goal park (draft allowed).
@@ -284,10 +284,11 @@ export function publicationDetail(t,clean) {
   const questions = humanAnswerAmendments(t.state).map(item =>
     /https:\/\/[a-z0-9.-]+(?::\d+)?\/[\w./-]+(?=[\s()<>]|$)/iu.exec(item.authority.context)?.[0]);
   const allowed = new Set([...t.references,...questions].filter(url => {
-    if (!url || !/^https:\/\/[\w.-]+(?::\d+)?\/[\w./-]+$/u.test(url) || redact(url) !== url) return false;
-    const issue = t.references.includes(url) && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/[1-9]\d*$/u.test(url);
-    const check = issue && clean.issue ? clean.issue : clean;
-    return check(url.slice(8)) === url.slice(8);
+    if (!url || !/^https:\/\/[\w.-]+(?::\d+)?\/[\w./-]+$/u.test(url) || redactSecrets(url) !== url) return false;
+    // A filed GitHub owner or repository is not a local path segment.
+    if (t.references.includes(url) && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/[1-9]\d*$/u.test(url))
+      return clean.issue?.(url) === url;
+    return questions.includes(url) && redact(url) === url && clean(url.slice(8)) === url.slice(8);
   }));
   const raw = t.section.slice(SUMMARY_START.length,-SUMMARY_END.length).trim();
   return raw.split(/(https:\/\/[^\s()<>;]+)/gu).map(part => {
@@ -316,8 +317,8 @@ export async function observeHead(core,repository,ownerRepo,selection,head) {
   const pr = typeof selection === 'number' ? await readPullRequest(core,repository.path,ownerRepo,selection) : selection;
   const { number } = pr;
   requireThat(pr.state === 'OPEN' && !pr.isCrossRepository,
-    'PR #'+number+' is '+String(pr.state).toLowerCase()+' or from another repository. Select the open reviewed PR.');
-  requireThat(!repository.expectedBranch || pr.headRefName === repository.expectedBranch,'Selected PR branch changed');
+    'PR #'+number+' is '+String(pr.state).toLowerCase()+' or from another repository. Select the open reviewed PR.',{publicationMismatch:true});
+  requireThat(!repository.expectedBranch || pr.headRefName === repository.expectedBranch,'Selected PR branch changed',{publicationMismatch:true});
   let live = pr;
   if (repository.expectedBranch) {
     const owner = repository.markerOwner;
@@ -391,7 +392,7 @@ const liveHead = t => t.read();
 async function verifyPublication(t,pr,receipt) {
   const content = publishedSection(pr.body);
   requireThat(pr.headRefOid === t.pin.head && content && digest(content) === receipt.sectionDigest,
-    'PR #'+t.number+' does not carry the current independent review summary. Run review.publish for this PR.');
+    'PR #'+t.number+' does not carry the current independent review summary. Run review.publish for this PR.',{publicationMismatch:true});
   assertSafeLabels(pr,receipt.desired);
   await checkComments(t,receipt.comments);
   return receipt.desired.filter(name => !pr.labels?.some(label => label.name.toLowerCase() === name))
@@ -461,12 +462,14 @@ async function checkedPublication(core,t) {
   try {
     const pr = await liveHead(t);
     requireThat(publishedSection(pr.body)?.includes('<!-- gatereeve:source:'+identity(t.section)+' -->'),
-      'PR #'+t.number+' does not carry the current independent review summary for head '+t.pin.head+'. Run review.publish.');
+      'PR #'+t.number+' does not carry the current independent review summary for head '+t.pin.head+'. Run review.publish.',{publicationMismatch:true});
     const handoff = await requireFinalHandoff(core,t);
     requireThat(handoff.receipt.ownerRepo === t.ownerRepo && handoff.receipt.number === t.number
-      && identity(handoff.reference) === identity(handoff.receipt.report),'Review receipt differs from the selected PR');
+      && identity(handoff.reference) === identity(handoff.receipt.report),'Review receipt differs from the selected PR',{publicationMismatch:true});
     return {warnings:await verifyPublication(t,pr,handoff.receipt),handoff};
   } catch (error) {
+    // Unavailable observations block this attempt without claiming drift.
+    if (!error.details?.publicationMismatch) throw error;
     // Head drift may already have withdrawn the publication. Never revoke a
     // replacement receipt or readiness recorded while this read was in flight.
     const saved = state => state.publications.findLast(row => row.candidate === t.state.candidate.hash &&

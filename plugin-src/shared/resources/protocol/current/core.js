@@ -5,6 +5,7 @@ import { basename, resolve } from 'node:path';
 import { projectWorkflow } from '../../performance/workflow-projection.js';
 import { observe } from '../../performance/observe.js';
 import { checkIdentity } from './coverage.js';
+import { isolatedLocalPass } from './risk-scope.js';
 import { protectedMerge, resumeDelivery } from './delivery.js';
 import { observeReleaseConductor } from '../../release/release-conductor-observer.js';
 import { workflowContextGuard } from '../context.js';
@@ -858,7 +859,8 @@ export class CurrentCore {
   // evidence (its Verifications no longer apply, e.g. after host drift) is
   // returned as superseded instead of blocking. An identity whose latest
   // applicable evidence FAILED is current failure evidence and still blocks.
-  async verificationCoverage(candidate, state, memo, { supersede = false } = {}) {
+  async verificationCoverage(candidate, state, memo, { supersede = false, localCoverage } = {}) {
+    const isolated = new Set();
     const required = new Set(), covered = new Map(), described = new Map();
     for (const ref of state.results) {
       let result, inputs, prior;
@@ -878,7 +880,16 @@ export class CurrentCore {
       for (const id of ids) required.add(id);
       try {
         await this.currentResult(ref, candidate, state, new Set(), memo, false);
-        for (const id of ids) covered.set(id, result.outcome === 'PASS');
+        // Isolate a sibling or hosted failure only for local recommendations.
+        const passes = new Map();
+        for (const id of ids) {
+          const alias = described.get(id).repository;
+          covered.set(id, result.outcome === 'PASS');
+          isolated.delete(id);
+          if (!localCoverage || covered.get(id)) continue;
+          if (!passes.has(alias)) passes.set(alias,isolatedLocalPass(inputs,execution,alias));
+          if (passes.get(alias)) isolated.add(id);
+        }
       } catch { /* Historical success cannot fill current coverage. */ }
     }
     const pairedReplacements = new Map();
@@ -925,6 +936,12 @@ export class CurrentCore {
       }
     }
     for (const { identity: replaced, providers, required } of pairedReplacements.values()) if (providers.size >= 2 && providers.size === required) covered.set(replaced, true);
+    // Capture the repository of each unmet check before allowing any hosted
+    // evidence to qualify delivery. A replacement accepted locally still counts.
+    if (localCoverage) {
+      const gaps = [...required].filter(id => !covered.get(id) && !isolated.has(id));
+      localCoverage.repositories = [...new Set(gaps.map(id => described.get(id).repository))].sort();
+    }
     const superseded = supersede ? [...required].filter(id => !covered.has(id)) : [];
     requireThat([...required].every(id => covered.get(id) === true || superseded.includes(id)), 'Verification has uncovered prior behavior; rerun checks or qualify replacement coverage in the existing independent review');
     return superseded.map(id => ({ identity: id, ...described.get(id) }));
@@ -1467,7 +1484,7 @@ export class CurrentCore {
     // repositories, and it qualifies the scope the current converged (PASS)
     // pair assessed (qualifyCi). Hosted-CI FEATURE or hosted-slice candidates
     // only; a review exception never relaxes Verification coverage.
-    if (candidate && verificationOutcome?.outcome === 'PASS') {
+    if (candidate && verificationOutcome) {
       let supersede = false;
       if (!warrenDelivery && verified && currentContract && hostedCi && !isLocalSlice(state, candidate) && reviewPair?.outcome === 'PASS'
         && reviewPair.members.every(member => member.ref) && await isCiVerification(this, verified.result)) {
@@ -1485,13 +1502,16 @@ export class CurrentCore {
           }
         } catch { supersede = false; }
       }
+      const localCoverage = {};
       try {
-        const superseded = await this.verificationCoverage(candidate, state, memo, { supersede });
+        const superseded = await this.verificationCoverage(candidate, state, memo, { supersede, localCoverage });
         if (superseded.length) verificationOutcome.supersededCoverage = { policy: 'fresh-exact-head-ci/1', verification: verified.result.hash, checks: superseded };
       } catch (error) {
         verificationOutcome.coverageIncomplete = true;
-        verificationMissing(error.message);
+        if (verificationOutcome.outcome === 'PASS') verificationMissing(error.message);
       }
+      if (localCoverage.repositories && (localCoverage.repositories.length || verificationOutcome.coverageIncomplete))
+        verificationOutcome.localCoverageGaps = localCoverage.repositories;
     }
     if (isLocalSlice(state, candidate) && outcomes.some(item => item.required !== false && !allowedRunOutcome(state, item)))
       missing.push('Local slice acceptance requires qualifying mandatory proof, not a waiver of missing or failing evidence');

@@ -73,19 +73,25 @@ async function previousFailures(core,target,record) {
       if (!prior) continue;
       // An unrelated unavailable manifest does not erase known introductions.
       const partial = record.gate === scanId && prior.outcome === 'UNAVAILABLE';
-      if (confirmed && (prior.outcome === 'FAIL' || partial) && prior.tool === record.tool) failures.push(prior);
+      if (confirmed && (prior.outcome === 'FAIL' || partial)) failures.push(prior);
       if (!confirmed && !prior.reused && prior.ref.hash === record.reuse.result)
-        confirmed = prior.sameHead && prior.outcome === 'PASS' && prior.tool === record.tool;
+        confirmed = prior.sameHead && prior.outcome === 'PASS' && identity(prior.tool) === identity(record.tool);
     } catch { break; }
   }
   return failures;
 }
 
 function dependencyTool(scan) {
-  const node = scan.manifests.some(path => !path.endsWith('pyproject.toml'));
-  const python = scan.manifests.some(path => path.endsWith('pyproject.toml'));
-  if ((node && (!scan.tool || !scan.scanner || scan.scanner.includes('unknown'))) || (python && !scan.python?.version)) return null;
-  return identity([node ? [scan.tool,scan.scanner] : null,python ? scan.python : null]);
+  const node = scan.tool && scan.scanner && !scan.scanner.includes('unknown');
+  return { node:node ? identity([scan.tool,scan.scanner]) : null,
+    python:scan.python?.version ? identity(scan.python) : null };
+}
+
+function sameTool(record,old,path) {
+  if (record.gate === healthId) return record.tool === old.tool;
+  // Only the scanner responsible for this manifest can establish a repair.
+  const family = path.endsWith('pyproject.toml') ? 'python' : 'node';
+  return record.tool[family] && record.tool[family] === old.tool[family];
 }
 
 function healthTool(record) {
@@ -178,7 +184,7 @@ async function findFixes(core,target,row,record) {
   for (const old of await previousFailures(core,target,record)) {
     for (const item of old.rows) {
       if (item.disposition !== 'introduced' || stillPresent(record,item)) continue;
-      if (!record.coverage.includes(item.path)) continue;
+      if (!record.coverage.includes(item.path) || !sameTool(record,old,item.path)) continue;
       record.findings.push({ ...item, disposition:'fixed by rerun', prior:old.ref });
     }
   }

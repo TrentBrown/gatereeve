@@ -24,7 +24,7 @@ const exact = (t,pr) => requireThat(pr.headRefOid === t.pin.head && pr.state ===
   'PR changed while publishing review evidence');
 export function assertSafeLabels(pr,desired) {
   requireThat(!labelNames(pr).some(name => unsafe.includes(name) && !desired.includes(name)),
-    'Remove misleading risk:low or review:expedited labels before handoff');
+    'Remove misleading risk:low or review:expedited labels before handoff',{publicationMismatch:true});
 }
 async function ensureLabel(target,name,warnings) {
   const apply = () => api(target,issue(target)+'/labels','--method','POST','-F','labels[]='+name);
@@ -72,7 +72,7 @@ export async function checkComments(target,receipts) {
   const rows = await comments(target);
   for (const ref of receipts) {
     const row = rows.find(item => item.id === ref.id);
-    requireThat(row && digest(row.body) === ref.digest,'Managed review comment changed or missing. Republish the current review.');
+    requireThat(row && digest(row.body) === ref.digest,'Managed review comment changed or missing. Republish the current review.',{publicationMismatch:true});
   }
 }
 async function ensureComment(target,body) {

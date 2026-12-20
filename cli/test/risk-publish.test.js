@@ -121,6 +121,38 @@ test('only reviewed exact derivatives are retained. A rewritten native URL survi
   assert.equal(facts.withheld,true);
 });
 
+for (const family of ['node','python']) test('only the relevant scanner can confirm a '+family+' repair',async()=>{
+  const {target,store}=mock();
+  target.candidate={repositories:[target.pin],scope:'FEATURE'};
+  target.pin.identity={path:'repo'};
+  const candidate=await store.putJson(target.candidate),input=await store.putJson({candidate});
+  const node='package.json',py='pyproject.toml',python={version:'1',coverage:'runtime',excludes:[]};
+  const manifest=family==='node'?node:py;
+  const other=family==='node'?py:node;
+  const failed={outcome:'UNAVAILABLE',manifests:[{manifest:node},{manifest:py}],
+    scanner:{name:'snyk',version:family==='node'?'1':null},tool:{version:'1'},
+    python:{...python,version:family==='python'?'1':null},unavailable:[{manifest:other,reason:'scanner unavailable'}],
+    introduced:[{id:'A',vulnId:'A',package:'pkg',manifest,repository:'app',severity:'high',versions:['1']}]};
+  const current=await store.putJson({outcome:'PASS'});
+  const scan={outcome:'PASS',manifests:[node,py],scanner:'snyk 1',tool:'1',python,
+    reusedFrom:null,unsupported:[],unavailable:[],unscannableBases:[],introduced:[]};
+  target.dependencyScan={ref:current,scan};
+  const read=async()=>{
+    const prior=await store.putJson({input,gate:'dependency-scan',dependencyScan:failed});
+    target.state={candidate,results:[prior,current]};
+    const rows=await gateEvidence({store},target,[{id:'dependency-scan',result:current,outcome:'PASS'}]);
+    return rows[0].findings.map(item=>[item.disposition,item.path]);
+  };
+  assert.deepEqual(await read(),[['fixed by rerun',manifest]]);
+  scan.manifests=[manifest];
+  assert.deepEqual(await read(),[['fixed by rerun',manifest]]);
+  const tool=family==='node'?failed.scanner:failed.python;
+  tool.version='different';
+  assert.deepEqual(await read(),[]);
+  tool.version=null;
+  assert.deepEqual(await read(),[]);
+});
+
 test('separate observed outcome, applicable coverage, matching rerun and waiver. A reuse is not a fix',async()=>{
   const {target,store}=mock();
   target.candidate={repositories:[target.pin],scope:'FEATURE'};
@@ -408,16 +440,27 @@ test('combined publication keeps trusted issue and question links and filters pr
   const question='https://warren.test/questions/q_1';
   const state={runId:'run',decisions:[{kind:'amend',authority:{kind:'human-confirmed',
     instruction:'Add export',context:'Warren question q_1 ('+question+') answer revision 2'}}]};
-  const core={context:{workspaceRoot:'/src/example',repositories:[{alias:'app',followUpRedactions:['PRIVATE']},{alias:'second-repo',followUpRedactions:['Z']}]},store:{}};
+  const core={context:{workspaceRoot:'/src/example',repositories:[{alias:'app',followUpRedactions:['CLIENTNAME']},{alias:'second-repo',followUpRedactions:['Z']}]},store:{}};
   const clean=redactor(core,state,'app','project',[publicText]);
   assert.doesNotMatch(clean('a second-repo dependency'),/second-repo/);
-  const hidden='https://github.com/example/PRIVATE/issues/1';
+  const hidden='https://github.com/example/CLIENTNAME/issues/1';
   assert.notEqual(clean.issue('github.com/example/Z_repo/issues/3'),'github.com/example/Z_repo/issues/3');
   const section=withHumanAmendments(SUMMARY_START+'\n'+issue+' '+hidden+' /srv /Users/somebody https://elsewhere.example/no\n'+SUMMARY_END,state);
   const detail=publicationDetail({state,section,references:[issue,hidden]},clean);
   assert.ok(detail.includes(issue),detail);
   assert.ok(detail.includes(question),detail);
-  assert.doesNotMatch(detail,/PRIVATE|\/srv|somebody|elsewhere/);
+  assert.doesNotMatch(detail,/CLIENTNAME|\/srv|somebody|elsewhere/);
+  const render=(link,approved=true)=>publicationDetail({state,references:approved?[link]:[],
+    section:SUMMARY_START+'\n'+link+'\n'+SUMMARY_END},clean);
+  for (const segment of ['home','root','Users','var','private','opt','tmp']) {
+    for (const name of [segment+'/app','acme/'+segment]) {
+      const link='https://github.com/'+name+'/issues/42';
+      assert.equal(render(link),link);
+      assert.ok(!render(link,false).includes(link));
+    }
+  }
+  assert.doesNotMatch(render('https://github.com/home/CLIENTNAME/issues/42'),/CLIENTNAME/);
+  assert.doesNotMatch(render('https://github.com/home/ghp_abcdefghijk/issues/42'),/abcdefghijk/);
 });
 
 for (const mode of ['checkpoint','first write','foreign','absent','wrong head'])

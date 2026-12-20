@@ -120,6 +120,18 @@ test('goal delivery reports ready-pr at a published final PR and never authorize
   // The Stop hook admits a ready-pr goal run.
   const hookRuntime = { contextFor: async () => f.context, core: { gh: f.core.runtime.gh }, stallDirectory: await mkdtemp(join(tmpdir(), 'gatereeve-stop-ready-')) };
   assert.deepEqual(await stopHook({ cwd: '/unused' }, hookRuntime), {});
+  const read = f.core.runtime.gh;
+  f.core.runtime.gh = async (cwd,args) => {
+    if (args[1]==='view' && args.at(-1).startsWith('number,state,isDraft')) throw Error('Transient GitHub 502');
+    return read(cwd,args);
+  };
+  const retry=()=>f.request('delivery.resume',{merge:{repository:'app',number:12,method:'merge'}},'retry-intact');
+  const unavailable = await retry();
+  assert.equal(unavailable.status,'needs-attention');
+  assert.match(unavailable.reason,/Transient GitHub 502/);
+  f.core.runtime.gh=read;
+  assert.equal((await snapshot(f)).goal.terminal,'ready-pr');
+  assert.equal((await retry()).status,'ready-for-human');
   // Same-head edits can remove protected publication evidence too.
   const expectStale = async id => {
     const result=await f.request('delivery.resume', {merge:{repository:'app',number:12,method:'merge'}}, id);

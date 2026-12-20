@@ -142,14 +142,14 @@ export async function requireFinalHandoff(core,target) {
   requireThat(check.allowed && check.runId === target.state.runId && check.eventCount === target.state.eventCount,
     'Acceptance evidence changed; prepare a current review handoff');
   const saved = await core.store.handoff(handoffIdentity(target,check.outcomes));
-  requireThat(saved?.runId === target.state.runId && saved.handoff,'Publish the current independent review summary with review.publish before merge');
+  requireThat(saved?.runId === target.state.runId && saved.handoff,'Publish the current independent review summary with review.publish before merge',{publicationMismatch:true});
   const handoff = await core.store.json(saved.handoff);
   requireThat(handoff.version === 1 && handoff.receipt && handoff.receipt.head === target.pin.head,
-    'Republish the current review with a verified risk receipt');
+    'Republish the current review with a verified risk receipt',{publicationMismatch:true});
   await core.store.closure(handoff);
   const report = await core.store.json(handoff.reference);
   requireThat(report.subject.candidate.hash === target.state.candidate.hash && report.subject.review.hash === target.review.ref.hash
     && report.subject.head === target.pin.head && report.subject.repository === target.pin.alias && report.subject.number === target.number
-    && (!target.section || report.detailIdentity === identity(target.section)), 'Review evidence changed. Run review.publish again.');
+    && (!target.section || report.detailIdentity === identity(target.section)), 'Review evidence changed. Run review.publish again.',{publicationMismatch:true});
   return handoff;
 }

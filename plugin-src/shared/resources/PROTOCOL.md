@@ -1952,8 +1952,9 @@ publication after any changed review or failed write. Select an open PR.
 Write the managed section before changing labels for any rating. When a
 different head is observed, withdraw stale readiness before editing the PR
 or validating a park. Check the last published head even if a newly prepared
-candidate already matches the live head. A failed protected read of the
-current publication withdraws readiness even if the commit is unchanged.
+candidate already matches the live head. A confirmed publication mismatch
+withdraws readiness even if the commit is unchanged. A temporary read failure
+blocks protected use until a successful retry and preserves the last receipt.
 On a push before the first Warren publication checkpoint, the active host
 requires the matching publication marker before removing stale content
 and labels. Passive observations remain read-only.
@@ -1968,11 +1969,13 @@ specific verified safeguards in pinned source or passing local proof can
 reduce the relevant dimension. A failed rerun revokes receipt credit. Keep
 previously observed receipt IDs as evidence of what reviewers considered,
 including their specialist requests. Hosted CI gives no assessment credit.
-A rejected coverage comparison or an unmet historical verification obligation
-precludes expedited review even if all current commands succeeded and the
-blocking code findings concern another repository. An incomplete dependency
-scan can establish an introduction on a successfully scanned manifest.
-Only a qualifying complete rerun can confirm its repair.
+Retain local coverage gaps by repository before applying hosted delivery
+credit. A rejected replacement precludes expedited review in the repositories
+of both checks. If the scope is unknown, apply the rejection to all PRs.
+A partial dependency scan can establish an introduction on a successfully
+scanned manifest. A complete rerun must cover that manifest with the same
+scanner and configuration to confirm the repair. An unrelated scanner can
+change independently.
 
 `review.publish` accepts optional `groups`, an array of
 `{repository, ids: ["openai/a", "anthropic/b"], reason}` pairs. Use only for

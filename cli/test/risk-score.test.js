@@ -419,7 +419,23 @@ test('actual local findings, waivers, and rerun outcomes select exact labels per
   const passed={id:'verification',required:true,outcome:'PASS'};
   await check([waiver,passed],'standard');
   assert.ok(limitations(target,[passed],[]).includes('Replacement coverage rejected'));
+  const claim={kind:'check-replacement',id:member.result.coverageDecisions[0].id,
+    replaces:{repository:'other'},replacement:{repository:'other'}};
+  member.result.input={coverageClaims:[claim]};
+  const gap={...passed,coverageIncomplete:true,localCoverageGaps:['other']};
+  await check([waiver,gap],'expedited');
+  await check([waiver,{...gap,localCoverageGaps:['other','app']}],'standard');
+  claim.replaces.repository='app';
+  await check([waiver,gap],'standard');
+  claim.replaces.repository='other';
+  claim.replacement.repository='app';
+  await check([waiver,gap],'standard');
+  claim.replacement.repository='other';
+  claim.kind='general';
+  await check([waiver,gap],'standard');
   member.result.coverageDecisions[0].outcome='PASS';
+  await check([waiver,{...passed,supersededCoverage:{checks:[{repository:'app'}]}}],'standard');
+  await check([waiver,{...passed,supersededCoverage:{checks:[{repository:'other'}]}}],'expedited');
   await check([waiver,{...passed,coverageIncomplete:true}],'standard');
   await check([waiver,passed],'expedited');
   member.result.coverage.complete=false;

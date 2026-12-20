@@ -84,3 +84,41 @@ Compare cause, consumer and harm when matching ungrouped scenarios. Ignore white
 
 **Alternatives considered:**
 Comparing just the consequence loses independent causes. Inferring semantic equivalence from similar words can merge distinct failures. Retaining each description makes the comparison auditable.
+
+## [5] Keep local verification gaps scoped to the affected PRs
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Retained command identities and comparison inputs allow recomputation for a future publication.
+
+**Blast Radius:** Recommendations across related PRs. Delivery requirements remain unchanged.
+
+Record local gaps before granting any hosted delivery credit. A rejected check comparison affects the repositories of both the original and replacement commands. When either repository cannot be established, withhold expedited review across the candidate.
+
+**Triggered by:** A hosted result improved a local recommendation, while a rejected sibling check demoted an unrelated PR.
+
+**Alternatives considered:**
+Ignoring an unscoped rejection risks a false expedited recommendation. Applying every identified gap globally needlessly slows independent changes.
+
+## [6] Retry an unavailable publication read before requiring another write
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** The stricter invalidation policy can be reinstated without migrating existing receipts.
+
+**Blast Radius:** Readiness and retry behavior during protected PR handoff.
+
+Block delivery on any failed read. Withdraw the recorded readiness on a confirmed mismatch. A failed observation alone preserves the last verified receipt and requires a fresh successful read before delivery.
+
+**Triggered by:** A temporary GitHub error erased the last verified publication.
+
+**Alternatives considered:**
+Automatically republishing on every transient error creates unnecessary writes. Proceeding without verification could use stale evidence.
