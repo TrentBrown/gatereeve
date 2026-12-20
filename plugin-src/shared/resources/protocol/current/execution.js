@@ -344,7 +344,7 @@ async function sourceMetadata(root, candidate) {
 }
 // History reports and their objects are listed in evidence/index.json rather
 // than packet.evidence, so the prompt does not grow with retained history.
-async function reviewerView(core, candidate, evidence, runId, jobId, { history = [], beforeSeal = null, sourceCheck = null, sourceFeatureHome = null } = {}) {
+async function reviewerView(core, candidate, evidence, { runId, jobId, history = [], beforeSeal = null, sourceCheck = null, sourceFeatureHome = null } = {}) {
   const store = core.store;
   const view = await newView(store, { runId, jobId });
   const root = view.root;
@@ -470,7 +470,7 @@ export async function boundaryReviewPacket(core,state,candidate,value,history,ch
 }
 
 // No provider or job is needed to size the exact sealed request.
-async function reviewPresentation(core,candidate,packet,history,priorities,ledgers,selfValidation) {
+async function reviewPresentation({core,candidate,packet,history,priorities,ledgers,selfValidation}) {
   const outputSchema = reviewSchema(packet.gates, candidate.criteria, ledgers);
   const instructions = evaluatorInstructions(candidate);
   // Offered only to an adapter that declares it can give the reviewer the
@@ -485,7 +485,7 @@ async function reviewPresentation(core,candidate,packet,history,priorities,ledge
 // D20 boundary. Host callers supply a strict relocated-source verifier.
 export async function materializeIndependentReview({core,state,candidate,prepared,configuration,packet,jobId,history,priorities,ledgers,contractContext,documents,selfValidation,sourceCheck=null,sourceFeatureHome=null}) {
   const { evidence, instructions, outputSchema, fitted, input, repairs } =
-    await reviewPresentation(core,candidate,packet,history,priorities,ledgers,selfValidation);
+    await reviewPresentation({core,candidate,packet,history,priorities,ledgers,selfValidation});
   const beforeSeal = async root => {
     await writeRepairEvidence(root,repairs);
     // Incorporated documents, from their bound bytes (issue #142).
@@ -498,7 +498,7 @@ export async function materializeIndependentReview({core,state,candidate,prepare
     await mkdir(join(root, 'validation'));
     await writeFile(join(root, SELF_VALIDATION_CONTEXT_PATH), JSON.stringify(selfValidationContext(contractContext)), { mode: 0o400, flag: 'wx' });
   };
-  const view = await observe({category:'setup',label:'source-view',worker:false}, () => reviewerView(core, candidate, evidence, state.runId, jobId, { history, beforeSeal, sourceCheck, sourceFeatureHome }));
+  const view = await observe({category:'setup',label:'source-view',worker:false}, () => reviewerView(core, candidate, evidence, { runId:state.runId, jobId, history, beforeSeal, sourceCheck, sourceFeatureHome }));
   const request = { protocolVersion: AGENT_WORKFLOW_PROTOCOL_VERSION, runId: state.runId, featureId: core.context.featureId, attemptId: prepared.hash,
     module: { id: 'gatereeve/current-review', version: '3.0.0', digest: identity(outputSchema) },
     stage: { id: 'review', role: 'independent evaluator' },
@@ -1049,7 +1049,7 @@ export function requireWarrenFeatureCiPlan(configuration,candidate){
     'Managed FEATURE verification must declare the nested configuration.validation.ciRequiredChecks plan naming actual hosted jobs before review; use kind: alternative with local receipts (do not claim hosted CI).');
 }
 
-async function sizeReview(core,state,candidate,value,history,changes,priorities,adapter,ordinary = false) {
+async function sizeReview({core,state,candidate,value,history,changes,priorities,adapter,ordinary = false}) {
   let assembled;
   try { assembled = await boundaryReviewPacket(core,state,candidate,value,history,changes); }
   catch (error) {
@@ -1059,8 +1059,13 @@ async function sizeReview(core,state,candidate,value,history,changes,priorities,
     throw error;
   }
   const { packet,ledgers } = assembled;
-  const { fitted } = await reviewPresentation(core,candidate,packet,history,priorities,ledgers,adapter.selfValidation === true);
+  const { fitted } = await reviewPresentation({core,candidate,packet,history,priorities,ledgers,selfValidation:adapter.selfValidation === true});
   return fitted.characters;
+}
+
+// A sizing pass has no job, launch or execution-preparation receipt.
+export function preflightReview(core, input, operation, baseline) {
+  return executeGatesPrepared(core,input,operation,null,{ ...baseline,preflight:true });
 }
 
 export async function executeGates(core, input, operation, reviewBaseline) {
@@ -1382,7 +1387,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     }
   }
   if (reviewBaseline?.preflight) {
-    return sizeReview(core,state,candidate,value,history,changes,priorities,reviewBaseline.adapter,!reviewBaseline.onePair);
+    return sizeReview({core,state,candidate,value,history,changes,priorities,adapter:reviewBaseline.adapter,ordinary:!reviewBaseline.onePair});
   }
   const jobId = identity({ run: state.runId, operation }).slice(7);
   const started = events.find(event => event.type === 'JOB_STARTED' && event.payload.jobId === jobId);
@@ -1398,7 +1403,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   // Reconcile prior jobs above without requiring a working provider.
   const adapter = role === 'independent' || role === 'assessment'
     ? reviewBaseline?.adapter ?? await prepareReviewer(core.runtime, configuration) : null;
-  if (reviewBaseline?.recovery) await sizeReview(core,state,candidate,value,history,changes,priorities,adapter);
+  if (reviewBaseline?.recovery) await sizeReview({core,state,candidate,value,history,changes,priorities,adapter});
   while (true) {
     const live = await core.state(), starting = live.state;
     requireThat(starting.runId === state.runId && starting.candidate?.hash === state.candidate?.hash

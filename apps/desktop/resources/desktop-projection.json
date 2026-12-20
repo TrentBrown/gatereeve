@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:406e4f4ebf3a9ebe34d05971db771b88aac8167de20f3640555162af9ca3c4d1",
+  "protocolHash": "sha256:c7adbec3f1d568a70fddeb8a61ca68a0c87cac0564b8a1de88a3f3dce7283534",
   "contract": "gatereeve/current/8",
   "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
   "files": [
@@ -42,8 +42,8 @@
     },
     {
       "path": "current/boundary-review.js",
-      "size": 33998,
-      "sha256": "d328bfbc60c74d3c51b5994851a4e754458aee6b57861aa252feb4f1071fb40f"
+      "size": 34002,
+      "sha256": "99991c7d37f417ba7d1a0fe0050e1c45be19a9342091a32642b2bf62e928766c"
     },
     {
       "path": "current/bun-graph.js",
@@ -167,8 +167,8 @@
     },
     {
       "path": "current/execution.js",
-      "size": 142813,
-      "sha256": "eab45e3fdc21fe87e17a9995d29107730c89b2b8faf48b0d1da66f58f6acf1f2"
+      "size": 143093,
+      "sha256": "0498ca4bceace0c895eacffc57dfe76d67c33263f12ea5cf8aa8266e451d9707"
     },
     {
       "path": "current/final-handoff.js",

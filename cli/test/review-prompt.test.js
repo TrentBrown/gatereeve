@@ -121,15 +121,15 @@ for (const larger of ['codex','claude-code']) test(larger+' alone can prevent re
   const calls=pairedAdapters(f);
   const adapters=f.core.runtime.evaluators;
   adapters[larger].selfValidation=true;
-  const {executeGates}=await import('../../plugin-src/shared/resources/protocol/current/execution.js');
+  const {preflightReview}=await import('../../plugin-src/shared/resources/protocol/current/execution.js');
   const {state,events}=await f.core.state();
   const tracker=join(f.home,'tracker.md');
   await writeFile(tracker,'x');
   const measure=async provider=>{
     const {modelProvider,reason,...configuration}=state.reviewerSelection.selection.reviewers.find(r=>r.provider===provider);
     configuration.reviewerSelection=state.reviewerSelection.event;
-    return executeGates(f.core,{gates:['review'],configuration},{id:'preview-'+provider},
-      {state,events,initialEstablished:false,onePair:false,adapter:adapters[provider],preflight:true});
+    return preflightReview(f.core,{gates:['review'],configuration},{id:'preview-'+provider},
+      {state,events,initialEstablished:false,onePair:false,adapter:adapters[provider]});
   };
   const sizes=await Promise.all(Object.keys(adapters).map(measure));
   const pad=limit-Math.max(...sizes);

@@ -2,7 +2,7 @@ import { pairGrant, checkPairEvidence } from './one-pair.js';
 import { identity, requireThat, autonomousValue } from './contracts.js';
 import { prepareReviewer } from './reviewer-runtime.js';
 import { reviewerSelection, modelProvider } from './reviewer-selection.js';
-import { executeGates, consumedProof, changedPaths, findingSeverity, severityRank } from './execution.js';
+import { executeGates, preflightReview, consumedProof, changedPaths, findingSeverity, severityRank } from './execution.js';
 import { contentIdentity, checkCandidate } from './evidence.js';
 import { findingObligations, retainedReviewScope } from './review-findings.js';
 import { assessmentRound, boundaryScope, scheduledRound, currentRevision, assertSlot, scopeEpoch, scheduledBlocking, roundHandBack, roundDecision, NARROW_FROM, ROUND_POLICY, ROUND_CHARGE } from './round-policy.js';
@@ -403,9 +403,9 @@ export async function executeBoundaryReviews(core, input, operation) {
     }
     // Both peers must fit before either reservation is spent. Use the same
     // withheld history, capability and provider-specific prior as dispatch.
-    await Promise.all(requests.map((request,slot) => executeGates(core,request,begin,{
+    await Promise.all(requests.map((request,slot) => preflightReview(core,request,begin,{
       state:historyState, events:currentView.events, initialEstablished, onePair:Boolean(grant),
-      adapter:adapters[slot], preflight:true
+      adapter:adapters[slot]
     })));
     // Context can contain historical losses. Retain its exact bytes without
     // promoting every old reference into a new mandatory proof dependency.
