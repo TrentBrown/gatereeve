@@ -152,6 +152,11 @@ test('goal delivery reports ready-pr at a published final PR and never authorize
   assert.equal((await snapshot(f)).goal.terminal,'ready-pr');
   // A park records drift and invalidates the old assessment before handback.
   f.gh.pr.headRefOid='f'.repeat(40);
+  const invalid={pr:{repository:'app',number:12},blockers:['Independent reviews, criteria and decisions'],evidence:['Moved.'],question};
+  assert.ok(f.gh.pr.body.includes(invalid.blockers[0]));
+  await assert.rejects(f.request('goal.park',invalid,'refused-park'),/list every blocker/);
+  assert.equal((await snapshot(f)).goal.terminal,null);
+  assert.deepEqual((await f.core.state()).state.publications,[]);
   f.gh.pr.body += '\nNeeds a product decision on naming.';
   await f.request('goal.park', { pr: { repository: 'app', number: 12 }, blockers: ['Needs a product decision on naming.'], evidence: ['Two valid names.'], question }, 'park-ready');
   assert.match(f.gh.pr.body,/Assessment stale/);

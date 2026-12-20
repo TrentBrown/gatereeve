@@ -33,15 +33,16 @@ export function score(profile, floors = []) {
     rating: ratings[Math.min(3,Math.max(irreversible ? 2 : 0, baseline + Math.min(2,concerns)))] };
 }
 
-// At most two reports and three modifiers. Evaluate all choices of tied
-// explanations so a duplicate cannot hide an independent concern.
+// Rank each axis by its maximum. Every active explanation still counts
+// toward independence, even if a peer puts the same axis one level higher.
+// Pick one reason per axis so duplicate explanations cannot inflate risk.
 export function combine(profiles) {
   const combined = {};
   let alternatives = [{}];
   for (const key of dimensions) {
     combined[key] = max(levels[key],profiles.map(x => x[key]));
     if (!['reach','recovery','detection'].includes(key) || levels[key].indexOf(combined[key]) < 2) continue;
-    const reasons = profiles.filter(p => p[key] === combined[key]).map(p => p.reasons[key]).sort();
+    const reasons = profiles.filter(p => levels[key].indexOf(p[key]) >= 2).map(p => p.reasons[key]).sort();
     alternatives = alternatives.flatMap(before => reasons.map(reason => ({ ...before,[key]:reason })));
   }
   const distinct = reasons => new Set(Object.values(reasons).map(value => value.trim().toLowerCase())).size;
@@ -90,7 +91,7 @@ function scenario(row, facts) {
   requireThat(object(row) && note(row.id) && /^[\w.-]{1,80}$/u.test(row.id)
     && [row.trigger,row.cause,row.consumer,row.harm].every(note)
     && notes(row.assumptions) && notes(row.evidence) && row.evidence.length > 0
-    && row.evidence.every(ref => facts.sources.includes(ref) || facts.receipts.includes(ref)), 'Ungrounded risk scenario');
+    && row.evidence.every(ref => facts.sources.includes(ref) || facts.receipts.includes(ref) || facts.historicalReceipts?.includes(ref)), 'Ungrounded risk scenario');
   const immediate = normalizeProfile(row.immediate,facts);
   requireThat([null,undefined].includes(row.activation) || object(row.activation), 'Invalid activation profile');
   const activation = row.activation ? normalizeProfile(row.activation,facts) : null;

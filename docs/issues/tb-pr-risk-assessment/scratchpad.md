@@ -65,3 +65,22 @@ When current local verification fails or is unavailable, withhold credit for ear
 
 **Alternatives considered:**
 Matching individual checks by display name could misidentify which command failed. Substituting a new receipt would assert that the reviewers inspected it.
+
+## [4] Keep independent causes visible in disagreement measurements
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Recompute future comparisons from the separately retained reviewer assessments. Published observations keep their original evidence.
+
+**Blast Radius:** Disagreement display and calibration for the affected repository. No change to approval authority.
+
+Compare cause, consumer and harm when matching ungrouped scenarios. Ignore whitespace differences. Different descriptions of the cause can produce a conservative disagreement even when two people intended the same thing. The recommendation still uses the highest supported rating.
+
+**Triggered by:** Round six showed that tax rounding and a duplicated fee could be counted as agreement because both produce the same incorrect total.
+
+**Alternatives considered:**
+Comparing just the consequence loses independent causes. Inferring semantic equivalence from similar words can merge distinct failures. Retaining each description makes the comparison auditable.

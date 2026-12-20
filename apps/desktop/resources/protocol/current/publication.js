@@ -252,18 +252,12 @@ async function readPullRequest(core, path, ownerRepo, number) {
   return pr;
 }
 // Observe a configured repository's PR for a goal park (draft allowed).
-export async function observePullRequest(core, { repository: alias, number }) {
+export async function observePullRequest(core, { repository: alias, number }, snapshot) {
   const repository = core.context.repositories.find(item => item.alias === alias);
   requireThat(repository, `Unknown configured repository ${alias}`);
   const ownerRepo = remoteName(await configuredGit(core)(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`]));
   const pr = await readPullRequest(core, repository.path, ownerRepo, number);
-  const { state } = await core.state();
-  const saved = state.publicationHistory.findLast(row => row.repository === alias && row.number === number && (!row.ownerRepo || row.ownerRepo === ownerRepo) && (!row.branch || row.branch === pr.headRefName));
-  if (saved && pr.state === 'OPEN' && !pr.isCrossRepository && pr.headRefOid !== saved.head) {
-    await clearStale(core,repository,ownerRepo,number,pr);
-    return readPullRequest(core,repository.path,ownerRepo,number);
-  }
-  return pr;
+  return reconcilePublication(core,repository,ownerRepo,pr,snapshot);
 }
 // Without an explicit number, the single open same-repository PR whose head is
 // the checked-out delivery branch (issue #220). None or several are refused.
@@ -288,9 +282,12 @@ export async function branchPullRequest(core, alias) {
 export function publicationDetail(t,clean) {
   const questions = humanAnswerAmendments(t.state).map(item =>
     /https:\/\/[a-z0-9.-]+(?::\d+)?\/[\w./-]+(?=[\s()<>]|$)/iu.exec(item.authority.context)?.[0]);
-  const allowed = new Set([...t.references,...questions].filter(url =>
-    url && /^https:\/\/[\w.-]+(?::\d+)?\/[\w./-]+$/u.test(url) &&
-    clean(url.slice(8)) === url.slice(8) && redact(url) === url));
+  const allowed = new Set([...t.references,...questions].filter(url => {
+    if (!url || !/^https:\/\/[\w.-]+(?::\d+)?\/[\w./-]+$/u.test(url) || redact(url) !== url) return false;
+    const issue = t.references.includes(url) && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/[1-9]\d*$/u.test(url);
+    const check = issue && clean.issue ? clean.issue : clean;
+    return check(url.slice(8)) === url.slice(8);
+  }));
   const raw = t.section.slice(SUMMARY_START.length,-SUMMARY_END.length).trim();
   return raw.split(/(https:\/\/[^\s()<>;]+)/gu).map(part => {
     if (allowed.has(part)) return part;
@@ -314,32 +311,54 @@ async function publicationTarget(core,input) {
     read:() => observeHead(core,t.repository,t.ownerRepo,t.number,t.pin.head) };
 }
 
-export async function observeHead(core,repository,ownerRepo,number,head) {
-  const read = () => readPullRequest(core,repository.path,ownerRepo,number);
-  const pr = await read();
+export async function observeHead(core,repository,ownerRepo,selection,head) {
+  const pr = typeof selection === 'number' ? await readPullRequest(core,repository.path,ownerRepo,selection) : selection;
+  const { number } = pr;
   requireThat(pr.state === 'OPEN' && !pr.isCrossRepository,
     'PR #'+number+' is '+String(pr.state).toLowerCase()+' or from another repository. Select the open reviewed PR.');
   requireThat(!repository.expectedBranch || pr.headRefName === repository.expectedBranch,'Selected PR branch changed');
-  if (pr.headRefOid === head) return pr;
-  if (repository.expectedBranch || await ownsPublication(core,{alias:repository.alias,ownerRepo,number,head},pr))
-    await clearStale(core,repository,ownerRepo,number,pr);
-  throw Error('PR head '+pr.headRefOid+' differs from the reviewed candidate head '+head+'; prepare and review a new candidate');
+  let live = pr;
+  if (repository.expectedBranch) {
+    if (pr.headRefOid !== head) await clearStale(core,repository,ownerRepo,number,pr);
+  } else {
+    live = (await reconcilePublication(core,repository,ownerRepo,pr,await core.state())).pr;
+  }
+  requireThat(live.headRefOid === head,'PR head '+live.headRefOid+' differs from the reviewed candidate head '+head+'; prepare and review a new candidate');
+  return live;
 }
 
-async function ownsPublication(core,subject,pr) {
-  const { alias,ownerRepo,number,head } = subject;
-  const { state } = await core.state();
-  const matches = row => row.number === number && row.repository === alias && row.head === head &&
+// A first write can race a push before any receipt exists. Authenticate the
+// marker against the candidate that wrote it, even after a new preparation.
+function staleMarker({state,events},subject,pr) {
+  const lines = publishedSection(pr.body)?.split('\n') ?? [];
+  const head = /^<!-- gatereeve:(?:stale-)?head:([a-f0-9]{40,64}) -->$/u.exec(lines[1])?.[1];
+  if (!head || head === pr.headRefOid || !pr.headRefName) return false;
+  const matches = candidate => lines.includes(publicationMarker({runId:state.runId,candidate},{...subject,head},pr.headRefName));
+  return Boolean(state.candidate && matches(state.candidate)) ||
+    events.some(event => event.type === 'CANDIDATE' && matches(event.payload));
+}
+
+// Invalidate before editing GitHub or validating park blockers. Continuing
+// the park uses only the state returned by our append, never a newer writer.
+async function reconcilePublication(core,repository,ownerRepo,pr,snapshot) {
+  let { state } = snapshot;
+  if (pr.state !== 'OPEN' || pr.isCrossRepository) return { state,pr };
+  const { number,headRefOid:observed } = pr;
+  const alias = repository.alias;
+  const matches = row => row.number === number && row.repository === alias &&
     (!row.ownerRepo || row.ownerRepo === ownerRepo) && (!row.branch || row.branch === pr.headRefName);
-  if (state.publications.some(matches)) {
-    const lost = { candidate:state.candidate.hash, repository:alias, number, head, observed:pr.headRefOid };
-    await core.append(state,'PUBLICATION_INVALIDATED',lost,{
-      id:'drift_'+identity([state.eventCount,lost]).slice(7),hash:identity(lost) });
+  const saved = state.publicationHistory.findLast(matches);
+  const active = state.publications.findLast(matches);
+  if (active && active.head !== observed) {
+    const lost = { candidate:state.candidate.hash,repository:alias,number,head:active.head,observed };
+    ({state} = await core.append(state,'PUBLICATION_INVALIDATED',lost,{
+      id:'drift_'+identity([state.eventCount,lost]).slice(7),hash:identity(lost) }));
   }
-  // The first write can race a push before the journal has any receipt.
-  // Match this run, candidate, repository, PR, branch and old head on retry.
-  const marker = publicationMarker(state,subject,pr.headRefName);
-  return state.publicationHistory.some(matches) || Boolean(pr.headRefName && publishedSection(pr.body)?.split('\n').includes(marker));
+  if ((saved && saved.head !== observed) || staleMarker(snapshot,{alias,ownerRepo,number},pr)) {
+    if (await clearStale(core,repository,ownerRepo,number,pr))
+      pr = await readPullRequest(core,repository.path,ownerRepo,number);
+  }
+  return { state,pr };
 }
 
 async function clearStale(core,repository,ownerRepo,number,pr) {
@@ -352,13 +371,16 @@ async function clearStale(core,repository,ownerRepo,number,pr) {
       if (existing) {
         // Retain the PR identity if GitHub refuses label cleanup on this attempt.
         const marker = existing.split('\n').find(line => /^<!-- gatereeve:publication:sha256:[a-f0-9]{64} -->$/u.test(line));
-        const stale = [SUMMARY_START,'**Assessment stale** · The PR head changed. Review the new revision before approval.',
+        const old = /^<!-- gatereeve:(?:stale-)?head:([a-f0-9]{40,64}) -->$/mu.exec(existing)?.[1];
+        const stale = [SUMMARY_START,old && '<!-- gatereeve:stale-head:'+old+' -->',
+          '**Assessment stale** · The PR head changed. Review the new revision before approval.',
           marker,SUMMARY_END].filter(Boolean).join('\n');
-        await run(repository.path,['pr','edit',String(number),'--repo',ownerRepo,'--body',withSummary(pr.body,stale)]);
+        if (existing !== stale) await run(repository.path,['pr','edit',String(number),'--repo',ownerRepo,'--body',withSummary(pr.body,stale)]);
       }
     } finally {
       await classify({run,read,ownerRepo,repository,number,pin:{head:pr.headRefOid}},pr,[]);
     }
+    return true;
   }
 }
 const liveHead = t => t.read();
@@ -394,9 +416,8 @@ async function writeSection(target,live,report,attachments,warnings) {
 
 async function applyClassification(target,live,report,attachments,warnings) {
   const desired = report.assessment.labels;
-  const deferred = desired.includes('risk:low') && Array.isArray(live.labels)
-    && desired.some(label => !live.labels.some(item => item.name.toLowerCase() === label));
-  const prior = deferred ? await writeSection(target,live,report,attachments,warnings) : null;
+  // Establish cleanup ownership before the first label mutation for every rating.
+  const prior = Array.isArray(live.labels) ? await writeSection(target,live,report,attachments,warnings) : null;
   const labels = await classify(target,prior?.published ?? live,desired);
   warnings.push(...labels.warnings);
   if (prior && !labels.warnings.length) return { ...prior,labels };

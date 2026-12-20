@@ -139,6 +139,14 @@ test('separate observed outcome, applicable coverage, matching rerun and waiver.
     ...(await store.json(old)).dependencyScan,outcome:'PASS',introduced:[]}});
   target.state.results=[old,passing,ref];
   assert.equal((await read()).findings[0].prior.hash,old.hash);
+  const later=structuredClone(await store.json(old));
+  later.dependencyScan.introduced[0].vulnId='OTHER';
+  const secondFailure=await store.putJson(later);
+  target.state.results=[old,passing,secondFailure,ref];
+  assert.deepEqual((await read()).findings.map(x=>x.prior.hash).sort(),[old.hash,secondFailure.hash].sort());
+  target.state.results=[old,passing,old,ref];
+  assert.equal((await read()).findings.length,1);
+  target.state.results=[old,passing,ref];
   scan.reusedFrom={result:passing.hash};
   assert.equal((await read()).findings[0].prior.hash,old.hash);
   target.state.results=[old,ref];
@@ -160,6 +168,14 @@ test('separate observed outcome, applicable coverage, matching rerun and waiver.
   assert.equal(gap.observed,'UNAVAILABLE');
   assert.ok(gap.waiver);
   const report={assessment:{reports:[],trace:[],residual:'unknown',disqualifiers:[],expertise:[]},verdict:'PASS',facts:{head:'head',policy:{hard:[],floors:[]},visuals:[],paths:[],modules:[],checks:[]},gates:[gap],exceptions:[],findings:[],material:[]};
+  report.adjudication={reason:'Review interpretation',dispositions:[
+    {findingId:'F1',outcome:'unsupported',residualRisk:'Dissent retained'}]};
+  const visible=()=>renderRisk(report,[],[]).summary;
+  assert.match(visible(),/F1 · unsupported/);
+  assert.doesNotMatch(visible(),/accepted residual risk/);
+  report.adjudication.dispositions.push({findingId:'F2',outcome:'accepted-risk',residualRisk:'Deferred'});
+  assert.match(visible(),/F2 · accepted-risk/);
+  assert.match(visible(),/F1 · unsupported/);
   report.limitations=['Untested comparison view'];
   report.facts.visuals=[{digest:'image',type:'png',revision:'head',outcome:'PASS',scenario:'Client',viewport:'Client',caption:'### Client',test:'Client'}];
   const rendered=renderRisk(report,[{digest:'image',url:'https://github.com/user-attachments/assets/test'}],[],value=>value.replaceAll('Client','<redacted>'));
@@ -290,8 +306,8 @@ test('health fixes require the same target, covered file and tool',async()=>{
   target.candidate={scope:'FEATURE',repositories:[target.pin]};
   target.state.candidate=await store.putJson(target.candidate);
   const input=await store.putJson({candidate:target.state.candidate});
-  async function result(verdict,head='app.js',wrapper='v1',policy='enforced'){
-    const groups=verdict==='FAIL'?[{file:'app.js',smell:'complexity',source:'rule',base:0,head:1}]:[];
+  async function result(verdict,head='app.js',wrapper='v1',policy='enforced',smell='complexity'){
+    const groups=verdict==='FAIL'?[{file:'app.js',smell,source:'rule',base:0,head:1}]:[];
     const stdout=await store.putJson({verdict,scope:{files:[{head}]},tools:{wrapper},governed:{hashes:{config:policy}},groups});
     const runner=await store.putJson({receipts:[{repository:'app',purpose:'code-health',outcome:verdict,stdout}]});
     return store.putJson({gate:'verification',input,runner});
@@ -305,6 +321,8 @@ test('health fixes require the same target, covered file and tool',async()=>{
   assert.equal(await fixes(await result('PASS')),1);
   const ci=await store.putJson({...await store.json(await result('PASS')),origin:'final'});
   assert.equal(await fixes(ci,[await result('PASS')]),1);
+  const another=await result('FAIL','app.js','v1','enforced','different');
+  assert.equal(await fixes(ci,[await result('PASS'),another]),2);
   assert.equal(await fixes(await result('PASS','other.js')),0);
   assert.equal(await fixes(await result('PASS','app.js','v2')),0);
   assert.equal(await fixes(await result('PASS','app.js','v1','suggested')),0);
@@ -381,8 +399,9 @@ test('combined publication keeps trusted issue and question links and filters pr
   const question='https://warren.example/questions/q1';
   const state={runId:'run',decisions:[{kind:'amend',authority:{kind:'human-confirmed',
     instruction:'Add export',context:'Warren question q1 ('+question+') answer revision 2'}}]};
-  const core={context:{repositories:[{alias:'app',followUpRedactions:['PRIVATE']}]},store:{}};
+  const core={context:{repositories:[{alias:'app',followUpRedactions:['PRIVATE']},{alias:'second-repo'}]},store:{}};
   const clean=redactor(core,state,'app','project',[publicText]);
+  assert.doesNotMatch(clean('a second-repo dependency'),/second-repo/);
   const hidden='https://github.com/example/PRIVATE/issues/1';
   const section=withHumanAmendments(SUMMARY_START+'\n'+issue+' '+hidden+' /srv /Users/somebody https://elsewhere.example/no\n'+SUMMARY_END,state);
   const detail=publicationDetail({state,section,references:[issue,hidden]},clean);

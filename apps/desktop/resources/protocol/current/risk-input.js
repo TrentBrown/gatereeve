@@ -134,6 +134,8 @@ export async function assessmentInputs(store, pin, members, verification) {
     // The reviewers saw these receipts, but later local verification can
     // invalidate them. Never substitute a new receipt they did not inspect.
     if (verification && verification.outcome !== 'PASS') {
+      // Retain only the IDs the reviewer actually saw for scenario provenance.
+      facts.historicalReceipts = facts.receipts;
       facts.receipts = [];
       facts.revoked = true;
     }

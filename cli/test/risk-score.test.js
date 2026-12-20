@@ -131,7 +131,7 @@ test('actual independent pair retains correctness when risk is missing or malfor
   assert.equal(await riskPacket(f.core.store,{...candidate,sliceDelivery:'local'},{gates:['review']}),null);
 });
 
-test('the full hosted handoff can qualify for expedited review and refuses drift',async t=>{
+for(const rating of ['low','moderate']) test('the full hosted handoff refuses drift during first label · '+rating,async t=>{
   const {openPr}=await import('./helpers/lightweight-fixture.js');
   const f=await prepared(t,'full','FEATURE');
   pairedAdapters(f);
@@ -141,13 +141,13 @@ test('the full hosted handoff can qualify for expedited review and refuses drift
       const response=await run(req);
       const [repo]=req.input.risk.repositories;
       const clearances=Object.fromEntries(repo.policy.signals.map(s=>[s,'unchanged fixture']));
-      response.output.verdicts[0].risk=JSON.stringify([report({clearances},repo)]);
+      response.output.verdicts[0].risk=JSON.stringify([report({clearances,inherent:rating,residual:rating},repo)]);
       response.receipt.digests.output=sha256Digest(response.output);
       return response;
     };
   }
   await f.request('review.execute',{},'pair');
-  openPr(f,'feature',f.integration,f.base);
+  openPr(f,f.integration,f.release,f.base);
   const run=f.core.runtime.gh;
   f.core.runtime.gh=async(root,args)=>{
     if(args[1]==='edit') throw Error('refused write');
@@ -164,7 +164,7 @@ test('the full hosted handoff can qualify for expedited review and refuses drift
     if(args[0]!=='api') return run(root,args);
     if(args.includes('DELETE')) f.gh.pr.labels=[];
     else {
-      f.gh.pr.labels=[{name:'risk:low'}];
+      f.gh.pr.labels=[{name:'risk:'+rating}];
       f.gh.pr.headRefOid='d'.repeat(40);
     }
     return '';
@@ -176,6 +176,7 @@ test('the full hosted handoff can qualify for expedited review and refuses drift
   f.gh.pr.labels=[{name:'review:expedited'}];
   await assert.rejects(f.request('review.publish',{repository:'app',number:12},'retry-after-push'),/differs from the reviewed/);
   assert.deepEqual(f.gh.pr.labels,[]);
+  if(rating==='moderate')return;
   Object.assign(f.gh.pr,{headRefOid:old,body});
   delete f.gh.pr.labels;
   f.core.runtime.gh=run;
@@ -202,6 +203,19 @@ test('the full hosted handoff can qualify for expedited review and refuses drift
   await assert.rejects(f.request('review.publish',{repository:'app',number:12},'drift'),/differs from the reviewed/);
   assert.match(f.gh.pr.body,/Assessment stale/);
   assert.doesNotMatch(f.gh.pr.body,/expedited review/);
+  Object.assign(f.gh.pr,{headRefOid:old,body});
+  await f.request('review.publish',{repository:'app',number:12},'restore');
+  const {branchWith,candidate}=await import('./helpers/lightweight-fixture.js');
+  const next=await branchWith(f,f.integration,'export const answer = 123;');
+  await candidate(f,'FEATURE',next,'new-head');
+  f.gh.pr.headRefOid=next;
+  f.core.runtime.gh=async(root,args)=>{
+    if(args.includes('DELETE')){f.gh.pr.labels=[];return '';}
+    return run(root,args);
+  };
+  await f.request('merge.prepare',{repository:'app',number:12,method:'merge'},'new-pin');
+  assert.match(f.gh.pr.body,/Assessment stale/);
+  assert.deepEqual(f.gh.pr.labels,[]);
 });
 
 test('exposure and evidence remain local to each PR and requested proof',()=>{
@@ -242,7 +256,11 @@ test('invalid activation cannot qualify, independent modifier counts and rating 
     {scenarios:[scenario({severity:'material'})]},{groups:[group]});
   assert.deepEqual(grouped.labels,['risk:high','review:detailed']);
   const b={scenarios:[{...changed,id:'different',cause:'a blank form resets the state'}]};
-  assert.equal(evaluate(a,b).disagreement,false);
+  // Different causes cannot be assumed equivalent from equal effects.
+  assert.equal(evaluate(a,b).disagreement,true);
+  const billing=cause=>({scenarios:[{...scenario(),cause,consumer:'billing',harm:'incorrect total'}]});
+  assert.equal(evaluate(billing('tax rounding'),billing('duplicate fee')).disagreement,true);
+  assert.equal(evaluate(billing('tax rounding'),billing(' tax  rounding ')).disagreement,false);
   const different={...changed,cause:'lost export',consumer:'account owner',harm:'customer loses invoice'};
   assert.equal(evaluate(a,{scenarios:[different]}).disagreement,true);
   assert.equal(evaluate(a,{...b,inherent:'high'}).disagreement,true);
@@ -349,6 +367,17 @@ test('tied modifiers are order independent and grouped disagreements cannot canc
     const assessment=evaluate({scenarios:[a]},{scenarios:[b]},{groups:[{repository:'app',ids,reason:'same harm'}]});
     assert.deepEqual(assessment.labels,['risk:critical','review:detailed']);
   }
+  for (const axis of ['reach','recovery']) {
+    const other=scenario({severity:'material',[axis]:a.immediate.inherent[axis],reasons:{[axis]:'distinct'}});
+    const worse=structuredClone(a);
+    worse.immediate.residual[axis]=axis==='reach'?'system-wide':'impossible';
+    for(const ids of [['a/one','b/one'],['b/one','a/one']]){
+      const group={repository:'app',ids,reason:'same failure'};
+      const result=evaluate({scenarios:[worse]},{scenarios:[other]},{groups:[group]});
+      assert.equal(result.inherent,'critical');
+      assert.equal(result.residual,'critical');
+    }
+  }
   const second=s=>({...s,id:'two',cause:'empty log'});
   const groups=['one','two'].map(id=>({ids:['a/'+id,'b/'+id],repository:'app',reason:'same failure'}));
   const first={scenarios:[a,second(scenario())]},other={scenarios:[scenario(),second(a)]};
@@ -424,12 +453,18 @@ test('a failed rerun revokes receipt credit and both original and reduced concer
   const s=scenario({severity:'material',reach:'broad'},{severity:'minor'});
   const credit={reference:identity({verification:ref.hash,receipt:item}),verified:true,reason:'guard passed'};
   s.immediate.credits={severity:credit,reach:credit};
+  s.evidence.push(credit.reference);
+  s.activation=structuredClone(s.immediate);
+  s.approval={...credit,independentlyEnforced:true};
   const members=['a','b'].map(modelProvider=>({reviewer:{modelProvider},result:{
-    outcome:'PASS',input:{consumed:[ref]},risk:JSON.stringify([report({scenarios:[s]})])}}));
+    outcome:'PASS',input:{consumed:[ref]},risk:JSON.stringify([report({scenarios:[s],expertise:['payments specialist']})])}}));
   for(const outcome of ['PASS','FAIL','UNAVAILABLE']){
     const input=await assessmentInputs({json:async r=>r},pin,members,{outcome});
     const assessment=assess(input);
     assert.equal(assessment.residual,outcome==='PASS'?'low':'high');
+    assert.equal(assessment.recommendation,'specialist');
+    assert.deepEqual(assessment.expertise,['payments specialist']);
+    assert.equal(assessment.trace[0].separate,outcome==='PASS');
     const rendered=renderRisk({assessment,facts:input.facts,findings:[],material:[],exceptions:[],gates:[],detail:''},[],[]);
     assert.match(rendered.sections.join(' '),/Inherent reach · many users/);
     if(outcome!=='PASS') assert.match(rendered.summary,/Earlier test receipts receive no credit/);

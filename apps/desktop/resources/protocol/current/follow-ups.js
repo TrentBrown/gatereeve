@@ -275,23 +275,27 @@ export function redactor(core, state, repository, ownName = null, encoders = [])
     .filter(value => typeof value === 'string' && value.length > 1).sort((a, b) => b.length - a.length);
   const folder = basename(core.context.workspaceRoot ?? '');
   const words = [hostname(), hostname().split('.')[0], ...(folder && folder.toLowerCase() !== String(ownName ?? '').toLowerCase() ? [folder] : []),
-    ...core.context.repositories.filter(item => item.alias !== repository).map(item => item.alias),
     ...core.context.repositories.filter(item => encoders.length || item.alias === repository)
       .flatMap(item => item.followUpRedactions ?? [])]
     .filter(value => typeof value === 'string' && value.trim().length > 1);
   // A summary contains plain code spans and escaped Markdown prose. Match
   // configured terms in every representation before exposing the result.
   const variants = items => new Set(items.flatMap(word => [word,...encoders.map(encode => encode(word))]).filter(Boolean));
-  const paths = variants(exact), names = variants(words);
-  const redact = value => {
+  const aliases = core.context.repositories.filter(item => item.alias !== repository).map(item => item.alias)
+    .filter(alias => typeof alias === 'string' && alias.trim().length > 1);
+  const paths = variants(exact), names = variants([...words,...aliases]);
+  const clean = (value,terms) => {
     let result = String(value ?? '');
     for (const item of paths) result = result.split(item).join('<path>');
     // Every absolute or home path, one segment included (/srv): conservative,
     // since a repository-relative path never starts with a separator.
     result = result.replace(/(?<![\w.-])(?:~|[A-Za-z]:)?[\\/][^\s'"`<>()[\]]+/gu, '<path>');
-    for (const word of names) result = result.replace(new RegExp(`(?<![\\w])${escape(word)}(?![\\w])`, 'giu'), '<redacted>');
+    for (const word of terms) result = result.replace(new RegExp(`(?<![\\w])${escape(word)}(?![\\w])`, 'giu'), '<redacted>');
     return result;
   };
+  const redact = value => clean(value,names);
+  // Only the exact filed issue reference can intentionally name its repository.
+  redact.issue = value => clean(value,variants(words));
   return redact;
 }
 // How a public surface refers to a filed issue. `host` is the PR's repository

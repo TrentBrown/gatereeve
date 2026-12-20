@@ -123,6 +123,14 @@ function showExposure(focus,a,views) {
   }
 }
 
+function showAdjudication(focus,{dispositions,reason}) {
+  const heading = dispositions.length && dispositions.every(row=>row.outcome==='accepted-risk')
+    ? 'Autonomous adjudication accepted residual risk' : 'Autonomous adjudication';
+  focus.push('**'+heading+'** · '+untrusted(reason));
+  for (const item of dispositions)
+    focus.push(text(item.findingId)+' · '+text(item.outcome)+' · Residual risk · '+untrusted(item.residualRisk));
+}
+
 export function renderRisk(report, attachments, warnings, clean = String) {
   const { assessment: a, facts } = report;
   const views = a.reports.filter(r => r.value).map(r => r.value);
@@ -130,11 +138,7 @@ export function renderRisk(report, attachments, warnings, clean = String) {
     '**Reviewed head** \x60'+facts.head+'\x60 · '+report.verdict+' · inherent '+a.inherent+' → residual '+a.residual];
   const focus = [];
   if (facts.revoked) focus.push('Current local verification did not pass. Earlier test receipts receive no credit.');
-  if (report.adjudication) {
-    focus.push('**Autonomous adjudication accepted residual risk** · '+untrusted(report.adjudication.reason));
-    for (const item of report.adjudication.dispositions)
-      focus.push(text(item.findingId)+' · Residual risk · '+untrusted(item.residualRisk));
-  }
+  if (report.adjudication) showAdjudication(focus,report.adjudication);
   if (!views.length) focus.push('Inspect the diff and test results. Neither reviewer supplied a usable risk assessment.');
   showExposure(focus,a,views);
   if (a.expertise.length) focus.push('**Expertise** '+a.expertise.map(untrusted).join(', '));

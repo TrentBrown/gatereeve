@@ -65,18 +65,18 @@ async function previousFailures(core,target,record) {
   const end = results.findIndex(ref => ref.hash === record.receipt.hash);
   // A cached scan cannot establish a repair. Its original execution may
   // already have proved one on this head, before the cache was consulted.
+  const failures = [];
   let confirmed = !record.reuse;
   for (let index=end-1; index>=0; index--) {
     try {
       const prior = await earlierCheck(core,target,record.gate,results[index]);
       if (!prior) continue;
-      if (prior.outcome !== 'PASS' || !prior.sameHead)
-        return confirmed && prior.outcome === 'FAIL' ? prior : null;
-      if (!prior.reused && prior.ref.hash === record.reuse?.result && prior.tool === record.tool)
-        confirmed = true;
-    } catch { return null; }
+      if (confirmed && prior.outcome === 'FAIL' && prior.tool === record.tool) failures.push(prior);
+      if (!confirmed && !prior.reused && prior.ref.hash === record.reuse.result)
+        confirmed = prior.sameHead && prior.outcome === 'PASS' && prior.tool === record.tool;
+    } catch { break; }
   }
-  return null;
+  return failures;
 }
 
 function dependencyTool(scan) {
@@ -171,12 +171,12 @@ function stillPresent(record,item) {
 }
 
 async function findFixes(core,target,row,record) {
-  if (canConfirm(row,record)) {
-    const old = await previousFailures(core,target,record);
-    for (const item of old?.rows ?? []) {
+  if (!canConfirm(row,record) || !record.tool) return;
+  // Newest failure per finding wins. Other repaired findings remain visible.
+  for (const old of await previousFailures(core,target,record)) {
+    for (const item of old.rows) {
       if (item.disposition !== 'introduced' || stillPresent(record,item)) continue;
-      if (!record.coverage.includes(item.path) || old.tool !== record.tool) continue;
-      if (!record.tool) continue;
+      if (!record.coverage.includes(item.path)) continue;
       record.findings.push({ ...item, disposition:'fixed by rerun', prior:old.ref });
     }
   }

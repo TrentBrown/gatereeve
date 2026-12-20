@@ -123,12 +123,15 @@ export async function parkGoal(core, input, operation, readPullRequest) {
   const pr = managed ? null : prReference(input.pr);
   const blockers = textList(input.blockers, 'Park blocker');
   const evidence = textList(input.evidence, 'Park evidence');
-  const { state } = await core.state();
+  const snapshot = await core.state();
+  let { state } = snapshot;
   requireThat(isGoal(state), `goal.park applies only to a goal run; this run is ${state.dials.autonomy.value}`);
   requireThat(!state.park, 'The run is already parked; a human run.continue resumes it');
   let parkedPr = null;
   if (pr) {
-    const observed = await readPullRequest(core, pr);
+    const result = await readPullRequest(core, pr, snapshot);
+    const observed = result.pr;
+    state = result.state;
     requireThat(observed.state === 'OPEN', `PR #${pr.number} must be open to carry a park (it is ${observed.state})`);
     const missing = blockers.filter(blocker => !String(observed.body ?? '').includes(blocker));
     requireThat(!missing.length, `PR #${pr.number} description must list every blocker; missing: ${missing.join('; ')}`);

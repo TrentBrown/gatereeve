@@ -1949,6 +1949,10 @@ The immutable packet and publication receipt replace generated HTML. Recheck
 the receipt, head, managed text, linked comments and misleading favorable
 labels before protected use. Missing labels alone produce a warning. Repeat
 publication after any changed review or failed write. Select an open PR.
+Write the managed section before changing labels for any rating. When a
+different head is observed, withdraw stale readiness before editing the PR
+or validating a park. Check the last published head even if a newly prepared
+candidate already matches the live head.
 
 **Risk evidence v1.** A PR-bound candidate retains one inventory per repository,
 including base policy and its digest. A local slice keeps the ordinary schema.
@@ -1957,12 +1961,17 @@ or null. The packet describes the report and scenario fields. Invalid optional
 evidence yields unknown without rewriting correctness. The initial pair receives
 no suggested rating. Delta reviews account for earlier scenario IDs. Only
 specific verified safeguards in pinned source or passing local proof can
-reduce the relevant dimension. Hosted CI gives no assessment credit.
+reduce the relevant dimension. A failed rerun revokes receipt credit. Keep
+previously observed receipt IDs as evidence of what reviewers considered,
+including their specialist requests. Hosted CI gives no assessment credit.
 
 `review.publish` accepts optional `groups`, an array of
 `{repository, ids: ["openai/a", "anthropic/b"], reason}` pairs. Use only for
 the same cause, consumer and harm. Keep other scenarios separate. Store both
-originals. Score each exposure separately and use the greatest credible risk.
+originals. Compare causes as well as effects for disagreement. Within each
+group use the highest exposure on each axis and consider every active
+modifier explanation, counting each axis and distinct reason at most once.
+Score each exposure separately and use the greatest credible risk.
 The recommendation is advisory and never grants authorization.
 
 A local check may supply `visuals`, each with `path` relative to the repository,

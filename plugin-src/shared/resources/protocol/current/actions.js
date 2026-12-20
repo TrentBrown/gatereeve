@@ -80,12 +80,12 @@ export async function prepareMerge(core, input) {
   const name = remoteName(await runGit(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`]));
   const read = core.runtime.gh ?? gh;
   const pr = JSON.parse(await read(repository.path, ['pr', 'view', String(input.number), '--repo', name,
-    '--json', 'number,url,state,headRefName,baseRefName,baseRefOid,headRefOid,isDraft']));
+    '--json', 'number,url,state,headRefName,baseRefName,baseRefOid,headRefOid,isDraft,isCrossRepository,body,labels']));
   requireThat(pr.number === input.number && pr.state !== 'MERGED', 'Selected PR is already merged or has changed identity');
   const head = (await runGit(repository.path, ['branch', '--show-current'])).trim();
   mergeDirection(head, pr.baseRefName);
   requireThat(pr.headRefName === head, 'PR branches do not match configured delivery: the PR source is not the checked-out delivery branch');
-  if (pr.headRefOid !== pin.head && pr.state === 'OPEN') await observeHead(core,repository,name,input.number,pin.head);
+  if (pr.state === 'OPEN') await observeHead(core,repository,name,pr,pin.head);
   // Scope is bound to target (AC6): the final PR's head is the integration branch.
   const target = deliveryTarget(repository, candidate.scope, head, pr.baseRefName);
   const remoteHead = (await runGit(repository.path, ['ls-remote', '--exit-code', repository.remote ?? 'origin', `refs/heads/${head}`])).split(/\s/u)[0];
