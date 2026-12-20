@@ -2006,10 +2006,14 @@ reduce the relevant dimension. A failed rerun revokes receipt credit. Keep
 previously observed receipt IDs as evidence of what reviewers considered,
 including their specialist requests. A failed guard regains credit only
 after the same repository, command and arguments pass locally. A run
-confined to a sibling cannot revoke unrelated proof. A deleted file in
-the pinned base can ground a risk scenario but cannot prove an active
-guard. Link a finding and its follow-up by report and finding identity
-so the visible narrative appears once. Hosted CI gives no assessment credit.
+confined to a sibling cannot revoke unrelated proof. A deleted file or
+pinned symlink blob can ground a scenario but cannot prove an active
+guard. Never follow the link. Validate each reviewer against its own inputs
+before combining distinct checks and captures for display. With no scenarios,
+calculate low only for two independent high-confidence empty judgments.
+Otherwise the empty calculation is unknown. Link a finding and its follow-up
+by report and finding identity so the visible narrative appears once.
+Hosted CI gives no assessment credit.
 Retain local coverage gaps by repository before applying hosted delivery
 credit. A rejected replacement precludes expedited review in the repositories
 of both checks. If the scope is unknown, apply the rejection to all PRs.
@@ -2032,7 +2036,10 @@ A local check may supply `visuals`, each with `path` relative to the repository,
 true` and `approvedDigest` (sha256 of the inspected derivative). Keep captures
 in an ignored location. Choose a fresh output path absent before the check.
 The reviewer can inspect each approved file in the sealed evidence directory.
-Only exact retained bytes can be uploaded. Missing
+Only exact retained bytes can be uploaded. Bind the first attachment edit
+to the observed PR branch and head so a racing push can invalidate the
+draft before the first receipt exists. Preserve confirmed public revision
+and receipt IDs when redacting private run names. Missing
 GitHub CLI attachment capability leaves a visible gap and upgrade guidance.
 
 `risk.observe` reads GitHub reviews for retained publications on this run.

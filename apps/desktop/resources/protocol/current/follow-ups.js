@@ -271,7 +271,7 @@ export async function recordFollowUps(core, input) {
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 export function redactor(core, state, repository, ownName = null, encoders = []) {
   // The run store and its root live outside the checkout (issue #173); redact them too.
-  const exact = [core.context.featureHome, core.context.workspaceRoot, ...core.context.repositories.map(item => item.path), core.store?.area, core.store?.resolved?.root, state.runId]
+  const exact = [core.context.featureHome, core.context.workspaceRoot, ...core.context.repositories.map(item => item.path), core.store?.area, core.store?.resolved?.root]
     .filter(value => typeof value === 'string' && value.length > 1).sort((a, b) => b.length - a.length);
   const folder = basename(core.context.workspaceRoot ?? '');
   const words = [hostname(), hostname().split('.')[0], ...(folder && folder.toLowerCase() !== String(ownName ?? '').toLowerCase() ? [folder] : []),
@@ -284,16 +284,27 @@ export function redactor(core, state, repository, ownName = null, encoders = [])
   const aliases = core.context.repositories.filter(item => item.alias !== repository).map(item => item.alias)
     .filter(alias => typeof alias === 'string' && alias.trim().length > 1);
   const paths = variants(exact), names = variants([...words,...aliases]);
-  const clean = (value,terms) => {
+  const runs = variants(state.runId?.length > 1 ? [state.runId] : []);
+  const clean = (value,terms,identifiers) => {
     let result = String(value ?? '');
     for (const item of paths) result = result.split(item).join('<path>');
+    // A short run name can occur inside a reviewed Git ID or receipt.
+    // Exempt only exact public identifiers, and only from run-name masking.
+    const mask = part => {
+      for (const run of runs) part = part.replaceAll(run,'<path>');
+      return part;
+    };
+    result = identifiers instanceof Set
+      ? result.split(/(\b(?:sha256:[a-f0-9]{64}|[a-f0-9]{40}|[a-f0-9]{64})\b)/gu)
+        .map((part,i) => i % 2 && identifiers.has(part) ? part : mask(part)).join('')
+      : mask(result);
     // Every absolute or home path, one segment included (/srv): conservative,
     // since a repository-relative path never starts with a separator.
     result = result.replace(/(?<![\w.-])(?:~|[A-Za-z]:)?[\\/][^\s'"`<>()[\]]+/gu, '<path>');
     for (const word of terms) result = result.replace(new RegExp(`(?<![\\w])${escape(word)}(?![\\w])`, 'giu'), '<redacted>');
     return result;
   };
-  const redact = value => clean(value,names);
+  const redact = (value,identifiers) => clean(value,names,identifiers);
   // Public issue names can coincide with a host or checkout name.
   // Explicit exclusions still apply across the whole workspace.
   redact.issue = value => withheldIssue(core,value) ? '<redacted>' : value;

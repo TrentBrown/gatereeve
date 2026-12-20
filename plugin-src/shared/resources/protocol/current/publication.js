@@ -290,10 +290,12 @@ export function publicationDetail(t,clean) {
       return clean.issue?.(url) === url;
     return questions.includes(url) && redact(url) === url && clean(url.slice(8)) === url.slice(8);
   }));
+  const identifiers = new Set([t.pin?.head,t.pin?.base,t.pin?.target,t.state.candidate?.hash,t.review?.ref?.hash,
+    ...(t.review?.pair?.members ?? []).map(member => member.ref?.hash)]);
   const raw = t.section.slice(SUMMARY_START.length,-SUMMARY_END.length).trim();
   return raw.split(/(https:\/\/[^\s()<>;]+)/gu).map(part => {
     if (allowed.has(part)) return part;
-    return redact(clean(part)).replace(/<[^>\n]*>/gu,publicText)
+    return redact(clean(part,identifiers)).replace(/<[^>\n]*>/gu,publicText)
       .replace(/\](?=\s*[\[(])/gu,'&#93;').replace(/(?:https?|file):\/\/[^\s)]+/giu,'[external reference]')
       .replace(/(?:\/(?:Users|private|tmp|home|var|root)\/|[A-Za-z]:\\)\S+/gu,'[local path]');
   }).join('');

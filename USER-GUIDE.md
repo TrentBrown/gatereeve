@@ -366,8 +366,12 @@ activation approval can separate today's exposure from the activated change.
 | High | Moderate | High | Critical | Critical |
 
 The highest supported residual assessment wins. Missing risk evidence gives
-`risk:unknown`. A peer's credible concerns stay visible. High or critical risk
-calls for detailed review. A need for a particular expert takes precedence.
+`risk:unknown`. A peer's credible concerns and verified local evidence stay
+visible even if the other assessment is unavailable. When neither reviewer
+reports a scenario, a low calculation requires both reviewers to explain
+independently and with high confidence why no credible scenario exists.
+High or critical risk calls for detailed review. A need for a particular
+expert takes precedence.
 Expedited review requires low risk, two high-confidence judgments, adequate
 local proof, applicable visual evidence and no unresolved exclusion, material
 finding, waiver or human decision. Other changes get standard review. The

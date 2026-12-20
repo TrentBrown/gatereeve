@@ -94,8 +94,8 @@ export async function finalHandoff(core, target) {
     paths:pathsChanged(pin), policy:riskPolicy(null,[]), counts:null, modules:[] };
   const localRows = await scopedOutcomes(core.store,target,check.outcomes);
   const verification = localRows.find(row => row.id === 'verification');
-  const { facts:local, reports } = await assessmentInputs(core.store,{ ...pin,risk:inventory },review.pair.members,verification);
-  const { sources, ...facts } = local;
+  const { facts, reports } = await assessmentInputs(core.store,{ ...pin,risk:inventory },review.pair.members,verification);
+  const present = new Set(pin.files.map(file => file.path));
   const gates = await gateEvidence(core,target,localRows);
   const disqualifiers = limitations(target,localRows,gates);
   const groups = target.groups ?? [];
@@ -109,7 +109,7 @@ export async function finalHandoff(core, target) {
   const report = { version:1,subject,ownerRepo,assessment,groups,disqualifiers,facts,mutation,gates,exceptions,
     adjudication:localRows.find(row => row.id === 'review')?.adjudication ?? null,
     verdict:review.result.outcome,detail:target.detail,detailIdentity:identity(target.section),
-    removed:facts.paths.filter(path => !sources.includes(path)),
+    removed:facts.paths.filter(path => !present.has(path)),
     limitations:review.pair.members.flatMap(m => m.result.coverage?.limitations ?? []),
     ...summaryFindings(target) };
   const latest = (await core.state()).state;

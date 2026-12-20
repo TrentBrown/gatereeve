@@ -77,3 +77,95 @@ test('one review finding and its follow-up share a visible entry without collaps
   target.followUps.records.push({...row,id:'ticket2',reports:['unrelated']});
   assert.equal(visible().split(failureScenario).length-1,2);
 });
+
+const member=(modelProvider,risk,consumed=[])=>({reviewer:{modelProvider},result:{
+  outcome:'PASS',input:{consumed},risk:JSON.stringify([risk])}});
+const store={json:async value=>value};
+const pinned={risk:{...facts,paths:[],modules:[]},alias:'app',head:'abc',base:'base',files:[{path:'app.js'}]};
+const packet=input=>({assessment:assess(input),facts:input.facts,verdict:'PASS',findings:[],material:[],exceptions:[],gates:[]});
+
+test('pinned symlink changes support scenarios without granting mitigation or independent approval',async()=>{
+  const link={path:'compat',entryKind:'symlink',mode:'120000'};
+  const proof={reference:link.path,reason:'points at adapter',verified:true};
+  const s={...scenario({severity:'material',reach:'broad'},{severity:'minor'}),evidence:[link.path]};
+  s.immediate.credits={severity:proof,reach:proof};
+  s.activation=structuredClone(s.immediate);
+  s.approval={...proof,independentlyEnforced:true};
+  const pair=[member('a',report({scenarios:[s],expertise:['migration specialist']})),member('b',report())];
+  for (const [files,baseFiles] of [[[link],[]],[[],[link]],[[link],[link]],[[link],[{path:link.path}]]]) {
+    const input=await assessmentInputs(store,{...pinned,files,baseFiles},pair);
+    const result=assess(input);
+    assert.deepEqual(result.labels,['risk:high','review:specialist']);
+    assert.equal(result.trace[0].separate,false);
+  }
+  s.evidence=['outside'];
+  assert.equal(assess(await assessmentInputs(store,{...pinned,files:[link]},
+    [member('a',report({scenarios:[s]})),pair[1]])).residual,'unknown');
+});
+
+test('a calculation with no scenarios needs two explicit independent empty judgments for low',async()=>{
+  const {renderRisk}=await import('../../plugin-src/shared/resources/protocol/current/risk-render.js');
+  const valid=member('a',report()),missing={reviewer:{modelProvider:'b'},result:{outcome:'PASS'}};
+  for(const members of [[],[valid],[missing,missing],[valid,missing],[valid,valid],[valid,member('b',report({none:''}))]]){
+    const row=packet(await assessmentInputs(store,pinned,members));
+    assert.equal(row.assessment.calculated,'unknown');
+    assert.doesNotMatch(renderRisk(row,[],[]).sections.join(' '),/calculated low/);
+  }
+  const score=async members=>assess(await assessmentInputs(store,pinned,members));
+  assert.equal((await score([valid,member('b',report())])).calculated,'low');
+  const partial=await score([member('a',report({scenarios:[scenario({severity:'critical'})]})),missing]);
+  assert.deepEqual([partial.residual,partial.calculated],['unknown','high']);
+});
+
+test('publication combines reviewed local proof in either order without lending it to the peer',async()=>{
+  const media={hash:identity('image')};
+  const capture={revision:'abc',approved:true,repository:'app',outcome:'PASS',digest:media.hash,media,type:'png'};
+  const visuals=[{...capture,caption:'first'},{...capture,caption:'second'}];
+  const item={repository:'app',evaluatedSource:'abc',command:'test',purpose:'render',outcome:'PASS',visuals};
+  const check={hash:'one',gate:'verification',outcome:'PASS',runner:{receipts:[item,{...item,repository:'other'}]}};
+  const id=identity({verification:check.hash,receipt:item});
+  const seen=member('b',report({visible:true,visuals:[media.hash]}),[check]);
+  const missing={reviewer:{modelProvider:'a'},result:{outcome:'UNAVAILABLE'}};
+  const read=members=>assessmentInputs(store,pinned,members);
+  const expected=(await read([seen,missing])).facts;
+  assert.deepEqual((await read([missing,seen])).facts,expected);
+  assert.deepEqual(expected.receipts,[id]);
+  assert.deepEqual(expected.visuals.map(v=>v.caption),['first','second']);
+  const partial=await read([member('a',report({scenarios:[{...scenario(),evidence:[id]}]})),seen]);
+  assert.ok(partial.reports[0].error);
+  assert.equal(assess(partial).residual,'unknown');
+  const second={...check,hash:'two',runner:{receipts:[{...item,command:'extra',visuals:[{withheld:true}]}]}};
+  const both=member('a',report(),[check,second]);
+  const merged=(await read([seen,both])).facts;
+  assert.deepEqual(merged,(await read([both,seen])).facts);
+  assert.equal(merged.receipts.length,2);
+  assert.equal(merged.checks.length,2);
+  assert.deepEqual(merged.visuals,expected.visuals);
+  assert.ok(merged.withheld);
+  const failed=await assessmentInputs(store,pinned,[missing,seen],{outcome:'FAIL'});
+  assert.deepEqual(failed.facts.historicalReceipts,[id]);
+  assert.deepEqual(failed.facts.receipts,[]);
+});
+
+test('final handoff links new symlinks at head and deleted ones at base even with a missing first provider',async()=>{
+  const {finalHandoff}=await import('../../plugin-src/shared/resources/protocol/current/final-handoff.js');
+  const {renderRisk}=await import('../../plugin-src/shared/resources/protocol/current/risk-render.js');
+  const state={runId:'run',eventCount:1,candidate:{hash:identity('candidate')}};
+  const core={store,state:async()=>({state}),check:async()=>({...state,allowed:false,outcomes:[]})};
+  const link=path=>({path,entryKind:'symlink',mode:'120000'});
+  const pin={...pinned,files:[link('new')],baseFiles:[link('old')],risk:{...pinned.risk,paths:['old','new']}};
+  const item={repository:'app',evaluatedSource:'abc',command:'test',purpose:'compat',outcome:'PASS'};
+  const check={hash:'one',gate:'verification',outcome:'PASS',runner:{receipts:[item]}};
+  const missing={reviewer:{modelProvider:'a'},result:{outcome:'UNAVAILABLE'}};
+  const view=member('b',report({scenarios:[{...scenario(),evidence:['old','new']}],expertise:['migration specialist']}),[check]);
+  const review={result:{outcome:'UNAVAILABLE'},pair:{members:[missing,view],outcome:'UNAVAILABLE'}};
+  const target={pin,state,review,ownerRepo:'org/project',repository:{},section:'summary',followUps:{records:[]},candidate:{repositories:[pin]}};
+  const {report:row}=await finalHandoff(core,target);
+  assert.deepEqual(row.removed,['old']);
+  assert.deepEqual(row.assessment.labels,['risk:unknown','review:specialist']);
+  assert.deepEqual(row.subject.verification,[identity({verification:check.hash,receipt:item})]);
+  const sections=renderRisk(row,[],[]).sections.join(' ');
+  assert.ok(sections.includes('/blob/base/old'));
+  assert.ok(sections.includes('/blob/abc/new'));
+  assert.ok(sections.includes('PASS · compat'));
+});

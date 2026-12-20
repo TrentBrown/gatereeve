@@ -125,7 +125,7 @@ async function upload(target,pr,media,tag) {
     const bytes = await target.store.get(media.media);
     requireThat(media.approved && digest(bytes) === media.digest,'Unverified visual derivative');
     const reference = media.type === 'mp4' ? './'+name : '![capture](./'+name+')';
-    const draft = target.withSummary(pr.body,target.wrap('Review evidence update in progress for '+target.pin.head+'\n\n'+tag+'\n'+reference));
+    const draft = target.withSummary(pr.body,target.wrap('Review evidence update in progress for '+target.pin.head+'\n\n'+tag+'\n'+reference,pr.headRefName));
     requireThat(draft.length <= 65536,'Insufficient attachment space');
     await writeFile(asset,bytes,{flag:'wx',mode:0o600});
     await writeFile(body,draft,{flag:'wx',mode:0o600});
@@ -156,6 +156,7 @@ export async function visualAssets(target,visuals) {
         warnings.push('Upgrade GitHub CLI to a release with gh pr edit --attach. Visual proof could not be published.');
         break;
       }
+      requireThat(pr.headRefName,'Cannot attach evidence without the PR branch');
       await journal.saveHandoff(key,{handoff:await journal.putJson({tag,digest:media.digest})});
       try { await upload(target,pr,media,tag); }
       catch { /* Reconcile the returned body before deciding whether the write succeeded. */ }

@@ -87,7 +87,8 @@ export function assess({ facts, reports, groups = [], disqualifiers = [], availa
   const policy = facts.policy;
   const trace = reconcile(reports,groups,facts);
   const values = valid.map(r => r.value);
-  const calculated = worst(trace.map(row => row.residual));
+  // Only a validated pair can affirm that there are no scenarios.
+  const calculated = trace.length ? worst(trace.map(row => row.residual)) : pair ? 'low' : 'unknown';
   const residual = pair ? worst([calculated,...values.map(v => v.residual)]) : 'unknown';
   const inherent = pair ? worst([...trace.map(row => row.inherent),...values.map(v => v.inherent)]) : 'unknown';
   const expertise = [...new Set([...policy.expertise,...values.flatMap(v => v.expertise)])];

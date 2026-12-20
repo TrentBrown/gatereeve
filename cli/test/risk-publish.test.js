@@ -22,7 +22,7 @@ function mock() {
     async json(ref) { return JSON.parse(await this.get(ref)); },
     async saveHandoff(id,row) { saved.set(id,row); }, async handoff(id) { return saved.get(id); },
   };
-  const pr = { headRefOid:'head', state:'OPEN',body:'Author',labels:[{name:'other'}] };
+  const pr = { headRefOid:'head', headRefName:'feature', state:'OPEN',body:'Author',labels:[{name:'other'}] };
   const target = { store, state:{runId:'run'},repository:{path:'.'}, ownerRepo:'a/b',number:2,
     pin:{ head:'head',base:'base',alias:'app' },pr,async read(){return structuredClone(pr);},
     withSummary,wrap:section=>SUMMARY_START+'\n'+section+'\n'+SUMMARY_END,
@@ -106,6 +106,10 @@ test('only reviewed exact derivatives are retained. A rewritten native URL survi
     throw Error('lost response');
   };
   target.assetStore=await hostAssetJournal(root,'workflow');
+  delete pr.headRefName;
+  await assert.rejects(visualAssets(target,captures),/without the PR branch/);
+  assert.equal(count,0);
+  pr.headRefName='feature';
   const first=await visualAssets(target,captures);
   assert.equal(first.attachments[0].digest,row.approvedDigest);
   assert.ok(pr.body.startsWith('Author'));
@@ -512,4 +516,60 @@ test('active Warren coordination checks ownership before rejecting drift · '+mo
   if(!['checkpoint','first write'].includes(mode)) return assert.deepEqual(live,before);
   assert.match(live.body,/Assessment stale/,JSON.stringify(result));
   assert.deepEqual(live.labels,[]);
+});
+
+test('numeric run redaction preserves exact reviewed revisions and receipts while filtering prose',async()=>{
+  const {redactor}=await import('../../plugin-src/shared/resources/protocol/current/follow-ups.js');
+  const {publicationDetail}=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
+  const state={runId:'24',decisions:[],candidate:{hash:'sha256:'+'24'.repeat(32)}};
+  const pin={head:'24'.repeat(20),base:'24'+'f'.repeat(38),target:'c'.repeat(62)+'24'};
+  const ref={hash:'sha256:'+'a'.repeat(62)+'24'};
+  const core={context:{repositories:[{alias:'app',followUpRedactions:['private-term']}]}};
+  const clean=redactor(core,state,'app','project',[publicText]);
+  const ids=[pin.head,pin.base,pin.target,state.candidate.hash,ref.hash];
+  const section=[SUMMARY_START,...ids,'run 24 private-term /tmp/hidden',SUMMARY_END].join('\n');
+  const detail=publicationDetail({state,pin,review:{pair:{members:[{ref}]}},section,references:[]},clean);
+  for(const id of ids)assert.ok(detail.includes(id),detail);
+  assert.doesNotMatch(detail,/run 24|private-term|hidden/);
+  const id='sha256:'+'b'.repeat(62)+'24';
+  const facts={...pin,policy:{hard:[],floors:[]},checks:[{id,outcome:'PASS',test:'run 24 private-term'}],paths:[],modules:[],visuals:[]};
+  const assessment={reports:[],residual:'unknown',trace:[],expertise:[],disqualifiers:[]};
+  const rendered=renderRisk({assessment,facts,gates:[],findings:[],material:[],exceptions:[]},[],[],clean);
+  assert.ok(rendered.summary.includes(pin.head));
+  assert.ok(rendered.sections.join(' ').includes(id));
+  assert.doesNotMatch(rendered.sections.join(' '),/run 24|private-term/);
+  assert.notEqual(clean(id),id);
+});
+
+test('a push during the first attachment edit leaves an identifiable draft for stale cleanup',async()=>{
+  const {observeHead}=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
+  const {target,store,pr}=mock();
+  const head='a'.repeat(40),next='b'.repeat(40),branch='feature';
+  target.pin.head=head;
+  const state={runId:'run',candidate:{hash:identity('candidate')},publications:[],publicationHistory:[]};
+  Object.assign(pr,{number:2,headRefName:branch,headRefOid:head});
+  const repository={alias:'app',path:'.'};
+  target.wrap=(body,name)=>[SUMMARY_START,'<!-- gatereeve:head:'+head+' -->',
+    '<!-- gatereeve:publication:'+identity(['run',state.candidate.hash,'app','a/b',2,name??null,head])+' -->',body,SUMMARY_END].join('\n');
+  const gh=async(_,args)=>{
+    if(args[1]==='view')return JSON.stringify(pr);
+    if(args.includes('--help'))return '  --attach string';
+    if(args.includes('--attach')){
+      pr.body=await readFile(args[args.indexOf('--body-file')+1],'utf8');
+      pr.headRefOid=next;
+    }else if(args.includes('--body'))pr.body=args.at(-1);
+    return '';
+  };
+  const core={runtime:{gh},state:async()=>({state,events:[]})};
+  const observe=()=>observeHead(core,repository,'a/b',2,head);
+  target.run=gh;
+  target.read=observe;
+  const media=await store.put(Buffer.from('fixture'));
+  await assert.rejects(visualAssets(target,[{approved:true,media,digest:media.hash,type:'png'}]),/differs from the reviewed candidate/);
+  assert.match(pr.body,/^Author/);
+  assert.match(pr.body,/Assessment stale/);
+  assert.doesNotMatch(pr.body,/capture|in progress/);
+  const body=pr.body;
+  await assert.rejects(observe(),/differs from the reviewed candidate/);
+  assert.equal(pr.body,body);
 });

@@ -215,7 +215,7 @@ test('native runner observes authorized cancellation before and during actual su
 async function restoredPublication(f,root,store,options,workflowId,head,media){
   const {warrenPublicationGithub,hostAssetJournal}=await import('../../plugin-src/shared/resources/protocol/current/warren-finalize.js');
   const {requirePublishedReview}=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
-  const pr={number:12,headRefOid:head,state:'OPEN',isDraft:false,body:'Author',labels:[]};
+  const pr={number:12,headRefOid:head,headRefName:'feature',state:'OPEN',isDraft:false,body:'Author',labels:[]};
   let uploads=0,fail=false,supported=false,permitted=false;
   const run=async(_,args)=>{
     if(args[1]==='view')return JSON.stringify(pr);

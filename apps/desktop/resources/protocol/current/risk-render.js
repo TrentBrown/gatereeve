@@ -139,6 +139,13 @@ function showAdjudication(focus,decision) {
 
 export function renderRisk(report, attachments, warnings, clean = String) {
   const { assessment: a, facts } = report;
+  const identifiers = new Set([facts.head,facts.base,facts.target,...facts.checks.map(row => row.id)]);
+  for (const gate of report.gates) {
+    identifiers.add(gate.receipt?.hash);
+    identifiers.add(gate.retained?.hash);
+    for (const item of gate.findings) identifiers.add(item.prior?.hash);
+  }
+  const publish = value => clean(value,identifiers);
   const views = a.reports.filter(r => r.value).map(r => r.value);
   const lines = ['### '+a.residual.toUpperCase()+' residual risk · '+a.recommendation+' review',
     '**Reviewed head** \x60'+facts.head+'\x60 · '+report.verdict+' · inherent '+a.inherent+' → residual '+a.residual];
@@ -158,7 +165,7 @@ export function renderRisk(report, attachments, warnings, clean = String) {
   lines.push(bullets(focus));
   const gates = gateLines(report);
   if (gates.length) lines.push('**Gate findings**\n\n'+bullets(gates));
-  return { summary: clean(lines.filter(Boolean).join('\n\n')).replace(/<[^>\n]*>/gu,text), sections: support(report,attachments,clean) };
+  return { summary: publish(lines.filter(Boolean).join('\n\n')).replace(/<[^>\n]*>/gu,text), sections: support(report,attachments,publish) };
 }
 
 function support(report,attachments,clean) {

@@ -141,3 +141,22 @@ Use the existing repository, command and arguments identity for each local guard
 
 **Alternatives considered:**
 The latest aggregate outcome misses earlier failures. Matching test names conflates distinct commands. Substituting a different receipt would overstate what reviewers examined.
+
+## [8] Separate scenario citations and shared disclosure from safeguard credit
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Recompute reports from the original pinned review inputs. Existing verdicts and historical receipts stay unchanged.
+
+**Blast Radius:** PR risk calculation, evidence and GitHub publication within a single repository.
+
+A pinned link can explain harm without proving a live guard. Validate each reviewer against its own proof before combining distinct checks and approved captures for display. Require two valid empty judgments to calculate low from no scenarios. Preserve public revision and evidence identifiers through run ID filtering and bind every attachment draft to the observed branch.
+
+**Triggered by:** Round ten found five discrepancies between pinned inputs and the published evidence.
+
+**Alternatives considered:**
+Sharing receipts before validation can give credit for an unseen check. Choosing one reviewer hides evidence. Following link targets would leave the pinned tree. Skipping redaction or accepting unbound drafts could disclose private text or edit another branch.
