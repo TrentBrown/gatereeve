@@ -169,3 +169,97 @@ test('final handoff links new symlinks at head and deleted ones at base even wit
   assert.ok(sections.includes('/blob/abc/new'));
   assert.ok(sections.includes('PASS · compat'));
 });
+
+const guard = {repository:'app',evaluatedSource:'abc',command:'node',args:['guard'],purpose:'test',outcome:'PASS'};
+const sibling = {...guard,repository:'other'};
+const health = (repository,outcome) => ({repository,purpose:'code-health',command:'wrapper',outcome,stdout:{verdict:outcome}});
+const candidate = {authorization:{subject:'s'},criteria:['R1'],repositories:[pinned,{alias:'other'}]};
+function verification(receipts,outcome,checks=receipts) {
+  return {hash:identity([receipts,outcome]),gate:'verification',outcome,runner:{receipts,environmentCheck:'unchanged'},
+    input:{candidate,configuration:{checks,validation:{kind:'alternative'}}}};
+}
+
+async function guardAssessment(current) {
+  const {CurrentCore}=await import('../../plugin-src/shared/resources/protocol/current/core.js');
+  const {localVerification}=await import('../../plugin-src/shared/resources/protocol/current/risk-scope.js');
+  const reviewed=verification([guard],'PASS');
+  const proof={reference:identity({verification:reviewed.hash,receipt:guard}),verified:true,reason:'guard passed'};
+  const s=scenario({severity:'material',reach:'broad'},{severity:'minor'});
+  s.immediate.credits={severity:proof,reach:proof};
+  s.activation=structuredClone(s.immediate);
+  s.approval={...proof,independentlyEnforced:true};
+  s.evidence.push(proof.reference);
+  const members=['a','b'].map(provider=>member(provider,report({scenarios:[s]}),[reviewed]));
+  const localCoverage={};
+  const coverage=CurrentCore.prototype.verificationCoverage.call({store,currentResult:async ref=>ref},
+    candidate,{results:[reviewed,current]},new Map(),{localCoverage,supersede:true});
+  if(current.outcome==='PASS') await coverage;
+  else await assert.rejects(coverage,/uncovered prior behavior/);
+  const row=await localVerification(store,{id:'verification',result:current,outcome:current.outcome,
+    unverifiedLocalChecks:localCoverage.unverified,localCoverageGaps:localCoverage.repositories},'app');
+  const input=await assessmentInputs(store,pinned,members,row);
+  const rated=assess(input);
+  return [rated.residual,rated.trace[0].separate,input.facts.receipts,proof.reference];
+}
+
+test('#308 sibling failures and missing checks preserve local evidence and independent health',async()=>{
+  const {consumedCodeHealth}=await import('../../plugin-src/shared/resources/protocol/current/code-health.js');
+  const {localFacts}=await import('../../plugin-src/shared/resources/protocol/current/risk-input.js');
+  const evidence={...store,get:async value=>Buffer.from(JSON.stringify(value))};
+  for(const status of ['FAIL','PASS','UNAVAILABLE']) {
+    const checks=[guard,health('app',status),sibling,health('other','PASS')];
+    for(const other of ['PASS','FAIL','UNAVAILABLE',null]) {
+      const receipts=checks.flatMap(item=>item!==sibling?[item]:other?[{...item,outcome:other}]:[]);
+      const current=verification(receipts,other??'UNAVAILABLE',checks);
+      const [rating,separate,ids,reference]=await guardAssessment(current);
+      assert.deepEqual([rating,separate,ids],['low',true,[reference]],status+'/'+other);
+      const local=await localFacts(store,pinned,[current]);
+      assert.deepEqual(local.receipts,[identity({verification:current.hash,receipt:guard})]);
+      assert.equal(local.checks.length,1);
+      const result=await consumedCodeHealth(evidence,[current],['app','other']);
+      assert.deepEqual(result.repositories,[{alias:'app',outcome:status},{alias:'other',outcome:'PASS'}]);
+    }
+  }
+});
+
+test('#308 local failure, missing or mismatched tests and global errors still deny credit',async()=>{
+  const failed={...sibling,outcome:'FAIL'}, otherTest={...guard,args:['unrelated']};
+  const checks=[guard,otherTest,health('app','PASS'),sibling];
+  for(const local of [[{...guard,outcome:'FAIL'},otherTest],[otherTest],[otherTest,otherTest],[guard,otherTest]]) {
+    const current=verification([...local,health('app','PASS'),failed],'FAIL',checks);
+    if(local[0]===guard) current.runner.environmentCheck='changed';
+    assert.deepEqual((await guardAssessment(current)).slice(0,3),['high',false,[]]);
+  }
+  const {localFacts}=await import('../../plugin-src/shared/resources/protocol/current/risk-input.js');
+  assert.deepEqual((await localFacts(store,pinned,[verification([{...guard,evaluatedSource:'old'}],'PASS')])).receipts,[]);
+});
+
+test('#309 category explanations preserve both reports and specialist labels in either order',async()=>{
+  const {riskPolicy}=await import('../../plugin-src/shared/resources/protocol/current/risk-inventory.js');
+  for(const name of ['navigation','hash','bytes']) {
+    const policy=riskPolicy({categories:{[name]:['app.js']}},['app.js']);
+    assert.deepEqual(policy.signals,[name]);
+    const pin={...pinned,risk:{...pinned.risk,policy}};
+    const view=(provider,why,expertise=[])=>member(provider,report({clearances:{[name]:why},expertise},pin.risk));
+    const a=view('a','No schema writes',['migration specialist']), b=view('b','Display only');
+    for(const pair of [[a,b],[b,a]]) {
+      const result=assess(await assessmentInputs(store,pin,pair));
+      assert.deepEqual(result.labels,['risk:low','review:specialist'],name);
+      assert.deepEqual(result.expertise,['migration specialist']);
+      assert.deepEqual(Object.fromEntries(result.reports.map(r=>[r.provider,r.value.clearances[name]])),
+        {a:'No schema writes',b:'Display only'});
+    }
+  }
+});
+
+test('#309 malformed clearances and reference fields outside the direct clearance map remain invalid',async()=>{
+  const {parseRisk}=await import('../../plugin-src/shared/resources/protocol/current/risk-judgment.js');
+  const ref={hash:identity('evidence'),bytes:5};
+  for(const key of ['hash','bytes','navigation']) {
+    for(const value of [ref,42,[],null,' ','x'.repeat(1201)]) {
+      assert.ok(parseRisk(JSON.stringify([report({clearances:{[key]:value}})]),facts).error);
+    }
+  }
+  for(const extra of [ref,{extra:ref},{extra:{clearances:{hash:'nested'}}},{bytes:'text'},{clearances:{constructor:'blocked'}}])
+    assert.ok(parseRisk(JSON.stringify([report(extra)]),facts).error);
+});
