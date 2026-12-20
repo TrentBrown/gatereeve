@@ -1,4 +1,6 @@
 import './helpers/private-scratch.js';
+import { bunFiles } from './helpers/bun-fixture.js';
+import { digest } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { spawnSync } from 'node:child_process';
 import { auditFindings, checkPythonProof, probePython } from '../../plugin-src/shared/resources/protocol/current/python-audit.js';
 // Dependency-scan gate (tb-dependency-scan-gate spec AC2-AC6, rubric R2-R6).
@@ -1580,4 +1582,111 @@ auditTest('Hatch set overrides cannot hide dependency or private index changes',
   assert.equal(result.outcome, 'UNAVAILABLE');
   assert.equal(result.dependencyScan.reusedFrom, null);
   assert.equal((await calls()).length, 1);
+});
+
+test('Bun discovery includes lock-only changes, scoped refusals and real empty comparisons', async t => {
+  const before = bunFiles(), after = bunFiles(true);
+  const plan = await diff(t, before, { 'bun.lock': before['bun.lock'].replace('2.0.3', '2.0.2') });
+  const [{ bun }] = plan.manifests;
+  assert.notEqual(bun.base.conversion.digest, bun.head.conversion.digest);
+  assert.equal(bun.base.packageJson, bun.head.packageJson);
+  const changed = structuredClone(plan);
+  changed.manifests[0].bun.head.conversion.version = 'other';
+  assert.notEqual(reuseKey(plan, VERSIONS, {}), reuseKey(changed, VERSIONS, {}));
+  for (const [base, head, reason] of [
+    [before, { 'bun.lockb': 'bytes' }, /binary/u],
+    [before, { 'yarn.lock': 'mixed' }, /mixed/u],
+    [{ ...before, 'package-lock.json': '{}' }, after, /base mixed/u],
+    [{ ...before, 'bun.lock': '{}' }, after, /base bun.lock/u],
+    [before, { 'package.json': after['package.json'] }, /head bun.lock/u],
+    [before, { 'bun.lock': null }, /no lockfile/u],
+    [{}, { 'bun.lock': '{}' }, /without package.json/u],
+  ]) {
+    const failed = await diff(t, base, head);
+    assert.equal(failed.manifests.length, 0);
+    assert.equal(failed.unavailable[0].manifest, 'app/package.json');
+    assert.match(failed.unavailable[0].detail, reason);
+  }
+  for (const base of [{}, { 'package.json': before['package.json'] }]) {
+    const [item] = (await diff(t, base, after)).manifests;
+    assert.equal(item.base, null);
+    assert.equal(item.bun.base.lockfileOid, null);
+    assert.equal(Boolean(item.bun.base.packageJson), Boolean(base['package.json']));
+    assert.equal(item.baseUnscannable, base['package.json'] ? 'no-lockfile' : null);
+  }
+  const unrelated = await diff(t, before, { 'package.json': before['package.json'].replace('literal', 'metadata') });
+  assert.equal(unrelated.skipped[0].rule, 'dependencies-unchanged');
+  assert.equal((await diff(t, before, { 'package.json': null, 'bun.lock': null })).skipped[0].rule, 'deleted');
+  assert.throws(() => buildRequest({ includeDev: true, policyPath: null, annotatePolicyPath: null, remoteRepoUrl: null,
+    targets: [{ key: 'a', dir: '/target', lockfile: 'bun.lock' }] }), /lockfile/u);
+});
+
+test('Bun pinned side scratch, source proof, policy upgrade, reuse and forced rescan', async t => {
+  const before = bunFiles(), after = bunFiles(true);
+  const f = await fixture(t, { files: { ...before, '.snyk': 'base',
+    [DECLARATION_PATH]: JSON.stringify({ devDependencies: false, reason: 'runtime' }) } });
+  const head = await branchWith(f, 'promote', { ...after, '.snyk': 'head' });
+  await candidate(f, 'SLICE', head);
+  const projections = [];
+  const calls = stub(f, { respond: async ({ request }) => {
+    if (!request.targets.length) return;
+    const pair = [];
+    for (const target of request.targets) {
+      const input = await readFile(join(target.dir, 'package.json'), 'utf8');
+      const output = await readFile(join(target.dir, 'package-lock.json'), 'utf8');
+      pair.push({ key: target.key, lockfile: target.lockfile, input, output });
+    }
+    projections.push(pair);
+  } });
+  const first = await scan(f, 'bun-first');
+  assert.equal(first.result.outcome, 'PASS', first.result.summary);
+  assert.equal((await qualifies(f, first.ref)).outcome, 'PASS');
+  const [call] = scans(calls);
+  assert.equal(call.request.includeDev, false);
+  assert.deepEqual(call.policies, { policyPath: 'base', annotatePolicyPath: 'head' });
+  const record = first.result.dependencyScan;
+  assert.equal(record.policy, 'dependency-scan/3');
+  assert.equal(record.testsConsumed, 2);
+  const { bun } = record.manifests[0];
+  for (const [index, side, files, revision] of [[0, 'base', before, f.base], [1, 'head', after, head]]) {
+    const { key, lockfile, input, output } = projections[0][index];
+    assert.equal(key, 'app/package.json#' + side);
+    assert.equal(lockfile, 'package-lock.json');
+    assert.deepEqual(call.files[key], ['package-lock.json', 'package.json']);
+    assert.equal(input, files['package.json']);
+    assert.equal(JSON.parse(output).packages['node_modules/promoted'].dev, index === 0 ? true : undefined);
+    assert.equal(bun[side].conversion.digest, digest(output));
+    assert.equal(bun[side].packageJson, (await git(f.repo, ['rev-parse', revision + ':package.json'])).trim());
+    assert.equal(bun[side].lockfileOid, (await git(f.repo, ['rev-parse', revision + ':bun.lock'])).trim());
+    await assert.rejects(lstat(call.request.targets[index].dir), /ENOENT/u);
+  }
+  const { state } = await f.core.state();
+  const pin = await checkCandidate(f.core.store, f.core.context, state.candidate);
+  const qualify = dependencyScan => qualifyDependencyScan(f.core, state, { ...first.result, dependencyScan },
+    { configuration: DEPENDENCY_SCAN_CONFIGURATION }, pin);
+  for (const legacy of [record, { ...record, manifests: [], applicability: 'no-dependency-change' }])
+    await assert.rejects(qualify({ ...legacy, policy: 'dependency-scan/2' }), /built-in policy/u);
+  await assert.rejects(qualify({ ...record, manifests: [], applicability: 'no-dependency-change' }), /Bun proof/u);
+  const bad = structuredClone(record);
+  bad.manifests[0].bun.base.conversion.digest = bun.head.conversion.digest;
+  await assert.rejects(qualify(bad), /Bun proof/u);
+  const reused = await scan(f, 'bun-reuse');
+  assert.deepEqual(reused.result.dependencyScan.reusedFrom.result, first.ref);
+  assert.equal((await qualifies(f, reused.ref)).outcome, 'PASS');
+  assert.equal(projections.length, 1);
+  const forced = await scan(f, 'bun-force', { forceRescan: true });
+  assert.equal(forced.result.dependencyScan.reusedFrom, null);
+  assert.equal(projections.length, 2);
+  assert.deepEqual(projections[0], projections[1]);
+  assert.equal((await git(f.repo, ['status', '--porcelain'])).trim(), '');
+});
+
+test('Bun malformed base is unavailable with no request or false empty comparison', async t => {
+  const f = await fixture(t, { files: { ...bunFiles(), 'bun.lock': '{}' } });
+  await candidate(f, 'SLICE', await branchWith(f, 'fix', bunFiles(true)));
+  const calls = stub(f);
+  const { result } = await scan(f, 'invalid-bun');
+  assert.equal(result.outcome, 'UNAVAILABLE');
+  assert.equal(calls.length, 0);
+  assert.match(result.dependencyScan.unavailable[0].detail, /base bun.lock/u);
 });

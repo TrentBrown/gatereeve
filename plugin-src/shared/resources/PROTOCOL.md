@@ -470,7 +470,7 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   UNAVAILABLE. The file added or changed only on the branch has no effect.
 - **What is scanned.** A directory counts as touched when its `package.json` or
   its sibling lockfile (`npm-shrinkwrap.json`, `package-lock.json`, `yarn.lock`,
-  `pnpm-lock.yaml`) changed. Two changes don't count: a `package.json` with no
+  `pnpm-lock.yaml`, `bun.lock`, `bun.lockb`) changed. Two changes don't count: a `package.json` with no
   dependency fields and no lockfile on either side, and a `package.json` whose
   dependency fields are identical, with the lockfile unchanged. Deleted
   manifests are not scanned. With nothing touched the gate is PASS with
@@ -479,6 +479,25 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   UNAVAILABLE. Changed unsupported manifests such as `requirements*.txt`,
   `uv.lock`, `pom.xml` and `go.mod` also make the gate UNAVAILABLE.
   Independent npm and Python observations remain visible.
+- **Bun coverage.** Keep the existing `bun.lock` as the only lockfile.
+  For a single project, the gate converts each pinned text v1 lock and its
+  matching manifest offline. It writes the original manifest and a temporary
+  npm v3 lock to the scanner target. No installation, package resolution,
+  project scripts or local dependency tree are involved. The ordinary scanner
+  still needs its usual service access.
+  The supported subset uses UTF-8 JSON (trailing commas allowed in the lock),
+  8 MiB per input, up to 10,000 default-registry packages at 32 levels,
+  lowercase names, stable numeric releases and SHA-512. Numeric ranges,
+  comparisons, star, caret, tilde, intersections and unions are supported.
+  A matching root `latest` tag uses its exact historical resolution.
+  Nested locations distinguish equal ranges. Ordinary, dev, optional and peer
+  edges, optional peers, binary maps and scalar OS/CPU allowlists are retained.
+  The literal `none` stays restrictive. No packages are filtered by host.
+  A malformed or inconsistent side, missing target (except an absent optional
+  peer), unsupported source, workspace layout, binary lock or second lock
+  alongside Bun makes that comparison UNAVAILABLE. Check the input named in
+  the report. A manifest new on the branch or a missing base lock retains
+  the empty comparison rule. Do not add a companion lockfile.
 - **Python coverage.** A changed `pyproject.toml`, even a console-script edit,
   triggers a direct runtime audit. Install Python 3.11+ and pip-audit (tested
   with 2.10.1) on the trusted host PATH outside the project. Use pipx,
@@ -558,7 +577,9 @@ call: `gate.execute ["dependency-scan"]`. Run it after verification and before
   base and head, the base and head `.snyk`, the declaration, `includeDev`, the
   remote URL, and the vulnicide and Snyk versions. The versions come from a
   zero-target probe request, which consumes no Snyk test. Policy
-  `dependency-scan/2` also binds the pip-audit version, Python manifest
+  `dependency-scan/3` rejects prior applicability and scan proof. It binds
+  Bun source blob IDs, conversion version and projected lock digest per side,
+  plus the pip-audit version, Python manifest
   paths, base presence and normalized pins on each side. A metadata edit
   can reuse those observations. The current result keeps its own commits
   and blob IDs and recomputes the verdict. Waivers stay candidate-specific.

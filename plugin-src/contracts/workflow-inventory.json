@@ -282,6 +282,8 @@
       "current/delivery-prepare.js",
       "current/delivery-render.js",
       "current/delivery-steps.js",
+      "current/bun-lock.js",
+      "current/bun-version.js",
       "current/dependency-scan.js",
       "current/diagnostics.js",
       "current/entry-point.js",
