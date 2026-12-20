@@ -5,7 +5,7 @@ import { stableRelease } from './bun-version.js';
 
 export const BUN_CONVERTER = 'bun-v1-to-npm-v3/1';
 
-function fields(item, allowed) {
+export function fields(item, allowed) {
   check(object(item) && Object.keys(item).every(key => allowed.includes(key)), 'unsupported fields or shape');
 }
 
@@ -18,15 +18,19 @@ function location(key) {
   }
   return path;
 }
+export function checkProject(manifest) {
+  const unsupported = ['workspaces', 'overrides', 'resolutions', 'bundledDependencies',
+    'bundleDependencies', 'patchedDependencies', 'trustedDependencies', 'catalog', 'catalogs'];
+  check(!unsupported.some(key => Object.hasOwn(manifest, key)), 'unsupported manifest configuration');
+}
+
 function rootOf(manifest, lock) {
   fields(lock, ['lockfileVersion', 'workspaces', 'packages']);
   check(lock.lockfileVersion === 1 && object(lock.packages), 'expected a Bun text v1 lock');
   fields(lock.workspaces, ['']);
   fields(lock.workspaces[''], ['name', ...groups, 'devDependencies', 'optionalPeers']);
   const root = withPeerMetadata(lock.workspaces['']);
-  const unsupported = ['workspaces', 'overrides', 'resolutions', 'bundledDependencies',
-    'bundleDependencies', 'patchedDependencies', 'trustedDependencies', 'catalog', 'catalogs'];
-  check(!unsupported.some(key => Object.hasOwn(manifest, key)), 'unsupported manifest configuration');
+  checkProject(manifest);
   check(packageName(root.name) === manifest.name, 'workspace name mismatch');
   for (const field of [...groups, 'devDependencies', 'peerDependenciesMeta']) {
     check(isDeepStrictEqual(root[field] === undefined ? {} : root[field], manifest[field] === undefined ? {} : manifest[field]), 'workspace dependencies differ from manifest');
@@ -84,47 +88,8 @@ function readBunManifest(bytes) {
   return declarations(decode(bytes, false));
 }
 
-// Use the same nearest-location and reachability checks for npm v3
-// counterparts. Validation only. Native bytes are forwarded unchanged.
-export function checkNpmCounterpart(bytes, manifest) {
-  const lock = decode(bytes, false);
-  check(lock.lockfileVersion === 3 && object(lock.packages) && object(lock.packages['']), 'expected npm lock v3');
-  check(Object.keys(lock.packages).length <= 10001, 'too many npm packages');
-  const nodes = new Map();
-  for (const [path, pkg] of Object.entries(lock.packages)) {
-    check(object(pkg) && !Object.hasOwn(pkg, 'link'), 'invalid npm package record');
-    declarations(pkg);
-    if (!path) { nodes.set('', { path, pkg }); continue; }
-    const ancestry = path.split(/(?:^|\/)node_modules\//u);
-    check(ancestry.shift() === '' && ancestry.length && ancestry.length <= 32, 'invalid npm package location');
-    const name = packageName(ancestry.pop());
-    const parent = ancestry.map(packageName).reduce(child, '');
-    check(child(parent, name) === path && (pkg.name === undefined || pkg.name === name)
-      && typeof pkg.version === 'string', 'invalid npm package identity');
-    validateNativeRecord(pkg, name);
-    nodes.set(path, { path, parent, pkg: { ...pkg }, release: stableRelease(pkg.version) });
-  }
-  for (const group of [...groups, 'devDependencies', 'peerDependenciesMeta']) {
-    check(isDeepStrictEqual(lock.packages[''][group] ?? {}, manifest[group] ?? {}), 'npm root declarations differ');
-  }
-  checkGraph(nodes, true);
-}
-
-function registryUrl(name, version) {
+export function registryUrl(name, version) {
   return 'https://registry.npmjs.org/' + name + '/-/' + name.split('/').at(-1) + '-' + version + '.tgz';
-}
-
-function validateNativeRecord(pkg, name) {
-  for (const key of ['devDependencies', 'optionalPeers', 'workspaces', 'overrides', 'resolutions', 'bundledDependencies', 'bundleDependencies']) {
-    check(!Object.hasOwn(pkg, key), 'unsupported nested npm declarations');
-  }
-  if (Object.hasOwn(pkg, 'resolved')) check(pkg.resolved === registryUrl(name, pkg.version), 'unsupported npm registry resolution');
-  if (Object.hasOwn(pkg, 'integrity')) checkIntegrity(pkg.integrity);
-  for (const axis of ['os', 'cpu']) if (Object.hasOwn(pkg, axis)) {
-    check(Array.isArray(pkg[axis]) && pkg[axis].length && pkg[axis].every(item => typeof item === 'string' && /^!?[a-z0-9_-]+$/u.test(item)),
-      'invalid npm platform restriction');
-  }
-  checkBins(pkg);
 }
 
 export function convertBun(manifestBytes, lockBytes) {
@@ -142,7 +107,7 @@ export function convertBun(manifestBytes, lockBytes) {
   return JSON.stringify({ name: manifest.name, version: manifest.version, lockfileVersion: 3, requires: true, packages });
 }
 
-function checkBins(options) {
+export function checkBins(options) {
   if (Object.hasOwn(options, 'bin')) {
     check(object(options.bin) && Object.entries(options.bin).every(([command, file]) => /^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/u.test(command)
       && typeof file === 'string' && /^(?:\.\/)?[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._-]+)*$/u.test(file)
@@ -158,7 +123,7 @@ function withPeerMetadata(metadata) {
   return options;
 }
 
-function checkIntegrity(integrity) {
+export function checkIntegrity(integrity) {
   check(typeof integrity === 'string' && /^sha512-[a-zA-Z0-9+/]{86}==$/u.test(integrity)
     && Buffer.from(integrity.slice(7), 'base64').toString('base64') === integrity.slice(7), 'invalid SHA-512 integrity');
 }

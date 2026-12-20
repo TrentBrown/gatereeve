@@ -285,6 +285,7 @@
       "current/bun-graph.js",
       "current/bun-json.js",
       "current/bun-lock.js",
+      "current/bun-migration.js",
       "current/bun-version.js",
       "current/dependency-scan.js",
       "current/diagnostics.js",

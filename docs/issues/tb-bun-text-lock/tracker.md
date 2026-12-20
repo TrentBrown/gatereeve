@@ -26,3 +26,5 @@ Round 2 closed the original six findings. Codex requested additional changes to 
 Round 3 confirmed the five prior repairs. Codex requested four changes. Metadata applicability now precedes declaration validation, npm migration inputs share graph checks, root latest requires a target and an executable test rejects hidden extra promotions. Claude passed. The paired reviewers will assess these fixes.
 
 Round 4 closed the four prior cases. Codex identified native preference, installed-record validation and scoped rejection of non-finite numbers. Claude passed. Added bidirectional preference tests, malformed native metadata and a mixed candidate whose valid sibling still reaches the scanner.
+
+Round 5 resolved native priority and scoped validation cases. Codex identified two remaining instances of the migration class, bundled sources and unchecked root metadata. Claude passed. Migration validation now uses separate explicit field sets for lock, root and installed records. The control and negative cases run in both directions.

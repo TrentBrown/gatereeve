@@ -1814,3 +1814,28 @@ test('Bun overflow is scoped and cannot discard a sibling scan', async t => {
   assert.match(result.dependencyScan.unavailable[0].detail, /non-finite/u);
   assert.deepEqual(scans(calls)[0].request.targets.map(row => row.key), ['app/sibling/package.json#base', 'app/sibling/package.json#head']);
 });
+
+test('Bun migration rejects bundled and unknown sources and malformed native roots in both directions', async t => {
+  const identity = { name: 'app', version: '1.0.0' };
+  const root = { ...identity, dependencies: { lodash: '^4.0.0' }, license: 'MIT', engines: { node: '>=22' } };
+  const native = (rootDelta, installedDelta, lockDelta) => ({ 'package.json': BASE['package.json'],
+    'package-lock.json': JSON.stringify({ ...identity, lockfileVersion: 3, requires: true, packages: {
+      '': { ...root, ...rootDelta }, 'node_modules/lodash': { version: '4.17.20', dependencies: { nested: '*' } },
+      'node_modules/nested': { version: '1.0.0', ...installedDelta } }, ...lockDelta }) });
+  const target = { ...bunFiles(), 'package-lock.json': null };
+  const control = await diff(t, native(), target);
+  assert.equal(control.manifests.length, 1);
+  for (const bad of [
+    ...[{ name: [] }, { version: {} }, { name: 'wrong' }, { version: '2.0.0' }, { resolved: {} },
+      { integrity: [] }, { engines: [] }, { inBundle: true }, { bundleDependencies: ['lodash'] }].map(delta => native(delta)),
+    ...[{ inBundle: true }, { inBundle: [] }, { hasShrinkwrap: true }, { source: 'elsewhere' }].map(delta => native({}, delta)),
+    native({}, {}, { requires: [] }), native({}, {}, { name: {} }),
+  ]) {
+    for (const [base, head] of [[bad, target], [bunFiles(), { ...bad, 'bun.lock': null }]]) {
+      const plan = await diff(t, base, head);
+      assert.equal(plan.manifests.length, 0);
+      assert.equal(plan.unavailable[0].manifest, 'app/package.json');
+      assert.match(plan.unavailable[0].detail, /package-lock.json/u);
+    }
+  }
+});

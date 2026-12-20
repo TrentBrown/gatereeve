@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:711fa07f22f30bc9782491e1a8895f7fbe1e24981efc3b7ea01512e99babc6a1",
+  "protocolHash": "sha256:f9e3ef47daf41ab3654a95b16d426ac7c225cb2f43d8d334eea8c3ca0dd4c996",
   "contract": "gatereeve/current/8",
   "contractSha256": "07903453028a6177327a0b6f94c82001e9e0ca1e41b5fe4d0fc2810ef40aa3f3",
   "files": [
@@ -57,8 +57,13 @@
     },
     {
       "path": "current/bun-lock.js",
-      "size": 8412,
-      "sha256": "49cad60dcea6211c34daa57608f8e8853455a94d8dec68ce9e8f8044225ea4b5"
+      "size": 6269,
+      "sha256": "f4011276267ae3ac7a8866ccfd9ea08845a0db9d82b257043fac3d7c0be5b15a"
+    },
+    {
+      "path": "current/bun-migration.js",
+      "size": 4280,
+      "sha256": "2ec7b94588c0cbebb173e5fea9afde71525a8b0bb64892a938e6418761d35fec"
     },
     {
       "path": "current/bun-version.js",
@@ -137,8 +142,8 @@
     },
     {
       "path": "current/dependency-scan.js",
-      "size": 70801,
-      "sha256": "23c3709d4eef2624770a02323ef698f0c98c53e928a5c4035ecace9e0fe6a953"
+      "size": 70838,
+      "sha256": "99aab1a6b0c62a1c45855c21911c78cf2f342de2bd60fae2bc462599d7e1ea59"
     },
     {
       "path": "current/diagnostics.js",

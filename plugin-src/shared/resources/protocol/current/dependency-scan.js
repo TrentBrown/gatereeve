@@ -2,7 +2,8 @@ import { auditPython, checkPythonProbe, checkPythonProof, probePython, pythonRun
 import { planPython, pythonCoverage, pythonInputs } from './python-pins.js';
 import { mkdir, open, realpath, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { BUN_CONVERTER, checkNpmCounterpart, convertBun, declarations } from './bun-lock.js';
+import { checkNpmCounterpart } from './bun-migration.js';
+import { BUN_CONVERTER, convertBun, declarations } from './bun-lock.js';
 import { decode } from './bun-json.js';
 import { digest, identity, requireThat } from './contracts.js';
 import { withObjects } from './git-source.js';
