@@ -35,8 +35,8 @@ export function pairExistingEvaluator(f) {
   }]));
 }
 
-export async function prepared(t, rigor = 'light', scope = 'SLICE') {
-  const f = await fixture(t, { rigor });
+export async function prepared(t, rigor = 'light', scope = 'SLICE', { runId } = {}) {
+  const f = await fixture(t, { rigor, runId });
   await candidate(f, scope, f.base);
   // Required of new runs; this candidate changes no manifest, so no vulnicide
   // call. It runs first so the verification stays the latest result.
@@ -48,7 +48,7 @@ export async function prepared(t, rigor = 'light', scope = 'SLICE') {
   await f.request('review.select', selection(), 'select');
   return f;
 }
-export function pairedAdapters(f, { unavailable = null, overlap = false, blocking = [], mandateFailure = [], present = [] } = {}) {
+export function pairedAdapters(f, { unavailable = null, overlap = false, blocking = [], mandateFailure = [], present = [], summary } = {}) {
   evaluator(f);
   const base = f.core.runtime.evaluator;
   let entered = 0, release;
@@ -61,6 +61,7 @@ export function pairedAdapters(f, { unavailable = null, overlap = false, blockin
       if (overlap) await Promise.race([barrier, new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('Reviewers did not overlap')), 3000); timer.unref(); })]);
       if (provider === unavailable) throw new Error('Provider unavailable');
       const result = await base.runStage(request);
+      if (summary !== undefined) for (const verdict of result.output.verdicts) verdict.summary = summary;
       if (request.input.mandate) for (const verdict of result.output.verdicts) verdict.mandateAssessment = { outcome: mandateFailure.includes(provider) ? 'FAIL' : 'PASS', evidence: 'Fixture reviewer judgment about the fixed mandate.' };
       if (blocking.includes(provider) || mandateFailure.includes(provider)) for (const verdict of result.output.verdicts) {
         verdict.outcome = 'FAIL';

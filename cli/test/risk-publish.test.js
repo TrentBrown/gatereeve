@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp,readFile,rm,writeFile,realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { openPr } from './helpers/lightweight-fixture.js';
+import { prepared, pairedAdapters, passingReviewRefs } from './helpers/paired-review-fixture.js';
 import { digest,identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { classify,visualAssets,budgetSections,checkComments } from '../../plugin-src/shared/resources/protocol/current/risk-github.js';
 import { captureVisuals,localFacts,freshOutputs } from '../../plugin-src/shared/resources/protocol/current/risk-input.js';
@@ -516,6 +518,26 @@ test('active Warren coordination checks ownership before rejecting drift · '+mo
   if(!['checkpoint','first write'].includes(mode)) return assert.deepEqual(live,before);
   assert.match(live.body,/Assessment stale/,JSON.stringify(result));
   assert.deepEqual(live.labels,[]);
+});
+
+test('#311 review.publish preserves the candidate field but masks reviewer copies and encoded issue mentions', async t => {
+  // Use the digest prefix as the private run name so every candidate collides.
+  const f = await prepared(t, 'light', 'FEATURE', { runId: 'sha256' });
+  const { state } = await f.core.state();
+  const id = state.candidate.hash;
+  pairedAdapters(f, { summary: `Copied ${id} with &#x23;125 and &num;126` });
+  const receipts = await passingReviewRefs(f, 'reviews');
+  openPr(f, f.integration, f.release, f.base, 'Closes #124');
+  await f.request('review.publish', { repository: 'app', number: 12 }, 'publish');
+
+  const { body } = f.gh.pr;
+  assert.ok(body.startsWith('Closes #124'));
+  assert.ok(body.includes(`**Candidate:** \`${id}\``));
+  for (const ref of receipts) assert.ok(body.includes(`**Evidence:** \`${ref.hash}\``));
+  const copies = body.split('\n').filter(line => line.includes('Copied '));
+  const masked = id.replace(state.runId, '&lt;path&gt;');
+  const expected = `Copied ${masked} with [issue reference] and [issue reference]`;
+  assert.deepEqual(copies, [expected, expected]);
 });
 
 test('numeric run redaction preserves exact reviewed revisions and receipts while filtering prose',async()=>{

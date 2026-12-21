@@ -20,7 +20,7 @@ export async function writeFullDocuments(home) {
   for (const [name, body] of Object.entries(FULL_DOCUMENTS)) await writeFile(join(home, name), body);
 }
 
-export async function fixture(t, { rigor = 'light', integration = 'feature-int', release = 'main', protection = { [release]: true },
+export async function fixture(t, { rigor = 'light', runId = 'run-one', integration = 'feature-int', release = 'main', protection = { [release]: true },
   autonomy = undefined, authorize = true, files = {}, codeHealth = false, sliceDelivery = 'hosted', canonicalRemote = false, report = undefined } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gatereeve-s5-')));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -49,7 +49,7 @@ export async function fixture(t, { rigor = 'light', integration = 'feature-int',
   const request = (operation, input = {}, operationId) => core.execute({ operation, input, operationId });
   const f = { root, repo, home, base, context, core, request, rigor, integration, release, criteria: rigor === 'light' ? ['brief'] : ['R1'] };
   f.gh = github(f, protection);
-  await request('run.start', { runId: 'run-one', implementers: ['implementer-one'], ...(sliceDelivery ? { sliceDelivery } : {}),
+  await request('run.start', { runId, implementers: ['implementer-one'], ...(sliceDelivery ? { sliceDelivery } : {}),
     ...(rigor === 'light' ? { rigor: { value: 'light', authority: { ...human, instruction: 'Light for this one.' }, reason: 'Small change' } } : {}),
     ...(autonomy ? { autonomy } : {}), ...(report ? { report } : {}), ...(codeHealth ? {} : { codeHealth: CODE_HEALTH_OPT_OUT }) }, 'start');
   if (authorize && rigor === 'light') await authorizeBrief(f);
