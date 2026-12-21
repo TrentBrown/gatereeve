@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:51b814a68d0a93860acaf6bcb7ae55db27a59fd7d96aed01b6ba4937e034dabe",
+  "protocolHash": "sha256:7ca3a38952d3077f12966e180dfa4dc18b96b9fbf99a9071f84d3951aafc289e",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -142,8 +142,8 @@
     },
     {
       "path": "current/dependency-scan.js",
-      "size": 71160,
-      "sha256": "a9ad8817c758bcac92c3489bdbdd89bdde0240488989066c3a11a7e372300e8f"
+      "size": 71155,
+      "sha256": "873fe7afcb3449d0153273e8049eabb58a5163c994f03ed57b8debbd48149aff"
     },
     {
       "path": "current/diagnostics.js",
@@ -377,8 +377,8 @@
     },
     {
       "path": "current/risk-fields.js",
-      "size": 5650,
-      "sha256": "4f57e70ce1fb5499bd1b77c382aaed450f430986fac191c2c2fde0140e9eea59"
+      "size": 5815,
+      "sha256": "38cad0a1d29c6cacda89301c95fa6c27e1e4ff8835783c7f3955205364d50bb5"
     },
     {
       "path": "current/risk-gates.js",

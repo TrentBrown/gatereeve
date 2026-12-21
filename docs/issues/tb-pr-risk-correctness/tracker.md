@@ -34,3 +34,7 @@ Three new tests failed at 54eb0a08. The expanded evidence now checks scenario ci
 ### Local review round 3
 
 Three further disclosure probes failed at 5c609cf2. Check parent segments on raw prose before encoding Markdown, and distinguish untrusted issue numbers from generated references even when they do not overlap the run. For an introduced dependency finding, use the pinned manifest to preserve the directory in both next steps and the path component in the waiver ID. No exception is granted. Include the Warren review and delivery target suites in the next verification.
+
+### Local review round 4
+
+The combined disclosure fixture reproduced an exclusion that spans a repository alias and the first path component. Apply configured exclusions to the complete field before rendering its components. Cover manifests, unsupported paths, derived directories, compound identifiers and qualified review paths. Also filter untrusted GH-number shorthand and entity-prefixed issue numbers. Check the two summary helper suites. Keep the direct Desktop projection comparison as an identical-tree rerun because the hosted Desktop contract regenerates staged resources before testing.

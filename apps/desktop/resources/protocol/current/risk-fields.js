@@ -16,7 +16,7 @@ export function redactTraversal(value) {
 export function prose(value) {
   return redactTraversal(redactSecrets(value))
     .replace(/(?:\bwww\.|\b(?:https?|ftp|file):\/\/)\S+/giu,'[external reference]')
-    .replace(/(?<!&)#\d+/gu,'[issue reference]');
+    .replace(/(?:#|\bGH-)\d+/giu,'[issue reference]');
 }
 export function publicText(value) {
   return escapeLabel(redact(prose(value)).replace(/(?:https?|file|javascript|data):[^\s]+/giu,'[external reference]'));
@@ -71,19 +71,21 @@ function pinnedFields(pin,changed,{allowed,keep,encode,fallback = encode}) {
     const prefix = pin && value.startsWith(pin.alias+'/') ? pin.alias+'/' : '';
     const local = pinned.has(value) ? value : value.slice(prefix.length);
     if (!pinned.has(local)) return fallback(value);
-    if (!publicPath(local,allowed)) return 'File path withheld';
+    // An exclusion can cross the separator between the alias and file.
+    if (!allowed(value) || !publicPath(local,allowed)) return 'File path withheld';
     return (value === local ? '' : encode(prefix))+keep(encode(local));
   };
   // Keep the manifest component only. Scanner identifiers, package names
   // and the repository alias still pass through the ordinary prose filter.
   const waiver = id => {
     const parts = /^dependency-scan:([^:]+)(:.+)$/u.exec(id);
-    return parts ? 'dependency-scan:'+finding(parts[1])+fallback(parts[2]) : fallback(id);
+    if (!parts) return fallback(id);
+    return allowed(id) ? 'dependency-scan:'+finding(parts[1])+fallback(parts[2]) : '[withheld]';
   };
   const directory = (item,dir) => {
     if (!pin || item.repository !== pin.alias || item.manifest !== pin.alias+'/'+dir+'/package.json'
       || !pinned.has(dir+'/package.json')) return fallback(dir);
-    return publicPath(dir+'/package.json',allowed) && allowed(dir) ? keep(encode(dir)) : 'File path withheld';
+    return allowed(item.manifest) && publicPath(dir+'/package.json',allowed) && allowed(dir) ? keep(encode(dir)) : 'File path withheld';
   };
   return {finding,waiver,directory};
 }

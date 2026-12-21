@@ -927,7 +927,7 @@ export function dependencyScanLines(report, escape = value => String(value ?? ''
     lines.push((scan.python ? '- **Pre-existing advisories (not blocking):**' : '- **Pre-existing high/critical (not blocking):**') + (scan.preExisting.length ? '' : ' none'));
     for (const item of scan.preExisting) lines.push(`  - ${finding(item,code,path)} — ${item.status === 'fixed' ? 'fixed by this branch' : 'still present'}`);
   }
-  if (scan.unsupported.length) lines.push(`- **Unsupported manifests:** ${scan.unsupported.map(item => `\`${code(item.repository)}/${path(item.path)}\` (${escape(item.ecosystem)})`).join(', ')}`);
+  if (scan.unsupported.length) lines.push(`- **Unsupported manifests:** ${scan.unsupported.map(item => `\`${path(item.repository+'/'+item.path)}\` (${escape(item.ecosystem)})`).join(', ')}`);
   for (const item of scan.unavailable) lines.push(`- **Unavailable (${escape(item.reason)}):** ${escape(item.detail)}`);
   for (const step of nextSteps(scan.introduced,code,fields.directory)) lines.push(`- ${step}`);
   return lines;

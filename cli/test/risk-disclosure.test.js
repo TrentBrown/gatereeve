@@ -166,7 +166,8 @@ async function disclosed(runId,reuse,filter=filterFor(runId)) {
     versions:['1'],severity:'high',suppressedOnBranch:{reason:'fixture'}}];
   const times={scannedAt:scanTime,reusedFrom:reuse?{result:identity('old'),scannedAt:scanTime,reusedAt:reuseTime}:null};
   const dependencyScan={ref:{hash:identity('scan')},scan:{...times,outcome:'FAIL',declarations:[],targets:0,
-    manifests:['app/'+manifest],introduced,preExisting:[],unsupported:[],unavailable:[]}};
+    manifests:['app/'+manifest],introduced,preExisting:[],
+    unsupported:[{repository:'app',path:guard,ecosystem:'fixture'}],unavailable:[]}};
   const records=[124,125].map(number=>({id:'fu-'+String(number).padStart(12,'0'),repository:'app',origin:{},
     finding:{severity:'medium',class:'review run '+runId},status:'open',decision:{authorityKind:'policy-default',
       tracking:{kind:'issue',reference:'#'+number}}}));
@@ -175,7 +176,7 @@ async function disclosed(runId,reuse,filter=filterFor(runId)) {
   const followUps={records,unavailable:[]};
   const question='https://warren.example/questions/q1';
   const decisions=[{kind:'amend',authority:{kind:'human-confirmed',instruction:'Update scope',context:'Warren question q1 ('+question+')'}}];
-  const diagnostic='`../quoted/settings.json` [../bracket/file] **../emphasized/file** __../underlined/file__ #125 #987 owner/other#456 www.example.test/copy';
+  const diagnostic='`../quoted/settings.json` [../bracket/file] **../emphasized/file** __../underlined/file__ #125 #987 owner/other#456 www.example.test/copy GH-987 gh-567 &#987';
   const summary='Quoted '+question+' '+diagnostic+' ../shared/config.json Untrusted run '+runId+' #124 #924 '+scanTime+' '+paths[0]+' https://other.test/24 /home/private/leak';
   const findings=[{path:'app/'+paths[0],id:'f',criterion:'R4',evidence:'ghp_abcdefghijk '+url+' token=private-value'}];
   const review={ref:{hash:identity('review')},receipt:{},result:{outcome:'PASS',summary,findings}};
@@ -275,4 +276,19 @@ test('#311 scan instructions and exception IDs retain the pinned manifest direct
     const hidden=await disclosed(runId,true,filterFor(runId,['lib/'+runId]));
     assert.ok(!hidden.includes('lib/'+runId));
   }
+});
+
+test('#311 exclusions apply across alias and path boundaries and compound scan IDs',async()=>{
+  for(const runId of Object.keys(pathsForRun)) {
+    const group='app/'+pathsForRun[runId].split('/')[0];
+    const body=await disclosed(runId,true,filterFor(runId,['app/lib',group]));
+    assert.ok(!body.includes(group+'/'));
+    assert.doesNotMatch(body,/app\/lib\/|--target lib\//u);
+    const hidden=await disclosed(runId,true,filterFor(runId,['package.json:EXAMPLE']));
+    assert.doesNotMatch(hidden,/package\.json:EXAMPLE/u);
+  }
+});
+
+test('#311 issue shorthand and entity-prefixed numbers in untrusted text stay inert',async()=>{
+  assert.doesNotMatch(await disclosed('24',false),/GH-987|gh-567|&#987/u);
 });
