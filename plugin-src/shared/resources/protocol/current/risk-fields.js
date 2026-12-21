@@ -16,7 +16,7 @@ export function redactTraversal(value) {
 export function prose(value) {
   return redactTraversal(redactSecrets(value))
     .replace(/(?:\bwww\.|\b(?:https?|ftp|file):\/\/)\S+/giu,'[external reference]')
-    .replace(/(?:#|\bGH-)\d+/giu,'[issue reference]');
+    .replace(/(?:#|\bGH-|&(?:num|#x0*23);)\d+/giu,'[issue reference]');
 }
 export function publicText(value) {
   return escapeLabel(redact(prose(value)).replace(/(?:https?|file|javascript|data):[^\s]+/giu,'[external reference]'));
@@ -90,11 +90,24 @@ function pinnedFields(pin,changed,{allowed,keep,encode,fallback = encode}) {
   return {finding,waiver,directory};
 }
 
+// The producer selects the occurrence. A matching string in reviewer text
+// never reaches this formatter, even when it is a real public identifier.
+function identifierField(clean,keep) {
+  return value => {
+    if (!/^(?:sha256:[a-f0-9]{64}|(?:fu-)?[a-f0-9]{12}|[a-f0-9]{40}|[a-f0-9]{64})$/u.test(value)) return String(value);
+    const allowed = clean.repositoryPath ? clean.repositoryPath(value) : clean(value) === value;
+    return allowed ? keep(value) : '[withheld]';
+  };
+}
+
 export function evidencePaths({facts,pin},clean) {
   const {keep,publish} = slots();
   const allowed = clean.repositoryPath ?? (path => clean(path) === path);
   const {finding,waiver} = pinnedFields(pin,facts.paths,{allowed,keep,encode:escapeLabel,fallback:publicText});
-  return {path:finding,waiver,publish};
+  const identifier = identifierField(clean,keep);
+  const receipts = new Set(facts.checks.map(row => row.id));
+  const reference = value => receipts.has(value) ? identifier(value) : finding(value);
+  return {path:finding,reference,identifier,waiver,publish};
 }
 
 export function publicFields(target,clean,codeValue) {
@@ -102,6 +115,7 @@ export function publicFields(target,clean,codeValue) {
   const {keep,publish} = slots();
   const evidence = value => clean.issue?.(value) === value && redactSecrets(value) === value ? keep(value) : '[withheld]';
   const section = target.render({
+    identifier: identifierField(clean,keep),
     path: path => publicPath(path,clean.repositoryPath) ? keep('`'+codeValue(path)+'`') : 'File path withheld',
     ...pinnedFields(target.pin,[],{allowed:clean.repositoryPath,keep,encode:codeValue}),
     question: value => redact(value) === value && clean(value.slice(8)) === value.slice(8)

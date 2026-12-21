@@ -520,16 +520,20 @@ test('active Warren coordination checks ownership before rejecting drift · '+mo
 
 test('numeric run redaction preserves exact reviewed revisions and receipts while filtering prose',async()=>{
   const {redactor}=await import('../../plugin-src/shared/resources/protocol/current/follow-ups.js');
-  const {publicationDetail}=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
+  const {publicationDetail,renderSummary}=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
   const state={runId:'24',decisions:[],candidate:{hash:'sha256:'+'24'.repeat(32)}};
-  const pin={head:'24'.repeat(20),base:'24'+'f'.repeat(38),target:'c'.repeat(62)+'24'};
+  const pin={alias:'app',head:'24'.repeat(20),base:'24'+'f'.repeat(38),target:'c'.repeat(62)+'24'};
   const ref={hash:'sha256:'+'a'.repeat(62)+'24'};
   const core={context:{repositories:[{alias:'app',followUpRedactions:['private-term']}]}};
   const clean=redactor(core,state,'app','project',[publicText]);
   const ids=[pin.head,pin.base,pin.target,state.candidate.hash,ref.hash];
-  const section=[SUMMARY_START,...ids,'run 24 private-term /tmp/hidden',SUMMARY_END].join('\n');
-  const detail=publicationDetail({state,pin,review:{pair:{members:[{ref}]}},section,references:[]},clean);
-  for(const id of ids)assert.ok(detail.includes(id),detail);
+  const summary='run 24 private-term /tmp/hidden '+ids.join(' ');
+  const review={ref,receipt:{},result:{outcome:'PASS',summary}};
+  const render=fields=>renderSummary({fields,pin,review,candidateRef:state.candidate,candidate:{criteria:[],scope:'FEATURE'}});
+  const detail=publicationDetail({state,pin,review,render,section:render(),references:[]},clean);
+  for(const id of ids)assert.equal(detail.split('`'+id+'`').length-1,1,detail);
+  const copied=detail.split('run ').at(-1);
+  for(const id of ids)assert.ok(!copied.includes(id),copied);
   assert.doesNotMatch(detail,/run 24|private-term|hidden/);
   const id='sha256:'+'b'.repeat(62)+'24';
   const facts={...pin,policy:{hard:[],floors:[]},checks:[{id,outcome:'PASS',test:'run 24 private-term'}],paths:[],modules:[],visuals:[]};

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:7ca3a38952d3077f12966e180dfa4dc18b96b9fbf99a9071f84d3951aafc289e",
+  "protocolHash": "sha256:0e3c59172eb77ba69ccc53c118b21faba73f2c08ffffabce3b52effd25c6b68f",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -142,8 +142,8 @@
     },
     {
       "path": "current/dependency-scan.js",
-      "size": 71155,
-      "sha256": "873fe7afcb3449d0153273e8049eabb58a5163c994f03ed57b8debbd48149aff"
+      "size": 71212,
+      "sha256": "2e9ef4f006d17e63b03a1827e937cfb9e770ec58cbc9726ca75ff178480a749d"
     },
     {
       "path": "current/diagnostics.js",
@@ -177,8 +177,8 @@
     },
     {
       "path": "current/follow-ups.js",
-      "size": 39306,
-      "sha256": "c5c400094739219837322ee42953b0e1dce94e5a0bd4deb82c6068cc26a67446"
+      "size": 38952,
+      "sha256": "3605966dacc187253a180c9be263195a677b2dee844dde0de264a529a80a78bf"
     },
     {
       "path": "current/gate-repair.js",
@@ -302,8 +302,8 @@
     },
     {
       "path": "current/publication.js",
-      "size": 39951,
-      "sha256": "ca902c38697e3eae53d1fa63882a6df2fa3d9c8d6dfcf5c0dc347f038cc68857"
+      "size": 39239,
+      "sha256": "0400619a65737e9326facffe51ceabf35f05b22b2a05f3fb7045b71416337cc9"
     },
     {
       "path": "current/python-audit.js",
@@ -377,8 +377,8 @@
     },
     {
       "path": "current/risk-fields.js",
-      "size": 5815,
-      "sha256": "38cad0a1d29c6cacda89301c95fa6c27e1e4ff8835783c7f3955205364d50bb5"
+      "size": 6579,
+      "sha256": "1fbb060a9d3c8eec10d95a9cdbc2badd4b3f888292ac0a41483f7c3325b9161a"
     },
     {
       "path": "current/risk-gates.js",
@@ -412,8 +412,8 @@
     },
     {
       "path": "current/risk-render.js",
-      "size": 11596,
-      "sha256": "77bca0852c548a91ae15c7b93601a631c73400666e1f0c764ac4f25ad935c8c6"
+      "size": 11763,
+      "sha256": "7cc92e5905474901fbcba747c50c09761ba2ab4154beb9f6e33994646dfc1ba7"
     },
     {
       "path": "current/risk-scope.js",

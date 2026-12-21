@@ -11,7 +11,7 @@ import { visualAssets } from '../../plugin-src/shared/resources/protocol/current
 import { publicText,renderRisk } from '../../plugin-src/shared/resources/protocol/current/risk-render.js';
 import { redactor } from '../../plugin-src/shared/resources/protocol/current/follow-ups.js';
 import { summaryFindings } from '../../plugin-src/shared/resources/protocol/current/risk-scope.js';
-import { publicationDetail,withHumanAmendments,withDependencyScan,withFollowUps,SUMMARY_START,SUMMARY_END } from '../../plugin-src/shared/resources/protocol/current/publication.js';
+import { publicationDetail,renderSummary,withHumanAmendments,withDependencyScan,withFollowUps,SUMMARY_START,SUMMARY_END } from '../../plugin-src/shared/resources/protocol/current/publication.js';
 
 const store={json:async value=>value,get:async value=>Buffer.from(JSON.stringify(value))};
 const pin={alias:'app',head:'abc',base:'base',target:'target',identity:{repository:'app'},
@@ -108,7 +108,7 @@ test('numeric runs preserve current, reused and follow-up IDs only from publishe
     targets:0,manifests:[],introduced:[],preExisting:[],unsupported:[],unavailable:[]};
   const dependencyScan={ref,scan};
   const id='fu-123424123456',untrusted='fu-aaaa24aaaaaa';
-  const record={id,repository:'app',origin:{},finding:{severity:'medium',class:'check run 24 '+untrusted},status:'open'};
+  const record={id,repository:'app',origin:{},finding:{severity:'medium',class:'check run 24 '+untrusted+' '+id+' '+ref.hash},status:'open'};
   const sibling={...record,repository:'other',id:'fu-aabbcc24ddee'};
   const records=[record,sibling],followUps={records:[record],ids:records.map(row=>row.id)};
   const review={pair:{members:[]}};
@@ -117,10 +117,13 @@ test('numeric runs preserve current, reused and follow-up IDs only from publishe
   assert.doesNotMatch(summary,/run 24|fu-aaaa24|fu-aabb/);
   const amended={...state,decisions:[{kind:'amend',authority:{kind:'human-confirmed',context:'CLI answer Q1',instruction:'revise'},
     previousDocuments:{'spec.md':{hash:scan.reusedFrom.result}},documents:{'spec.md':ref}}]};
-  const section=withHumanAmendments(withFollowUps(withDependencyScan(SUMMARY_START+'\n'+SUMMARY_END,dependencyScan),
-    {records,unavailable:[]}),amended);
-  const detail=publicationDetail({state:amended,section,references:[],pin,dependencyScan,followUps,review},clean);
+  const render=fields=>withHumanAmendments(withFollowUps(withDependencyScan(SUMMARY_START+'\n'+SUMMARY_END,dependencyScan,true,fields),
+    {records,unavailable:[]},fields),amended,fields);
+  const detail=publicationDetail({state:amended,section:render(),render,references:[],pin,dependencyScan,followUps,review},clean);
   for(const value of [ref.hash,scan.reusedFrom.result,id,sibling.id,'spec.md 24bbbbbbbbbb'])assert.ok(detail.includes(value),detail);
+  assert.equal(summary.split(id).length-1,1);
+  assert.equal(detail.split(id).length-1,1);
+  assert.equal(detail.split(ref.hash).length-1,1);
   assert.ok(!detail.includes(untrusted));
   assert.doesNotMatch(detail,/run 24/);
 });
@@ -176,7 +179,7 @@ async function disclosed(runId,reuse,filter=filterFor(runId)) {
   const followUps={records,unavailable:[]};
   const question='https://warren.example/questions/q1';
   const decisions=[{kind:'amend',authority:{kind:'human-confirmed',instruction:'Update scope',context:'Warren question q1 ('+question+')'}}];
-  const diagnostic='`../quoted/settings.json` [../bracket/file] **../emphasized/file** __../underlined/file__ #125 #987 owner/other#456 www.example.test/copy GH-987 gh-567 &#987';
+  const diagnostic='`../quoted/settings.json` [../bracket/file] **../emphasized/file** __../underlined/file__ #125 #987 owner/other#456 www.example.test/copy GH-987 gh-567 &#987 &#x23;125 &num;125 &#X0023;125';
   const summary='Quoted '+question+' '+diagnostic+' ../shared/config.json Untrusted run '+runId+' #124 #924 '+scanTime+' '+paths[0]+' https://other.test/24 /home/private/leak';
   const findings=[{path:'app/'+paths[0],id:'f',criterion:'R4',evidence:'ghp_abcdefghijk '+url+' token=private-value'}];
   const review={ref:{hash:identity('review')},receipt:{},result:{outcome:'PASS',summary,findings}};
@@ -290,5 +293,43 @@ test('#311 exclusions apply across alias and path boundaries and compound scan I
 });
 
 test('#311 issue shorthand and entity-prefixed numbers in untrusted text stay inert',async()=>{
-  assert.doesNotMatch(await disclosed('24',false),/GH-987|gh-567|&#987/u);
+  assert.doesNotMatch(await disclosed('24',false),/GH-987|gh-567|&#987|&#x0*23;125|&num;125/iu);
+});
+
+test('#311 the paired review protects only the originating head, candidate and member receipt fields',()=>{
+  const head='a'.repeat(38)+'44', hash='sha256:'+'b'.repeat(62)+'44', candidate='sha256:'+'c'.repeat(62)+'44';
+  const ids=[head,hash,candidate], summary='Copied '+ids.join(' ');
+  const members=['a','b'].map((modelProvider,i)=>({reviewer:{modelProvider},ref:{hash:i?identity('second'):hash},
+    receipt:{},result:{outcome:'PASS',summary,findings:[]}}));
+  const target={pin:{...pin,head},review:{pair:{members,outcome:'PASS',selection:{selection:{reason:summary}}}},
+    state:{runId:'44',decisions:[],candidate:{hash:candidate}},candidate:{scope:'FEATURE'},candidateRef:{hash:candidate},references:[]};
+  const render=fields=>renderSummary({...target,fields});
+  const detail=publicationDetail({...target,render,section:render()},filterFor('44'));
+  for(const id of ids) assert.equal(detail.split(id).length-1,1,detail);
+  assert.doesNotMatch(detail,/Copied .*44/u);
+  const excluded=publicationDetail({...target,render,section:render()},filterFor('44',[head,hash,candidate]));
+  for(const id of ids) assert.ok(!excluded.includes(id));
+});
+
+test('#311 risk evidence keeps real revisions and receipt IDs while masking copies in prose',()=>{
+  const head='e'.repeat(38)+'44', hash='sha256:'+'a'.repeat(62)+'44', id='sha256:'+'b'.repeat(62)+'44';
+  const copy='Copied '+[head,hash,id].join(' ');
+  const current={...pin.risk,head,checks:[{id,outcome:'PASS',test:copy}],receipts:[id]};
+  const gates=[{gate:'code-health',version:1,observed:'PASS',receipt:{hash},gaps:[],coverage:[],findings:[]}];
+  const proof={reference:id,verified:true,reason:copy};
+  const s={...scenario(),evidence:[id],approval:{...proof,independentlyEnforced:true}};
+  s.immediate.credits={severity:proof};
+  const parsed=parseRisk(JSON.stringify([report({scenarios:[s],purpose:copy},current)]),current);
+  assert.ok(parsed.value);
+  const assessment=assess({facts:current,reports:[{provider:'a',...parsed}]});
+  const rendered=renderRisk({...packet,facts:current,assessment,gates,limitations:[copy]},[],[],filterFor('44'));
+  const body=[rendered.summary,...rendered.sections].join('\n');
+  assert.equal(body.split(head).length-1,1);
+  assert.equal(body.split(hash).length-1,1);
+  assert.equal(body.split(id).length-1,4);
+  assert.ok(body.includes('Activation approval claim · Copied '));
+  assert.ok(body.includes('mitigation claim · Copied '));
+  const copies=body.split('\n').filter(line=>line.includes('Copied '));
+  assert.equal(copies.length,5);
+  for(const line of copies) assert.doesNotMatch(line.split('Copied ')[1].split(' · ')[0],/44/u);
 });

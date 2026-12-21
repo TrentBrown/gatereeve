@@ -906,18 +906,18 @@ const finding = (item,code,path) => `${code(item.severity)} \`${code(item.vulnId
 // Plain lines for a summary; `escape` sanitizes every value vulnicide or a
 // repository supplied (titles, reasons, details, paths).
 export function dependencyScanLines(report, escape = value => String(value ?? ''), code = escape, fields = {}) {
-  const { time = String, finding:path = code, waiver = code } = fields;
+  const { identifier = String, time = String, finding:path = code, waiver = code } = fields;
   if (!report) return ['- **Outcome:** not run on this candidate head; acceptance requires a current dependency-scan result'];
   const { scan, ref } = report;
-  if (!scan || scan.interrupted) return ['- **Outcome:** UNAVAILABLE (execution interrupted before a scan record was produced)', `- **Result:** \`${ref.hash}\``];
+  if (!scan || scan.interrupted) return ['- **Outcome:** UNAVAILABLE (execution interrupted before a scan record was produced)', `- **Result:** \`${identifier(ref.hash)}\``];
   const applicability = scan.pythonSkipped?.length ? 'no runtime pins to audit' : APPLICABILITY[scan.applicability];
-  const lines = [`- **Outcome:** ${scan.outcome}${scan.applicability ? ` (${applicability})` : ''}`, `- **Result:** \`${ref.hash}\``];
+  const lines = [`- **Outcome:** ${scan.outcome}${scan.applicability ? ` (${applicability})` : ''}`, `- **Result:** \`${identifier(ref.hash)}\``];
   for (const item of scan.pythonSkipped ?? []) lines.push(`- **Python skipped:** ${fields.finding ? '`'+path(item.manifest)+'`' : escape(item.manifest)} (${escape(item.rule)}). Build requirements and transitives excluded.`);
   for (const item of scan.declarations) lines.push(item.branchDeclarationChanged && item.scanner === 'snyk' && item.devDependencies !== false
     ? `- **Declaration (${escape(item.repository)}):** changed on this branch only; the base declaration applies`
     : `- **Declaration (${escape(item.repository)}):** scanner ${escape(item.scanner)}, devDependencies ${item.devDependencies} — ${escape(item.reason)}${item.branchDeclarationChanged ? ' (a branch change to it has no effect)' : ''}`);
   if (!scan.applicability) {
-    lines.push(`- **Scanned:** ${scan.reusedFrom ? `reused scan \`${scan.reusedFrom.result}\` from ${time(scan.reusedFrom.scannedAt)} (reused at ${time(scan.reusedFrom.reusedAt)})` : time(scan.scannedAt ?? 'not scanned')}; ${scannerLabel(scan, escape)}`,
+    lines.push(`- **Scanned:** ${scan.reusedFrom ? `reused scan \`${identifier(scan.reusedFrom.result)}\` from ${time(scan.reusedFrom.scannedAt)} (reused at ${time(scan.reusedFrom.reusedAt)})` : time(scan.scannedAt ?? 'not scanned')}; ${scannerLabel(scan, escape)}`,
       `- **Tests consumed:** ${scan.testsConsumed} (${scan.targets} target${scan.targets === 1 ? '' : 's'}, ${scan.privateTargets} private${scan.unknownPrivacyTargets ? `, ${scan.unknownPrivacyTargets} unknown` : ''})`);
     if (scan.manifests.length) lines.push(`- **Manifests:** ${scan.manifests.map(item => `\`${path(item)}\``).join(', ')}`);
     for (const item of scan.unscannableBases ?? []) lines.push(`- **Base not scanned (\`${path(item.manifest)}\`):** ${item.reason === 'no-lockfile'

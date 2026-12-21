@@ -286,33 +286,25 @@ export function redactor(core, state, repository, ownName = null, encoders = [])
     .filter(alias => typeof alias === 'string' && alias.trim().length > 1);
   const paths = variants(exact), names = variants([...words,...aliases]);
   const runs = variants(state.runId?.length > 1 ? [state.runId] : []);
-  const clean = (value,terms,identifiers,relative = false) => {
+  const clean = (value,terms,relative = false) => {
     let result = String(value ?? '');
     if (!relative) result = redactTraversal(result);
     for (const item of paths) result = result.split(item).join('<path>');
-    // A short run name can occur inside a reviewed Git ID or receipt.
-    // Exempt only exact public identifiers, and only from run-name masking.
-    const mask = part => {
-      for (const run of runs) part = part.replaceAll(run,'<path>');
-      return part;
-    };
-    if (!relative) result = identifiers instanceof Set
-      ? result.split(/(\b(?:sha256:[a-f0-9]{64}|(?:fu-)?[a-f0-9]{12}|[a-f0-9]{40}|[a-f0-9]{64})\b)/gu)
-        .map((part,i) => i % 2 && identifiers.has(part) ? part : mask(part)).join('')
-      : mask(result);
+    // Public IDs are preserved only by the renderer that owns their field.
+    if (!relative) for (const run of runs) result = result.replaceAll(run,'<path>');
     // Every absolute or home path, one segment included (/srv): conservative,
     // since a repository-relative path never starts with a separator.
     if (!relative) result = result.replace(/(?<![\w.-])(?:~|[A-Za-z]:)?[\\/][^\s'"`<>()[\]]+/gu, '<path>');
     for (const word of terms) result = result.replace(new RegExp(`(?<![\\w])${escape(word)}(?![\\w])`, 'giu'), '<redacted>');
     return result;
   };
-  const redact = (value,identifiers) => clean(value,names,identifiers);
+  const redact = value => clean(value,names);
   // Public issue names can coincide with a host or checkout name.
   // Explicit exclusions still apply across the whole workspace.
   // Only a pinned path bypasses run masking and the absolute-path heuristic.
   // The renderer validates path segments first. A slash following a route
   // parameter is a separator, even when the preceding character is ] or ).
-  redact.repositoryPath = value => !withheldIssue(core,value) && clean(value,names,null,true) === value;
+  redact.repositoryPath = value => !withheldIssue(core,value) && clean(value,names,true) === value;
   redact.issue = value => withheldIssue(core,value) ? '<redacted>' : value;
   return redact;
 }
@@ -531,6 +523,7 @@ export async function renderFollowUps(core) {
 
 // The PR summary section (spec AC8): every follow-up, accepted lows included.
 export function followUpLines(summary, inline = cell, fields) {
+  const identifier = fields?.identifier ?? String;
   const lines = ['', '**Follow-ups**'];
   if (summary.unavailable.length) lines.push(`- **Unavailable:** ${summary.unavailable.length} unreadable review record(s); their follow-ups are unknown and Completion refuses until they are restored.`);
   if (!summary.records.length) { if (!summary.unavailable.length) lines.push('- This run has no follow-ups.'); return lines; }
@@ -538,7 +531,7 @@ export function followUpLines(summary, inline = cell, fields) {
     const link = record.decision?.tracking;
     const reference = fields && link?.kind === 'issue' ? fields.issue(link.reference) : link?.reference;
     const tracking = reference ? ` — ${reference}` : '';
-    lines.push(`- \`${record.id}\` ${record.finding.severity} ${record.status}${record.decision ? ` (${record.decision.authorityKind})` : ''}: ${inline(record.finding.class ?? record.origin.kind)}${tracking}`);
+    lines.push(`- \`${identifier(record.id)}\` ${record.finding.severity} ${record.status}${record.decision ? ` (${record.decision.authorityKind})` : ''}: ${inline(record.finding.class ?? record.origin.kind)}${tracking}`);
   }
   return lines;
 }

@@ -45,7 +45,7 @@ const ESCAPED_CONTROL = /\\(?=u00(?:[01][0-9a-fA-F]|7[fF]|[89][0-9a-fA-F]))/gu;
 const RAW_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu;
 const neutralize = text => text.replace(ESCAPED_CONTROL, '&#92;').replace(RAW_CONTROL, '\uFFFD');
 // Model-authored text cannot forge or close the delimited section.
-const inline = value => neutralize(prose(normalize(value)).replace(/<!--/gu, '&lt;!--').replace(/-->/gu, '--&gt;')
+const inline = value => neutralize(prose(normalize(value)).replace(/&/gu,'&amp;').replace(/<!--/gu, '&lt;!--').replace(/-->/gu, '--&gt;')
   .replace(/[\x60*~_@|]|#(?=[#\s])/gu,c => '&#'+c.charCodeAt(0)+';').replace(/[\r\n]+/gu, ' ').trim());
 const block = inline;
 // Emphasis and mentions are already inert inside code spans. Character
@@ -87,6 +87,7 @@ function atAGlance({ fields, pin, outcome, verdicts, findings, adjudication }) {
     ''];
 }
 export function renderSummary({ candidateRef, candidate, pin, review, fields }) {
+  const identifier = fields?.identifier ?? String;
   if (review.pair) {
     const { pair, adjudication } = review;
     const lines = [SUMMARY_START, '### GateReeve independent reviews', '',
@@ -94,8 +95,8 @@ export function renderSummary({ candidateRef, candidate, pin, review, fields }) 
         verdicts: pair.members.map(member => `${inline(member.reviewer.modelProvider)} ${member.result.outcome}`),
         findings: pair.members.flatMap(member => member.result.findings ?? []), adjudication }),
       `- **Outcome:** ${pair.outcome}${adjudication ? ' — '+adjudicationHeading(adjudication)+'. Original reviewer verdicts are preserved.' : ''}`,
-      `- **Reviewed head:** \`${pin.alias}\` \`${pin.head}\` (base \`${pin.base}\`, target \`${pin.target}\`)`,
-      `- **Candidate:** \`${candidateRef.hash}\` (${candidate.scope}; ${briefBased(candidate) ? 'light rigor, brief basis' : 'full rigor, rubric basis'})`,
+      `- **Reviewed head:** \`${pin.alias}\` \`${identifier(pin.head)}\` (base \`${identifier(pin.base)}\`, target \`${identifier(pin.target)}\`)`,
+      `- **Candidate:** \`${identifier(candidateRef.hash)}\` (${candidate.scope}; ${briefBased(candidate) ? 'light rigor, brief basis' : 'full rigor, rubric basis'})`,
       `- **Selection:** ${inline(pair.selection.selection.reason)}`];
     for (const entry of pair.selection.selection.preferenceEvidence ?? []) {
       for (const skipped of entry.skipped) lines.push(`- **${inline(entry.provider)} preference skipped:** ${inline(skipped.model)} — ${inline(skipped.reason)}`);
@@ -103,7 +104,7 @@ export function renderSummary({ candidateRef, candidate, pin, review, fields }) 
     }
     for (const member of pair.members) {
       lines.push('', `**${inline(member.reviewer.modelProvider)} — ${inline(member.reviewer.model)} (${inline(member.reviewer.reasoningEffort)} effort): ${member.result.outcome}**`,
-        `- **Evidence:** ${member.ref ? `\`${member.ref.hash}\`` : 'UNAVAILABLE — no current receipt'}`,
+        `- **Evidence:** ${member.ref ? `\`${identifier(member.ref.hash)}\`` : 'UNAVAILABLE — no current receipt'}`,
         `- **Fresh context:** ${member.receipt.evaluator?.contextId ? `\`${codeValue(member.receipt.evaluator.contextId)}\`` : 'UNAVAILABLE'}`,
         block(member.result.summary));
       for (const dimension of member.result.dimensions ?? []) lines.push(`- ${inline(dimension.name)}: ${inline(dimension.outcome)} — ${inline(dimension.evidence)}`);
@@ -139,9 +140,9 @@ export function renderSummary({ candidateRef, candidate, pin, review, fields }) 
   const lines = [SUMMARY_START, '### GateReeve independent review', '',
     ...atAGlance({ fields, pin, outcome: result.outcome, verdicts: [], findings: result.findings ?? [] }),
     `- **Outcome:** ${result.outcome}${OUTCOME_NOTE[result.outcome] ?? ''}`,
-    `- **Reviewed head:** \`${pin.alias}\` \`${pin.head}\` (base \`${pin.base}\`, target \`${pin.target}\`)`,
-    `- **Candidate:** \`${candidateRef.hash}\` (${candidate.scope}; ${briefBased(candidate) ? 'light rigor, brief basis' : 'full rigor, rubric basis'}; criteria ${candidate.criteria.join(', ')})`,
-    `- **Review result:** \`${ref.hash}\``,
+    `- **Reviewed head:** \`${pin.alias}\` \`${identifier(pin.head)}\` (base \`${identifier(pin.base)}\`, target \`${identifier(pin.target)}\`)`,
+    `- **Candidate:** \`${identifier(candidateRef.hash)}\` (${candidate.scope}; ${briefBased(candidate) ? 'light rigor, brief basis' : 'full rigor, rubric basis'}; criteria ${candidate.criteria.join(', ')})`,
+    `- **Review result:** \`${identifier(ref.hash)}\``,
     `- **Evaluator:** ${inline(evaluator.provider ?? 'unknown')} ${inline(evaluator.model ?? 'unknown')}, fresh context \`${codeValue(evaluator.contextId ?? 'unknown')}\``,
     '', block(result.summary || 'No summary was recorded.')];
   if (result.criteria?.length) {
@@ -180,13 +181,14 @@ function answerReference(context,fields) {
   return /^https:\/\/[a-z0-9.-]+(?::\d+)?\/[\w./-]+$/iu.test(link) ? (fields?.question(link) ?? link) : inline(link);
 }
 export function withHumanAmendments(section, state, fields) {
+  const identifier = fields?.identifier ?? String;
   const amendments = humanAnswerAmendments(state);
   if (!amendments.length) return section;
   const lines = ['', '**Requirements changed mid-run by human answer**'];
   for (const item of amendments) {
     const reference = answerReference(String(item.authority.context),fields);
     const before = item.previousDocuments?.['spec.md']?.hash, after = item.documents?.['spec.md']?.hash;
-    const diff = before && after ? `spec.md ${before.slice(7, 19)} → ${after.slice(7, 19)}` : 'spec.md unchanged';
+    const diff = before && after ? `spec.md ${identifier(before.slice(7, 19))} → ${identifier(after.slice(7, 19))}` : 'spec.md unchanged';
     lines.push(`- "${inline(item.authority.instruction)}" (${reference}; ${diff})`);
   }
   return section.replace(SUMMARY_END, () => `${lines.join('\n')}\n${SUMMARY_END}`);
@@ -285,25 +287,6 @@ export async function branchPullRequest(core, alias) {
   return found[0].number;
 }
 
-function amendmentIdentifiers(state) {
-  const hashes = humanAnswerAmendments(state).flatMap(item => [item.previousDocuments,item.documents]);
-  return hashes.map(docs => docs?.['spec.md']?.hash?.slice(7,19));
-}
-
-function scanIdentifiers(dependencyScan) {
-  return [dependencyScan?.ref?.hash,dependencyScan?.scan?.reusedFrom?.result];
-}
-
-// The expanded section includes all public follow-ups, while the main
-// assessment only considers records belonging to this PR.
-function reviewIdentifiers({pin = {},state,review = {},dependencyScan,followUps = {}}) {
-  const ids = followUps.ids ?? (followUps.records ?? []).map(row => row.id);
-  const identifiers = new Set([...ids,pin.head,pin.base,pin.target,state.candidate?.hash,review.ref?.hash,
-    ...scanIdentifiers(dependencyScan),...amendmentIdentifiers(state)]);
-  for (const member of review.pair?.members ?? []) identifiers.add(member.ref?.hash);
-  return identifiers;
-}
-
 // Only retain links generated from filed issues and recorded human answers.
 // Clean every other segment normally, including arbitrary reviewer URLs.
 export function publicationDetail(t,clean) {
@@ -318,12 +301,11 @@ export function publicationDetail(t,clean) {
       return clean.issue?.(url) === url;
     return questions.includes(url) && redact(url) === url && clean(url.slice(8)) === url.slice(8);
   }));
-  const identifiers = reviewIdentifiers(t);
   const fields = publicFields(t,clean,codeValue);
   const raw = fields.section.slice(SUMMARY_START.length,-SUMMARY_END.length).trim();
   return fields.publish(raw,chunk => chunk.split(/(https:\/\/[^\s()<>;]+)/gu).map(part => {
     if (allowed.has(part)) return part;
-    return redact(clean(part,identifiers)).replace(/<[^>\n]*>/gu,publicText)
+    return redact(clean(part)).replace(/<[^>\n]*>/gu,publicText)
       .replace(/\](?=\s*[\[(])/gu,'&#93;').replace(/(?:https?|file):\/\/[^\s)]+/giu,'[external reference]')
       .replace(/(?:\/(?:Users|private|tmp|home|var|root)\/|[A-Za-z]:\\)\S+/gu,'[local path]');
   }).join(''));

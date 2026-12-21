@@ -38,3 +38,7 @@ Three further disclosure probes failed at 5c609cf2. Check parent segments on raw
 ### Local review round 4
 
 The combined disclosure fixture reproduced an exclusion that spans a repository alias and the first path component. Apply configured exclusions to the complete field before rendering its components. Cover manifests, unsupported paths, derived directories, compound identifiers and qualified review paths. Also filter untrusted GH-number shorthand and entity-prefixed issue numbers. Check the two summary helper suites. Keep the direct Desktop projection comparison as an identical-tree rerun because the hosted Desktop contract regenerates staged resources before testing.
+
+### Resumed after round 5
+
+Trent authorized the two disclosure repairs and mandatory CI test packaging in D5. Five focused checks failed before the repair on 9f4eaac4. Only the fields that generate trusted revisions, receipts and follow-up identifiers now preserve them. A verbatim copy in a review, limitation or explanation undergoes the same run masking as any other text. Test the actual paired and single review renderers, scan and amendment fields, citations, mitigation and activation claims, and encoded issue mentions. Recheck review permission after verification.
