@@ -1,0 +1,129 @@
+import { randomUUID } from 'node:crypto';
+
+export const redact = value => redactSecrets(value).replace(/(?:\/(?:Users|home|private|tmp|var|root|opt)\/|[A-Za-z]:\\)[^\s"'<>]+/gu,'[local path]');
+
+export function redactSecrets(value) {
+  return String(value ?? '').replace(/\b(?:gh[pousr]_[\w-]{8,}|github_pat_\S+|sk-[\w-]{12,}|AKIA[A-Z0-9]{16})/gu,'[redacted]')
+    .replace(/\b(?:(?:api[-_ ]?key|token|password|secret|authorization)\s*[:=]\s*(?:bearer\s+)?|bearer\s+)\S+/giu,'[redacted]')
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/gu,'�');
+}
+// Inspect raw prose before Markdown delimiters become numeric entities.
+// Follow-up records also use this check without passing through Markdown.
+export function redactTraversal(value) {
+  return value.replace(/[^\s'"`<>()[\]]+/gu, token =>
+    /(?<![a-zA-Z0-9.])\.\.(?:[\\/]|$)/u.test(token) ? '[local path]' : token);
+}
+export function prose(value) {
+  return redactTraversal(redactSecrets(value))
+    .replace(/(?:\bwww\.|\b(?:https?|ftp|file):\/\/)\S+/giu,'[external reference]')
+    .replace(/(?:#|\bGH-|&(?:num|#x0*23);)\d+/giu,'[issue reference]');
+}
+export function publicText(value) {
+  return escapeLabel(redact(prose(value)).replace(/(?:https?|file|javascript|data):[^\s]+/giu,'[external reference]'));
+}
+function escapeLabel(value) {
+  return value.replace(/&/gu,'&amp;').replace(/</gu,'&lt;').replace(/>/gu,'&gt;')
+    .replace(/[\x60\[\]@*~_#|]/gu,char => '&#'+char.charCodeAt(0)+';')
+    .replace(/\s+/gu,' ').trim();
+}
+
+function publicPath(path,allowed) {
+  const parts = path.split('/');
+  if (parts.some(part => !part || part === '.' || part === '..' || part === '~') || /[\\:\x00-\x1f]|[\s=]\//u.test(path)
+    || redactSecrets(path) !== path || !allowed(path)) return null;
+  return path;
+}
+
+export function sourceLink(report,path,allowed) {
+  if (!publicPath(path,allowed)) return 'File path withheld';
+  const parts = path.split('/');
+  const revision = report.removed.includes(path) ? report.facts.base : report.facts.head;
+  const encoded = parts.map(part => encodeURIComponent(part).replaceAll('(','%28').replaceAll(')','%29')).join('/');
+  return '['+escapeLabel(path)+'](https://github.com/'+report.ownerRepo+'/blob/'+revision+'/'+encoded+')';
+}
+
+// Only the producer knows which occurrences are structured evidence. Split
+// before cleaning prose, even if it quotes the very same issue, path or time.
+// The temporary separator never enters the retained section or public output.
+function slots() {
+  const nonce = randomUUID();
+  const values = new Map();
+  const split = new RegExp('('+nonce+'\\d+:)','gu');
+  return {
+    keep(value) {
+      const token = nonce+values.size+':';
+      values.set(token,value);
+      return token;
+    },
+    publish(raw,filter) {
+      return raw.split(split).map(part => values.get(part) ?? filter(part)).join('');
+    },
+  };
+}
+
+// Only explicit path fields may use the head/base inventory. A citation
+// can refer to an unchanged file or to a manifest qualified by its alias.
+function pinnedFields(pin,changed,{allowed,keep,encode,fallback = encode}) {
+  const pinned = new Set(changed);
+  for (const file of [...(pin?.files ?? []),...(pin?.baseFiles ?? [])]) pinned.add(file.path);
+  const finding = value => {
+    if (typeof value !== 'string') return fallback(value);
+    const prefix = pin && value.startsWith(pin.alias+'/') ? pin.alias+'/' : '';
+    const local = pinned.has(value) ? value : value.slice(prefix.length);
+    if (!pinned.has(local)) return fallback(value);
+    // An exclusion can cross the separator between the alias and file.
+    if (!allowed(value) || !publicPath(local,allowed)) return 'File path withheld';
+    return (value === local ? '' : encode(prefix))+keep(encode(local));
+  };
+  // Keep the manifest component only. Scanner identifiers, package names
+  // and the repository alias still pass through the ordinary prose filter.
+  const waiver = id => {
+    const parts = /^dependency-scan:([^:]+)(:.+)$/u.exec(id);
+    if (!parts) return fallback(id);
+    return allowed(id) ? 'dependency-scan:'+finding(parts[1])+fallback(parts[2]) : '[withheld]';
+  };
+  const directory = (item,dir) => {
+    if (!pin || item.repository !== pin.alias || item.manifest !== pin.alias+'/'+dir+'/package.json'
+      || !pinned.has(dir+'/package.json')) return fallback(dir);
+    return allowed(item.manifest) && publicPath(dir+'/package.json',allowed) && allowed(dir) ? keep(encode(dir)) : 'File path withheld';
+  };
+  return {finding,waiver,directory};
+}
+
+// The producer selects the occurrence. A matching string in reviewer text
+// never reaches this formatter, even when it is a real public identifier.
+function identifierField(clean,keep) {
+  return value => {
+    if (!/^(?:sha256:[a-f0-9]{64}|(?:fu-)?[a-f0-9]{12}|[a-f0-9]{40}|[a-f0-9]{64})$/u.test(value)) return String(value);
+    const allowed = clean.repositoryPath ? clean.repositoryPath(value) : clean(value) === value;
+    return allowed ? keep(value) : '[withheld]';
+  };
+}
+
+export function evidencePaths({facts,pin},clean) {
+  const {keep,publish} = slots();
+  const allowed = clean.repositoryPath ?? (path => clean(path) === path);
+  const {finding,waiver} = pinnedFields(pin,facts.paths,{allowed,keep,encode:escapeLabel,fallback:publicText});
+  const identifier = identifierField(clean,keep);
+  const receipts = new Set(facts.checks.map(row => row.id));
+  const reference = value => receipts.has(value) ? identifier(value) : finding(value);
+  return {path:finding,reference,identifier,waiver,publish};
+}
+
+export function publicFields(target,clean,codeValue) {
+  if (!target.render) return {section:target.section,publish:(raw,filter)=>filter(raw)};
+  const {keep,publish} = slots();
+  const evidence = value => clean.issue?.(value) === value && redactSecrets(value) === value ? keep(value) : '[withheld]';
+  const section = target.render({
+    identifier: identifierField(clean,keep),
+    path: path => publicPath(path,clean.repositoryPath) ? keep('`'+codeValue(path)+'`') : 'File path withheld',
+    ...pinnedFields(target.pin,[],{allowed:clean.repositoryPath,keep,encode:codeValue}),
+    question: value => redact(value) === value && clean(value.slice(8)) === value.slice(8)
+      ? evidence(value) : '[withheld]',
+    issue: value => /^(?:#|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/)[1-9]\d*$/u.test(value)
+      && target.references.includes(value) ? evidence(value) : value,
+    time: value => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/u.test(value) && Number.isFinite(Date.parse(value))
+      ? evidence(value) : value,
+  });
+  return {section,publish};
+}

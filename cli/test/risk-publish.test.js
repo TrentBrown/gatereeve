@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp,readFile,rm,writeFile,realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { openPr } from './helpers/lightweight-fixture.js';
+import { prepared, pairedAdapters, passingReviewRefs } from './helpers/paired-review-fixture.js';
 import { digest,identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { classify,visualAssets,budgetSections,checkComments } from '../../plugin-src/shared/resources/protocol/current/risk-github.js';
 import { captureVisuals,localFacts,freshOutputs } from '../../plugin-src/shared/resources/protocol/current/risk-input.js';
@@ -518,18 +520,42 @@ test('active Warren coordination checks ownership before rejecting drift · '+mo
   assert.deepEqual(live.labels,[]);
 });
 
+test('#311 review.publish preserves the candidate field but masks reviewer copies and encoded issue mentions', async t => {
+  // Use the digest prefix as the private run name so every candidate collides.
+  const f = await prepared(t, 'light', 'FEATURE', { runId: 'sha256' });
+  const { state } = await f.core.state();
+  const id = state.candidate.hash;
+  pairedAdapters(f, { summary: `Copied ${id} with &#x23;125 and &num;126` });
+  const receipts = await passingReviewRefs(f, 'reviews');
+  openPr(f, f.integration, f.release, f.base, 'Closes #124');
+  await f.request('review.publish', { repository: 'app', number: 12 }, 'publish');
+
+  const { body } = f.gh.pr;
+  assert.ok(body.startsWith('Closes #124'));
+  assert.ok(body.includes(`**Candidate:** \`${id}\``));
+  for (const ref of receipts) assert.ok(body.includes(`**Evidence:** \`${ref.hash}\``));
+  const copies = body.split('\n').filter(line => line.includes('Copied '));
+  const masked = id.replace(state.runId, '&lt;path&gt;');
+  const expected = `Copied ${masked} with [issue reference] and [issue reference]`;
+  assert.deepEqual(copies, [expected, expected]);
+});
+
 test('numeric run redaction preserves exact reviewed revisions and receipts while filtering prose',async()=>{
   const {redactor}=await import('../../plugin-src/shared/resources/protocol/current/follow-ups.js');
-  const {publicationDetail}=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
+  const {publicationDetail,renderSummary}=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
   const state={runId:'24',decisions:[],candidate:{hash:'sha256:'+'24'.repeat(32)}};
-  const pin={head:'24'.repeat(20),base:'24'+'f'.repeat(38),target:'c'.repeat(62)+'24'};
+  const pin={alias:'app',head:'24'.repeat(20),base:'24'+'f'.repeat(38),target:'c'.repeat(62)+'24'};
   const ref={hash:'sha256:'+'a'.repeat(62)+'24'};
   const core={context:{repositories:[{alias:'app',followUpRedactions:['private-term']}]}};
   const clean=redactor(core,state,'app','project',[publicText]);
   const ids=[pin.head,pin.base,pin.target,state.candidate.hash,ref.hash];
-  const section=[SUMMARY_START,...ids,'run 24 private-term /tmp/hidden',SUMMARY_END].join('\n');
-  const detail=publicationDetail({state,pin,review:{pair:{members:[{ref}]}},section,references:[]},clean);
-  for(const id of ids)assert.ok(detail.includes(id),detail);
+  const summary='run 24 private-term /tmp/hidden '+ids.join(' ');
+  const review={ref,receipt:{},result:{outcome:'PASS',summary}};
+  const render=fields=>renderSummary({fields,pin,review,candidateRef:state.candidate,candidate:{criteria:[],scope:'FEATURE'}});
+  const detail=publicationDetail({state,pin,review,render,section:render(),references:[]},clean);
+  for(const id of ids)assert.equal(detail.split('`'+id+'`').length-1,1,detail);
+  const copied=detail.split('run ').at(-1);
+  for(const id of ids)assert.ok(!copied.includes(id),copied);
   assert.doesNotMatch(detail,/run 24|private-term|hidden/);
   const id='sha256:'+'b'.repeat(62)+'24';
   const facts={...pin,policy:{hard:[],floors:[]},checks:[{id,outcome:'PASS',test:'run 24 private-term'}],paths:[],modules:[],visuals:[]};

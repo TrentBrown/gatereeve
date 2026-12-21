@@ -1,3 +1,5 @@
+import { isolatedLocalPass } from './risk-verification.js';
+export { isolatedLocalPass };
 import { identity } from './contracts.js';
 import { compactDependencyScan, DEPENDENCY_SCAN_GATE as scanId } from './dependency-scan.js';
 
@@ -28,35 +30,17 @@ export function scopedScan(report,alias,single) {
   return { ...report, scan, result:{ ...report.result, dependencyScan:local } };
 }
 
-function isolatedFailure(input,runner,alias) {
-  // Receipts are retained even when generated output or postflight fails.
-  // Only isolate an actual hosted failure or completed sibling execution.
-  const hosted = input.configuration.validation?.kind === 'ci' && runner.hostedFailure === true;
-  const sibling = runner.environmentCheck === 'unchanged' && runner.receipts.some(item =>
-    item.repository && item.repository !== alias && item.outcome !== 'PASS');
-  return hosted || sibling;
-}
-
 // A hosted run qualifies delivery. Only local command outcomes from it
 // apply to review effort, including when hosted coverage is incomplete.
 export async function localVerification(store,row,alias) {
-  if (row.id !== 'verification' || !row.result || row.outcome === 'PASS') return row;
+  if (row.id !== 'verification' || !row.result) return row;
   const result = await store.json(row.result);
   if (!result.runner || !result.input) return row;
   const input = await store.json(result.input);
   const runner = await store.json(result.runner);
-  return isolatedLocalPass(input,runner,alias) ? { ...row, outcome:'PASS' } : row;
-}
-
-export function isolatedLocalPass(input,runner,alias) {
-  if (!input.configuration?.checks || !isolatedFailure(input,runner,alias)) return false;
-  const own = item => !item.repository || item.repository === alias;
-  const local = runner.receipts.filter(own);
-  const expected = (input.configuration.checks ?? []).filter(own);
-  // A focused alternative run can omit this repository entirely. An
-  // expected check without a receipt is still missing, even on a sibling failure.
-  if (!local.length) return !expected.length;
-  return local.length >= expected.length && local.every(r => r.outcome === 'PASS');
+  const pass = isolatedLocalPass(input,runner,alias,row.outcome);
+  if (pass) return { ...row, outcome:'PASS' };
+  return row.outcome === 'PASS' ? { ...row, outcome:'UNAVAILABLE' } : row;
 }
 
 const localFinding = (target,f) => !target.candidate.repositories.some(p =>

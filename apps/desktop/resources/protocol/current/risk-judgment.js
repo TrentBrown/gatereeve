@@ -133,7 +133,8 @@ function validateScenarios({scenarios,none,confidence,inherent,residual,previous
 
 // The optional payload is retained as prose and finite scalar attributes.
 // Never accept embedded store references or arbitrary structures in it.
-function riskField(key,value) {
+function riskField(key,value,clearance) {
+  if (clearance && (key === 'hash' || key === 'bytes') && note(value)) return value;
   requireThat(!['__proto__','prototype','constructor','hash','bytes'].includes(key),'Invalid risk field');
   if (typeof value === 'number') requireThat(Number.isFinite(value),'Invalid risk number');
   if (typeof value === 'string') requireThat(value.length <= 1200,'Oversized risk text');
@@ -148,7 +149,12 @@ export function parseRisk(raw, facts, prior = []) {
     // optional fields have no bearing on this one.
 
     requireThat(Array.isArray(reports) && reports.length <= 100 && reports.filter(r => r?.repository === facts.repository).length === 1, 'Invalid repository list');
-    const value = JSON.parse(JSON.stringify(reports.find(r => r?.repository === facts.repository)),riskField);
+    const value = reports.find(r => r?.repository === facts.repository);
+    // Only the selected report's direct clearance map holds category names.
+    // Walk the original values so non-finite numbers cannot turn into null.
+    JSON.stringify(value,function validate(key,item) {
+      return riskField(key,item,this === value.clearances);
+    });
     requireThat(value?.version === 1 && value.head === facts.head && value.policy === facts.policy.digest,
       'Missing or stale repository assessment');
     validateJudgment(value,facts);

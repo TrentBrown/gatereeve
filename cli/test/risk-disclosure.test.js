@@ -11,7 +11,7 @@ import { visualAssets } from '../../plugin-src/shared/resources/protocol/current
 import { publicText,renderRisk } from '../../plugin-src/shared/resources/protocol/current/risk-render.js';
 import { redactor } from '../../plugin-src/shared/resources/protocol/current/follow-ups.js';
 import { summaryFindings } from '../../plugin-src/shared/resources/protocol/current/risk-scope.js';
-import { publicationDetail,withHumanAmendments,withDependencyScan,withFollowUps,SUMMARY_START,SUMMARY_END } from '../../plugin-src/shared/resources/protocol/current/publication.js';
+import { publicationDetail,renderSummary,withHumanAmendments,withDependencyScan,withFollowUps,SUMMARY_START,SUMMARY_END } from '../../plugin-src/shared/resources/protocol/current/publication.js';
 
 const store={json:async value=>value,get:async value=>Buffer.from(JSON.stringify(value))};
 const pin={alias:'app',head:'abc',base:'base',target:'target',identity:{repository:'app'},
@@ -108,7 +108,7 @@ test('numeric runs preserve current, reused and follow-up IDs only from publishe
     targets:0,manifests:[],introduced:[],preExisting:[],unsupported:[],unavailable:[]};
   const dependencyScan={ref,scan};
   const id='fu-123424123456',untrusted='fu-aaaa24aaaaaa';
-  const record={id,repository:'app',origin:{},finding:{severity:'medium',class:'check run 24 '+untrusted},status:'open'};
+  const record={id,repository:'app',origin:{},finding:{severity:'medium',class:'check run 24 '+untrusted+' '+id+' '+ref.hash},status:'open'};
   const sibling={...record,repository:'other',id:'fu-aabbcc24ddee'};
   const records=[record,sibling],followUps={records:[record],ids:records.map(row=>row.id)};
   const review={pair:{members:[]}};
@@ -117,10 +117,219 @@ test('numeric runs preserve current, reused and follow-up IDs only from publishe
   assert.doesNotMatch(summary,/run 24|fu-aaaa24|fu-aabb/);
   const amended={...state,decisions:[{kind:'amend',authority:{kind:'human-confirmed',context:'CLI answer Q1',instruction:'revise'},
     previousDocuments:{'spec.md':{hash:scan.reusedFrom.result}},documents:{'spec.md':ref}}]};
-  const section=withHumanAmendments(withFollowUps(withDependencyScan(SUMMARY_START+'\n'+SUMMARY_END,dependencyScan),
-    {records,unavailable:[]}),amended);
-  const detail=publicationDetail({state:amended,section,references:[],pin,dependencyScan,followUps,review},clean);
+  const render=fields=>withHumanAmendments(withFollowUps(withDependencyScan(SUMMARY_START+'\n'+SUMMARY_END,dependencyScan,true,fields),
+    {records,unavailable:[]},fields),amended,fields);
+  const detail=publicationDetail({state:amended,section:render(),render,references:[],pin,dependencyScan,followUps,review},clean);
   for(const value of [ref.hash,scan.reusedFrom.result,id,sibling.id,'spec.md 24bbbbbbbbbb'])assert.ok(detail.includes(value),detail);
+  assert.equal(summary.split(id).length-1,1);
+  assert.equal(detail.split(id).length-1,1);
+  assert.equal(detail.split(ref.hash).length-1,1);
   assert.ok(!detail.includes(untrusted));
   assert.doesNotMatch(detail,/run 24/);
+});
+
+function fileLinks(paths,removed=[],filter=clean) {
+  const files=renderRisk({...packet,facts:{...pin.risk,paths},removed},[],[],filter).sections.at(-1);
+  return [...files.matchAll(/^- \[([^\]]+)\]\(([^)]+)\)$/gmu)].map(([,label,url])=>[label,url]);
+}
+
+test('#310 home routes retain escaped labels and exact GitHub destinations at both revisions',()=>{
+  const paths=['app/home/page.tsx','app/start/page.tsx','app/(tabs)/home/[id]/page.tsx','app/[id]/home/a #1.tsx'];
+  const labels=[paths[0],paths[1],'app/(tabs)/home/&#91;id&#93;/page.tsx','app/&#91;id&#93;/home/a &#35;1.tsx'];
+  const urls=[paths[0],paths[1],'app/%28tabs%29/home/%5Bid%5D/page.tsx','app/%5Bid%5D/home/a%20%231.tsx'];
+  for(const [revision,removed] of [['abc',[]],['base',paths]]) {
+    assert.deepEqual(fileLinks(paths,removed),labels.map((label,i)=>[label,'https://github.com/owner/repo/blob/'+revision+'/'+urls[i]]));
+  }
+  assert.deepEqual(fileLinks(['/home/user/private','/Users/me/key','~/secret','C:\\Users\\name','app/../home/x','app//home/x','file /home/user/x','tmp/~/home/user',
+    'app/home/client-name/key','app/home/private-sibling/test','app/home/ghp_aaaaaaaaaaa/file','app/file://host/a']),[]);
+});
+
+const scanTime='2026-12-20T11:24:00Z', reuseTime='2026-12-20T12:24:12.456Z';
+const pathsForRun = {'24':'icons/24px.svg',auth:'src/auth/login.js'};
+const filterFor = (runId,terms=[])=>redactor({context:{repositories:[{alias:'app',followUpRedactions:terms}]}},
+  {runId},'app','project',[publicText]);
+
+test('#311 public file links survive run names while configured terms and arbitrary prose stay private',()=>{
+  for(const [runId,path] of Object.entries(pathsForRun)) {
+    const filter=filterFor(runId);
+    assert.deepEqual(fileLinks([path],[],filter),[[path,'https://github.com/owner/repo/blob/abc/'+path]]);
+    assert.deepEqual(fileLinks([path],[],filterFor(runId,[path.split('/')[1]])),[]);
+    assert.ok(!filter('run '+runId+' saw '+path).includes(runId));
+  }
+});
+
+async function disclosed(runId,reuse,filter=filterFor(runId)) {
+  const publication=await import('../../plugin-src/shared/resources/protocol/current/publication.js');
+  const paths=[pathsForRun[runId],'app/home/page.tsx','/home/private/local','../escape'];
+  const guard='lib/'+runId+'/guard.js',manifest='lib/'+runId+'/package.json';
+  const current={...pin,risk:{...pin.risk,paths},baseFiles:[guard,manifest].map(path=>({path,oid:'same'})),
+    files:[...paths,guard,manifest].map(path=>({path,oid:paths.includes(path)?'new':'same'}))};
+  const scanId='dependency-scan:app/'+manifest+':EXAMPLE:lib';
+  const introduced=[{id:scanId,repository:'app',manifest:'app/'+manifest,vulnId:'EXAMPLE',package:'lib',
+    versions:['1'],severity:'high',suppressedOnBranch:{reason:'fixture'}}];
+  const times={scannedAt:scanTime,reusedFrom:reuse?{result:identity('old'),scannedAt:scanTime,reusedAt:reuseTime}:null};
+  const dependencyScan={ref:{hash:identity('scan')},scan:{...times,outcome:'FAIL',declarations:[],targets:0,
+    manifests:['app/'+manifest],introduced,preExisting:[],
+    unsupported:[{repository:'app',path:guard,ecosystem:'fixture'}],unavailable:[]}};
+  const records=[124,125].map(number=>({id:'fu-'+String(number).padStart(12,'0'),repository:'app',origin:{},
+    finding:{severity:'medium',class:'review run '+runId},status:'open',decision:{authorityKind:'policy-default',
+      tracking:{kind:'issue',reference:'#'+number}}}));
+  const url='https://github.com/owner/other/issues/124';
+  records.push({...records[0],id:'fu-123456789abc',decision:{tracking:{kind:'issue',reference:url}}});
+  const followUps={records,unavailable:[]};
+  const question='https://warren.example/questions/q1';
+  const decisions=[{kind:'amend',authority:{kind:'human-confirmed',instruction:'Update scope',context:'Warren question q1 ('+question+')'}}];
+  const diagnostic='`../quoted/settings.json` [../bracket/file] **../emphasized/file** __../underlined/file__ #125 #987 owner/other#456 www.example.test/copy GH-987 gh-567 &#987 &#x23;125 &num;125 &#X0023;125';
+  const summary='Quoted '+question+' '+diagnostic+' ../shared/config.json Untrusted run '+runId+' #124 #924 '+scanTime+' '+paths[0]+' https://other.test/24 /home/private/leak';
+  const findings=[{path:'app/'+paths[0],id:'f',criterion:'R4',evidence:'ghp_abcdefghijk '+url+' token=private-value'}];
+  const review={ref:{hash:identity('review')},receipt:{},result:{outcome:'PASS',summary,findings}};
+  const target={state:{runId,decisions},references:['#124','#125',url],pin:current,review,dependencyScan,followUps,
+    candidate:{criteria:['R1'],scope:'FEATURE'},candidateRef:{hash:identity('pin')}};
+  const render=fields=>withFollowUps(withDependencyScan(
+    withHumanAmendments(publication.renderSummary({...target,fields}),target.state,fields),dependencyScan,true,fields),followUps,fields);
+  const detail=publicationDetail({...target,section:render(),render},filter);
+  const gates=[{gate:'code-health',version:1,observed:'FAIL',impact:'review',gaps:[],coverage:[paths[0]],
+    findings:[{path:paths[0],severity:'high',disposition:'introduced',label:'large'}]}];
+  const proof={verified:true,reason:'enforced',reference:guard};
+  const example={...scenario(),evidence:[paths[0],guard],approval:{...proof,independentlyEnforced:true}};
+  example.immediate.credits={severity:proof,reach:{reason:'invented',reference:'fake/'+runId+'/claim.js'}};
+  example.activation=example.immediate;
+  const risk=JSON.stringify([report({purpose:diagnostic+' Check app/../../hidden/output.txt',scenarios:[example]})]);
+  const input=await assessmentInputs(store,current,[{reviewer:{modelProvider:'a'},result:{outcome:'PASS',risk}}]);
+  assert.ok(input.reports[0].value);
+  const exceptions=[{gate:'dependency-scan',reason:'sample',findings:[scanId],coverage:[]}];
+  const rendered=renderRisk({...packet,pin:current,gates,detail,exceptions,facts:input.facts,assessment:assess(input)},[],[],filter);
+  return [rendered.summary,...rendered.sections].join('\n');
+}
+
+test('#311 preserve tracked issue autolinks, scan and reuse times and changed paths only in their public fields',async()=>{
+  for(const reuse of [false,true]) {
+    const body=await disclosed('24',reuse);
+    assert.match(body,/ — #124\n/u);
+    assert.match(body,/ — #125\n/u);
+    assert.ok(body.includes(reuse?'from '+scanTime+' (reused at '+reuseTime+')':'**Scanned:** '+scanTime+';'),body);
+    assert.ok(body.includes('`icons/24px.svg`') && body.includes('`app/home/page.tsx`'));
+    assert.equal(body.split(scanTime).length-1,1);
+    assert.equal(body.split('#124').length-1,1);
+    assert.doesNotMatch(body,/run 24|#924|other\.test|private\/|escape|\/home\/private/);
+  }
+  const auth=await disclosed('auth',true);
+  assert.ok(auth.includes('`src/auth/login.js`'));
+  assert.doesNotMatch(auth,/run auth|Untrusted.*src\/auth/u);
+  const hidden=await disclosed('24',true,filterFor('24',['124','24px','home',scanTime]));
+  assert.doesNotMatch(hidden,/#124|24px|app\/home|11:24:00Z/u);
+});
+
+
+test('#311 pinned gate and finding paths survive, quoted issue URLs and escaped secrets do not',async()=>{
+  for(const [runId,path] of Object.entries(pathsForRun)) {
+    const body=await disclosed(runId,true);
+    assert.ok(body.includes('large — '+path+' · review'),body);
+    assert.ok(body.includes('files or manifests · '+path),body);
+    assert.ok(body.includes('large · '+path+' · introduced'),body);
+    assert.ok(body.includes('`app/'+path+'`'),body);
+    assert.equal(body.split('https://github.com/owner/other/issues/124').length-1,1);
+    assert.doesNotMatch(body,/abcdefghijk|private-value/u);
+  }
+});
+
+test('#311 scenario citations, guard claims, approvals and scan paths use only pinned provenance',async()=>{
+  for(const [runId,path] of Object.entries(pathsForRun)) {
+    const body=await disclosed(runId,true), guard='lib/'+runId+'/guard.js';
+    assert.ok(body.includes('(reader) · '+path+', '+guard));
+    assert.ok(body.includes('mitigation claim · enforced · '+guard));
+    assert.ok(body.includes('Activation approval claim · enforced · '+guard));
+    assert.ok(body.includes('**Manifests:** `app/lib/'+runId+'/package.json`'));
+    assert.ok(!body.includes('fake/'+runId+'/claim.js'));
+    const hidden=await disclosed(runId,true,filterFor(runId,['guard.js','package.json']));
+    assert.doesNotMatch(hidden,/guard\.js|package\.json/u);
+  }
+});
+
+test('#311 only the amendment field may publish the recorded human question URL',async()=>{
+  const body=await disclosed('24',false);
+  const link='https://warren.example/questions/q1';
+  assert.ok(body.includes('('+link+'; spec.md unchanged)'));
+  assert.equal(body.split(link).length-1,1);
+});
+
+test('#310 traversal in review prose, risk summaries and follow-up text is filtered',async()=>{
+  assert.doesNotMatch(await disclosed('24',true),/shared\/config|hidden\/output/u);
+  for(const path of ['../shared/config','app/../../shared/config','..\\shared\\config','folder\\..\\shared']) {
+    assert.doesNotMatch(clean('See ('+path+') in the log'),/shared/u);
+  }
+  assert.equal(clean('See the log... and foo..bar/baz'),'See the log... and foo..bar/baz');
+});
+
+test('#310 parent paths remain filtered inside quoted Markdown in expanded and risk prose',async()=>{
+  assert.doesNotMatch(await disclosed('24',true),/quoted\/settings|bracket\/file|emphasized\/file|underlined\/file/u);
+});
+
+test('#311 only tracked occurrences create issue autolinks, even for numbers unrelated to the run',async()=>{
+  const body=await disclosed('24',true);
+  assert.equal(body.split('#125').length-1,1);
+  assert.doesNotMatch(body,/#987|#456|www\.example/u);
+});
+
+test('#311 scan instructions and exception IDs retain the pinned manifest directory',async()=>{
+  for(const runId of Object.keys(pathsForRun)) {
+    const body=await disclosed(runId,true);
+    assert.equal(body.split('--target lib/'+runId+'`').length-1,2);
+    assert.equal(body.split('dependency-scan:app/lib/'+runId+'/package.json:EXAMPLE:lib').length-1,2);
+    const hidden=await disclosed(runId,true,filterFor(runId,['lib/'+runId]));
+    assert.ok(!hidden.includes('lib/'+runId));
+  }
+});
+
+test('#311 exclusions apply across alias and path boundaries and compound scan IDs',async()=>{
+  for(const runId of Object.keys(pathsForRun)) {
+    const group='app/'+pathsForRun[runId].split('/')[0];
+    const body=await disclosed(runId,true,filterFor(runId,['app/lib',group]));
+    assert.ok(!body.includes(group+'/'));
+    assert.doesNotMatch(body,/app\/lib\/|--target lib\//u);
+    const hidden=await disclosed(runId,true,filterFor(runId,['package.json:EXAMPLE']));
+    assert.doesNotMatch(hidden,/package\.json:EXAMPLE/u);
+  }
+});
+
+test('#311 issue shorthand and entity-prefixed numbers in untrusted text stay inert',async()=>{
+  assert.doesNotMatch(await disclosed('24',false),/GH-987|gh-567|&#987|&#x0*23;125|&num;125/iu);
+});
+
+test('#311 the paired review protects only the originating head, candidate and member receipt fields',()=>{
+  const head='a'.repeat(38)+'44', hash='sha256:'+'b'.repeat(62)+'44', candidate='sha256:'+'c'.repeat(62)+'44';
+  const ids=[head,hash,candidate], summary='Copied '+ids.join(' ');
+  const members=['a','b'].map((modelProvider,i)=>({reviewer:{modelProvider},ref:{hash:i?identity('second'):hash},
+    receipt:{},result:{outcome:'PASS',summary,findings:[]}}));
+  const target={pin:{...pin,head},review:{pair:{members,outcome:'PASS',selection:{selection:{reason:summary}}}},
+    state:{runId:'44',decisions:[],candidate:{hash:candidate}},candidate:{scope:'FEATURE'},candidateRef:{hash:candidate},references:[]};
+  const render=fields=>renderSummary({...target,fields});
+  const detail=publicationDetail({...target,render,section:render()},filterFor('44'));
+  for(const id of ids) assert.equal(detail.split(id).length-1,1,detail);
+  assert.doesNotMatch(detail,/Copied .*44/u);
+  const excluded=publicationDetail({...target,render,section:render()},filterFor('44',[head,hash,candidate]));
+  for(const id of ids) assert.ok(!excluded.includes(id));
+});
+
+test('#311 risk evidence keeps real revisions and receipt IDs while masking copies in prose',()=>{
+  const head='e'.repeat(38)+'44', hash='sha256:'+'a'.repeat(62)+'44', id='sha256:'+'b'.repeat(62)+'44';
+  const copy='Copied '+[head,hash,id].join(' ');
+  const current={...pin.risk,head,checks:[{id,outcome:'PASS',test:copy}],receipts:[id]};
+  const gates=[{gate:'code-health',version:1,observed:'PASS',receipt:{hash},gaps:[],coverage:[],findings:[]}];
+  const proof={reference:id,verified:true,reason:copy};
+  const s={...scenario(),evidence:[id],approval:{...proof,independentlyEnforced:true}};
+  s.immediate.credits={severity:proof};
+  const parsed=parseRisk(JSON.stringify([report({scenarios:[s],purpose:copy},current)]),current);
+  assert.ok(parsed.value);
+  const assessment=assess({facts:current,reports:[{provider:'a',...parsed}]});
+  const rendered=renderRisk({...packet,facts:current,assessment,gates,limitations:[copy]},[],[],filterFor('44'));
+  const body=[rendered.summary,...rendered.sections].join('\n');
+  assert.equal(body.split(head).length-1,1);
+  assert.equal(body.split(hash).length-1,1);
+  assert.equal(body.split(id).length-1,4);
+  assert.ok(body.includes('Activation approval claim · Copied '));
+  assert.ok(body.includes('mitigation claim · Copied '));
+  const copies=body.split('\n').filter(line=>line.includes('Copied '));
+  assert.equal(copies.length,5);
+  for(const line of copies) assert.doesNotMatch(line.split('Copied ')[1].split(' · ')[0],/44/u);
 });

@@ -1,5 +1,6 @@
 import { checkIdentity } from './coverage.js';
 import { localVerification } from './risk-scope.js';
+import { verificationTest } from './risk-verification.js';
 import { digest, identity, requireThat } from './contracts.js';
 import { lstat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -80,7 +81,7 @@ export async function localFacts(store, pin, references, verification = {}) {
     const runner = await store.json(result.runner);
     const local = await localVerification(store,{id:result.gate,result:ref,outcome:result.outcome},pin.alias);
     for (const item of runner.receipts ?? []) {
-      if (item.repository !== pin.alias || item.evaluatedSource !== pin.head || !item.command || item.purpose === 'code-health') continue;
+      if (item.repository !== pin.alias || item.evaluatedSource !== pin.head || !item.command || !verificationTest(item)) continue;
       const id = recordReceipt(proof,item,ref,local);
       // Equal bytes at two positions are distinct evidence within a receipt.
       for (const [frame,capture] of (item.visuals ?? []).entries()) {

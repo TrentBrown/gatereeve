@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:73d3aef76370ab978dd947c5a8c2e909ef22d8159000f2339f5d45d386f400c2",
+  "protocolHash": "sha256:da4cd254959eb69d6eef6ced41d5e65480872bd4ef050ac6a385a3667a5570a9",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -97,8 +97,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 149764,
-      "sha256": "4e13770a93c67a805760050d8b90e19d7fac57df57829f1895856d1d663dfea3"
+      "size": 149441,
+      "sha256": "9cd57829325c5f4b817660c82e2102641021e599aa5b2d3a1c220ed3852ba3e0"
     },
     {
       "path": "current/coverage.js",
@@ -142,8 +142,8 @@
     },
     {
       "path": "current/dependency-scan.js",
-      "size": 70924,
-      "sha256": "685668f55a7f49aece5ac3c1efba858372aeec575c34631378079718d35a7ad0"
+      "size": 71212,
+      "sha256": "2e9ef4f006d17e63b03a1827e937cfb9e770ec58cbc9726ca75ff178480a749d"
     },
     {
       "path": "current/diagnostics.js",
@@ -177,8 +177,8 @@
     },
     {
       "path": "current/follow-ups.js",
-      "size": 39003,
-      "sha256": "97fa6feee69d19b87bdd67a237341325ac3796c5d129b3f78b0e3ed92140ec02"
+      "size": 38976,
+      "sha256": "a5274042cf3cabbd07e2a9a4372a164c3f33ec905ee83dc89aee77ff5828ce21"
     },
     {
       "path": "current/gate-repair.js",
@@ -302,8 +302,8 @@
     },
     {
       "path": "current/publication.js",
-      "size": 39249,
-      "sha256": "e23586f80f00d2a234f7f2140234c42bfd21fa3ab361b170dc976c1cb0596a30"
+      "size": 39239,
+      "sha256": "0400619a65737e9326facffe51ceabf35f05b22b2a05f3fb7045b71416337cc9"
     },
     {
       "path": "current/python-audit.js",
@@ -376,6 +376,11 @@
       "sha256": "b5e721bf0aff67e0cb7a555579c6cc999dae883d87a8f470ec5e1027749c0e3c"
     },
     {
+      "path": "current/risk-fields.js",
+      "size": 6579,
+      "sha256": "1fbb060a9d3c8eec10d95a9cdbc2badd4b3f888292ac0a41483f7c3325b9161a"
+    },
+    {
       "path": "current/risk-gates.js",
       "size": 9291,
       "sha256": "5070b64b41158e1fc15a46fa1e91f0437d88b7b01bc87e8385f45b42692ab215"
@@ -387,8 +392,8 @@
     },
     {
       "path": "current/risk-input.js",
-      "size": 12518,
-      "sha256": "079872d51dfc0431e7da22e9dc20fc90edafc3b0509722a27f2e1d52195fe0c0"
+      "size": 12570,
+      "sha256": "bc80c3189afcdc7ea48cf47046c9176a29ccd033e677464ee3575e66520f938e"
     },
     {
       "path": "current/risk-inventory.js",
@@ -397,8 +402,8 @@
     },
     {
       "path": "current/risk-judgment.js",
-      "size": 9531,
-      "sha256": "96d375b65a15236af80acbcba7d3e1c14d94872e392e45068c104946c29818a2"
+      "size": 9865,
+      "sha256": "785f7ecd50d1981995d723eab658231617edf709ff663830b4a4e1c3e0845d64"
     },
     {
       "path": "current/risk-observation.js",
@@ -407,18 +412,23 @@
     },
     {
       "path": "current/risk-render.js",
-      "size": 12665,
-      "sha256": "5075be28789e0c5f761f04fde67d0d3e81a9a405d86126b979592f5757618ece"
+      "size": 11763,
+      "sha256": "7cc92e5905474901fbcba747c50c09761ba2ab4154beb9f6e33994646dfc1ba7"
     },
     {
       "path": "current/risk-scope.js",
-      "size": 10257,
-      "sha256": "d95d5f139749146198878c737b1c9ef70e7c3c688b2a950e9b3f06ad4defa481"
+      "size": 9321,
+      "sha256": "5756a62dc18ca7c20d46e3f3f0f3cb8a65eac59f1d88fb4dcfc70b8a078286a9"
     },
     {
       "path": "current/risk-score.js",
       "size": 6374,
       "sha256": "5d4b74d9723c30ddff9310fdc852f38dbdefa93b01a823bcd710f0f76426de11"
+    },
+    {
+      "path": "current/risk-verification.js",
+      "size": 2575,
+      "sha256": "15ee284240578cbbe9a3ab457ad3f3e9758c656bdd92899a64e08643d2e9fa0c"
     },
     {
       "path": "current/round-admission.js",
