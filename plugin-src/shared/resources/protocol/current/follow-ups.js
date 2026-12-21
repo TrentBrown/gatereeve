@@ -521,6 +521,11 @@ export async function renderFollowUps(core) {
   return { path, count: summary.records.length, undecided: summary.undecided };
 }
 
+function trackingSuffix(link,fields) {
+  const reference = fields && link?.kind === 'issue' ? fields.issue(link.reference) : link?.reference;
+  return reference ? ` — ${reference}` : '';
+}
+
 // The PR summary section (spec AC8): every follow-up, accepted lows included.
 export function followUpLines(summary, inline = cell, fields) {
   const identifier = fields?.identifier ?? String;
@@ -528,10 +533,7 @@ export function followUpLines(summary, inline = cell, fields) {
   if (summary.unavailable.length) lines.push(`- **Unavailable:** ${summary.unavailable.length} unreadable review record(s); their follow-ups are unknown and Completion refuses until they are restored.`);
   if (!summary.records.length) { if (!summary.unavailable.length) lines.push('- This run has no follow-ups.'); return lines; }
   for (const record of summary.records) {
-    const link = record.decision?.tracking;
-    const reference = fields && link?.kind === 'issue' ? fields.issue(link.reference) : link?.reference;
-    const tracking = reference ? ` — ${reference}` : '';
-    lines.push(`- \`${identifier(record.id)}\` ${record.finding.severity} ${record.status}${record.decision ? ` (${record.decision.authorityKind})` : ''}: ${inline(record.finding.class ?? record.origin.kind)}${tracking}`);
+    lines.push(`- \`${identifier(record.id)}\` ${record.finding.severity} ${record.status}${record.decision ? ` (${record.decision.authorityKind})` : ''}: ${inline(record.finding.class ?? record.origin.kind)}${trackingSuffix(record.decision?.tracking,fields)}`);
   }
   return lines;
 }
