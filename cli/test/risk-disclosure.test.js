@@ -161,9 +161,12 @@ async function disclosed(runId,reuse,filter=filterFor(runId)) {
   const guard='lib/'+runId+'/guard.js',manifest='lib/'+runId+'/package.json';
   const current={...pin,risk:{...pin.risk,paths},baseFiles:[guard,manifest].map(path=>({path,oid:'same'})),
     files:[...paths,guard,manifest].map(path=>({path,oid:paths.includes(path)?'new':'same'}))};
+  const scanId='dependency-scan:app/'+manifest+':EXAMPLE:lib';
+  const introduced=[{id:scanId,repository:'app',manifest:'app/'+manifest,vulnId:'EXAMPLE',package:'lib',
+    versions:['1'],severity:'high',suppressedOnBranch:{reason:'fixture'}}];
   const times={scannedAt:scanTime,reusedFrom:reuse?{result:identity('old'),scannedAt:scanTime,reusedAt:reuseTime}:null};
-  const dependencyScan={ref:{hash:identity('scan')},scan:{...times,outcome:'PASS',declarations:[],targets:0,
-    manifests:['app/'+manifest],introduced:[],preExisting:[],unsupported:[],unavailable:[]}};
+  const dependencyScan={ref:{hash:identity('scan')},scan:{...times,outcome:'FAIL',declarations:[],targets:0,
+    manifests:['app/'+manifest],introduced,preExisting:[],unsupported:[],unavailable:[]}};
   const records=[124,125].map(number=>({id:'fu-'+String(number).padStart(12,'0'),repository:'app',origin:{},
     finding:{severity:'medium',class:'review run '+runId},status:'open',decision:{authorityKind:'policy-default',
       tracking:{kind:'issue',reference:'#'+number}}}));
@@ -172,7 +175,8 @@ async function disclosed(runId,reuse,filter=filterFor(runId)) {
   const followUps={records,unavailable:[]};
   const question='https://warren.example/questions/q1';
   const decisions=[{kind:'amend',authority:{kind:'human-confirmed',instruction:'Update scope',context:'Warren question q1 ('+question+')'}}];
-  const summary='Quoted '+question+' ../shared/config.json Untrusted run '+runId+' #124 #924 '+scanTime+' '+paths[0]+' https://other.test/24 /home/private/leak';
+  const diagnostic='`../quoted/settings.json` [../bracket/file] **../emphasized/file** __../underlined/file__ #125 #987 owner/other#456 www.example.test/copy';
+  const summary='Quoted '+question+' '+diagnostic+' ../shared/config.json Untrusted run '+runId+' #124 #924 '+scanTime+' '+paths[0]+' https://other.test/24 /home/private/leak';
   const findings=[{path:'app/'+paths[0],id:'f',criterion:'R4',evidence:'ghp_abcdefghijk '+url+' token=private-value'}];
   const review={ref:{hash:identity('review')},receipt:{},result:{outcome:'PASS',summary,findings}};
   const target={state:{runId,decisions},references:['#124','#125',url],pin:current,review,dependencyScan,followUps,
@@ -186,10 +190,11 @@ async function disclosed(runId,reuse,filter=filterFor(runId)) {
   const example={...scenario(),evidence:[paths[0],guard],approval:{...proof,independentlyEnforced:true}};
   example.immediate.credits={severity:proof,reach:{reason:'invented',reference:'fake/'+runId+'/claim.js'}};
   example.activation=example.immediate;
-  const risk=JSON.stringify([report({purpose:'Check app/../../hidden/output.txt',scenarios:[example]})]);
+  const risk=JSON.stringify([report({purpose:diagnostic+' Check app/../../hidden/output.txt',scenarios:[example]})]);
   const input=await assessmentInputs(store,current,[{reviewer:{modelProvider:'a'},result:{outcome:'PASS',risk}}]);
   assert.ok(input.reports[0].value);
-  const rendered=renderRisk({...packet,pin:current,gates,detail,facts:input.facts,assessment:assess(input)},[],[],filter);
+  const exceptions=[{gate:'dependency-scan',reason:'sample',findings:[scanId],coverage:[]}];
+  const rendered=renderRisk({...packet,pin:current,gates,detail,exceptions,facts:input.facts,assessment:assess(input)},[],[],filter);
   return [rendered.summary,...rendered.sections].join('\n');
 }
 
@@ -250,4 +255,24 @@ test('#310 traversal in review prose, risk summaries and follow-up text is filte
     assert.doesNotMatch(clean('See ('+path+') in the log'),/shared/u);
   }
   assert.equal(clean('See the log... and foo..bar/baz'),'See the log... and foo..bar/baz');
+});
+
+test('#310 parent paths remain filtered inside quoted Markdown in expanded and risk prose',async()=>{
+  assert.doesNotMatch(await disclosed('24',true),/quoted\/settings|bracket\/file|emphasized\/file|underlined\/file/u);
+});
+
+test('#311 only tracked occurrences create issue autolinks, even for numbers unrelated to the run',async()=>{
+  const body=await disclosed('24',true);
+  assert.equal(body.split('#125').length-1,1);
+  assert.doesNotMatch(body,/#987|#456|www\.example/u);
+});
+
+test('#311 scan instructions and exception IDs retain the pinned manifest directory',async()=>{
+  for(const runId of Object.keys(pathsForRun)) {
+    const body=await disclosed(runId,true);
+    assert.equal(body.split('--target lib/'+runId+'`').length-1,2);
+    assert.equal(body.split('dependency-scan:app/lib/'+runId+'/package.json:EXAMPLE:lib').length-1,2);
+    const hidden=await disclosed(runId,true,filterFor(runId,['lib/'+runId]));
+    assert.ok(!hidden.includes('lib/'+runId));
+  }
 });

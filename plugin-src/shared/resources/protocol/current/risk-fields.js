@@ -7,8 +7,19 @@ export function redactSecrets(value) {
     .replace(/\b(?:(?:api[-_ ]?key|token|password|secret|authorization)\s*[:=]\s*(?:bearer\s+)?|bearer\s+)\S+/giu,'[redacted]')
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/gu,'�');
 }
+// Inspect raw prose before Markdown delimiters become numeric entities.
+// Follow-up records also use this check without passing through Markdown.
+export function redactTraversal(value) {
+  return value.replace(/[^\s'"`<>()[\]]+/gu, token =>
+    /(?<![a-zA-Z0-9.])\.\.(?:[\\/]|$)/u.test(token) ? '[local path]' : token);
+}
+export function prose(value) {
+  return redactTraversal(redactSecrets(value))
+    .replace(/(?:\bwww\.|\b(?:https?|ftp|file):\/\/)\S+/giu,'[external reference]')
+    .replace(/(?<!&)#\d+/gu,'[issue reference]');
+}
 export function publicText(value) {
-  return escapeLabel(redact(value).replace(/(?:https?|file|javascript|data):[^\s]+/giu,'[external reference]'));
+  return escapeLabel(redact(prose(value)).replace(/(?:https?|file|javascript|data):[^\s]+/giu,'[external reference]'));
 }
 function escapeLabel(value) {
   return value.replace(/&/gu,'&amp;').replace(/</gu,'&lt;').replace(/>/gu,'&gt;')
@@ -52,10 +63,10 @@ function slots() {
 
 // Only explicit path fields may use the head/base inventory. A citation
 // can refer to an unchanged file or to a manifest qualified by its alias.
-function pinnedPath(pin,changed,{allowed,keep,encode,fallback = encode}) {
+function pinnedFields(pin,changed,{allowed,keep,encode,fallback = encode}) {
   const pinned = new Set(changed);
   for (const file of [...(pin?.files ?? []),...(pin?.baseFiles ?? [])]) pinned.add(file.path);
-  return value => {
+  const finding = value => {
     if (typeof value !== 'string') return fallback(value);
     const prefix = pin && value.startsWith(pin.alias+'/') ? pin.alias+'/' : '';
     const local = pinned.has(value) ? value : value.slice(prefix.length);
@@ -63,12 +74,25 @@ function pinnedPath(pin,changed,{allowed,keep,encode,fallback = encode}) {
     if (!publicPath(local,allowed)) return 'File path withheld';
     return (value === local ? '' : encode(prefix))+keep(encode(local));
   };
+  // Keep the manifest component only. Scanner identifiers, package names
+  // and the repository alias still pass through the ordinary prose filter.
+  const waiver = id => {
+    const parts = /^dependency-scan:([^:]+)(:.+)$/u.exec(id);
+    return parts ? 'dependency-scan:'+finding(parts[1])+fallback(parts[2]) : fallback(id);
+  };
+  const directory = (item,dir) => {
+    if (!pin || item.repository !== pin.alias || item.manifest !== pin.alias+'/'+dir+'/package.json'
+      || !pinned.has(dir+'/package.json')) return fallback(dir);
+    return publicPath(dir+'/package.json',allowed) && allowed(dir) ? keep(encode(dir)) : 'File path withheld';
+  };
+  return {finding,waiver,directory};
 }
 
 export function evidencePaths({facts,pin},clean) {
   const {keep,publish} = slots();
   const allowed = clean.repositoryPath ?? (path => clean(path) === path);
-  return {path:pinnedPath(pin,facts.paths,{allowed,keep,encode:escapeLabel,fallback:publicText}),publish};
+  const {finding,waiver} = pinnedFields(pin,facts.paths,{allowed,keep,encode:escapeLabel,fallback:publicText});
+  return {path:finding,waiver,publish};
 }
 
 export function publicFields(target,clean,codeValue) {
@@ -77,7 +101,7 @@ export function publicFields(target,clean,codeValue) {
   const evidence = value => clean.issue?.(value) === value && redactSecrets(value) === value ? keep(value) : '[withheld]';
   const section = target.render({
     path: path => publicPath(path,clean.repositoryPath) ? keep('`'+codeValue(path)+'`') : 'File path withheld',
-    finding: pinnedPath(target.pin,[],{allowed:clean.repositoryPath,keep,encode:codeValue}),
+    ...pinnedFields(target.pin,[],{allowed:clean.repositoryPath,keep,encode:codeValue}),
     question: value => redact(value) === value && clean(value.slice(8)) === value.slice(8)
       ? evidence(value) : '[withheld]',
     issue: value => /^(?:#|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/)[1-9]\d*$/u.test(value)

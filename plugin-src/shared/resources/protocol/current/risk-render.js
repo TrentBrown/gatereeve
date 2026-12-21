@@ -5,16 +5,16 @@ const text = publicText;
 const bullets = lines => [...new Set(lines.filter(Boolean))].map(line => '- '+line).join('\n');
 export const detail = (title,body) => '<details><summary>'+title+'</summary>\n\n'+body+'\n\n</details>';
 const untrusted = publicText;
-function exceptionLines(report,lines) {
+function exceptionLines(report,lines,waiver) {
   for (const exception of report.exceptions) {
     lines.push('**'+text(exception.gate)+' waived** — '+text(exception.reason)
-      +(exception.findings?.length ? ' (findings '+exception.findings.map(text).join(', ')+')' : '')
+      +(exception.findings?.length ? ' (findings '+exception.findings.map(waiver).join(', ')+')' : '')
       +(exception.consequences ? ' · '+untrusted(exception.consequences) : '')
       +(exception.coverage.length ? ' · waived by human decision: '+exception.coverage.map(text).join(', ') : ''));
   }
 }
 
-function gateLines(report,path) {
+function gateLines(report,{path,waiver}) {
   const lines = [];
   for (const row of report.gates) {
     const title = row.gate === 'code-health' ? 'Habit Hooks' : 'Dependency scan';
@@ -27,7 +27,7 @@ function gateLines(report,path) {
         (item.disposition === 'fixed by rerun' ? ' · fixed on rerun' : ' · '+row.impact+' Resolve or review the exception.'));
     }
   }
-  exceptionLines(report,lines);
+  exceptionLines(report,lines,waiver);
   return lines;
 }
 
@@ -158,7 +158,7 @@ export function renderRisk(report, attachments, warnings, clean = String) {
   for (const item of report.material) focus.push('Follow-up · '+untrusted(item));
   focus.push(...a.disqualifiers.map(text),...warnings.map(text));
   lines.push(bullets(focus));
-  const gates = gateLines(report,fields.path);
+  const gates = gateLines(report,fields);
   if (gates.length) lines.push('**Gate findings**\n\n'+bullets(gates));
   return { summary: publish(lines.filter(Boolean).join('\n\n')).replace(/<[^>\n]*>/gu,text), sections: support(report,attachments,publish,fields.path,clean.repositoryPath) };
 }

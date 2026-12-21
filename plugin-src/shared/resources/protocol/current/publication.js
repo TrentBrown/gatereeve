@@ -1,4 +1,4 @@
-import { publicFields } from './risk-fields.js';
+import { prose, publicFields } from './risk-fields.js';
 import { scopedScan } from './risk-scope.js';
 import { outsideMerged } from './outside-merge.js';
 import { digest, identity, requireThat, latestImplementation, currentDesignApproval } from './contracts.js';
@@ -45,7 +45,7 @@ const ESCAPED_CONTROL = /\\(?=u00(?:[01][0-9a-fA-F]|7[fF]|[89][0-9a-fA-F]))/gu;
 const RAW_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu;
 const neutralize = text => text.replace(ESCAPED_CONTROL, '&#92;').replace(RAW_CONTROL, '\uFFFD');
 // Model-authored text cannot forge or close the delimited section.
-const inline = value => neutralize(redactSecrets(normalize(value)).replace(/<!--/gu, '&lt;!--').replace(/-->/gu, '--&gt;')
+const inline = value => neutralize(prose(normalize(value)).replace(/<!--/gu, '&lt;!--').replace(/-->/gu, '--&gt;')
   .replace(/[\x60*~_@|]|#(?=[#\s])/gu,c => '&#'+c.charCodeAt(0)+';').replace(/[\r\n]+/gu, ' ').trim());
 const block = inline;
 // Emphasis and mentions are already inert inside code spans. Character

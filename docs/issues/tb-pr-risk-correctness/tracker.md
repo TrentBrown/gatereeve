@@ -30,3 +30,7 @@ Both reviewers requested preservation of pinned paths in additional displays. Ne
 ### Local review round 2
 
 Three new tests failed at 54eb0a08. The expanded evidence now checks scenario citations, mitigation and approval references and scan manifests against the pinned head and base, including unchanged files. A copied question URL stays filtered outside its human amendment. Parent paths in diagnostics are filtered before run masking. The 13 disclosure tests passed after repair. The disagreement on automatic package validation is addressed in the scratchpad.
+
+### Local review round 3
+
+Three further disclosure probes failed at 5c609cf2. Check parent segments on raw prose before encoding Markdown, and distinguish untrusted issue numbers from generated references even when they do not overlap the run. For an introduced dependency finding, use the pinned manifest to preserve the directory in both next steps and the path component in the waiver ID. No exception is granted. Include the Warren review and delivery target suites in the next verification.
