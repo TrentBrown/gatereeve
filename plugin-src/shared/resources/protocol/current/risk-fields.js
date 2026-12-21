@@ -52,7 +52,7 @@ function slots() {
 
 // Only explicit path fields may use the head/base inventory. A citation
 // can refer to an unchanged file or to a manifest qualified by its alias.
-function pinnedPath(pin,changed,allowed,keep,encode,fallback = encode) {
+function pinnedPath(pin,changed,{allowed,keep,encode,fallback = encode}) {
   const pinned = new Set(changed);
   for (const file of [...(pin?.files ?? []),...(pin?.baseFiles ?? [])]) pinned.add(file.path);
   return value => {
@@ -68,7 +68,7 @@ function pinnedPath(pin,changed,allowed,keep,encode,fallback = encode) {
 export function evidencePaths({facts,pin},clean) {
   const {keep,publish} = slots();
   const allowed = clean.repositoryPath ?? (path => clean(path) === path);
-  return {path:pinnedPath(pin,facts.paths,allowed,keep,escapeLabel,publicText),publish};
+  return {path:pinnedPath(pin,facts.paths,{allowed,keep,encode:escapeLabel,fallback:publicText}),publish};
 }
 
 export function publicFields(target,clean,codeValue) {
@@ -77,7 +77,7 @@ export function publicFields(target,clean,codeValue) {
   const evidence = value => clean.issue?.(value) === value && redactSecrets(value) === value ? keep(value) : '[withheld]';
   const section = target.render({
     path: path => publicPath(path,clean.repositoryPath) ? keep('`'+codeValue(path)+'`') : 'File path withheld',
-    finding: pinnedPath(target.pin,[],clean.repositoryPath,keep,codeValue),
+    finding: pinnedPath(target.pin,[],{allowed:clean.repositoryPath,keep,encode:codeValue}),
     question: value => redact(value) === value && clean(value.slice(8)) === value.slice(8)
       ? evidence(value) : '[withheld]',
     issue: value => /^(?:#|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/)[1-9]\d*$/u.test(value)

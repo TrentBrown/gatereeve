@@ -175,14 +175,16 @@ export function humanAnswerAmendments(state) {
   return (state.decisions ?? []).filter(item => item.kind === 'amend' && item.authority?.kind === 'human-confirmed'
     && PARK_ANSWER_CONTEXT.test(String(item.authority.context ?? '')));
 }
+function answerReference(context,fields) {
+  const link = /https?:\/\/[^\s()<>]+/u.exec(context)?.[0] ?? /Warren question \S+|CLI answer \S+/u.exec(context)?.[0] ?? 'question';
+  return /^https:\/\/[a-z0-9.-]+(?::\d+)?\/[\w./-]+$/iu.test(link) ? (fields?.question(link) ?? link) : inline(link);
+}
 export function withHumanAmendments(section, state, fields) {
   const amendments = humanAnswerAmendments(state);
   if (!amendments.length) return section;
   const lines = ['', '**Requirements changed mid-run by human answer**'];
   for (const item of amendments) {
-    const context = String(item.authority.context);
-    const link = /https?:\/\/[^\s()<>]+/u.exec(context)?.[0] ?? /Warren question \S+|CLI answer \S+/u.exec(context)?.[0] ?? 'question';
-    const reference = /^https:\/\/[a-z0-9.-]+(?::\d+)?\/[\w./-]+$/iu.test(link) ? (fields?.question(link) ?? link) : inline(link);
+    const reference = answerReference(String(item.authority.context),fields);
     const before = item.previousDocuments?.['spec.md']?.hash, after = item.documents?.['spec.md']?.hash;
     const diff = before && after ? `spec.md ${before.slice(7, 19)} → ${after.slice(7, 19)}` : 'spec.md unchanged';
     lines.push(`- "${inline(item.authority.instruction)}" (${reference}; ${diff})`);
