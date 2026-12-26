@@ -184,6 +184,14 @@ for (const [ending, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
     const adjacent = `${prefix}${marker}\n`;
     const labelled = `${prefix}${marker}html\n`;
 
+    test(`${ending} ${marker} a final matching marker releases a separate prose paragraph`, () => {
+      compare(`${adjacent}\nAfter  prose.`, 'After  prose', 'After prose', true);
+      compare(`${adjacent}\nAfter  prose.\n\n<pre>\na  b`, 'a  b', 'a b', false);
+      for (const start of [labelled, `${prefix}${other}\n`, `${marker}\n`]) {
+        compare(`${start}\na  b`, 'a  b', 'a b', false);
+      }
+    });
+
     test(`${ending} ${marker} an unrelated marker does not make a standalone fence ambiguous`, () => {
       for (const before of [`<!--\n${marker}\n-->\n`, `<pre>\n${other}\n</pre>\n`, `${prefix}\n`]) {
         const body = `${before}${marker}\n<pre>\na  b\n${marker}\nAfter  prose.`;

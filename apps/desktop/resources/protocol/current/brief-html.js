@@ -102,14 +102,13 @@ function paragraphEnd(lines, start, open) {
 }
 
 function readBlock(lines, start, open) {
-  const item = lines[start];
-  const marker = fenceMarker(item.line);
+  const { line, indented } = lines[start];
+  const marker = fenceMarker(line);
   if (!open && marker) return { kind: 'fence', marker, end: start + 1, open: null };
-  if (!open && item.indented) return { kind: 'code', end: start + 1, open: null };
+  if (!open && indented) return { kind: 'code', end: start + 1, open: null };
   const end = paragraphEnd(lines, start, open);
   const group = lines.slice(start, end);
-  const text = group.map(entry => entry.line).join('\n');
-  return { kind: 'text', group, marker, end, ...scan(text, open) };
+  return { kind: 'text', group, marker, end, ...scan(group.map(entry => entry.line).join('\n'), open) };
 }
 
 // Fold only gaps outside indentation, inline spans and possible raw content.
@@ -165,13 +164,14 @@ function protectOverlap(lines, start, close) {
 }
 
 function markFence(lines, start, marker, literal) {
-  const close = closingFence(lines, start, marker);
-  const item = lines[start];
-  // An info string always establishes code. A literal bare marker already
-  // inside an overlap needs another closer to establish a separate pair.
-  if (close < lines.length && literal && closesFence(item.line, literal)) protectOverlap(lines, start, close);
-  const lone = close === lines.length && (item.raw || item.code) && closesFence(item.line, marker);
-  const end = lone ? start + 1 : Math.min(close + 1, lines.length);
+  const close = closingFence(lines, start, marker), item = lines[start];
+  const match = literal && closesFence(item.line, literal);
+  if (match && close < lines.length) protectOverlap(lines, start, close);
+  // Without a competing closer, a final marker before a separate paragraph
+  // finishes the raw example. An info string always establishes code.
+  const terminal = match && !lines[start + 1]?.line.trim();
+  const covered = (item.raw || item.code) && closesFence(item.line, marker);
+  const end = close === lines.length && (terminal || covered) ? start + 1 : Math.min(close + 1, lines.length);
   for (let i = start; i < end; i++) lines[i].code = true;
   return end;
 }
