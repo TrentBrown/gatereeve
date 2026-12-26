@@ -3,7 +3,13 @@
 // an inline span. Four columns of indentation alone do not interrupt one.
 const HTML_BLOCK = /^ {0,3}(?:<(?:pre|script|style|textarea)(?=[\s/>]|$)|<!--)/iu;
 const BLOCK = /^ {0,3}(?:>|(?:=+|-+|(?:[*_-] *){3,}) *$|(?:[-+*]|1[.)])\s|#{1,6}(?:\s|$))/iu;
-const TOKEN = /<(pre|script|style|textarea)(?=[\s/>]|$)|<!--|`+|\[[^\[\]\n`<]*\]\(\s*<[^<>\n]*>\s*\)/giu;
+const TOKEN = /<(pre|script|style|textarea)(?=[\s/>]|$)|<!--|`+|\[(?:[^\[\]\n`<]|<(?!!--|(?:pre|script|style|textarea)(?=[\s/>]|$)))*\]\(\s*<[^<>\n]*>\s*\)/giu;
+
+export const fenceMarker = line => /^ {0,3}(`{3,}|~{3,})/u.exec(line)?.[1];
+export function closesFence(line, fence) {
+  const marker = fenceMarker(line);
+  return marker && marker[0] === fence[0] && marker.length >= fence.length && !line.trim().slice(marker.length);
+}
 
 function escaped(text, at) {
   let count = 0;
@@ -66,10 +72,10 @@ function scan(text, open) {
 function paragraphEnd(lines, start) {
   const first = lines[start];
   let end = start + 1;
-  if (first.level || first.code || !first.line.trim() || HTML_BLOCK.test(first.line)) return end;
+  if (first.level || !first.line.trim() || HTML_BLOCK.test(first.line)) return end;
   while (end < lines.length) {
-    const { line, code, level } = lines[end];
-    if (code || level || !line.trim() || HTML_BLOCK.test(line) || BLOCK.test(line)) break;
+    const { line, level } = lines[end];
+    if (fenceMarker(line) || level || !line.trim() || HTML_BLOCK.test(line) || BLOCK.test(line)) break;
     end++;
   }
   return end;
@@ -98,14 +104,29 @@ function classify(lines, ranges) {
   }
 }
 
+// Re-evaluate fences after removing findings. Markers inside raw HTML are
+// literal. A lone matching marker after the close finishes the example,
+// while a new paired fence still protects its code, even with the same marker.
+function markFence(lines, start, marker, literal) {
+  let end = start + 1;
+  while (end < lines.length && !closesFence(lines[end].line, marker)) end++;
+  if (end === lines.length && literal && closesFence(lines[start].line, literal)) end = start;
+  for (let i = start; i <= end && i < lines.length; i++) lines[i].code = true;
+  return end + 1;
+}
+
 export function classifyBriefHtml(lines) {
-  let open = null, literalFence = false;
+  let open = null, literal = null;
   for (let index = 0; index < lines.length;) {
     const item = lines[index];
-    // A fence starting inside HTML is literal. Keep looking for raw tags
-    // through its apparent end, even if the first raw block closes earlier.
-    if (item.fenceStart) literalFence = Boolean(open);
-    if ((item.code && !literalFence) || (!open && item.indented)) { index++; continue; }
+    const marker = fenceMarker(item.line);
+    if (marker && !open) {
+      index = markFence(lines, index, marker, literal);
+      literal = null;
+      continue;
+    }
+    if (marker) literal = literal && closesFence(item.line, literal) ? null : marker;
+    if (!open && item.indented) { index++; continue; }
     const end = open ? index + 1 : paragraphEnd(lines, index);
     const group = lines.slice(index, end);
     const text = group.map(entry => entry.line).join('\n');

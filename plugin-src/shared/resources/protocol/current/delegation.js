@@ -1,4 +1,4 @@
-import { classifyBriefHtml } from './brief-html.js';
+import { classifyBriefHtml, closesFence, fenceMarker } from './brief-html.js';
 import { mandateVerdict, planningProof } from './planning-replay.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -346,18 +346,22 @@ export async function reviewPlanning(core, input, operation) {
 // columns (indented code), raw HTML <pre>, <textarea>, <script> and <style>
 // content, and inline code spans are compared verbatim, because whitespace
 // there is content.
-const FENCE = /^ {0,3}(`{3,}|~{3,})/u;
 export function briefLines(bytes) {
   const lines = []; let fence = null;
   for (const line of bytes.toString('utf8').split(/\r?\n/u)) {
-    const marker = FENCE.exec(line)?.[1];
-    if (fence) { if (marker && marker[0] === fence[0] && marker.length >= fence.length && !line.slice(line.indexOf(marker) + marker.length).trim()) fence = null; lines.push({ line, code: true }); continue; }
-    if (marker) { fence = marker; lines.push({ line, code: true, fenceStart: true }); continue; }
+    if (fence) {
+      if (closesFence(line, fence)) fence = null;
+      lines.push({ line, code: true });
+      continue;
+    }
+    fence = fenceMarker(line);
+    if (fence) { lines.push({ line, code: true }); continue; }
     const heading = /^(#{1,6})\s+(.+)$/u.exec(line);
     lines.push({ line, ...(heading ? { level: heading[1].length, title: heading[2].trim().toLowerCase() } : {}) });
   }
   return lines;
 }
+const literalLine = item => item.code || item.indented || (item.raw && !item.line.trim());
 export function briefScope(bytes) {
   const lines = briefLines(bytes);
   const sectionLevels = lines.filter(item => item.level && ['goal', 'scope'].some(name => item.title.startsWith(name))).map(item => item.level);
@@ -367,11 +371,10 @@ export function briefScope(bytes) {
   if (start !== -1) for (let index = start + 1; index < lines.length; index++) if (lines[index].level && lines[index].level <= level) { end = index; break; }
   const outside = lines.filter((_, index) => start === -1 || index < start || index >= end);
   // Each kept line is a typed entry, so no sentinel text can collide with a
-  // line's content. Verbatim ("code"): fenced code (blank lines included), raw
-  // HTML content (tracked over these scope-bearing lines only, so
-  // a findings-log entry never changes how later sections compare), any line
-  // indented four or more columns (tabs
-  // expand to the next multiple of four), which may be an indented code block or
+  // line's content. Raw HTML and inline code are preserved by the classifier,
+  // which folds only the prose around them. Keep fenced lines verbatim, plus
+  // lines indented four or more columns (tabs expand to the next multiple of
+  // four), which may be an indented code block or
   // a fence nested in a list item, and a blank line between two such lines. This
   // fails closed: such prose only becomes stricter. Elsewhere a blank line's
   // presence counts, because it separates blocks (removing the one before an
@@ -380,12 +383,16 @@ export function briefScope(bytes) {
   // in two or more spaces before a line that is neither blank nor a heading
   // keeps a "break" entry: that is a hard line break wherever it renders one, and
   // only stricter elsewhere (before a list item or a fence).
-  for (const item of outside) item.indented = indentColumns(item.line) >= 4 && Boolean(item.line.trim());
+  for (const item of outside) {
+    item.code = false; // Heading detection precedes HTML classification.
+    item.indented = indentColumns(item.line) >= 4 && Boolean(item.line.trim());
+  }
   classifyBriefHtml(outside);
   const verbatim = outside.map(item => item.code || item.raw || item.indented);
   const kept = [];
-  outside.forEach(({ line }, index) => {
-    if (verbatim[index]) { kept.push(['code', line]); return; }
+  outside.forEach((item, index) => {
+    const { line, raw, prose } = item;
+    if (literalLine(item)) { kept.push(['code', line]); return; }
     if (!line.trim()) {
       const before = verbatim.slice(0, index).findLastIndex((_, at) => outside[at].line.trim() || verbatim[at]);
       const after = outside.findIndex((item, at) => at > index && (item.line.trim() || verbatim[at]));
@@ -393,7 +400,7 @@ export function briefScope(bytes) {
       else if (kept.length && kept.at(-1)[0] !== 'blank') kept.push(['blank']);
       return;
     }
-    kept.push(['text', outside[index].prose]);
+    kept.push([raw ? 'code' : 'text', prose]);
     const next = outside[index + 1];
     if (!outside[index].level && / {2,}$/u.test(line) && next?.line.trim() && !next.level) kept.push(['break']);
   });

@@ -55,3 +55,37 @@ test('brief scope preserves spaces in a wrapped code span independently of surro
   for (const value of ['a  b', 'c  d']) assert.notEqual(scope(body), scope(body.replace(value, value.replace('  ', ' '))));
   assert.equal(scope(body), scope(body.replace('Show  ', 'Show ').replace('here  ', 'here ')));
 });
+
+test('literal fences do not turn paragraphs after a raw close into code', () => {
+  for (const marker of ['~~~', '```']) {
+    const first = `<pre>\n${marker}\n</pre>\nAfter  prose.`;
+    assert.equal(scope(first), scope(first.replace('After  prose', 'After prose')));
+    const second = `${first}\n    continued\n    <pre>\n${marker}\na  b\n</pre>`;
+    assert.notEqual(scope(second), scope(second.replace('a  b', 'a b')));
+    assert.equal(scope(second), scope(second.replace('After  prose', 'After prose')));
+  }
+});
+
+test('link labels can contain a less-than comparison without turning the destination into markup', () => {
+  for (const label of ['a < b', 'x<5', 'x<y']) {
+    const example = `See [${label}](<pre>).\n\nAfter  prose.`;
+    assert.equal(scope(example), scope(example.replace('After  prose', 'After prose')));
+  }
+});
+
+test('prose and hard breaks after an inline raw close retain their own whitespace rules', () => {
+  for (const opening of ['Keep <pre>', '<pre>\n']) {
+    const body = `${opening}a  b</pre> then  prose.  \nNext line.`;
+    assert.equal(scope(body), scope(body.replace('then  prose', 'then prose')));
+    assert.notEqual(scope(body), scope(body.replace('a  b', 'a b')));
+    assert.notEqual(scope(body), scope(body.replace('prose.  ', 'prose.')));
+  }
+});
+
+test('a literal fence marker does not hide subsequent real fenced examples', () => {
+  for (const marker of ['~~~', '```']) {
+    const body = `<pre>\n~~~\n</pre>\n\n${marker}html\n<pre>\na  b\n${marker}\n\nAfter  prose.`;
+    assert.notEqual(scope(body), scope(body.replace('a  b', 'a b')));
+    assert.equal(scope(body), scope(body.replace('After  prose', 'After prose')));
+  }
+});
