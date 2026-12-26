@@ -137,3 +137,41 @@ test('a fenced example ends the preceding field continuation', () => {
   const rubric = 'R1. Output\nPass: yes\nFail: no\nEvidence: test\n~~~\nsample\n~~~\nMore prose.';
   assert.equal(planningFacts(spec(ac, model, rubric)).criteria[0].evidence, 'test');
 });
+
+test('underlining an item title isolates its code spans without adding phantom indentation', () => {
+  for (const underline of ['-', '---', '===']) {
+    assert.match(rules(spec(ac + '\n- Display `mode\n  ' + underline + '\n  Always use `safe`.')).join(), /line 7 \(always\)/u);
+    assert.deepEqual(rules(spec(ac + '\n- Details\n  ' + underline + '\n\n      ~~~')), []);
+  }
+});
+
+test('pipes in wrapped commands and setext titles outside tables stay in their blocks', () => {
+  assert.deepEqual(rules(spec('- AC1. Run `cat file\n  | grep always | sort`.')), []);
+  const notes = '\n\n|| (logical OR)\n===\nAlways report.';
+  assert.deepEqual(rules(spec(ac + notes, '## Failure model' + notes)), ['Failure model section at line 1 is empty']);
+});
+
+test('a table header and separator establish row boundaries with optional outer pipes', () => {
+  for (const table of [
+    '| Example |\n| --- |\n| Display `mode\n| Always use `safe`.',
+    'Example | Result\n:--- | ---:\nDisplay `mode | ok\nAlways use `safe`. | ok',
+  ]) assert.match(rules(spec(ac + '\n\n' + table)).join(), /line 9 \(always\)/u);
+});
+
+test('an inline span at item start is not a fence with a backtick in its info string', () => {
+  assert.deepEqual(rules(spec(ac + '\n- ```a `` any``` is supported.')), []);
+  assert.match(rules(spec(ac + '\n- ```a `` any``` always works.')).join(), /line 5 \(always\)/u);
+});
+
+test('empty items use one space of padding and end at a blank line', () => {
+  for (const marker of ['-', '-  ', '1.', '1.   ']) {
+    const pad = ' '.repeat(marker.trim().length + 1);
+    assert.throws(() => planningFacts(spec(ac + '\n' + marker + '\n' + pad + '~~~\nAC2. Always report.\n~~~')), /Unclosed code fence/u);
+    assert.deepEqual(rules(spec(ac + '\n' + marker + '\n\n    ~~~')), []);
+  }
+});
+
+test('literal marker padding is measured before trimming trailing whitespace', () => {
+  assert.deepEqual(rules(spec(ac + '   \n\n      ~~~')), []);
+  assert.deepEqual(rules(spec('- AC1. Run `cat file\n  | grep always |\n  sort`.')), []);
+});

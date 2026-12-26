@@ -2,11 +2,29 @@ import { requireThat } from './contracts.js';
 
 export const LIST_PREFIX = /^\s*(?:[-+*]\s+|\d+[.)]\s+)/u;
 const ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?: {1,4}(?! )| |$)/u;
-const FENCE = /^ {0,3}(`{3,}|~{3,})/u;
+// Backtick fence info strings cannot contain backticks, including a
+// closing run from an inline span at the beginning of a list item.
+const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/u;
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/u;
 const ATX = /^ {0,3}#{1,6}(?:\s|$)/u;
 const UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/u;
-const TABLE = /^\s*\|.*(?<!\\)\|/u;
+const PIPE = /(?<!\\)\|/u;
+const SEPARATOR = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/u;
+
+// Only a header plus delimiter row establishes a table with optional
+// outer pipes. An isolated pipe can be part of a wrapped shell command.
+function tableRows(lines, layout) {
+  const { prose, isolated, starts, titles } = layout;
+  for (let i = 1; i < lines.length; i++) {
+    if (!prose[i] || !prose[i - 1] || !PIPE.test(lines[i]) || !SEPARATOR.test(lines[i]) || !PIPE.test(lines[i - 1])) continue;
+    isolated.add(i - 1);
+    isolated.add(i);
+    while (prose[i + 1] && !starts.has(i + 1) && PIPE.test(lines[i + 1])) {
+      isolated.add(++i);
+      titles.delete(i);
+    }
+  }
+}
 
 function expandTabs(line) {
   const parts = line.split('\t');
@@ -15,8 +33,9 @@ function expandTabs(line) {
 
 // Content columns survive blank lines. A dedent can return to a parent list.
 // Five or more spaces after a marker leave indented code in the item.
-function listContent(line, columns) {
+function listContent(line, columns, next) {
   if (!line.trim()) return { content: '', item: false };
+  const previous = columns.at(-1);
   const indent = line.match(/^ */u)[0].length;
   while (columns.at(-1) > indent) columns.pop();
   const parent = columns.length;
@@ -29,7 +48,11 @@ function listContent(line, columns) {
     const padding = marker.endsWith(' ') ? 0 : 1;
     columns.push(line.length - content.length + padding);
   }
-  return { content, item: columns.length > parent };
+  const item = columns.length > parent;
+  if (item && !content && !next?.trim()) columns.pop();
+  // A standalone pipe row at the margin ends a preceding list paragraph.
+  const row = indent < previous && /^\|[^|]+\|/u.test(content);
+  return { content, item, row };
 }
 
 function closesFence(line, margin, fence) {
@@ -39,16 +62,20 @@ function closesFence(line, margin, fence) {
   return closing && closing[0] === fence[0] && closing.length >= fence.length;
 }
 
-function titleCandidate(content) {
+function titleCandidate(content, margin) {
   return /^ {0,3}\S/u.test(content) && !ATX.test(content) && !RULE.test(content)
-    && !UNDERLINE.test(content) && !TABLE.test(content)
-    && !/^\s*(?:AC|R)\d+\b/u.test(content.replace(/[*_`]/gu, ''));
+    && !UNDERLINE.test(content)
+    && (margin > 0 || !/^\s*(?:AC|R)\d+\b/u.test(content.replace(/[*_`]/gu, '')));
 }
 
-function markRequirements(layout, facts) {
+function markRequirements(layout, facts, lines) {
   // Only actual extracted fields have priority over a setext title.
   for (const entry of [...facts.acceptance, ...facts.criteria]) {
     layout.starts.add(entry.line - 1);
+    if (/^\s*\|/u.test(lines[entry.line - 1])) {
+      layout.titles.delete(entry.line - 1);
+      layout.isolated.add(entry.line - 1);
+    }
     for (const index of entry.source?.fieldLines ?? []) {
       layout.starts.add(index);
       layout.titles.delete(index);
@@ -56,7 +83,7 @@ function markRequirements(layout, facts) {
   }
 }
 
-const singleLine = content => !content.trim() || ATX.test(content) || TABLE.test(content) || RULE.test(content);
+const singleLine = content => !content.trim() || ATX.test(content) || RULE.test(content);
 
 // Resolve containers once per scan. A setext underline must belong to
 // the title's container and takes precedence over a bare '-' list marker.
@@ -76,16 +103,17 @@ export function markdownLayout(lines, facts) {
       titleMargin = null;
       return true;
     }
-    const { content, item } = listContent(line, columns);
+    const { content, item, row } = listContent(line.trimEnd(), columns, lines[i + 1]);
     fence = content.match(FENCE)?.[1];
-    titleMargin = !fence && !item && titleCandidate(content) ? columns.at(-1) : null;
-    if (item) starts.add(i);
+    titleMargin = !fence && titleCandidate(content, columns.at(-1)) ? columns.at(-1) : null;
+    if (item || row) starts.add(i);
     if (singleLine(content)) isolated.add(i);
     return !fence;
   });
   requireThat(!fence, 'Unclosed code fence makes planning extraction ambiguous');
   const layout = { prose, titles, isolated, starts };
-  if (facts) markRequirements(layout, facts);
+  tableRows(lines, layout);
+  if (facts) markRequirements(layout, facts, lines);
   return layout;
 }
 
