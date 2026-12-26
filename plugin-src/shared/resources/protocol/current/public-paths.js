@@ -53,9 +53,9 @@ export function maskPaths(value, marker = '<path>') {
   return maskLocalPaths(text, marker);
 }
 
-// Standalone JSON control escapes in review prose must reach the
+// Standalone Unicode and hex escapes in review prose must reach the
 // GitHub round-trip encoder intact. Consume the entire escape at once.
-const pathStart = /(\\+u00(?:[01][a-f\d]|7f|[89][a-f\d])(?=[\s,;'"`)\]]|$))|(?:(?<![\p{L}\p{M}\p{N}_.\])}-])(?:~|[A-Za-z]:))?[\\/]/giu;
+const pathStart = /(\\+(?:u[a-f\d]{4}|x[a-f\d]{2})(?=[\s,;'"`)\]]|$))|(?:(?<![\p{L}\p{M}\p{N}_.\])}-])(?:~|[A-Za-z]:))?[\\/]/giu;
 
 export function maskLocalPaths(value, marker, prefix = pathStart) {
   return value.replace(/.+/gu, line => {
