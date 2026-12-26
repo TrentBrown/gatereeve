@@ -81,8 +81,8 @@ export async function deploymentRisk(repository, policy, integrationSha, integra
   if (!envelope) return null;
   const snapshot = identity(envelope);
   try {
-    checkSnapshot(envelope, policy, integrationSha, integratedAt);
-    return { snapshot, valid: true };
+    const { deadline } = checkSnapshot(envelope, policy, integrationSha, integratedAt);
+    return { snapshot, valid: true, deadline };
   } catch (error) {
     return { snapshot, valid: false, reason: error.message };
   }

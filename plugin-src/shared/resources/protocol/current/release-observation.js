@@ -79,7 +79,7 @@ async function authorizedPolicy(core, state, repository, integration) {
 
 // A human may waive a missing release result, but the policy and verified
 // integration defining that risk must still be the ones they considered.
-export async function releaseRisk(core, state, candidate) {
+export async function releaseRisk(core, state, candidate, deadlines = []) {
   const policies = [];
   for (const { alias } of candidate.repositories) {
     const repository = core.context.repositories.find(item => item.alias === alias);
@@ -87,16 +87,21 @@ export async function releaseRisk(core, state, candidate) {
     const policy = await authorizedPolicy(core, state, repository, integration);
     const deployment = policy.mode === 'external'
       ? await deploymentRisk(repository, policy, source, receipt.observedAt) : null;
+    if (deployment?.valid) deadlines.push(deployment.deadline);
     policies.push({ alias, policy, deployment });
   }
+  checkDeadlines(deadlines);
   return policies;
 }
 
-export function releaseDeadlines(observations) {
-  const deadlines = observations.flatMap(item => item.evidence.deployment ? [item.evidence.deployment.deadline] : []);
+function checkDeadlines(deadlines) {
   const now = Date.now();
   requireThat(deadlines.every(deadline => now <= deadline), 'External deployment observation expired during validation');
   return deadlines;
+}
+
+export function releaseDeadlines(observations) {
+  return checkDeadlines(observations.flatMap(item => item.evidence.deployment ? [item.evidence.deployment.deadline] : []));
 }
 
 function checkPrevious(previous, fingerprint, source, policy, alias) {

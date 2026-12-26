@@ -14,26 +14,27 @@ const status = (state, reason, nextAction = null, details = {}) => ({ status: st
 // the write so recovery always sees the policy that governed that attempt.
 async function renewPolicyClaim(core, state, claim, input) {
   const next = await prepareMerge(core, input);
-  const { releasePolicy: priorPolicy, ...prior } = claim.action;
-  const { releasePolicy: nextPolicy, ...current } = next;
+  const { releasePolicy: priorPolicy, method: priorMethod, ...prior } = claim.action;
+  const { releasePolicy: nextPolicy, method: nextMethod, ...current } = next;
   requireThat(identity(prior) === identity(current), 'Recovered source/target changed; reassess the action');
-  if (identity(priorPolicy ?? null) === identity(nextPolicy ?? null)) return claim.action;
+  if (priorMethod === nextMethod && identity(priorPolicy ?? null) === identity(nextPolicy ?? null)) return claim.action;
   const candidate = await core.store.json(state.candidate);
   const authorized = await qualifyingDecisions(core, state, 'authorize-merge', state.candidate.hash, candidate);
-  requireThat(authorized.some(item => identity(item.action) === identity(next)), 'Authorize the changed release policy before retrying');
+  requireThat(authorized.some(item => identity(item.action) === identity(next)), 'Authorize the changed release policy or method before retrying');
   const payload = { ...claim, action: next };
   await core.append(state, 'ACTION_CLAIMED', payload, { id: `renew_${claim.owner}`, hash: identity(payload) });
   return next;
 }
 
-// The explicit default and omitted method prepare the same action. Preserve
-// the key of an existing claim, including one recorded with an explicit method.
+// A PR selected by branch and the same PR selected by number share a claim.
+// Preserve the recorded key across retries. A lost response can leave no
+// open PR to discover, so use only an unambiguous claim for this candidate.
 function mergeClaimKey({ candidate, actions }, input) {
-  const { method, ...selector } = input;
-  if ((method ?? 'merge') !== 'merge') return identity({ candidate, input });
-  const key = identity({ candidate, input: selector });
-  const explicit = identity({ candidate, input: { ...selector, method: 'merge' } });
-  return !actions[key] && actions[explicit] ? explicit : key;
+  const matching = Object.values(actions).filter(claim => claim.candidate.hash === candidate?.hash
+    && claim.action.repository === input.repository
+    && (input.number === undefined || claim.action.number === input.number));
+  requireThat(matching.length <= 1, 'Ambiguous merge recovery. Select one claimed PR by number.');
+  return matching[0]?.id ?? identity({ candidate, input });
 }
 
 // Claim before the first external write. A recovered call observes the unique

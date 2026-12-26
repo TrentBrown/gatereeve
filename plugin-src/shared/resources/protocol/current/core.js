@@ -1130,7 +1130,7 @@ export class CurrentCore {
       requestId: 'release-freshness', fingerprint: result.input.hash, previous: result });
     return releaseDeadlines(observations);
   }
-  async waiverRisk(state, candidate, id) {
+  async waiverRisk(state, candidate, id, deadlines = []) {
     let inputs = { configuration: null, consumed: [], support: [] }, findings = [];
     let releaseResult = null;
     for (const ref of [...state.results].reverse()) {
@@ -1162,7 +1162,7 @@ export class CurrentCore {
         pattern: gateId === 'pattern' ? await patternInputs(this.store, this.context, candidate, { ...this.runtime.pythonGuardOptions, capture: false, allowMissing: true }) : null,
         externalValidity: !input.validUntil || Date.now() <= Date.parse(input.validUntil),
         integrations: gate(gateId).at === 'completion' ? state.integrations : null,
-        ...(gateId === 'release' ? { releasePolicies: await releaseRisk(this, state, candidate) } : {}),
+        ...(gateId === 'release' ? { releasePolicies: await releaseRisk(this, state, candidate, deadlines) } : {}),
         historyGaps: gaps.filter(gap => gap.gate === null || gap.gate === gateId),
         environment: await executionEnvironment(this.context, candidate, input.configuration ?? {}, gate(gateId).role === 'runner', process.env) });
     };
@@ -1234,7 +1234,7 @@ export class CurrentCore {
           } catch { requireThat(!outcome.exception.findings, 'A finding-scoped exception cannot replace a missing reviewer'); }
         }
         const waiver = waiverFor(state, outcome.id, state.candidate.hash, contentIdentity(candidate),
-          await this.waiverRisk(state, candidate, outcome.id), report);
+          await this.waiverRisk(state, candidate, outcome.id, deadlines), report);
         requireThat(waiver && identity(waiver) === identity(outcome.exception), 'Exception applicability changed during milestone validation');
         if (waiver.waiverBasis) await this.store.get(waiver.waiverBasis.evidence);
       }

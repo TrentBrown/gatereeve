@@ -731,7 +731,7 @@ test('FEATURE release policy is bound to the action and rechecked after hosted c
     if (args[1] === 'checks') await rm(join(f.repo, '.git', 'gatereeve-release.json'));
     return value;
   };
-  await assert.rejects(f.request('merge.execute', { repository: 'app', number: 12 }, 'merge'), /gatereeve-release.json/);
+  await assert.rejects(f.request('merge.execute', { repository: 'app' }, 'merge'), /gatereeve-release.json/);
   assert.equal(f.gh.calls.includes('merge'), false);
   f.core.runtime.gh = run;
   const replacement = { ...action.releasePolicy, mode: 'external', targets: ['one'],
@@ -746,7 +746,7 @@ test('FEATURE release policy is bound to the action and rechecked after hosted c
     throw new Error('Lost response');
   };
   await assert.rejects(f.request('merge.execute', { repository: 'app', number: 12, method: 'merge' }, 'retry'), /Lost response/);
-  await f.request('merge.execute', { repository: 'app', number: 12 }, 'recover-policy');
+  await f.request('merge.execute', { repository: 'app' }, 'recover-policy');
   assert.equal(f.gh.calls.filter(command => command === 'merge').length, 1);
   assert.deepEqual((await f.core.state()).state.integrations.app.releasePolicy, replacement);
 });

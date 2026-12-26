@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fixture, branchWith, candidate, gates, human } from './helpers/lightweight-fixture.js';
 import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { deploymentSnapshot, releasePolicy } from '../../plugin-src/shared/resources/protocol/current/release-policy.js';
-import { observeProjects } from '../../plugin-src/shared/resources/protocol/current/release-observation.js';
+import { observeProjects, releaseRisk } from '../../plugin-src/shared/resources/protocol/current/release-observation.js';
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const base = { version: 1, repository: 'fixture/project', branch: 'main' };
@@ -171,6 +171,13 @@ test('mixed projects refresh independently and legacy managed receipts still req
     try { await assert.rejects(observe(previous), /expired during validation/); }
     finally { Date.now = now; expire = false; }
   }
+  const readGit = core.runtime.git;
+  core.runtime.git = async root => {
+    if (root === c.repo) Date.now = () => now() + 900001;
+    return readGit(root);
+  };
+  try { await assert.rejects(releaseRisk(core, state, candidate), /expired during validation/); }
+  finally { Date.now = now; core.runtime.git = readGit; }
   digest = 'changed';
   await assert.rejects(observe({ observations }), /mutable provider/);
   integrations.api.branch = 'feature-int';
@@ -199,6 +206,17 @@ test('a release waiver for absent evidence cannot cover failed targets or a chan
   assert.equal((await outcome()).satisfied, false);
   await rm(snapshotFile(f));
   assert.equal((await outcome()).satisfied, false);
+  const current = payload(f.head);
+  await publish(f, current);
+  await f.request('human.decide', { kind: 'waive', gates: ['release'], subject, authority: human,
+    reason: 'Checked the replacement reading', consequences: 'Release report remains failed' }, 'replacement-waiver');
+  const checked = await f.request('milestone.check', { name: 'completion' });
+  assert.ok(checked.outcomes.find(row => row.id === 'release').exception);
+  const now = Date.now;
+  try {
+    Date.now = () => current.observedAt + 900001;
+    assert.throws(() => f.core.assertLiveDeadlines(checked.liveInputs), /expired/);
+  } finally { Date.now = now; }
 });
 
 test('release waiver risk changes with operator policy and refuses a governed downgrade', async t => {
