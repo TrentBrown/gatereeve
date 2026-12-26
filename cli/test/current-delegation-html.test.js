@@ -83,9 +83,42 @@ test('prose and hard breaks after an inline raw close retain their own whitespac
 });
 
 test('a literal fence marker does not hide subsequent real fenced examples', () => {
-  for (const marker of ['~~~', '```']) {
-    const body = `<pre>\n~~~\n</pre>\n\n${marker}html\n<pre>\na  b\n${marker}\n\nAfter  prose.`;
+  for (const [marker, info] of [['~~~', 'html'], ['~~~', ''], ['```', 'html']]) {
+    const body = `<pre>\n~~~\n</pre>\n\n${marker}${info}\n<pre>\na  b\n${marker}\n\nAfter  prose.`;
     assert.notEqual(scope(body), scope(body.replace('a  b', 'a b')));
     assert.equal(scope(body), scope(body.replace('After  prose', 'After prose')));
   }
+});
+
+test('a matching marker finishes a raw example before unrelated later markers', () => {
+  for (const marker of ['~~~', '```']) {
+    const first = `<pre>\n${marker}\n</pre>\n${marker}\n\nAfter  prose.\n\n`;
+    const second = `${first}<pre>\n${marker}\na  b\n</pre>`;
+    assert.notEqual(scope(second), scope(second.replace('a  b', 'a b')));
+    const fenced = `${first}${marker}html\n<pre>\na  b\n${marker}\n\nMore  prose.`;
+    assert.equal(scope(fenced), scope(fenced.replace('After  prose', 'After prose').replace('More  prose', 'More prose')));
+    assert.notEqual(scope(fenced), scope(fenced.replace('a  b', 'a b')));
+  }
+});
+
+test('prose on a raw closing line can start a paragraph with wrapped inline examples', () => {
+  for (const prefix of ['<pre>a  b</pre>', '<pre>\na  b\n</pre>', '<pre>\na  b\n    </pre>']) {
+    for (const example of ['`c  d\nexample <pre>`', '<!-- comment\nexample <pre> -->']) {
+      const body = `${prefix} Show  ${example}.\n\nAfter  prose.`;
+      assert.equal(scope(body), scope(body.replace('Show  ', 'Show ').replace('After  prose', 'After prose')));
+      assert.notEqual(scope(body), scope(body.replace('a  b', 'a b')));
+      if (example.startsWith('`')) assert.notEqual(scope(body), scope(body.replace('c  d', 'c d')));
+    }
+  }
+  const continued = '<pre>\n~~~\n</pre> Start prose.\n    <pre>\n~~~\na  b\n</pre>';
+  assert.notEqual(scope(continued), scope(continued.replace('a  b', 'a b')));
+});
+
+test('escaped label punctuation leaves link destinations literal', () => {
+  for (const label of ['print \\<pre>', 'literal \\`', 'bracket \\]']) {
+    const body = `[${label}](<pre>)\n\nAfter  prose.`;
+    assert.equal(scope(body), scope(body.replace('After  prose', 'After prose')));
+  }
+  const raw = '[print <pre>](<pre>)\na  b\n</pre>';
+  assert.notEqual(scope(raw), scope(raw.replace('a  b', 'a b')));
 });

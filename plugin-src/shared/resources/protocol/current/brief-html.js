@@ -1,9 +1,10 @@
 // Classify only scope-bearing lines. The findings log has already been removed.
 // A block opener can interrupt a paragraph even if a later line would complete
 // an inline span. Four columns of indentation alone do not interrupt one.
-const HTML_BLOCK = /^ {0,3}(?:<(?:pre|script|style|textarea)(?=[\s/>]|$)|<!--)/iu;
+const HTML_BLOCK = /^ {0,3}(?:<(pre|script|style|textarea)(?=[\s/>]|$)|<!--)/iu;
 const BLOCK = /^ {0,3}(?:>|(?:=+|-+|(?:[*_-] *){3,}) *$|(?:[-+*]|1[.)])\s|#{1,6}(?:\s|$))/iu;
-const TOKEN = /<(pre|script|style|textarea)(?=[\s/>]|$)|<!--|`+|\[(?:[^\[\]\n`<]|<(?!!--|(?:pre|script|style|textarea)(?=[\s/>]|$)))*\]\(\s*<[^<>\n]*>\s*\)/giu;
+const TOKEN = /<(pre|script|style|textarea)(?=[\s/>]|$)|<!--|`+|\[|\]/giu;
+const DESTINATION = /\([ \t]*<[^<>\n]*>[ \t]*\)/yu;
 
 export const fenceMarker = line => /^ {0,3}(`{3,}|~{3,})/u.exec(line)?.[1];
 export function closesFence(line, fence) {
@@ -37,10 +38,26 @@ function closeTag(text, start, name) {
   return -1;
 }
 
+// Read link labels as normal inline text. Only a destination immediately
+// following an unescaped closing bracket is exempt from HTML classification.
+function nextToken(text, start, link) {
+  TOKEN.lastIndex = start;
+  for (let token; (token = TOKEN.exec(text));) {
+    if (escaped(text, token.index)) { TOKEN.lastIndex = token.index + 1; continue; }
+    if (token[0] === '[') link.open = true;
+    else if (token[0] === ']') {
+      DESTINATION.lastIndex = TOKEN.lastIndex;
+      if (link.open && DESTINATION.test(text)) TOKEN.lastIndex = DESTINATION.lastIndex;
+      link.open = false;
+    } else return token;
+  }
+  return null;
+}
+
 // Consume tokens in source order. In particular, backticks inside HTML and
 // comment delimiters inside code cannot mask a subsequent real opener.
 function scan(text, open) {
-  const ranges = [];
+  const ranges = [], link = { open: false };
   let at = 0;
   while (at < text.length) {
     if (open) {
@@ -50,11 +67,9 @@ function scan(text, open) {
       at = end;
       open = null;
     }
-    TOKEN.lastIndex = at;
-    const token = TOKEN.exec(text);
+    const token = nextToken(text, at, link);
     if (!token) break;
     at = TOKEN.lastIndex;
-    if (escaped(text, token.index)) { at = token.index + 1; continue; }
     if (token[0][0] === '`') {
       const end = spanEnd(text, at, token[0].length);
       if (end >= 0) { ranges.push({ start: token.index, end }); at = end; }
@@ -69,10 +84,21 @@ function scan(text, open) {
   return { ranges, open };
 }
 
-function paragraphEnd(lines, start) {
+// Prose after a closing delimiter can start a paragraph on that same line.
+// A raw line without a prose suffix cannot begin a new inline span.
+function startsParagraph(line, open) {
+  const block = HTML_BLOCK.exec(line);
+  if (!open && !block) return true;
+  const tag = open ?? block[1]?.toLowerCase() ?? 'comment';
+  const start = open ? 0 : block[0].length;
+  const close = !open && tag === 'comment' && line[start] === '>' ? start + 1 : closeTag(line, start, tag);
+  return close >= 0 && Boolean(line.slice(close).trim());
+}
+
+function paragraphEnd(lines, start, open) {
   const first = lines[start];
   let end = start + 1;
-  if (first.level || !first.line.trim() || HTML_BLOCK.test(first.line)) return end;
+  if (first.level || !first.line.trim() || !startsParagraph(first.line, open)) return end;
   while (end < lines.length) {
     const { line, level } = lines[end];
     if (fenceMarker(line) || level || !line.trim() || HTML_BLOCK.test(line) || BLOCK.test(line)) break;
@@ -105,12 +131,15 @@ function classify(lines, ranges) {
 }
 
 // Re-evaluate fences after removing findings. Markers inside raw HTML are
-// literal. A lone matching marker after the close finishes the example,
-// while a new paired fence still protects its code, even with the same marker.
+// literal. Consume their matching marker before looking for a new fence,
+// so a later block cannot retroactively change the earlier comparison.
 function markFence(lines, start, marker, literal) {
+  if (literal && closesFence(lines[start].line, literal)) {
+    lines[start].code = true;
+    return start + 1;
+  }
   let end = start + 1;
   while (end < lines.length && !closesFence(lines[end].line, marker)) end++;
-  if (end === lines.length && literal && closesFence(lines[start].line, literal)) end = start;
   for (let i = start; i <= end && i < lines.length; i++) lines[i].code = true;
   return end + 1;
 }
@@ -125,9 +154,10 @@ export function classifyBriefHtml(lines) {
       literal = null;
       continue;
     }
+    if (!open) literal = null;
     if (marker) literal = literal && closesFence(item.line, literal) ? null : marker;
     if (!open && item.indented) { index++; continue; }
-    const end = open ? index + 1 : paragraphEnd(lines, index);
+    const end = paragraphEnd(lines, index, open);
     const group = lines.slice(index, end);
     const text = group.map(entry => entry.line).join('\n');
     const result = scan(text, open);

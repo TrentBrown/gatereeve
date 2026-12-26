@@ -361,7 +361,7 @@ export function briefLines(bytes) {
   }
   return lines;
 }
-const literalLine = item => item.code || item.indented || (item.raw && !item.line.trim());
+const literalLine = item => item.code || (item.raw ? !item.line.trim() : item.indented);
 export function briefScope(bytes) {
   const lines = briefLines(bytes);
   const sectionLevels = lines.filter(item => item.level && ['goal', 'scope'].some(name => item.title.startsWith(name))).map(item => item.level);
