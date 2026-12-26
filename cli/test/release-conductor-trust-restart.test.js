@@ -56,7 +56,11 @@ async function runClassify({ jobsFixture, jobsFail = false, artifacts, prepare =
       },
     },
   });
-  return Object.fromEntries((await readFile(output, 'utf8')).trim().split('\n').map((line) => {
+  return parseOutputs(await readFile(output, 'utf8'));
+}
+
+function parseOutputs(text) {
+  return Object.fromEntries(text.trim().split('\n').map((line) => {
     const index = line.indexOf('=');
     return [line.slice(0, index), line.slice(index + 1)];
   }));
@@ -89,14 +93,15 @@ test('R3 record-failure step: a failed jobs request still records TRUST_PHASE_FA
 });
 
 // A small evaluator for the workflow's own `if:` expressions.
-function evaluate(expression, needs) {
-  const tokens = expression.replace(/^\$\{\{|\}\}$/gu, '').match(/always\(\)|needs\.[\w-]+\.(?:result|outputs\.[\w-]+)|'[^']*'|==|!=|&&|\|\||[()]/gu);
+function evaluate(expression, needs, attempt = '1') {
+  const tokens = expression.replace(/^\$\{\{|\}\}$/gu, '').match(/always\(\)|github\.run_attempt|needs\.[\w-]+\.(?:result|outputs\.[\w-]+)|'[^']*'|==|!=|&&|\|\||[()]/gu);
   let position = 0;
   const lookup = (path) => path.split('.').slice(1).reduce((value, key) => value?.[key], needs) ?? '';
   function primary() {
     const token = tokens[position++];
     if (token === '(') { const value = or(); position += 1; return value; }
     if (token === 'always()') return true;
+    if (token === 'github.run_attempt') return attempt;
     if (token.startsWith("'")) return token.slice(1, -1);
     return lookup(token);
   }
@@ -117,7 +122,7 @@ function evaluate(expression, needs) {
 
 const condition = (source) => source.match(/^ {4}if: >-\n([\s\S]+?)\n {4}\w/mu)[1].replaceAll(/\s+/gu, ' ').trim();
 
-test('R3 resume routing: a restart-eligible pre-submission failure runs prepare-trust, never recover-trust', async () => {
+test('resume routing requires positive evidence before preparing trust again', async () => {
   const conductor = await workflow('release-conductor.yml');
   const prepare = condition(job(conductor, 'prepare-trust', 'recover-trust'));
   const recover = condition(job(conductor, 'recover-trust', 'trusted-evidence'));
@@ -128,7 +133,9 @@ test('R3 resume routing: a restart-eligible pre-submission failure runs prepare-
   });
   const cases = [
     [{ condition: 'failed', failure_code: 'TRUST_PRESUBMISSION_FAILED', failure_retryable: 'true', trust_restart: 'true' }, true, false],
-    [{ condition: 'ready', failure_code: '', failure_retryable: 'false', trust_restart: 'false' }, true, false],
+    [{ condition: 'waiting', trust_restart: 'false' }, false, false],
+    [{ condition: 'waiting' }, false, false],
+    [{ condition: 'waiting', trust_restart: 'true' }, true, false],
     [{ condition: 'failed', failure_code: 'TRUST_PHASE_FAILED', failure_retryable: 'true', trust_restart: 'false' }, false, true],
     [{ condition: 'failed', failure_code: 'TRUST_PHASE_FAILED', failure_retryable: 'false', trust_restart: 'false' }, false, false],
     [{ condition: 'failed', failure_code: 'TRUST_PRESUBMISSION_FAILED', failure_retryable: 'true', trust_restart: 'false' }, false, false],
@@ -137,7 +144,36 @@ test('R3 resume routing: a restart-eligible pre-submission failure runs prepare-
     assert.equal(evaluate(prepare, resume(outputs)), runsPrepare, JSON.stringify(outputs));
     assert.equal(evaluate(recover, resume(outputs)), runsRecover, JSON.stringify(outputs));
   }
+  // Re-running only failed jobs can reuse successful discovery outputs.
+  const retained = resume({ condition: 'waiting', trust_restart: 'true' });
+  assert.equal(evaluate(prepare, retained, '2'), false, 'selective rerun reused the previous waiting decision');
+  assert.equal(evaluate(recover, retained, '2'), false);
+  const refused = resume({ condition: 'waiting', trust_restart: 'true' });
+  refused.discover.result = 'failure';
+  assert.equal(evaluate(prepare, refused), false);
+  assert.equal(evaluate(recover, refused), false);
   assert.equal(evaluate(prepare, { 'trust-pending': { result: 'success' }, discover: { result: 'skipped', outputs: {} } }), true);
+});
+
+test('a selective rerun with retained waiting discovery fails visibly for investigation', async () => {
+  const conductor = await workflow('release-conductor.yml');
+  const refusal = job(conductor, 'investigate-trust', 'trusted-evidence');
+  assert.match(refusal, /needs: \[discover, prepare-trust\]/u);
+  const investigate = condition(refusal);
+  const retained = {
+    discover: { result: 'success', outputs: { stage: 'TRUST_PENDING', condition: 'waiting', trust_restart: 'true' } },
+    'prepare-trust': { result: 'skipped' },
+  };
+  assert.equal(evaluate(investigate, retained, '2'), true);
+  for (const result of ['success', 'failure', 'cancelled']) {
+    assert.equal(evaluate(investigate, { ...retained, 'prepare-trust': { result } }, '1'), false);
+  }
+  retained.discover.outputs.condition = 'failed';
+  assert.equal(evaluate(investigate, retained, '2'), false);
+  await assert.rejects(runStep({
+    workflow: 'release-conductor.yml', job: 'investigate-trust', marker: 'name: Refuse stale trust discovery',
+    expressions: {}, runner: { bin: '/usr/bin', defaults: {} },
+  }), { code: 1, stderr: /Investigate conductor attempts and Apple submission history/u });
 });
 
 test('R3 a restart reuses the dispatched tag, the pinned source and the protected trust approval', async () => {

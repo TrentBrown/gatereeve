@@ -47,6 +47,91 @@ test('discovery finds main checkouts under the root and their worktrees through 
   assert.deepEqual(byName(plan, 'merged-one').reasons, ['merged into origin/main']);
 });
 
+async function previewCli(w) {
+  const bin = join(w.base, 'bin');
+  await mkdir(bin);
+  await writeFile(join(bin, 'gh'), '#!/bin/sh\necho "[]"\n', { mode: 0o755 });
+  const env = { ...process.env, HOME: w.base, PATH: `${bin}:${process.env.PATH}` };
+  return async (...args) => {
+    const cli = join(import.meta.dirname, '../bin/workflow.js');
+    const { stdout } = await run(process.execPath, [cli, 'worktree', 'sweep', '--json', ...args], { cwd: w.base, env });
+    return JSON.parse(stdout);
+  };
+}
+
+test('default sweep finds flat, grouped and ignored nested clones through depth five', async t => {
+  const w = await world(t);
+  const grouped = join(w.code, 'group', 'project');
+  const nested = join(w.repo, 'local-cache', 'team', 'nested');
+  const fifth = join(w.code, 'a', 'b', 'c', 'd', 'fifth');
+  const sixth = join(fifth, 'sixth');
+  for (const path of [grouped, nested, fifth, sixth]) await git(w.base, 'clone', '-q', w.origin, path);
+  const linked = join(w.code, 'linked');
+  await git(nested, 'worktree', 'add', '-q', '-b', 'feature', linked);
+  const preview = await previewCli(w);
+  const plan = await preview();
+  assert.deepEqual(plan.worktrees.filter(item => item.reason === 'main checkout').map(item => item.path),
+    [w.repo, grouped, nested, fifth].sort());
+  assert.equal(byName(plan, 'linked').repository, nested);
+  assert.equal(byName(plan, 'linked').status, 'candidate');
+  assert.equal(plan.applied, false);
+  assert.deepEqual(plan.removed, []);
+  assert.ok((await stat(linked)).isDirectory());
+
+  const shallow = await preview('--root', w.code, '--depth', '1');
+  assert.deepEqual(shallow.worktrees.map(item => item.path), [w.repo]);
+  assert.equal(byName(await preview('--depth', '6'), 'sixth').reason, 'main checkout');
+  const explicit = await preview('--depth', '1', sixth);
+  assert.deepEqual(explicit.worktrees.map(item => item.path), [sixth]);
+});
+
+test('discovery prunes excluded subtrees, including linked checkouts used as roots', async t => {
+  const w = await world(t);
+  const linked = join(w.code, 'linked');
+  await git(w.repo, 'worktree', 'add', '-q', '-b', 'feature', linked);
+  for (const parent of [linked, join(w.code, '.hidden'), join(w.code, 'node_modules'), join(w.repo, 'node_modules')]) {
+    await mkdir(join(parent, 'excluded', '.git'), { recursive: true });
+  }
+  await symlink(w.repo, join(w.code, 'alias'));
+  const indirect = join(w.code, 'indirect');
+  await mkdir(join(indirect, 'excluded', '.git'), { recursive: true });
+  await symlink(join(w.repo, '.git'), join(indirect, '.git'));
+  assert.deepEqual(await discoverRepositories(w.code), [w.repo]);
+  assert.deepEqual(await discoverRepositories(linked), []);
+  assert.deepEqual(await discoverRepositories(join(w.base, 'absent')), []);
+});
+
+test('discovery skips a search-only checkout even at the depth limit', async t => {
+  const w = await world(t);
+  await chmod(w.repo, 0o111);
+  try {
+    assert.ok((await stat(join(w.repo, '.git'))).isDirectory());
+    if (process.getuid() === 0) return t.skip('Root can list search-only directories');
+    assert.deepEqual(await discoverRepositories(w.code), []);
+    assert.deepEqual(await discoverRepositories(w.code, 1), []);
+  } finally {
+    await chmod(w.repo, 0o755);
+  }
+});
+
+test('overlapping Git inventories report each path exactly once', async t => {
+  const w = await world(t);
+  const linked = await w.add('linked');
+  const plan = await sweep({ repositories: [w.repo, linked], cwd: w.base, tools: prs({}) });
+  assert.deepEqual(plan.worktrees.map(item => item.path), [w.repo, linked]);
+  assert.equal(plan.worktrees[0].reason, 'main checkout');
+  assert.equal(plan.worktrees[1].status, 'candidate');
+});
+
+test('sweep rejects invalid depth arguments', async t => {
+  const preview = await previewCli(await world(t));
+  const limit = await preview('--depth', String(Number.MAX_SAFE_INTEGER));
+  assert.equal(byName(limit, 'app').reason, 'main checkout');
+  for (const depth of ['0', '-1', '1.5', '2x', '1e2', '9007199254740992']) {
+    await assert.rejects(preview('--depth', depth), error => error.code === 1 && /depth.*positive/iu.test(error.stderr));
+  }
+});
+
 test('candidate rules: merged branch, merged or closed PR, complete GateReeve run, and stale shown separately', async t => {
   const w = await world(t);
   const prMerged = await w.add('pr-merged'); await commitAt(prMerged, 'work'); await git(prMerged, 'push', '-q', '-u', 'origin', 'pr-merged');

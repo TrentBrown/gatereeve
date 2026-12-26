@@ -2,9 +2,10 @@ import './helpers/private-scratch.js';
 // Review progress visibility and reviewer activity retention (issue #147).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdir, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { prepared } from './helpers/paired-review-fixture.js';
+import { fixture } from './helpers/lightweight-fixture.js';
 import { PROGRESS, promptInput, progressFiles, readProgress, streamingAdapters, treeText } from './helpers/streaming-review-fixture.js';
 import {
   ACTIVITY_CONTRACT, LAUNCH_WINDOW_MS, PROGRESS_TYPE, activityRecordRef, boundedActivity, pruneProgress, reconstructReview, reviewProgress,
@@ -341,6 +342,58 @@ test('R2/R6: a planning review refused before launch ends its progress file and 
   assert.ok(watched.final, '--follow would exit');
   const { events } = await f.core.state();
   assert.ok(!events.some(item => item.type === 'OBSERVATION'), 'no activity record for a refusal');
+});
+
+test('#178: follow exits immediately for an empty planning file and sees a later complete header', async t => {
+  const { watchReviews } = await import('../../cli/src/commands/current.js');
+  const { core } = await fixture(t);
+  const directory = join(core.store.area, PROGRESS);
+  await mkdir(directory, { recursive: true });
+  const orphan = 'orphan.codex.jsonl';
+  await writeFile(join(directory, orphan), '');
+  let reads = 0;
+  const empty = await watchReviews({ cwd: process.cwd(), follow: true }, {
+    request: async ({ input }) => { reads++; return { ok: true, data: await reviewProgress(core, input) }; },
+    sleep: () => assert.fail('an empty planning file kept the watch running'), clear: () => {}, write: () => {},
+  });
+  assert.equal(reads, 1);
+  assert.deepEqual(empty.attempts, []);
+  assert.equal(empty.final, true);
+  assert.equal(await readProgress(core.store.area, orphan), '');
+  await assert.rejects(reviewProgress(core, { job: 'orphan' }), /No review attempt has ID orphan/);
+
+  const path = join(directory, 'plan.codex.jsonl');
+  const header = { type: PROGRESS_TYPE, event: 'start', jobId: 'plan', provider: 'codex', stage: 'planning-review', startedAt: new Date().toISOString() };
+  await writeFile(path, JSON.stringify(header));
+  assert.deepEqual((await reviewProgress(core)).attempts, []);
+  await assert.rejects(reviewProgress(core, { job: 'plan' }), /No review attempt has ID plan/);
+  await appendFile(path, '\n');
+  const live = await reviewProgress(core);
+  assert.deepEqual(live.attempts.map(row => [row.job, row.state]), [['plan', 'running']]);
+  assert.equal(live.final, false);
+  await appendFile(path, JSON.stringify({ type: PROGRESS_TYPE, event: 'end', outcome: 'PASS', endedAt: new Date().toISOString() }) + '\n');
+  const done = await reviewProgress(core);
+  assert.deepEqual(done.attempts.map(row => [row.job, row.state]), [['plan', 'done: PASS']]);
+  assert.equal(done.final, true);
+});
+
+test('#178: empty and incomplete headers preserve live and finished journal jobs', async t => {
+  const { core } = await fixture(t);
+  const directory = join(core.store.area, PROGRESS);
+  await mkdir(directory, { recursive: true });
+  const startedAt = new Date().toISOString();
+  const job = { gates: ['review'], input: await core.store.putJson(reviewJob({ provider: 'codex', model: 'fixture' })) };
+  const journal = { state: { jobs: { reviewer: job } }, events: [{ type: 'JOB_STARTED', payload: { jobId: 'reviewer' }, recordedAt: startedAt }] };
+  for (const text of ['', '{"type":"gatereeve.progress","event":"sta']) {
+    await writeFile(join(directory, 'reviewer.codex.jsonl'), text);
+    for (const finished of [false, true]) {
+      job.finished = finished;
+      const snapshot = await reviewProgress({ store: core.store, state: async () => journal });
+      assert.deepEqual(snapshot.attempts.map(row => [row.job, row.startedAt, row.model, row.state]),
+        [['reviewer', startedAt, 'fixture', finished ? 'progress unavailable' : 'running']]);
+      assert.equal(snapshot.final, finished);
+    }
+  }
 });
 
 test('R6: a journal job whose header write failed is listed with its journal start time in the newest launch', async t => {
