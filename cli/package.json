@@ -27,7 +27,6 @@
     "pack:release": "node scripts/pack-release.js"
   },
   "dependencies": {
-    "commander": "11.1.0",
-    "linkedom": "0.18.12"
+    "commander": "11.1.0"
   }
 }
