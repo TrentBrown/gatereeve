@@ -323,8 +323,8 @@ function reviewerJob(job) {
   try { return Array.isArray(job.gates) && job.gates.some(id => REVIEWER_ROLES.has(gate(id).role)); } catch { return false; }
 }
 // One line per review attempt (spec AC6). An attempt is a review job the run
-// journal records as started, or a progress file (planning reviews use their
-// operation ID). Read-only.
+// journal records as started, or a progress file with a complete start line
+// (planning reviews use their operation ID). Read-only.
 export async function reviewProgress(core, { job = null } = {}, now = Date.now()) {
   requireThat(job === null || (typeof job === 'string' && NAME_PART.test(job)), 'Review progress job must be a job or operation ID');
   const store = core.store;
@@ -359,7 +359,8 @@ export async function reviewProgress(core, { job = null } = {}, now = Date.now()
     attempts.set(`${jobId}.${configuration.provider ?? 'unknown'}`, { jobId, provider: configuration.provider ?? 'unknown', model: configuration.model ?? null,
       journal: value, journalStartedAt: journal.get(jobId) ?? null, summary: null });
   }
-  const rows = [...attempts.values()].map(item => attemptRow(item, now));
+  // A failed planning header write can leave a file that will never get a trailer.
+  const rows = [...attempts.values()].filter(item => item.journal || item.summary?.header).map(item => attemptRow(item, now));
   let selected;
   if (job !== null) {
     selected = rows.filter(row => row.job === job);
