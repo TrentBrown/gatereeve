@@ -2,6 +2,7 @@
 // boundary requirements step, and the local-slice and Warren-managed steps.
 // Every step derives from recorded state; none observes the network.
 import { GATES, decisionHas } from './contracts.js';
+import { planningOutstanding } from './planning-status.js';
 import { quote, render, step, humanDecision } from './delivery-render.js';
 import { prepareRun } from './delivery-prepare.js';
 
@@ -100,23 +101,9 @@ function planningBlocked(row) {
   if (row.recovery && row.pending && row.prompt) return true;
   return row.prompt && !row.pending && (row.planningOutcome !== 'PASS' || row.continuation?.outcome === 'hand-back');
 }
-function planningActivity({ type, payload }) {
-  if (type === 'PLANNING_REVIEWED' || type === 'WARREN_REVIEW_INTENT' && payload.kind === 'planning-review') return `planning:${payload.artifact}`;
-  if (type === 'OBSERVATION') return 'planning:' + /^Planning review (?:repair )?attempt \((design|brief|spec)\)/u.exec(payload.reason)?.[1];
-  return payload.slot?.scope ?? payload.reviewScope ?? payload.roundPolicy?.scope;
-}
-// A later design review can reopen planning after approval, even while the
-// phase still says SPECIFYING or PLANNING. Compare each document's activity
-// with the decision that discharged it.
-function planningOutstanding(row, events) {
-  if (!row.scope.startsWith('planning:') || !planningBlocked(row)) return false;
-  const approval = events.findLastIndex(event => event.type === 'DECIDED' &&
-    (decisionHas(event.payload, 'authorize-implementation') ||
-      row.scope === 'planning:design' && decisionHas(event.payload, 'approve-design')));
-  return approval < 0 || events.slice(approval + 1).some(event => planningActivity(event) === row.scope);
-}
 export function pendingPlanningStop(data, events) {
   if (!['DESIGNING', 'SPECIFYING', 'PLANNING', 'IMPLEMENTING', 'ACCEPTING'].includes(data.phase)) return null;
   const light = data.dials?.rigor?.value === 'light';
-  return data.rounds?.scopes.find(row => (row.scope === 'planning:brief') === light && planningOutstanding(row, events));
+  return data.rounds?.scopes.find(row => row.scope.startsWith('planning:') && (row.scope === 'planning:brief') === light
+    && planningBlocked(row) && planningOutstanding(row.scope, events));
 }
