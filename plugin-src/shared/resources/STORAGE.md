@@ -153,12 +153,23 @@ Release Conductor with separate, explicitly retained outputs.
 
 ## Finished worktrees
 
-`gatereeve worktree sweep [repositories...] [--root <dir>]` previews git
+`gatereeve worktree sweep [repositories...] [--root <dir>] [--depth <n>]` previews git
 worktrees that look finished: the branch is merged into the remote default
 branch, its PR is merged or closed, or its GateReeve run recorded completion.
 Worktrees with no commits or changes for 30 days are shown separately as
-`stale`. Discovery uses `git worktree list` for the named main checkouts, or for
-every repository directly under `--root` (default `~/Code`) or one level below.
+`stale`.
+
+Without named repositories, **both preview and `--apply` now include nested
+repositories**, even inside ignored folders. Preview first to check the wider
+scope. The search starts below `--root` (default `~/Code`) and includes five
+levels by default. Direct children are at depth 1. Set `--depth` to a decimal
+integer from 1 through 9007199254740991, or name main checkouts to bypass
+discovery.
+
+Discovery skips dot directories, `node_modules`, directory symlinks and trees
+with a `.git` file, including linked worktrees. The sweep uses
+`git worktree list` in each main checkout and reports each worktree path once,
+even when the worktree itself is outside the search root or depth limit.
 
 It always skips, with the reason: the main checkout, the worktree holding the
 current directory, a branch with an open PR, a branch whose PR state cannot be
