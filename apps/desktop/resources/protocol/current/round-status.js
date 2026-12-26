@@ -173,7 +173,7 @@ export async function reviewBudget(core, state, events, options = {}) {
     const latest = row.recent.at(-1);
     if (attemptsSpent(state, row.scope, row.round) && !latest?.complete) row.exhausted = true;
     row.risk = outstandingRisk(row, latest);
-    if (row.scope.startsWith('planning:')) await planningStatus(core, state, row);
+    if (row.scope.startsWith('planning:')) await planningStatus(core, state, row, events);
     if (!hold && canPauseForRepairs(state, row, options.goal))
       projectRepairPause(row, rounds, events, state.reviewScopes[row.scope]);
     row.recovery = recoveryRevision(state, row, latest);
