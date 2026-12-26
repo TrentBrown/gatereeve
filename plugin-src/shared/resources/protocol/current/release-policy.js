@@ -46,6 +46,14 @@ function verifier(policy) {
   return key;
 }
 
+function checkExternalPolicy(policy) {
+  const targets = policy.targets;
+  requireThat(Array.isArray(targets) && targets.length > 0 && targets.length <= 256
+    && targets.every(name => typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(name))
+    && new Set(targets).size === targets.length, 'External release policy needs 1–256 unique target names');
+  verifier(policy); // Fail before merge, without requiring a deployment yet.
+}
+
 export async function releasePolicy(repository, ownerRepo) {
   const branch = repository.releaseBranch || repository.integrationBranch;
   const managed = ownerRepo.toLowerCase() === 'trentbrown/gatereeve';
@@ -58,11 +66,7 @@ export async function releasePolicy(repository, ownerRepo) {
     && (managed ? policy.mode === 'managed' : external || policy.mode === 'integration-only'),
   `Unsupported release policy in ${POLICY} for ${ownerRepo} on ${branch}. Use ${managed ? 'managed' : 'external or integration-only'}.`);
   if (!external) return { ...base, mode: policy.mode };
-  const targets = policy.targets;
-  requireThat(Array.isArray(targets) && targets.length > 0 && targets.length <= 256
-    && targets.every(name => typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(name))
-    && new Set(targets).size === targets.length, 'External release policy needs 1–256 unique target names');
-  verifier(policy); // Fail before merge, without requiring a deployment yet.
+  checkExternalPolicy(policy);
   return { ...policy, ...base };
 }
 

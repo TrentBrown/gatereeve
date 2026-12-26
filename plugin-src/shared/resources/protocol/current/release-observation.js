@@ -4,6 +4,15 @@ import { configuredGit } from './authorization.js';
 import { decisionHas, identity, requireThat } from './contracts.js';
 import { deploymentSnapshot, releasePolicy } from './release-policy.js';
 
+function checkConductor(observed, fingerprint, source, receipt) {
+  const current = observed.evidence?.sharedReceipt;
+  requireThat(observed.observedInputFingerprint === fingerprint && observed.outcome === 'PASS'
+    && observed.evidence?.featureMergeInputSha === source && current?.artifactId && current.digest
+    && observed.evidence.retainedDiscovery?.latest?.stage === 'COMPLETE', 'Required release is not verified COMPLETE');
+  if (receipt) requireThat(current.artifactId === receipt.artifactId && current.digest === receipt.digest
+    && current.stateSha256 === receipt.stateSha256, 'Shared release identity or mutable provider facts no longer qualify');
+}
+
 async function managedObservation(core, repository, input, source, previous) {
   const receipt = previous?.evidence?.sharedReceipt;
   if (previous) requireThat(receipt?.artifactId && receipt.digest, 'Release evidence needs a current shared receipt');
@@ -12,19 +21,12 @@ async function managedObservation(core, repository, input, source, previous) {
       evidence: { repositoryRoot: repository.path, workspaceRoot: core.context.workspaceRoot,
         releaseArtifactId: receipt?.artifactId ?? input.releaseArtifacts?.[repository.alias], mergeInputSha: source } } });
   if (input.artifacts) input.artifacts.push(await core.store.putJson(observed));
-  const current = observed.evidence?.sharedReceipt;
-  requireThat(observed.observedInputFingerprint === input.fingerprint && observed.outcome === 'PASS'
-    && observed.evidence?.featureMergeInputSha === source && current?.artifactId && current.digest
-    && observed.evidence.retainedDiscovery?.latest?.stage === 'COMPLETE', 'Required release is not verified COMPLETE');
-  if (receipt) requireThat(current.artifactId === receipt.artifactId && current.digest === receipt.digest
-    && current.stateSha256 === receipt.stateSha256, 'Shared release identity or mutable provider facts no longer qualify');
+  checkConductor(observed, input.fingerprint, source, receipt);
   return observed;
 }
 
-// Old INTEGRATED runs have no policy in their merge authorization. They can
-// acquire fresh proof under the operator's policy without repeating a merge.
-async function projectObservation(core, state, alias, input, previous) {
-  const repository = core.context.repositories.find(item => item.alias === alias);
+async function verifiedIntegration(core, state, repository) {
+  const { alias } = repository;
   const integration = state.integrations[alias];
   requireThat(integration?.candidate?.hash === state.candidate.hash && integration.repository === alias
     && integration.branch === (repository.releaseBranch || repository.integrationBranch),
@@ -34,6 +36,13 @@ async function projectObservation(core, state, alias, input, previous) {
   requireThat(receipt.candidate.hash === state.candidate.hash && receipt.repository === alias
     && receipt.proof.passed && receipt.proof.data.status === 'verified' && receipt.proof.data.integrationSha === source,
   `Release observation requires verified integration for ${alias}`);
+  return { integration, receipt, source };
+}
+
+// Old INTEGRATED runs have no policy in their merge authorization. They can
+// acquire fresh proof under the operator's policy without repeating a merge.
+async function authorizedPolicy(core, state, repository, integration) {
+  const { alias } = repository;
   const owner = remoteName(await configuredGit(core)(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`]));
   const policy = await releasePolicy(repository, owner);
   const action = state.decisions.findLast(item => item.subject === state.candidate.hash
@@ -42,12 +51,21 @@ async function projectObservation(core, state, alias, input, previous) {
   if (expected) requireThat(identity(expected) === identity(policy), 'Release policy differs from the authorized merge');
   else if (action) requireThat(action.ownerRepo.toLowerCase() === policy.repository && action.baseBranch === policy.branch,
     'Project differs from the authorized merge');
-  if (previous) {
-    requireThat(previous.outcome === 'PASS' && previous.observedInputFingerprint === input.fingerprint
-      && previous.evidence?.featureMergeInputSha === source
-      && (previous.policy ? identity(previous.policy) === identity(policy) : policy.mode === 'managed'),
-    `Release policy or observation changed for ${alias}`);
-  }
+  return policy;
+}
+
+function checkPrevious(previous, fingerprint, source, policy, alias) {
+  requireThat(previous.outcome === 'PASS' && previous.observedInputFingerprint === fingerprint
+    && previous.evidence?.featureMergeInputSha === source
+    && (previous.policy ? identity(previous.policy) === identity(policy) : policy.mode === 'managed'),
+  `Release policy or observation changed for ${alias}`);
+}
+
+async function projectObservation(core, state, alias, input, previous) {
+  const repository = core.context.repositories.find(item => item.alias === alias);
+  const { integration, receipt, source } = await verifiedIntegration(core, state, repository);
+  const policy = await authorizedPolicy(core, state, repository, integration);
+  if (previous) checkPrevious(previous, input.fingerprint, source, policy, alias);
   if (policy.mode === 'managed') {
     const observed = await managedObservation(core, repository, input, source, previous);
     return { ...observed, repository: alias, policy };
