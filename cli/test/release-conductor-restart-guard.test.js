@@ -10,10 +10,7 @@ import { root, runStep } from './helpers/workflow-step.js';
 const fixture = (name) => resolve(root, 'cli/test/fixtures/trust-jobs', `${name}.json`);
 const TAG = 'v0.1.0-rc.47';
 
-// Runs the discover job's history collection step and then its outputs
-// step, each separately with only its own declared env, against a stub gh.
-async function restartDecision({ runIds, runsFail = false, jobs = {}, runs, waiting = false, attempt = 1, runPages }) {
-  const temp = await mkdtemp(join(tmpdir(), 'conductor-restart-'));
+async function mockHistory(temp, { runIds, jobs = {}, runs, runPages }) {
   const bin = join(temp, 'bin');
   const stub = join(temp, 'stub');
   await mkdir(bin);
@@ -43,6 +40,14 @@ async function restartDecision({ runIds, runsFail = false, jobs = {}, runs, wait
     'echo "unexpected gh $*" >&2; exit 2',
   ].join('\n'));
   await chmod(join(bin, 'gh'), 0o755);
+  return { bin, stub };
+}
+
+// Runs the discover job's history collection step and then its outputs
+// step, each separately with only its own declared env, against a stub gh.
+async function restartDecision({ runsFail = false, waiting = false, attempt = 1, ...history }) {
+  const temp = await mkdtemp(join(tmpdir(), 'conductor-restart-'));
+  const { bin, stub } = await mockHistory(temp, history);
   await mkdir(join(temp, 'release-conductor-discovery'));
   const chain = [
     { stage: 'INITIALIZED', condition: 'ready', failure: null, run: { id: '100', attempt: 1 } },

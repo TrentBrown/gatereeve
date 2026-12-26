@@ -56,7 +56,11 @@ async function runClassify({ jobsFixture, jobsFail = false, artifacts, prepare =
       },
     },
   });
-  return Object.fromEntries((await readFile(output, 'utf8')).trim().split('\n').map((line) => {
+  return parseOutputs(await readFile(output, 'utf8'));
+}
+
+function parseOutputs(text) {
+  return Object.fromEntries(text.trim().split('\n').map((line) => {
     const index = line.indexOf('=');
     return [line.slice(0, index), line.slice(index + 1)];
   }));

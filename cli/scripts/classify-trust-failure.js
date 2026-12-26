@@ -94,6 +94,12 @@ function completeWaitingHistory(selected, runs, jobsByRun, chain) {
     && jobsByRun[Number(pending.id)].some((job) => job.name === TRUST_JOB && job.run_attempt === pending.attempt);
 }
 
+// Excluding the current run is safe only on a fresh dispatch.
+function freshDispatch(runs, currentRun, currentAttempt) {
+  return currentAttempt === 1 && Number.isSafeInteger(currentRun) && currentRun > 0
+    && !runs.some((run) => run.id === currentRun && run.run_attempt !== 1);
+}
+
 export function trustRestartAllowed(chain, { runs, jobsByRun, tag, currentRun, currentAttempt } = {}) {
   if (!Array.isArray(chain) || chain.length === 0) return false;
   const latest = chain.at(-1);
@@ -103,9 +109,7 @@ export function trustRestartAllowed(chain, { runs, jobsByRun, tag, currentRun, c
   const selected = selectRuns(runs, scope);
   if (!laterRunsNeverNotarized(selected, jobsByRun, scope.since)) return false;
   if (!scope.waiting) return true;
-  // Excluding the current run is safe only on a fresh dispatch.
-  return currentAttempt === 1 && Number.isSafeInteger(currentRun) && currentRun > 0
-    && !runs.some((run) => run.id === currentRun && run.run_attempt !== 1)
+  return freshDispatch(runs, currentRun, currentAttempt)
     && completeWaitingHistory(selected, runs, jobsByRun, chain);
 }
 

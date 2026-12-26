@@ -25,7 +25,7 @@ const TAG = 'v0.1.0-rc.47';
 const step = (name, conclusion) => ({ name, status: conclusion === null ? 'in_progress' : 'completed', conclusion });
 const trustJob = (steps, conclusion = 'failure', status = 'completed') => ({ id: nid(), name: TRUST_JOB, status, conclusion, steps });
 const OK_TITLE = `Release Conductor resume ${TAG}`;
-const runsList = (ids, title = (id) => `Release Conductor resume ${TAG}`) => ids.map((id) => ({ id, display_title: title(id), run_attempt: 1 }));
+const runsList = (ids) => ids.map((id) => ({ id, display_title: OK_TITLE, run_attempt: 1 }));
 
 function state(stage, failure = null) {
   return { stage, condition: failure ? 'failed' : 'ready', failure, run: { id: '100' } };
@@ -137,6 +137,11 @@ test('R3 a paged listing must match GitHub\'s total_count on every page', async 
   }
   await writeFile(path, 'unreadable\n');
   assert.equal(readJobs(path), null);
+});
+
+test('conductor run listings reject invalid identities and incomplete pages', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'trust-runs-'));
+  const path = join(directory, 'listing.json');
   await writeFile(path, JSON.stringify([{ total_count: 2, workflow_runs: runsList([2, 1]) }]));
   assert.deepEqual(readRuns(path).map((run) => run.id), [2, 1]);
   await writeFile(path, JSON.stringify([{ total_count: 2, workflow_runs: [{ id: '2', display_title: OK_TITLE, run_attempt: 1 }, { id: 1, display_title: OK_TITLE, run_attempt: 1 }] }]));
