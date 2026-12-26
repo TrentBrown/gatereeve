@@ -155,6 +155,27 @@ test('resume routing requires positive evidence before preparing trust again', a
   assert.equal(evaluate(prepare, { 'trust-pending': { result: 'success' }, discover: { result: 'skipped', outputs: {} } }), true);
 });
 
+test('a selective rerun with retained waiting discovery fails visibly for investigation', async () => {
+  const conductor = await workflow('release-conductor.yml');
+  const refusal = job(conductor, 'investigate-trust', 'trusted-evidence');
+  assert.match(refusal, /needs: \[discover, prepare-trust\]/u);
+  const investigate = condition(refusal);
+  const retained = {
+    discover: { result: 'success', outputs: { stage: 'TRUST_PENDING', condition: 'waiting', trust_restart: 'true' } },
+    'prepare-trust': { result: 'skipped' },
+  };
+  assert.equal(evaluate(investigate, retained, '2'), true);
+  for (const result of ['success', 'failure', 'cancelled']) {
+    assert.equal(evaluate(investigate, { ...retained, 'prepare-trust': { result } }, '1'), false);
+  }
+  retained.discover.outputs.condition = 'failed';
+  assert.equal(evaluate(investigate, retained, '2'), false);
+  await assert.rejects(runStep({
+    workflow: 'release-conductor.yml', job: 'investigate-trust', marker: 'name: Refuse stale trust discovery',
+    expressions: {}, runner: { bin: '/usr/bin', defaults: {} },
+  }), { code: 1, stderr: /Investigate conductor attempts and Apple submission history/u });
+});
+
 test('R3 a restart reuses the dispatched tag, the pinned source and the protected trust approval', async () => {
   const conductor = await workflow('release-conductor.yml');
   const prepare = job(conductor, 'prepare-trust', 'recover-trust');

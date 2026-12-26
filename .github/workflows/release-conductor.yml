@@ -355,6 +355,26 @@ jobs:
     secrets:
       GATEREEVE_NOTARY_KEY_P8_BASE64: ${{ secrets.GATEREEVE_NOTARY_KEY_P8_BASE64 }}
 
+  # A selective re-run can skip discovery entirely. Report the refusal
+  # downstream of preparation so the skipped call cannot look successful.
+  investigate-trust:
+    needs: [discover, prepare-trust]
+    if: >-
+      ${{
+        always() && needs.discover.result == 'success' &&
+        needs.discover.outputs.stage == 'TRUST_PENDING' &&
+        needs.discover.outputs.condition == 'waiting' &&
+        needs.prepare-trust.result == 'skipped'
+      }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Refuse stale trust discovery
+        shell: bash
+        run: |
+          echo "Cannot reuse a waiting trust decision. Investigate conductor attempts and Apple submission history before a fresh resume." >&2
+          exit 1
+
   trusted-evidence:
     needs:
       - start-preflight
