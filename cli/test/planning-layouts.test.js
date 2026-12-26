@@ -195,3 +195,28 @@ test('a rule after a headerless table leaves the section open', () => {
 test('a short table delimiter does not create a list margin', () => {
   assert.deepEqual(rules(spec(ac + '\n\nKey | Value\n- | -\n  Name | Value\n\n    ~~~')), []);
 });
+
+test('headerless rows can omit trailing pipes before a rule and between requirements', () => {
+  for (const prefix of ['| AC1 | Export.\n', ac + '\n']) {
+    assert.match(rules(spec(prefix + '| Note | Always report.\n---\n- AC2. Any value.')).join(), /line 5 \(always\); line 7 \(any\)/u);
+  }
+  const rows = '| AC1 | Export.\n| Example | Display `mode\n| Note | Always use `safe`.\n| AC2 | Import.';
+  assert.match(rules(spec(rows)).join(), /line 6 \(always\)/u);
+  assert.match(rules(spec(ac + '\n\nExample\n| --- |\nDisplay `mode\n| Always use `safe`. |')).join(), /line 9 \(always\)/u);
+});
+
+test('a list table ends at dedent and cannot absorb a title or wrapped criterion', () => {
+  const sample = '\n\n  | Input | Error |\n  | --- | --- |\n  | empty | missing |';
+  const failure = model + '\n## Failure model\n- Refuse these inputs' + sample + '\nNotes\n===\nTODO';
+  assert.deepEqual(rules(spec(ac + sample + '\nAC2. Run `file\nalways`.', failure)), []);
+});
+
+test('a bare list marker after a table starts an item before its sample fence', () => {
+  const body = spec('| AC1 | Export. |\n| Note | Example |\n-\n    ~~~\n    AC9. Sample.\n    ~~~');
+  assert.deepEqual(planningFacts(body).acceptance.map(item => item.id), ['AC1']);
+});
+
+test('a plain setext title can end a rubric after a delimited table', () => {
+  const table = '| ID | Criterion | Pass | Fail | Proof |\n|---|---|---|---|---|\n' + row;
+  assert.deepEqual(rules(spec(ac, model, table + '\nNotes\n===\nAlways report.')), []);
+});

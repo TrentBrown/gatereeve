@@ -11,29 +11,31 @@ const UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/u;
 const PIPE = /(?<!\\)\|/u;
 const SEPARATOR = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/u;
 
-const OUTER_PIPES = /^\s*\|.+(?<!\\)\|\s*$/u;
-const delimiter = (lines, i) => i > 0 && PIPE.test(lines[i - 1]) && PIPE.test(lines[i]) && SEPARATOR.test(lines[i]);
+const PIPE_ROW = /^ {0,3}\|[^|]+(?<!\\)\|/u;
+const TABLE_ID = /^\s*\|\s*(?:AC|R)\d+\s*\|/u;
+const DEFINITION = /^(?:AC|R)\d+\b/iu;
 
-// A delimiter establishes a table even when a one-column body drops
-// both outer pipes. Without it, recognize consecutive fully framed rows.
-// A lone pipe-prefixed continuation may be a wrapped shell pipeline.
-function tableRows(lines, { prose, isolated, starts, titles }) {
-  let inTable = false;
-  for (let i = 0; i < lines.length; i++) {
-    if (!prose[i]) { inTable = false; continue; }
-    if (delimiter(lines, i) && prose[i - 1]) {
-      inTable = true;
-      isolated.add(i - 1);
-    } else if (starts.has(i) || singleLine(lines[i])) {
-      inTable = false;
-    }
-    const framed = OUTER_PIPES.test(lines[i]) &&
-      (OUTER_PIPES.test(lines[i - 1]) || OUTER_PIPES.test(lines[i + 1]));
-    if (inTable || framed) {
-      isolated.add(i);
-      titles.delete(i);
-    }
+function relativeLine(line, margin) {
+  if (!line) return '';
+  const expanded = line.includes('\t') ? expandTabs(line) : line;
+  return expanded.startsWith(' '.repeat(margin)) ? expanded.slice(margin) : '';
+}
+
+// Classify rows before setext underlines and list markers. A delimited
+// table can contain one-column rows with no pipes. Headerless tables
+// use pipe-led rows, which can omit the final pipe. A lone pipe-led
+// continuation without table context can be a wrapped command.
+function tableKind(previous, content, next) {
+  if (singleLine(content)) return null;
+  if (PIPE.test(next) && SEPARATOR.test(next)) return 'header';
+  if (previous === 'delimited') {
+    if (PIPE.test(content)) return 'delimited';
+    if (UNDERLINE.test(next) || DEFINITION.test(content.trim())) return null;
+    return 'delimited';
   }
+  if (TABLE_ID.test(content)) return 'headerless';
+  if (!PIPE_ROW.test(content)) return null;
+  return previous === 'headerless' || PIPE_ROW.test(next) || UNDERLINE.test(next) ? 'headerless' : null;
 }
 
 function expandTabs(line) {
@@ -43,13 +45,13 @@ function expandTabs(line) {
 
 // Content columns survive blank lines. A dedent can return to a parent list.
 // Five or more spaces after a marker leave indented code in the item.
-function listContent(line, columns, next, separator) {
+function listContent(line, columns, next) {
   if (!line.trim()) return { content: '', item: false };
   const indent = line.match(/^ */u)[0].length;
   while (columns.at(-1) > indent) columns.pop();
   const parent = columns.length;
   let content = line.slice(columns.at(-1));
-  while (!separator && !RULE.test(content)) {
+  while (!RULE.test(content)) {
     const marker = content.match(ITEM)?.[0];
     if (!marker) break;
     content = content.slice(marker.length);
@@ -92,34 +94,49 @@ function markRequirements(layout, facts, lines) {
 
 const singleLine = content => !content.trim() || ATX.test(content) || RULE.test(content);
 
+// A blank line or a change of list item ends a table. Its delimiter
+// takes priority over a short bullet such as the first '-' in '- | -'.
+function proseLine(state, layout, line, next, i) {
+  const { columns } = state;
+  const parent = columns.at(-1);
+  if (state.table === 'header') {
+    state.table = 'delimited';
+    layout.isolated.add(i);
+    return true;
+  }
+  const { content, item } = listContent(line.trimEnd(), columns, next);
+  const margin = columns.at(-1);
+  state.fence = content.match(FENCE)?.[1];
+  if (item) layout.starts.add(i);
+  const prior = item || parent !== margin ? null : state.table;
+  state.table = state.fence ? null : tableKind(prior, content, relativeLine(next, margin));
+  if (state.table || singleLine(content)) layout.isolated.add(i);
+  state.titleMargin = !state.table && !state.fence && titleCandidate(content, margin) ? margin : null;
+  return !state.fence;
+}
+
 // Resolve containers once per scan. A setext underline must belong to
 // the title's container and takes precedence over a bare '-' list marker.
 export function markdownLayout(lines, facts) {
-  const columns = [0], titles = new Set(), isolated = new Set(), starts = new Set();
-  let fence = null, titleMargin = null;
-  const prose = lines.map((raw, i) => {
+  const layout = { titles: new Set(), isolated: new Set(), starts: new Set() };
+  const state = { columns: [0], fence: null, table: null, titleMargin: null };
+  layout.prose = lines.map((raw, i) => {
     const line = raw.includes('\t') ? expandTabs(raw) : raw;
-    if (fence) {
-      if (closesFence(line, columns.at(-1), fence)) fence = null;
+    if (state.fence) {
+      if (closesFence(line, state.columns.at(-1), state.fence)) state.fence = null;
       return false;
     }
-    if (titleMargin !== null && line.startsWith(' '.repeat(titleMargin)) && UNDERLINE.test(line.slice(titleMargin))) {
-      if (titleMargin === 0) titles.add(i - 1);
-      isolated.add(i - 1);
-      isolated.add(i);
-      titleMargin = null;
+    const margin = state.titleMargin;
+    if (margin !== null && UNDERLINE.test(relativeLine(line, margin))) {
+      if (margin === 0) layout.titles.add(i - 1);
+      layout.isolated.add(i - 1);
+      layout.isolated.add(i);
+      state.titleMargin = null;
       return true;
     }
-    const { content, item } = listContent(line.trimEnd(), columns, lines[i + 1], delimiter(lines, i));
-    fence = content.match(FENCE)?.[1];
-    titleMargin = !fence && titleCandidate(content, columns.at(-1)) ? columns.at(-1) : null;
-    if (item) starts.add(i);
-    if (singleLine(content)) isolated.add(i);
-    return !fence;
+    return proseLine(state, layout, line, lines[i + 1], i);
   });
-  requireThat(!fence, 'Unclosed code fence makes planning extraction ambiguous');
-  const layout = { prose, titles, isolated, starts };
-  tableRows(lines, layout);
+  requireThat(!state.fence, 'Unclosed code fence makes planning extraction ambiguous');
   if (facts) markRequirements(layout, facts, lines);
   return layout;
 }
