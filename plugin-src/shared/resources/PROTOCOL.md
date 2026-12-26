@@ -1607,7 +1607,10 @@ gate reported, to a recorded decision before Completion (issue #148). Format
   paths, the workspace root, feature home and repository paths replaced by
   `<path>` and the host name, run ID, workspace folder name (unless it is
   the repository's own name), other repository aliases and the repository's
-  `followUpRedactions` workspace setting replaced by `<redacted>`. A
+  `followUpRedactions` workspace setting replaced by `<redacted>`.
+  Configured names also match with whitespace collapsed to hyphens, including
+  in issue URLs and PR backlinks. Paths may contain spaces. Quote paths to
+  preserve following prose, since an unquoted path can hide the rest of its line. A
   repository without a GitHub remote records `{kind: "seed"}`.
 - **Enforcement.** `milestone.check completion` reports undecided and
   unavailable follow-ups; `merge` reports an undecided non-`preExisting`

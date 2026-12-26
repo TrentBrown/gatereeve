@@ -9,7 +9,7 @@ import { assessmentInputs } from '../../plugin-src/shared/resources/protocol/cur
 import { gateEvidence } from '../../plugin-src/shared/resources/protocol/current/risk-gates.js';
 import { visualAssets } from '../../plugin-src/shared/resources/protocol/current/risk-github.js';
 import { publicText,renderRisk } from '../../plugin-src/shared/resources/protocol/current/risk-render.js';
-import { redactor } from '../../plugin-src/shared/resources/protocol/current/follow-ups.js';
+import { issueReference, redactor } from '../../plugin-src/shared/resources/protocol/current/follow-ups.js';
 import { summaryFindings } from '../../plugin-src/shared/resources/protocol/current/risk-scope.js';
 import { publicationDetail,renderSummary,withHumanAmendments,withDependencyScan,withFollowUps,SUMMARY_START,SUMMARY_END } from '../../plugin-src/shared/resources/protocol/current/publication.js';
 
@@ -21,6 +21,44 @@ const packet={facts:pin.risk,assessment:assess({facts,reports:[]}),gates:[],exce
 const state={runId:'24',decisions:[]};
 const core={context:{repositories:[{alias:'app',followUpRedactions:['client-name']},{alias:'private-sibling'}]}};
 const clean=redactor(core,state,'app','repo',[publicText]);
+
+test('#202: mask complete spaced paths before replacing configured roots, run IDs or traversal', () => {
+  const clean = redactor({ context: { workspaceRoot: '/fixture root', repositories: [] } }, { runId: 'run-42' }, 'app');
+  for (const path of ['/volume/Team Folder/secret file.txt', '/one spaced leaf', '/[Team Name]/private notes', '~/Example Space/private notes',
+    'C:\\Program Files (x86)\\Hidden Folder\\secret file.txt', '\\\\files\\Team Share\\hidden notes',
+    '/fixture root/private folder/name', '/volume/run-42/private folder/name', '/volume/../private folder/name']) {
+    assert.equal(clean('open ' + path + '\nnext line'), 'open <path>\nnext line');
+    for (const quote of ['"', "'", '`']) {
+      assert.equal(clean('open ' + quote + path + quote + ' failed'), 'open ' + quote + '<path>' + quote + ' failed');
+    }
+  }
+  assert.equal(clean('open "/ Leading space/file" failed'), 'open "<path>" failed');
+  assert.equal(clean('read / write'), 'read / write');
+  assert.equal(clean('src/public folder/file.js'), 'src/public folder/file.js');
+});
+
+test('#202: withhold slug references across repositories without changing safe references', () => {
+  const core = { context: { repositories: [{ alias: 'app' }, { alias: 'tools', followUpRedactions: ['Example  Corp'] }] } };
+  const clean = redactor(core, {}, 'tools');
+  assert.equal(clean('Example  Corp EXAMPLE-Corp Example-Corporate'), '<redacted> <redacted> Example-Corporate');
+  const tracking = { kind: 'issue', repository: 'app', number: 9, url: 'https://github.com/fixture/Example-Corp/issues/9' };
+  assert.equal(issueReference(core, tracking, null), 'issue 9 (repository name withheld)');
+  assert.equal(issueReference(core, tracking, 'tools'), 'issue 9 (repository name withheld)');
+  assert.equal(issueReference(core, tracking, 'app'), '#9');
+  const safe = tracking.url.replace('Corp', 'Corporate');
+  assert.equal(issueReference(core, { ...tracking, url: safe }, 'tools'), safe);
+  assert.equal(clean.issue(tracking.url), '<redacted>');
+  assert.equal(clean.repositoryPath('src/example-corp/file.js'), false);
+});
+
+test('#202: risk summary filters complete paths before formatting current and retained follow-ups',()=>{
+  const findings=[{id:'sample',severity:'medium',followUp:'new-work',failureScenario:'Open "/tmp/Hidden Folder/private file" failed'}];
+  const material=['fu-abcdef123456 · Read C:\\Hidden Folder\\private file'];
+  const summary=renderRisk({...packet,findings,material,followUpIds:['fu-abcdef123456']},[],[],clean).summary;
+  assert.doesNotMatch(summary,/Hidden|Folder|private file/u);
+  assert.match(summary,/failed/u);
+  assert.match(summary,/fu-abcdef123456/u);
+});
 
 test('individual and grouped scores count equivalent modifier explanations once',()=>{
   const same='all tenants share storage',variant='  All TENANTS\tshare\n storage ';
