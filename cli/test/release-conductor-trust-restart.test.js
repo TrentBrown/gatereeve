@@ -117,7 +117,7 @@ function evaluate(expression, needs) {
 
 const condition = (source) => source.match(/^ {4}if: >-\n([\s\S]+?)\n {4}\w/mu)[1].replaceAll(/\s+/gu, ' ').trim();
 
-test('R3 resume routing: a restart-eligible pre-submission failure runs prepare-trust, never recover-trust', async () => {
+test('resume routing requires positive evidence before preparing trust again', async () => {
   const conductor = await workflow('release-conductor.yml');
   const prepare = condition(job(conductor, 'prepare-trust', 'recover-trust'));
   const recover = condition(job(conductor, 'recover-trust', 'trusted-evidence'));
@@ -128,7 +128,9 @@ test('R3 resume routing: a restart-eligible pre-submission failure runs prepare-
   });
   const cases = [
     [{ condition: 'failed', failure_code: 'TRUST_PRESUBMISSION_FAILED', failure_retryable: 'true', trust_restart: 'true' }, true, false],
-    [{ condition: 'ready', failure_code: '', failure_retryable: 'false', trust_restart: 'false' }, true, false],
+    [{ condition: 'waiting', trust_restart: 'false' }, false, false],
+    [{ condition: 'waiting' }, false, false],
+    [{ condition: 'waiting', trust_restart: 'true' }, true, false],
     [{ condition: 'failed', failure_code: 'TRUST_PHASE_FAILED', failure_retryable: 'true', trust_restart: 'false' }, false, true],
     [{ condition: 'failed', failure_code: 'TRUST_PHASE_FAILED', failure_retryable: 'false', trust_restart: 'false' }, false, false],
     [{ condition: 'failed', failure_code: 'TRUST_PRESUBMISSION_FAILED', failure_retryable: 'true', trust_restart: 'false' }, false, false],
@@ -137,6 +139,10 @@ test('R3 resume routing: a restart-eligible pre-submission failure runs prepare-
     assert.equal(evaluate(prepare, resume(outputs)), runsPrepare, JSON.stringify(outputs));
     assert.equal(evaluate(recover, resume(outputs)), runsRecover, JSON.stringify(outputs));
   }
+  const refused = resume({ condition: 'waiting', trust_restart: 'true' });
+  refused.discover.result = 'failure';
+  assert.equal(evaluate(prepare, refused), false);
+  assert.equal(evaluate(recover, refused), false);
   assert.equal(evaluate(prepare, { 'trust-pending': { result: 'success' }, discover: { result: 'skipped', outputs: {} } }), true);
 });
 

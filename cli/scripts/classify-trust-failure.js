@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Classify a failed Release Conductor trust phase, and decide whether a
-// pre-submission failure may restart it under the same tag (#265).
+// pending state may restart it under the same tag (#265, #281).
 //
 //   classify-trust-failure.js classify --phase prepare|recover --attempt N
 //     --jobs <attempt jobs JSON> --artifacts <artifact names, one per line>
@@ -13,10 +13,9 @@
 // record that notarization never started in this first run attempt; anything
 // else keeps today's TRUST_PHASE_FAILED rule (fail-closed). `select` prints
 // the run ids whose job listings `restart` needs. `restart` prints
-// `trust_restart=true` only when the latest state is that pre-submission
-// failure, the chain never recorded TRUST_PHASE_FAILED, and every conductor
-// run for the tag from the failure's run on (a cancelled run records no
-// state) is listed with complete job evidence that shows no notarization.
+// `trust_restart=true` only with proof that notarization never started.
+// A waiting state can survive a failed or cancelled record-failure job.
+// In that case there is no proven pre-submission cutoff for the tag.
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -50,19 +49,17 @@ export function classifyTrustFailure({ phase, attempt, jobs, artifacts }) {
   return { code: PHASE_FAILED, retryable: retainedEvidenceRetryable(phase, artifacts) };
 }
 
-// The conductor runs for the tag from `since` on, plus any re-run of an older
-// one (a re-run keeps its old id), except the current run; or null when the
-// run listing is unreadable or does not reach `since` itself (runs are
-// listed newest first, so reaching it shows every later run).
-export function selectRuns(runs, { tag, since, currentRun }) {
+// A recorded pre-submission failure bounds the search except for re-runs
+// (which keep their old IDs). Waiting requires the entire tag history.
+export function selectRuns(runs, { tag, since, currentRun, waiting = false }) {
   if (!Array.isArray(runs) || !Number.isSafeInteger(since)) return null;
   const selected = runs.filter((run) => run.display_title.endsWith(` ${tag}`)
-    && (run.id >= since || run.run_attempt > 1) && run.id !== currentRun).map((run) => run.id);
+    && (waiting || run.id >= since || run.run_attempt > 1) && run.id !== currentRun).map((run) => run.id);
   return selected.includes(since) ? selected : null;
 }
 
 // `jobsByRun` maps each selected run id to its every-attempt job listing.
-// The failure's own run must hold its trust job; every run must show no
+// The pending state's own run must hold its trust job; every run must show no
 // notarization.
 export function laterRunsNeverNotarized(selected, jobsByRun, since) {
   if (!Array.isArray(selected) || !selected.includes(since) || jobsByRun === null || typeof jobsByRun !== 'object') return false;
@@ -70,17 +67,46 @@ export function laterRunsNeverNotarized(selected, jobsByRun, since) {
   return selected.every((id) => runNeverNotarized(jobsByRun[id]));
 }
 
-const latestRunId = (chain) => Number(Array.isArray(chain) ? chain.at(-1)?.run?.id : NaN);
+function restartScope(chain, tag, currentRun) {
+  const latest = Array.isArray(chain) ? chain.at(-1) : null;
+  const waiting = latest?.stage === 'TRUST_PENDING' && latest.condition === 'waiting' && latest.failure === null;
+  return { tag, currentRun, since: Number(latest?.run?.id), waiting };
+}
 
-export function trustRestartAllowed(chain, { runs, jobsByRun, tag, currentRun } = {}) {
+// filter=all must account for attempts 1..run_attempt, even when the
+// returned pages agree on a total. Check the pending attempt itself too.
+function coversAttempts(run, jobs) {
+  if (run.status !== 'completed') return false;
+  const seen = new Set();
+  for (const job of jobs) {
+    if (job.status !== 'completed' || job.run_id !== run.id || !Number.isSafeInteger(job.run_attempt)
+        || job.run_attempt < 1 || job.run_attempt > run.run_attempt) return false;
+    seen.add(job.run_attempt);
+  }
+  return seen.size === run.run_attempt;
+}
+
+function completeWaitingHistory(selected, runs, jobsByRun, chain) {
+  const byId = new Map(runs.map((run) => [run.id, run]));
+  const pending = chain.at(-1).run;
+  return selected.every((id) => coversAttempts(byId.get(id), jobsByRun[id]))
+    && chain.every(({ run }) => selected.includes(Number(run.id)) && byId.get(Number(run.id)).run_attempt >= run.attempt)
+    && jobsByRun[Number(pending.id)].some((job) => job.name === TRUST_JOB && job.run_attempt === pending.attempt);
+}
+
+export function trustRestartAllowed(chain, { runs, jobsByRun, tag, currentRun, currentAttempt } = {}) {
   if (!Array.isArray(chain) || chain.length === 0) return false;
   const latest = chain.at(-1);
-  const since = latestRunId(chain);
-  return latest?.stage === 'TRUST_PENDING'
-    && latest.condition === 'failed'
-    && latest.failure?.code === PRESUBMISSION
-    && !chain.some((state) => state?.failure?.code === PHASE_FAILED)
-    && laterRunsNeverNotarized(selectRuns(runs, { tag, since, currentRun }), jobsByRun, since);
+  const scope = restartScope(chain, tag, currentRun);
+  if (latest?.stage !== 'TRUST_PENDING' || chain.some((state) => state?.failure?.code === PHASE_FAILED)) return false;
+  if (!scope.waiting && !(latest.condition === 'failed' && latest.failure?.code === PRESUBMISSION)) return false;
+  const selected = selectRuns(runs, scope);
+  if (!laterRunsNeverNotarized(selected, jobsByRun, scope.since)) return false;
+  if (!scope.waiting) return true;
+  // Excluding the current run is safe only on a fresh dispatch.
+  return currentAttempt === 1 && Number.isSafeInteger(currentRun) && currentRun > 0
+    && !runs.some((run) => run.id === currentRun && run.run_attempt !== 1)
+    && completeWaitingHistory(selected, runs, jobsByRun, chain);
 }
 
 function option(argv, name) {
@@ -91,8 +117,8 @@ function option(argv, name) {
 
 function restartInputs(rest) {
   const chain = JSON.parse(readFileSync(option(rest, '--chain'), 'utf8'));
-  const scope = { tag: option(rest, '--tag'), currentRun: Number(option(rest, '--current-run')) };
-  return { chain, scope: { ...scope, since: latestRunId(chain) }, runs: readRuns(option(rest, '--runs')) };
+  const scope = restartScope(chain, option(rest, '--tag'), Number(option(rest, '--current-run')));
+  return { chain, scope, runs: readRuns(option(rest, '--runs')) };
 }
 
 export function main(argv, write = (text) => process.stdout.write(text)) {
@@ -112,7 +138,11 @@ export function main(argv, write = (text) => process.stdout.write(text)) {
     const { chain, runs, scope } = restartInputs(rest);
     const directory = option(rest, '--jobs-dir');
     const jobsByRun = Object.fromEntries((selectRuns(runs, scope) ?? []).map((id) => [id, readJobs(join(directory, `${id}.json`))]));
-    write(`trust_restart=${trustRestartAllowed(chain, { runs, jobsByRun, ...scope })}\n`);
+    const allowed = trustRestartAllowed(chain, { runs, jobsByRun, ...scope, currentAttempt: Number(process.env.GITHUB_RUN_ATTEMPT) });
+    if (scope.waiting && !allowed) {
+      throw new Error('Cannot prove notarization never started for this tag. Investigate conductor attempts and Apple submission history before retrying.');
+    }
+    write(`trust_restart=${allowed}\n`);
   } else {
     throw new Error('Usage: classify-trust-failure.js classify|select|restart ...');
   }
