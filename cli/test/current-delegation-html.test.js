@@ -122,3 +122,29 @@ test('escaped label punctuation leaves link destinations literal', () => {
   const raw = '[print <pre>](<pre>)\na  b\n</pre>';
   assert.notEqual(scope(raw), scope(raw.replace('a  b', 'a b')));
 });
+
+test('a genuine adjacent bare fence protects code and releases prose after its close', () => {
+  for (const marker of ['~~~', '```']) {
+    for (const example of ['a  b', '\na  b', 'a  b\n\nc  d', 'a  b\n<pre>']) {
+      const body = `<pre>\n${marker}\n</pre>\n${marker}\n${example}\n${marker}\n\nAfter  prose.`;
+      assert.notEqual(scope(body), scope(body.replace('a  b', 'a b')));
+      assert.equal(scope(body), scope(body.replace('After  prose', 'After prose')));
+    }
+  }
+});
+
+test('indented paragraph continuations fold prose after inline examples', () => {
+  for (const example of ['`c  d\n    example <pre>`', '<!-- comment\n    example <pre> -->', '\n    [x](<pre>)']) {
+    const body = `<pre>\na  b\n</pre> Show ${example} then  prose.`;
+    assert.equal(scope(body), scope(body.replace('then  prose', 'then prose')));
+    assert.notEqual(scope(body), scope(body.replace('a  b', 'a b')));
+    if (example.startsWith('`')) assert.notEqual(scope(body), scope(body.replace('c  d', 'c d')));
+  }
+});
+
+test('indentation after a block boundary still protects code', () => {
+  for (const boundary of ['Title\n---', '  ### Heading', '***', 'Example:\n']) {
+    const body = `${boundary}\n    a  b`;
+    assert.notEqual(scope(body), scope(body.replace('a  b', 'a b')));
+  }
+});

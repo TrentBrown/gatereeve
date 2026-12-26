@@ -99,6 +99,7 @@ function paragraphEnd(lines, start, open) {
   const first = lines[start];
   let end = start + 1;
   if (first.level || !first.line.trim() || !startsParagraph(first.line, open)) return end;
+  if (!open && /^ {0,3}(?:#{1,6}(?:\s|$)|(?:=+|-+|(?:[*_-] *){3,}) *$)/u.test(first.line)) return end;
   while (end < lines.length) {
     const { line, level } = lines[end];
     if (fenceMarker(line) || level || !line.trim() || HTML_BLOCK.test(line) || BLOCK.test(line)) break;
@@ -130,11 +131,21 @@ function classify(lines, ranges) {
   }
 }
 
-// Re-evaluate fences after removing findings. Markers inside raw HTML are
-// literal. Consume their matching marker before looking for a new fence,
-// so a later block cannot retroactively change the earlier comparison.
+// A bare marker just after a raw close can finish the example or start
+// genuine fenced code. A closing marker pairs it, but look no further than
+// the next separate raw or fenced block. Its markers belong to that block.
+function endsExample(lines, start, marker) {
+  if (lines[start + 1]?.line.trim()) return false;
+  for (let i = start + 1; i < lines.length; i++) {
+    const { line, level } = lines[i];
+    if (closesFence(line, marker)) return false;
+    if (!lines[i - 1].line.trim() && (level || HTML_BLOCK.test(line) || fenceMarker(line))) return true;
+  }
+  return true;
+}
+
 function markFence(lines, start, marker, literal) {
-  if (literal && closesFence(lines[start].line, literal)) {
+  if (literal && closesFence(lines[start].line, literal) && endsExample(lines, start, marker)) {
     lines[start].code = true;
     return start + 1;
   }
@@ -156,7 +167,9 @@ export function classifyBriefHtml(lines) {
     }
     if (!open) literal = null;
     if (marker) literal = literal && closesFence(item.line, literal) ? null : marker;
-    if (!open && item.indented) { index++; continue; }
+    // Only an indent at a block boundary starts code. Continuations in a
+    // paragraph are already consumed by the group that opened it.
+    if (!open && item.indented) { item.code = true; index++; continue; }
     const end = paragraphEnd(lines, index, open);
     const group = lines.slice(index, end);
     const text = group.map(entry => entry.line).join('\n');

@@ -342,8 +342,8 @@ export async function reviewPlanning(core, input, operation) {
 // blank lines counts as one, and blank lines at the start or end are ignored),
 // and leading indentation is kept because it carries list and block structure.
 // A hard line break (two or more trailing spaces before a line that is neither
-// blank nor a heading) counts. Fenced code lines, lines indented four or more
-// columns (indented code), raw HTML <pre>, <textarea>, <script> and <style>
+// blank nor a heading) counts. Fenced code lines, indented code blocks, raw HTML
+// <pre>, <textarea>, <script> and <style>
 // content, and inline code spans are compared verbatim, because whitespace
 // there is content.
 export function briefLines(bytes) {
@@ -361,7 +361,7 @@ export function briefLines(bytes) {
   }
   return lines;
 }
-const literalLine = item => item.code || (item.raw ? !item.line.trim() : item.indented);
+const literalLine = item => item.code || (item.raw && !item.line.trim());
 export function briefScope(bytes) {
   const lines = briefLines(bytes);
   const sectionLevels = lines.filter(item => item.level && ['goal', 'scope'].some(name => item.title.startsWith(name))).map(item => item.level);
@@ -373,10 +373,8 @@ export function briefScope(bytes) {
   // Each kept line is a typed entry, so no sentinel text can collide with a
   // line's content. Raw HTML and inline code are preserved by the classifier,
   // which folds only the prose around them. Keep fenced lines verbatim, plus
-  // lines indented four or more columns (tabs expand to the next multiple of
-  // four), which may be an indented code block or
-  // a fence nested in a list item, and a blank line between two such lines. This
-  // fails closed: such prose only becomes stricter. Elsewhere a blank line's
+  // indented code blocks (four columns, with tab stops every four columns)
+  // and blank lines within them. Elsewhere a blank line's
   // presence counts, because it separates blocks (removing the one before an
   // indented code block turns the code into paragraph text); runs of blank lines
   // count as one, and blank lines at either end are ignored. A prose line ending
@@ -388,7 +386,7 @@ export function briefScope(bytes) {
     item.indented = indentColumns(item.line) >= 4 && Boolean(item.line.trim());
   }
   classifyBriefHtml(outside);
-  const verbatim = outside.map(item => item.code || item.raw || item.indented);
+  const verbatim = outside.map(item => item.code || item.raw);
   const kept = [];
   outside.forEach((item, index) => {
     const { line, raw, prose } = item;
