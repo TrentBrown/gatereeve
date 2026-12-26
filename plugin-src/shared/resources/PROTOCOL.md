@@ -1439,8 +1439,9 @@ ID, usage and cost come from the stream's last `type: result` event, and a
 stream without one is malformed output.
 
 `review.progress` (CLI `gatereeve review watch [--job <id>] [--follow]
-[--json]`) lists review attempts: review jobs the journal records as started,
-and progress files. Without `job` it lists the attempts not yet in a final
+[--json]`) lists review jobs the journal records as started and attempts with
+a complete progress header. An empty or incomplete file alone does not establish
+an attempt. Without `job` it lists the attempts not yet in a final
 state, or else the newest launch (attempts started within 60 seconds of the
 newest). Each row gives provider, model, elapsed time, files read (Claude:
 distinct `Read` paths; Codex: commands run), the last tool call (at most 120
