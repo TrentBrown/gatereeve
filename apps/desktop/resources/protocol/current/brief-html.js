@@ -1,11 +1,10 @@
-// Block openers can interrupt wrapped spans. Indentation alone cannot.
 const HTML_BLOCK = /^ {0,3}(?:<(pre|script|style|textarea)(?=[\s/>]|$)|<!--)/iu;
 const BLOCK = /^ {0,3}(?:>|(?:[-+*]|1[.)])\s)/u;
 const HEADING = /^ {0,3}(?:#{1,6}(?:\s|$)|(?:=+|-+)[ \t]*$)/u;
 const THEMATIC_BREAK = /^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*$/u;
 const boundary = line => !line.trim() || HEADING.test(line) || THEMATIC_BREAK.test(line);
-const TOKEN = /<(pre|script|style|textarea)(?=[\s/>]|$)|<!--|`+|\[|\]/giu;
-const DESTINATION = /\([ \t]*<[^<>\n]*>[ \t]*(?:\n[ \t]*)?\)/yu;
+const TOKEN = /<(pre|script|style|textarea)(?=[\s/>]|$)|<\/(pre|script|style|textarea)>|<!--|`+|\[|\]/giu;
+const DESTINATION = /\([ \t]*(?:\n[ \t]*)?<[^<>\n]*>[ \t]*(?:\n[ \t]*)?\)/yu;
 
 export const fenceMarker = line => /^ {0,3}(`{3,}|~{3,})/u.exec(line)?.[1];
 export function closesFence(line, fence) {
@@ -19,7 +18,6 @@ function escaped(text, at) {
   return count % 2 === 1;
 }
 
-// Inside code, backslashes are literal. Only the run length matters.
 function spanEnd(text, start, ticks) {
   const runs = /`+/gu;
   runs.lastIndex = start;
@@ -38,24 +36,24 @@ function closeTag(text, start, name) {
   return -1;
 }
 
-// Scan link labels normally and skip destinations after an unescaped bracket.
-function nextToken(text, start, link) {
+// Collect exposed closing tags while skipping escapes and link destinations.
+function nextToken(text, start, inline) {
   TOKEN.lastIndex = start;
   for (let token; (token = TOKEN.exec(text));) {
     if (escaped(text, token.index)) { TOKEN.lastIndex = token.index + 1; continue; }
-    if (token[0] === '[') link.open = true;
+    if (token[2]) inline.ends.push(token[2].toLowerCase());
+    else if (token[0] === '[') inline.label = true;
     else if (token[0] === ']') {
       DESTINATION.lastIndex = TOKEN.lastIndex;
-      if (link.open && DESTINATION.test(text)) TOKEN.lastIndex = DESTINATION.lastIndex;
-      link.open = false;
+      if (inline.label && DESTINATION.test(text)) TOKEN.lastIndex = DESTINATION.lastIndex;
+      inline.label = false;
     } else return token;
   }
   return null;
 }
 
-// Consume each literal before looking for the next opener.
 function scan(text, open) {
-  const ranges = [], link = { open: false };
+  const ranges = [], inline = { label: false, ends: [] };
   let at = 0;
   while (at < text.length) {
     if (open) {
@@ -65,7 +63,7 @@ function scan(text, open) {
       at = end;
       open = null;
     }
-    const token = nextToken(text, at, link);
+    const token = nextToken(text, at, inline);
     if (!token) break;
     at = TOKEN.lastIndex;
     if (token[0][0] === '`') {
@@ -79,7 +77,7 @@ function scan(text, open) {
       at = token.index;
     }
   }
-  return { ranges, open };
+  return { ranges, open, ends: inline.ends };
 }
 
 // A raw closing line starts a paragraph only if prose follows the close.
@@ -138,42 +136,47 @@ function classify(lines, ranges) {
   }
 }
 
-// A break after the closer ends a later tag sample. An immediate raw
-// opener stays active even through blank lines.
-function crossesFence(open, immediate, following) {
-  return open && open !== 'comment' && (immediate || following?.line.trim());
+function closingFence(lines, start, marker) {
+  let close = start + 1;
+  while (close < lines.length && !closesFence(lines[close].line, marker)) close++;
+  return close;
 }
 
-// A bare marker after a raw close might finish the example or open code.
-// Resolve the overlap inside the proposed fence, ignoring later examples.
-function adjacentFence(lines, start, close) {
-  const separated = !lines[start + 1]?.line.trim();
-  const separateBlock = index => separated && !lines[index - 1].line.trim();
-  const tail = { end: start + 1, open: null };
-  if (close === lines.length) return separated ? tail : { end: close, open: null };
+// A paired fence owns its tag samples. An unmatched marker can be raw text.
+function hasRawEnd(lines, index, name) {
+  while (index < lines.length) {
+    const block = readBlock(lines, index, null);
+    if (block.ends?.includes(name)) return true;
+    if (block.kind === 'code' && lines[index].line.trim().toLowerCase() === `</${name}>`) return true;
+    if (block.open || (block.marker && closingFence(lines, index, block.marker) < lines.length)) break;
+    index = block.end;
+  }
+  return false;
+}
 
-  let open = null, rawStart = -1;
+// Resolve a bare marker after a raw close before marking any prose as code.
+function endsExample(lines, start, close) {
+  const separated = !lines[start + 1]?.line.trim();
+  if (close === lines.length) return separated;
+  let open = null, first = true, leadingRaw = false, labelled = false;
   for (let i = start + 1; i < close;) {
     const block = readBlock(lines, i, open);
-    // A labelled example in its own block after a prose paragraph owns
-    // its matching closer. Marker samples inside adjacent code do not.
-    if (block.kind === 'fence' && separateBlock(i)
-      && closesFence(lines[close].line, block.marker)) return tail;
-    if (!open && block.open) rawStart = i;
+    if (block.kind === 'fence' && separated && !lines[i - 1].line.trim()
+      && closesFence(lines[close].line, block.marker)) labelled = true;
+    if (!open && block.open) leadingRaw = first;
+    if (lines[i].line.trim()) first = false;
     open = block.open;
     i = block.end;
   }
-
-  // A separate raw block leaves preceding prose outside it.
-  if (!crossesFence(open, rawStart === start + 1, lines[close + 1])) return { end: close + 1, open: null };
-  return separateBlock(rawStart) ? tail : { end: close + 1, open };
+  if (!open || open === 'comment') return false;
+  // A separate labelled fence owns its raw opener. Other marker samples stay literal.
+  return labelled || leadingRaw || hasRawEnd(lines, close + 1, open);
 }
 
-function fenceExtent(lines, start, marker, literal) {
-  let close = start + 1;
-  while (close < lines.length && !closesFence(lines[close].line, marker)) close++;
-  if (literal && closesFence(lines[start].line, literal)) return adjacentFence(lines, start, close);
-  return { end: Math.min(close + 1, lines.length), open: null };
+function fenceEnd(lines, start, marker, literal) {
+  const close = closingFence(lines, start, marker);
+  if (literal && closesFence(lines[start].line, literal) && endsExample(lines, start, close)) return start + 1;
+  return Math.min(close + 1, lines.length);
 }
 
 export function classifyBriefHtml(lines) {
@@ -188,10 +191,9 @@ export function classifyBriefHtml(lines) {
       open = block.open;
       index = block.end;
     } else {
-      const extent = block.kind === 'fence' ? fenceExtent(lines, index, block.marker, literal) : block;
-      while (index < extent.end) lines[index++].code = true;
-      open = extent.open;
-      literal = open ? block.marker : null;
+      const end = block.kind === 'fence' ? fenceEnd(lines, index, block.marker, literal) : block.end;
+      while (index < end) lines[index++].code = true;
+      literal = null;
     }
   }
 }

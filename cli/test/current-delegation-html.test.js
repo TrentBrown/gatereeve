@@ -181,6 +181,55 @@ for (const [ending, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
   for (const [marker, other] of [['~~~', '```'], ['```', '~~~']]) {
     const adjacent = `<pre>\n${marker}\n</pre>\n${marker}\n`;
 
+    test(`${ending} ${marker} keeps raw content strict across blanks on both sides of a marker`, () => {
+      for (const tag of ['pre', 'textarea', 'script', 'style']) {
+        for (const intro of ['\n', 'Introduction.\n', 'Start\n    continued\n    ']) {
+          const raw = `${adjacent}${intro}<${tag}>\n${marker}\n\na  b\n</${tag}>`;
+          compare(raw, 'a  b', 'a b', false);
+          compare(raw, '\n\na  b', '\n \na  b', false);
+          compare(`${raw}\nAfter  prose.`, 'After  prose', 'After prose', true);
+        }
+      }
+    });
+
+    test(`${ending} ${marker} releases prose before a second raw block`, () => {
+      for (const intro of ['After  prose.\n', '\nAfter  prose.\n\n', 'After  prose.\n    continued\n    ']) {
+        for (const gap of ['', '\n']) {
+          const body = `${adjacent}${intro}<pre>\n${marker}\n${gap}a  b\n</pre>`;
+          compare(body, 'After  prose', 'After prose', true);
+          compare(body, 'a  b', 'a b', false);
+        }
+      }
+    });
+
+    test(`${ending} ${marker} recognizes raw endings after another literal marker or indentation`, () => {
+      for (const tail of [`${marker}\n</PRE>`, '\n    </pre>', 'value</pre>', 'a <!-- note -->\n</pre>']) {
+        const body = `${adjacent}Some  prose.\n<pre>\n${marker}\n\na  b\n${tail}\nEnd  prose.`;
+        compare(body, 'a  b', 'a b', false);
+        compare(body, 'Some  prose', 'Some prose', true);
+        compare(body, 'End  prose', 'End prose', true);
+      }
+    });
+
+    test(`${ending} ${marker} releases immediate prose after a fenced raw tag sample`, () => {
+      for (const suffix of [
+        '', '\nUse `</pre>` here.', '\n<!-- </pre> -->', '\nSee [x](</pre>).', '\n\\</pre>',
+        `\n${other}html\n</pre>\n${other}`, `\n${marker}\n</pre>\n${marker}`,
+      ]) {
+        const body = `${adjacent}alpha\n<pre>\n${marker}\nAfter  prose.${suffix}`;
+        compare(body, 'After  prose', 'After prose', true);
+        compare(body.replace('alpha', 'a  b'), 'a  b', 'a b', false);
+      }
+    });
+
+    test(`${ending} ${marker} protects leading code before an info marker in a blank-leading fence`, () => {
+      for (const sample of [`${marker}html\n<p>x</p>`, `${marker}js\nconst x = 1;`, `${other}js\nb\n${other}`]) {
+        const body = `${adjacent}\na  b\n\n${sample}\n${marker}`;
+        compare(body, 'a  b', 'a b', false);
+        compare(`${body}\nAfter  prose.`, 'After  prose', 'After prose', true);
+      }
+    });
+
     test(`${ending} ${marker} keeps a second raw block strict through literal markers or end of input`, () => {
       for (const tag of ['pre', 'textarea', 'script', 'style']) {
         for (const tail of ['', `\n${marker}\n</${tag}>`]) {
@@ -205,6 +254,24 @@ for (const [ending, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
       compare(body, 'After  prose', 'After prose', true);
     });
   }
+
+  test(`${ending} keeps angle destinations literal on indented paragraph continuations`, () => {
+    for (const indent of ['    ', '\t', '  \t', '     ']) {
+      for (const tag of ['pre', 'textarea', 'script', 'style']) {
+        for (const wrap of ['', '\n  ']) {
+          const link = `See [x](\n${indent}<${tag}>${wrap}).`;
+          compare(`${link}\n\nAfter  prose.`, 'After  prose', 'After prose', true);
+          compare(`${link} <${tag}>a  b</${tag}>`, 'a  b', 'a b', false);
+        }
+      }
+    }
+  });
+
+  test(`${ending} an interrupted or incomplete link cannot swallow raw content`, () => {
+    for (const link of ['See [x](\n<pre>)', 'See [x](\n   <pre>)', 'See [x](\n    <pre>', 'See [x]\\(\n    <pre>)']) {
+      compare(`${link}\na  b\n</pre>`, 'a  b', 'a b', false);
+    }
+  });
 
   test(`${ending} keeps an angle destination literal across a wrapped closing parenthesis`, () => {
     for (const indent of ['', '  ', '\t']) {
