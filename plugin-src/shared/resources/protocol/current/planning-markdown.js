@@ -11,16 +11,26 @@ const UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/u;
 const PIPE = /(?<!\\)\|/u;
 const SEPARATOR = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/u;
 
-// Only a header plus delimiter row establishes a table with optional
-// outer pipes. An isolated pipe can be part of a wrapped shell command.
-function tableRows(lines, layout) {
-  const { prose, isolated, starts, titles } = layout;
-  for (let i = 1; i < lines.length; i++) {
-    if (!prose[i] || !prose[i - 1] || !PIPE.test(lines[i]) || !SEPARATOR.test(lines[i]) || !PIPE.test(lines[i - 1])) continue;
-    isolated.add(i - 1);
-    isolated.add(i);
-    while (prose[i + 1] && !starts.has(i + 1) && PIPE.test(lines[i + 1])) {
-      isolated.add(++i);
+const OUTER_PIPES = /^\s*\|.+(?<!\\)\|\s*$/u;
+const delimiter = (lines, i) => i > 0 && PIPE.test(lines[i - 1]) && PIPE.test(lines[i]) && SEPARATOR.test(lines[i]);
+
+// A delimiter establishes a table even when a one-column body drops
+// both outer pipes. Without it, recognize consecutive fully framed rows.
+// A lone pipe-prefixed continuation may be a wrapped shell pipeline.
+function tableRows(lines, { prose, isolated, starts, titles }) {
+  let inTable = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (!prose[i]) { inTable = false; continue; }
+    if (delimiter(lines, i) && prose[i - 1]) {
+      inTable = true;
+      isolated.add(i - 1);
+    } else if (starts.has(i) || singleLine(lines[i])) {
+      inTable = false;
+    }
+    const framed = OUTER_PIPES.test(lines[i]) &&
+      (OUTER_PIPES.test(lines[i - 1]) || OUTER_PIPES.test(lines[i + 1]));
+    if (inTable || framed) {
+      isolated.add(i);
       titles.delete(i);
     }
   }
@@ -33,14 +43,13 @@ function expandTabs(line) {
 
 // Content columns survive blank lines. A dedent can return to a parent list.
 // Five or more spaces after a marker leave indented code in the item.
-function listContent(line, columns, next) {
+function listContent(line, columns, next, separator) {
   if (!line.trim()) return { content: '', item: false };
-  const previous = columns.at(-1);
   const indent = line.match(/^ */u)[0].length;
   while (columns.at(-1) > indent) columns.pop();
   const parent = columns.length;
   let content = line.slice(columns.at(-1));
-  while (!RULE.test(content)) {
+  while (!separator && !RULE.test(content)) {
     const marker = content.match(ITEM)?.[0];
     if (!marker) break;
     content = content.slice(marker.length);
@@ -50,9 +59,7 @@ function listContent(line, columns, next) {
   }
   const item = columns.length > parent;
   if (item && !content && !next?.trim()) columns.pop();
-  // A standalone pipe row at the margin ends a preceding list paragraph.
-  const row = indent < previous && /^\|[^|]+\|/u.test(content);
-  return { content, item, row };
+  return { content, item };
 }
 
 function closesFence(line, margin, fence) {
@@ -103,10 +110,10 @@ export function markdownLayout(lines, facts) {
       titleMargin = null;
       return true;
     }
-    const { content, item, row } = listContent(line.trimEnd(), columns, lines[i + 1]);
+    const { content, item } = listContent(line.trimEnd(), columns, lines[i + 1], delimiter(lines, i));
     fence = content.match(FENCE)?.[1];
     titleMargin = !fence && titleCandidate(content, columns.at(-1)) ? columns.at(-1) : null;
-    if (item || row) starts.add(i);
+    if (item) starts.add(i);
     if (singleLine(content)) isolated.add(i);
     return !fence;
   });

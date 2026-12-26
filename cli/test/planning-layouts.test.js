@@ -70,7 +70,7 @@ test('soft wraps hide only complete equal-length spans, including internal backt
 });
 
 test('unmatched delimiters cannot pair across structural boundaries', () => {
-  for (const boundary of ['\n', '~~~\nsample\n~~~\n', '### Notes\n', '- Next ', 'AC2. ', '| Field | ']) {
+  for (const boundary of ['\n', '~~~\nsample\n~~~\n', '### Notes\n', '- Next ', 'AC2. ', '| Field |\n| --- |\n| ']) {
     const body = spec('- AC1. Open `code\n' + boundary + 'always`');
     assert.match(rules(body).join(), /\(always\)/u, boundary);
   }
@@ -174,4 +174,24 @@ test('empty items use one space of padding and end at a blank line', () => {
 test('literal marker padding is measured before trimming trailing whitespace', () => {
   assert.deepEqual(rules(spec(ac + '   \n\n      ~~~')), []);
   assert.deepEqual(rules(spec('- AC1. Run `cat file\n  | grep always |\n  sort`.')), []);
+});
+
+test('a margin wrap can continue a pipeline without starting a table', () => {
+  assert.deepEqual(rules(spec('- AC1. Run `cat file\n| grep always | sort`.')), []);
+});
+
+test('one-column bodies and consecutive headerless rows isolate unmatched ticks', () => {
+  const rows = '| Display `mode | ok |\n| Always use `safe`. | ok |';
+  assert.match(rules(spec(ac + '\n\n' + rows)).join(), /line 7 \(always\)/u);
+  const column = '| Example |\n| --- |\nDisplay `mode\n| Always use `safe`. |';
+  assert.match(rules(spec(ac + '\n\n' + column)).join(), /line 9 \(always\)/u);
+});
+
+test('a rule after a headerless table leaves the section open', () => {
+  const body = spec('| AC1 | Export. |\n| Note | Always report. |\n---\n- AC2. Any value.');
+  assert.match(rules(body).join(), /line 5 \(always\); line 7 \(any\)/u);
+});
+
+test('a short table delimiter does not create a list margin', () => {
+  assert.deepEqual(rules(spec(ac + '\n\nKey | Value\n- | -\n  Name | Value\n\n    ~~~')), []);
 });
