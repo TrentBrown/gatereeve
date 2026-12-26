@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:da4cd254959eb69d6eef6ced41d5e65480872bd4ef050ac6a385a3667a5570a9",
+  "protocolHash": "sha256:c6f4f3209761384c58ce40646eea51b8606a4be83b17986791652ee236072598",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -44,6 +44,11 @@
       "path": "current/boundary-review.js",
       "size": 34002,
       "sha256": "99991c7d37f417ba7d1a0fe0050e1c45be19a9342091a32642b2bf62e928766c"
+    },
+    {
+      "path": "current/brief-html.js",
+      "size": 7498,
+      "sha256": "fd6293188a8f12f14f3e88862765b8f7f318c1f6f385e2d6fc664ea9868db1b3"
     },
     {
       "path": "current/bun-graph.js",
@@ -107,8 +112,8 @@
     },
     {
       "path": "current/delegation.js",
-      "size": 52121,
-      "sha256": "1bbea6cf9657c39be040a312eb5c0b50f56efd376db86da478eb67ac4e7d3b01"
+      "size": 47789,
+      "sha256": "9755773139f7efa679ffc842de126b3f8e91a0ca563913bbe4a4b2a027a6cb1d"
     },
     {
       "path": "current/delivery-guidance.js",
