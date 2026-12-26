@@ -132,16 +132,25 @@ function classify(lines, ranges) {
 }
 
 // A bare marker just after a raw close can finish the example or start
-// genuine fenced code. A closing marker pairs it, but look no further than
-// the next separate raw or fenced block. Its markers belong to that block.
+// genuine fenced code. Prefer the paired fence unless its apparent closer
+// belongs to another example. A heading or tag sample inside code is not
+// enough evidence: look for a raw element spanning the disputed marker.
 function endsExample(lines, start, marker) {
-  if (lines[start + 1]?.line.trim()) return false;
+  let open = null;
   for (let i = start + 1; i < lines.length; i++) {
-    const { line, level } = lines[i];
-    if (closesFence(line, marker)) return false;
-    if (!lines[i - 1].line.trim() && (level || HTML_BLOCK.test(line) || fenceMarker(line))) return true;
+    const { line } = lines[i];
+    if (closesFence(line, marker)) {
+      if (!open) return false;
+      for (let j = i + 1; j < lines.length; j++) {
+        if (closeTag(lines[j].line, 0, open) >= 0) return true;
+        if (HTML_BLOCK.test(lines[j].line) || fenceMarker(lines[j].line)) break;
+      }
+      return false;
+    }
+    if (!open && !lines[i - 1].line.trim() && fenceMarker(line)) return true;
+    open = scan(line, open).open;
   }
-  return true;
+  return !lines[start + 1]?.line.trim();
 }
 
 function markFence(lines, start, marker, literal) {

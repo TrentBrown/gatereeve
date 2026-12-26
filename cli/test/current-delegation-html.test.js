@@ -148,3 +148,21 @@ test('indentation after a block boundary still protects code', () => {
     assert.notEqual(scope(body), scope(body.replace('a  b', 'a b')));
   }
 });
+
+test('a raw block straddling a marker is distinct from markup shown inside a fence', () => {
+  for (const marker of ['~~~', '```']) {
+    const start = `<pre>\n${marker}\n</pre>\n${marker}\n`;
+    for (const gap of ['', '\n', 'Start\n    continued\n    ']) {
+      for (const tag of ['pre', 'textarea', 'script', 'style']) {
+        const body = `${start}${gap}<${tag}>\n${marker}\na  b\n</${tag}>\n\nAfter  prose.`;
+        assert.notEqual(scope(body), scope(body.replace('a  b', 'a b')));
+        assert.equal(scope(body), scope(body.replace('After  prose', 'After prose')));
+      }
+    }
+    for (const sample of ['# Heading', '<pre>', '<textarea>', '<pre>sample</pre>', '<!-- sample -->']) {
+      const body = `${start}\na  b\n\n${sample}\n${marker}\n\nAfter  prose.`;
+      assert.notEqual(scope(body), scope(body.replace('a  b', 'a b')));
+      assert.equal(scope(body), scope(body.replace('After  prose', 'After prose')));
+    }
+  }
+});
