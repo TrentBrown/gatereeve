@@ -206,6 +206,20 @@ test('completed planning retains stale proof and spent attempts without asking t
   await review('design', 'unrelated');
   await checkCompleted();
   await assert.rejects(review('spec', 'third'), /exhausted its 2 attempts/);
+
+  // A new spec review reopens this scope even while implementation is authorized.
+  const path = join(f.home, 'spec.md');
+  await writeFile(path, (await readFile(path, 'utf8')) + '\nClarify the default export.\n');
+  mode.codex = 'provider-failure';
+  await assert.rejects(review('spec', 'renewed-failure'), /transient-service-failure/);
+  mode.codex = 'pass';
+  await review('spec', 'renewed-retry');
+  await writeFile(scratchpad, choice.replace('Picked a default.', 'Changed the default.'));
+  const renewed = await snapshot(f);
+  assert.equal(spec(renewed).planningOutcome, 'UNAVAILABLE');
+  assert.match(spec(renewed).prompt.question, /attempts exhausted/i);
+  assert.ok(renewed.rounds.advice.includes(spec(renewed).handBack));
+  assert.equal(renewed.delivery.next.step, 'review-handback');
 });
 
 test('nested headings inside an agent entry stay part of that entry, so a changed choice changes the entries', () => {

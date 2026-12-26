@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:da4cd254959eb69d6eef6ced41d5e65480872bd4ef050ac6a385a3667a5570a9",
+  "protocolHash": "sha256:5b01a566df8781f8942ce99ee13c6768f8234fbeff601f4001f9e6191b9afc65",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -132,8 +132,8 @@
     },
     {
       "path": "current/delivery-steps.js",
-      "size": 9007,
-      "sha256": "980c260aeafdd809b22c36abeed94f61b114c051a4dc35f4bc35f39f6d48f73f"
+      "size": 8060,
+      "sha256": "5fdcaac20828026a6de07471db281890b4ee0e62f3a4450fc0e2964412eb63e3"
     },
     {
       "path": "current/delivery.js",
@@ -287,8 +287,8 @@
     },
     {
       "path": "current/planning-status.js",
-      "size": 2363,
-      "sha256": "58dfc0a36c5057a3a700785384645454ca855579683960f85a93c9eaddda8394"
+      "size": 3427,
+      "sha256": "c41492bce6d3a41f2180b0149236e386b8e5fadcb74546ecf15f23a5ca038b42"
     },
     {
       "path": "current/planning.js",
@@ -452,8 +452,8 @@
     },
     {
       "path": "current/round-status.js",
-      "size": 11912,
-      "sha256": "b7ba7df7b0de15a8d2d48642e1c5966f6f747f75ca848ba7d32627c048cb50a5"
+      "size": 11920,
+      "sha256": "f440013b1d0905b6b78435be568f662bc9e7cdd59587a18dd0df00748ee088aa"
     },
     {
       "path": "current/rubric-lifecycle.js",
