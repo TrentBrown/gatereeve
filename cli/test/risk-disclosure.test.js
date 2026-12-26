@@ -51,6 +51,33 @@ test('#202: withhold slug references across repositories without changing safe r
   assert.equal(clean.repositoryPath('src/example-corp/file.js'), false);
 });
 
+test('#202: overlapping names and whitespace variants leave no private suffix', () => {
+  const names = ['Example Corp', 'Example Corp Aurora'];
+  for (const terms of [names, [...names].reverse()]) {
+    const filter = redactor({ context: { repositories: [{ alias: 'app', followUpRedactions: terms }] } }, { runId: 'Corp' }, 'app');
+    for (const name of ['Example   Corp', 'Example\tCorp Aurora', 'EXAMPLE-Corp-Aurora', 'Example Corp Aurora'])
+      assert.equal(filter(name + ' fails'), '<redacted> fails');
+  }
+});
+
+test('#202: mask apostrophes, leading spaces and encoded quotes but keep route separators', () => {
+  assert.equal(clean("open '/vol/Team's Drafts/private notes.txt' failed"), "open '<path>' failed");
+  assert.equal(clean('open / Leading space/private notes.txt'), 'open <path>');
+  assert.equal(clean('calls &#96;/usr/bin/env node&#96; then checks'), 'calls &#96;<path>&#96; then checks');
+  for (const path of ['src/[id]/[slug].tsx', 'src/(tabs)/index.js']) assert.equal(clean(path), path);
+  assert.doesNotMatch(publicText('missing /home/demo/Client Plans/notes.txt'), /Plans|notes/u);
+});
+
+test('#202: only a generated withheld reference keeps a number containing the run ID', () => {
+  const reference = 'issue 124 (repository name withheld)';
+  const record = { id: 'fu-123456abcdef', finding: { class: reference, severity: 'medium' }, status: 'new-work',
+    decision: { authorityKind: 'policy-default', tracking: { kind: 'issue', reference } } };
+  const render = fields => withFollowUps(SUMMARY_START + '\n' + SUMMARY_END, { records: [record], unavailable: [] }, fields);
+  const detail = publicationDetail({ state, pin, render, references: [reference] }, clean);
+  assert.ok(detail.endsWith(' — ' + reference), detail);
+  assert.equal(detail.split(reference).length, 2);
+});
+
 test('#202: risk summary filters complete paths before formatting current and retained follow-ups',()=>{
   const findings=[{id:'sample',severity:'medium',followUp:'new-work',failureScenario:'Open "/tmp/Hidden Folder/private file" failed'}];
   const material=['fu-abcdef123456 · Read C:\\Hidden Folder\\private file'];

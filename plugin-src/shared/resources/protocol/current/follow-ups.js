@@ -1,4 +1,4 @@
-import { redactTraversal } from './risk-fields.js';
+import { maskPaths, redactTraversal } from './risk-fields.js';
 import { createHash } from 'node:crypto';
 import { lstat, open } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -274,26 +274,22 @@ function configuredNames(repository) {
   return (repository.followUpRedactions ?? []).flatMap(term => [term, term.trim().replace(/\s+/gu, '-')]);
 }
 
-// A space can belong to the last component, even without a file extension.
-// Keep matching quotes. Without a closing delimiter, withhold the rest of
-// this line of free text. Structured references are rendered separately.
-function maskPaths(value) {
-  return value.replace(/.+/gu, line => {
-    const start = /(?<![\w.-])(?:~|[A-Za-z]:)?[\\/]/gu;
-    let result = '', cursor = 0, match;
-    while ((match = start.exec(line))) {
-      const before = line[match.index - 1];
-      const quoted = /['"`]/u.test(before);
-      // A standalone slash between words is a prose separator.
-      if (!quoted && before && match[0].length === 1 && /\s/u.test(line[start.lastIndex])) continue;
-      result += line.slice(cursor, match.index) + '<path>';
-      const close = quoted ? line.indexOf(before, start.lastIndex) : -1;
-      if (close < 0) return result;
-      cursor = close;
-      start.lastIndex = close + 1;
-    }
-    return result + line.slice(cursor);
-  });
+// Collect matches on the original text. Replacing a short alias first could
+// leave a private suffix or prefix of another exclusion in the output.
+function maskNames(value, patterns, runs) {
+  const spans = [];
+  for (const pattern of patterns) {
+    for (const match of value.matchAll(pattern)) spans.push([match.index, match.index + match[0].length]);
+  }
+  for (const run of runs) {
+    for (const match of value.matchAll(run)) spans.push([match.index, match.index + match[0].length, '<path>']);
+  }
+  let result = '', cursor = 0;
+  for (const [start, end, marker = '<redacted>'] of spans.sort(([a], [b]) => a - b)) {
+    if (start >= cursor) result += value.slice(cursor, start) + marker;
+    cursor = Math.max(cursor, end);
+  }
+  return result + value.slice(cursor);
 }
 
 export function redactor(core, state, repository, ownName = null, encoders = []) {
@@ -310,24 +306,24 @@ export function redactor(core, state, repository, ownName = null, encoders = [])
   const variants = items => new Set(items.flatMap(word => [word,...encoders.map(encode => encode(word))]).filter(Boolean));
   const aliases = core.context.repositories.filter(item => item.alias !== repository).map(item => item.alias)
     .filter(alias => typeof alias === 'string' && alias.trim().length > 1);
-  const paths = variants(exact), names = variants([...words,...aliases]);
-  const runs = variants(state.runId?.length > 1 ? [state.runId] : []);
-  const clean = (value,terms,relative = false) => {
+  const paths = variants(exact);
+  const names = [...variants([...words,...aliases])].map(word =>
+    new RegExp(`(?<![\\w])${escape(word).replace(/\s+/gu, '\\s+')}(?![\\w])`, 'giu'));
+  const runs = [...variants(state.runId?.length > 1 ? [state.runId] : [])].map(run => new RegExp(escape(run), 'gu'));
+  const clean = (value,relative = false) => {
     let result = String(value ?? '');
     if (!relative) result = redactTraversal(maskPaths(result));
     for (const item of paths) result = result.split(item).join('<path>');
     // Public IDs are preserved only by the renderer that owns their field.
-    if (!relative) for (const run of runs) result = result.replaceAll(run,'<path>');
-    for (const word of terms) result = result.replace(new RegExp(`(?<![\\w])${escape(word)}(?![\\w])`, 'giu'), '<redacted>');
-    return result;
+    return maskNames(result, names, relative ? [] : runs);
   };
-  const redact = value => clean(value,names);
+  const redact = value => clean(value);
   // Public issue names can coincide with a host or checkout name.
   // Explicit exclusions still apply across the whole workspace.
   // Only a pinned path bypasses run masking and the absolute-path heuristic.
   // The renderer validates path segments first. A slash following a route
   // parameter is a separator, even when the preceding character is ] or ).
-  redact.repositoryPath = value => !withheldIssue(core,value) && clean(value,names,true) === value;
+  redact.repositoryPath = value => !withheldIssue(core,value) && clean(value,true) === value;
   redact.issue = value => withheldIssue(core,value) ? '<redacted>' : value;
   return redact;
 }

@@ -287,9 +287,9 @@ test('#202: filed issues, Markdown and PR publication hide slugs and spaced path
   await git(other, ['init', '-b', 'main']);
   await git(other, ['remote', 'add', 'origin', 'https://github.com/fixture/example-corp.git']);
   f.core.sourceContext.repositories.push({ alias: 'tools', path: other, remote: 'origin', integrationBranch: 'main', releaseBranch: 'main' });
-  f.core.sourceContext.repositories[0].followUpRedactions = ['Example Corp'];
-  await round(f, 1, [medium({ blocking: false, classStatement: 'Example Corp EXAMPLE-Corp fails at /volume/Hidden Folder/private notes.txt',
-    failureScenario: 'Open "/tmp/Hidden Folder/sensitive draft.txt" failed' })]);
+  f.core.sourceContext.repositories[0].followUpRedactions = ['Example Corp', 'Example Corp Aurora'];
+  await round(f, 1, [medium({ blocking: false, classStatement: 'Example  Corp EXAMPLE-Corp-Aurora fails at /volume/Hidden Folder/private notes.txt',
+    failureScenario: "Open '/tmp/Team's Hidden Folder/sensitive draft.txt' failed" })]);
   const [record] = await records(f);
   const host = issues(f);
   await decide(f, { followUps: [record.id], decision: 'new-work', pr: 12, prRepository: 'tools' }, 'backlink');
@@ -304,7 +304,7 @@ test('#202: filed issues, Markdown and PR publication hide slugs and spaced path
   openPr(f, 'topic', f.integration, (await git(f.repo, ['rev-parse', 'HEAD'])).trim());
   const { section } = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish');
   for (const surface of [issue.title + '\n' + issue.body, view, section]) {
-    assert.doesNotMatch(surface, /example[ -]corp|volume|hidden|folder|private notes|sensitive|draft\.txt/iu);
+    assert.doesNotMatch(surface, /example[ -]corp|aurora|volume|hidden|folder|private notes|sensitive|draft\.txt/iu);
     assert.match(surface, /(?:<redacted>|&lt;redacted&gt;) (?:<redacted>|&lt;redacted&gt;) fails at/u);
   }
   for (const surface of [view, section]) {

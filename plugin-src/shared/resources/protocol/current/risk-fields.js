@@ -1,6 +1,36 @@
 import { randomUUID } from 'node:crypto';
 
-export const redact = value => redactSecrets(value).replace(/(?:\/(?:Users|home|private|tmp|var|root|opt)\/|[A-Za-z]:\\)[^\s"'<>]+/gu,'[local path]');
+// An apostrophe within a name (Team's Drafts) is not a closing quote.
+// Backticks can already be escaped when filtering the rendered PR detail.
+function closingQuote(line, path, from) {
+  const quote = /(?:['"`]|&#96;)$/u.exec(line.slice(Math.max(0, path - 5), path))?.[0];
+  if (!quote) return -1;
+  const close = new RegExp(`(?<!\\\\)${quote}(?=$|[\\s.,;:!?)\\]}])`, 'gu');
+  close.lastIndex = from;
+  return close.exec(line)?.index ?? -1;
+}
+
+// Spaces may belong to the last component, even without an extension.
+// Without a clear closing delimiter withhold the rest of this line.
+// Slashes after route components like [id] and (tabs) are relative.
+export function maskPaths(value, marker = '<path>', prefix = /(?<![\w.\])}-])(?:~|[A-Za-z]:)?[\\/]/gu) {
+  return value.replace(/.+/gu, line => {
+    let result = '', cursor = 0;
+    for (const match of line.matchAll(prefix)) {
+      if (match.index < cursor) continue;
+      const from = match.index + match[0].length;
+      const close = closingQuote(line, match.index, from);
+      // Preserve prose such as "read / write" between ordinary words.
+      if (close < 0 && match.index && match[0] === '/' && /^\s[^\\/]*$/u.test(line.slice(from))) continue;
+      result += line.slice(cursor, match.index) + marker;
+      if (close < 0) return result;
+      cursor = close;
+    }
+    return result + line.slice(cursor);
+  });
+}
+
+export const redact = value => maskPaths(redactSecrets(value), '[local path]', /(?:\/(?:Users|home|private|tmp|var|root|opt)\/|[A-Za-z]:\\)/gu);
 
 export function redactSecrets(value) {
   return String(value ?? '').replace(/\b(?:gh[pousr]_[\w-]{8,}|github_pat_\S+|sk-[\w-]{12,}|AKIA[A-Z0-9]{16})/gu,'[redacted]')
@@ -120,8 +150,12 @@ export function publicFields(target,clean,codeValue) {
     ...pinnedFields(target.pin,[],{allowed:clean.repositoryPath,keep,encode:codeValue}),
     question: value => redact(value) === value && clean(value.slice(8)) === value.slice(8)
       ? evidence(value) : '[withheld]',
-    issue: value => /^(?:#|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/)[1-9]\d*$/u.test(value)
-      && target.references.includes(value) ? evidence(value) : value,
+    issue: value => {
+      if (!target.references.includes(value)) return value;
+      // A withheld reference contains only a generated label and public number.
+      if (/^issue [1-9]\d* \(repository name withheld\)$/u.test(value)) return keep(value);
+      return /^(?:#|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/)[1-9]\d*$/u.test(value) ? evidence(value) : value;
+    },
     time: value => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/u.test(value) && Number.isFinite(Date.parse(value))
       ? evidence(value) : value,
   });

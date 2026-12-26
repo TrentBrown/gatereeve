@@ -22,3 +22,7 @@ The #202 tests in the follow-up and risk disclosure suites use synthetic terms, 
 The direct tests cover quoted and unquoted POSIX, home, drive and network paths, run IDs, traversal, configured roots and preservation of clear surrounding text. The integration test reads the generated Markdown and published summary and checks the stored URL and marker. The desktop projection comes from the canonical staging utility.
 
 Local verification covers the affected suites, projection comparison, plugin lint and builds. Hosted Plugin CI supplies full portable, container, desktop and packaging coverage after independent review. Direct ESLint comparison found existing errors about size, complexity and unused code in the base files. The repository code-health check evaluates regressions against the base.
+
+## Local review round 1
+
+The first pair found overlapping terms, whitespace normalization, a collision between a public issue number and a numeric run ID, a possessive apostrophe and route separators after brackets. The synthetic cases failed before repair. The repair collects name and run matches before replacing them, preserves the generated withheld reference in its own field and shares path handling between follow-up text and risk formatting. It also handles encoded backticks, first components with leading spaces and a known home prefix in risk prose. The focused publication case and 26 disclosure tests pass. Expand the next verification to the delivery target and dependency scan suites.
