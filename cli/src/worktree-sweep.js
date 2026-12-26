@@ -35,10 +35,14 @@ export async function discoverRepositories(root, maxDepth = DEFAULT_DEPTH) {
     try { git = await lstat(join(dir, '.git')); }
     catch (error) { if (error.code !== 'ENOENT') return; }
     if (git && !git.isDirectory()) return;
+    if (!git && depth >= maxDepth) return;
+
+    // A known .git path may be searchable even when the checkout cannot be listed.
+    let entries;
+    try { entries = await readdir(dir, { withFileTypes: true }); }
+    catch { return; }
     if (git && depth > 0) found.push(dir);
     if (depth >= maxDepth) return;
-
-    let entries; try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
     for (const entry of entries) {
       if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'node_modules') continue;
       await visit(join(dir, entry.name), depth + 1);

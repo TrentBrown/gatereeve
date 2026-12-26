@@ -101,6 +101,19 @@ test('discovery prunes excluded subtrees, including linked checkouts used as roo
   assert.deepEqual(await discoverRepositories(join(w.base, 'absent')), []);
 });
 
+test('discovery skips a search-only checkout even at the depth limit', async t => {
+  const w = await world(t);
+  await chmod(w.repo, 0o111);
+  try {
+    assert.ok((await stat(join(w.repo, '.git'))).isDirectory());
+    if (process.getuid() === 0) return t.skip('Root can list search-only directories');
+    assert.deepEqual(await discoverRepositories(w.code), []);
+    assert.deepEqual(await discoverRepositories(w.code, 1), []);
+  } finally {
+    await chmod(w.repo, 0o755);
+  }
+});
+
 test('overlapping Git inventories report each path exactly once', async t => {
   const w = await world(t);
   const linked = await w.add('linked');
@@ -112,6 +125,8 @@ test('overlapping Git inventories report each path exactly once', async t => {
 
 test('sweep rejects invalid depth arguments', async t => {
   const preview = await previewCli(await world(t));
+  const limit = await preview('--depth', String(Number.MAX_SAFE_INTEGER));
+  assert.equal(byName(limit, 'app').reason, 'main checkout');
   for (const depth of ['0', '-1', '1.5', '2x', '1e2', '9007199254740992']) {
     await assert.rejects(preview('--depth', depth), error => error.code === 1 && /depth.*positive/iu.test(error.stderr));
   }

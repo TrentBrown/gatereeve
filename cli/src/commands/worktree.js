@@ -23,7 +23,7 @@ export function worktreeCommands() {
   root.command('sweep').description('Preview finished worktrees (merged, PR merged or closed, GateReeve run complete, or stale) and what in them might matter')
     .argument('[repositories...]', 'Main checkouts to inspect. Omit to discover nested repositories for preview and --apply')
     .option('--root <path>', 'Directory holding repositories (default ~/Code)')
-    .option('--depth <n>', 'Maximum discovery depth below --root (direct children are at depth 1)', parseDepth, DEFAULT_DEPTH)
+    .option('--depth <n>', `Maximum discovery depth below --root, a decimal integer from 1 to ${Number.MAX_SAFE_INTEGER}. Direct children are at depth 1`, parseDepth, DEFAULT_DEPTH)
     .option('--apply', 'Remove worktrees after a per-worktree confirmation')
     .option('--yes', 'Non-interactive: with --apply, remove only worktrees with nothing listed')
     .option('--json', 'Print structured results')

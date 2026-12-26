@@ -162,8 +162,9 @@ Worktrees with no commits or changes for 30 days are shown separately as
 Without named repositories, **both preview and `--apply` now include nested
 repositories**, even inside ignored folders. Preview first to check the wider
 scope. The search starts below `--root` (default `~/Code`) and includes five
-levels by default. Direct children are at depth 1. Set `--depth` to a positive
-decimal integer to adjust the limit, or name main checkouts to bypass discovery.
+levels by default. Direct children are at depth 1. Set `--depth` to a decimal
+integer from 1 through 9007199254740991, or name main checkouts to bypass
+discovery.
 
 Discovery skips dot directories, `node_modules`, directory symlinks and trees
 with a `.git` file, including linked worktrees. The sweep uses
