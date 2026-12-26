@@ -96,6 +96,35 @@ test('#202: relative locations and separator prose survive Markdown encoding and
   assert.equal(clean('counts pass / fail / skip per suite'), 'counts pass / fail / skip per suite');
 });
 
+test('#202: distinguish closing quotes from later settings and adjacent non-Latin text', () => {
+  for (const quote of ['"', "'", '`']) {
+    const instruction = ' then set mode=' + quote + 'safe' + quote + ' and retry';
+    const open = 'Open ' + quote;
+    const path = '/vol/Team Notes/file.txt';
+    assert.equal(clean(open + path + quote + instruction), open + '<path>' + quote + instruction);
+    assert.equal(clean(open + path + quote + 'を開く'), open + '<path>' + quote + 'を開く');
+  }
+  assert.equal(clean("'/volume/Parents' Evening/private notes.txt'を開く"), "'<path>'を開く");
+});
+
+test('#202: rescanning published text preserves masked relative segments, prose and change counts', () => {
+  const value = 'read / write, then src/client-name/test.js\nretry client-name in src/safe.js';
+  const record = { id: 'fu-123456abcdef', finding: { class: clean(value), severity: 'medium' }, status: 'open' };
+  const render = fields => withFollowUps(SUMMARY_START + '\n' + SUMMARY_END, { records: [record], unavailable: [] }, fields);
+  const detail = publicationDetail({ state, pin, render, references: [] }, clean);
+  const findings = [{ id: 'f', severity: 'medium', failureScenario: value }];
+  const facts = { ...packet.facts, counts: { added: 349, deleted: 89 } };
+  const { summary, sections } = renderRisk({ ...packet, facts, findings }, [], [], clean);
+  for (const text of [detail, summary]) {
+    assert.ok(text.includes('read / write, then src/&lt;redacted&gt;/test.js retry &lt;redacted&gt; in src/safe.js'), text);
+  }
+  assert.match(sections.join(' '), /\+349 \/ −89 · 0 top-level areas · consumer count unavailable/u);
+  assert.equal(clean('cli/test/**/*.test.js misses the case'), 'cli/test/**/*.test.js misses the case');
+  assert.equal(clean(publicText('cli/test/**/*.test.js misses the case')), publicText('cli/test/**/*.test.js misses the case'));
+  assert.doesNotMatch(clean('see _/volume/Team Folder/notes.txt_'), /Folder|notes/u);
+  assert.doesNotMatch(clean(publicText('see _/volume/Team Folder/notes.txt_')), /Folder|notes/u);
+});
+
 test('#202: only a generated withheld reference keeps a number containing the run ID', () => {
   const reference = 'issue 124 (repository name withheld)';
   const record = { id: 'fu-123456abcdef', finding: { class: reference, severity: 'medium' }, status: 'new-work',

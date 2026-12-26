@@ -6,27 +6,34 @@ import { randomUUID } from 'node:crypto';
 function closingQuote(line, path, from) {
   const quote = /(?:['"`]|&#96;)$/u.exec(line.slice(Math.max(0, path - 5), path))?.[0];
   if (!quote) return -1;
-  let close = -1;
-  for (let at = line.indexOf(quote, from); at !== -1; at = line.indexOf(quote, at + quote.length)) {
-    const after = line[at + quote.length] ?? '';
-    if (close !== -1 && /[\s(\[]/u.test(line[at - 1]) && /\S/u.test(after)) break;
-    if (!/[\p{L}\p{N}]/u.test(after)) close = at;
+  const first = line.indexOf(quote, from);
+  if (first < 0 || quote !== "'") return first;
+  // Only single quotes double as apostrophes. A new opening quote, as
+  // in mode='safe', starts a separate phrase. Closing quotes can directly
+  // precede text in languages which do not separate words with spaces.
+  let close = first;
+  for (let at = line.indexOf(quote, first + 1); at !== -1; at = line.indexOf(quote, at + 1)) {
+    if (/[\s(\[=:,]/u.test(line[at - 1]) && /\S/u.test(line[at + 1] ?? '')) break;
+    if (!/[a-z]/iu.test(line[at + 1] ?? '')) close = at;
   }
   return close;
 }
 
-// A slash inside a repository path is a separator, including after a
-// Unicode component, a route parameter or its Markdown-escaped equivalent.
+// A slash inside a repository path is a separator. Apply the same rule
+// before and after Markdown escaping and substitution of private names.
 function relativeSeparator(line, index) {
-  const before = line.slice(Math.max(0, index - 6), index);
-  return /(?:[\p{L}\p{M}\p{N}_.\])}-]|&#(?:93|95);)$/u.test(before);
+  const before = line.slice(Math.max(0, index - 32), index);
+  if (/(?:^|\s)(?:_|&#95;){1,3}$/u.test(before)) return false;
+  return /(?:[\p{L}\p{M}\p{N}_.\])}-]|&#(?:93|95);)$/u.test(before)
+    || /\/(?:\*|&#42;){1,2}$/u.test(before)
+    || /(?:<|&lt;)(?:redacted|path)(?:>|&gt;)$/u.test(before);
 }
 
-// "read / write" is prose even if a later word is a relative path.
-// Require a bare word on each side. Quoting disambiguates leading spaces.
+// A standalone slash between words or counts is prose even if a later
+// word is a relative path. Quoting disambiguates leading spaces.
 function proseSlash(line, index) {
-  return /\p{Ll}\s$/u.test(line.slice(Math.max(0, index - 3), index))
-    && /^\s\p{Ll}+(?:\s|$)/u.test(line.slice(index + 1));
+  return /\s/u.test(line[index - 1])
+    && /^\s(?:[+−-]?\p{N}|\p{Ll}+(?=[\s,;:.!?)\]]|$))/u.test(line.slice(index + 1));
 }
 
 // Spaces may belong to the last component, even without an extension.

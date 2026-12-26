@@ -30,3 +30,7 @@ The first pair found overlapping terms, whitespace normalization, a collision be
 ## Local review round 2
 
 Both reviewers confirmed the first round examples. The next probes failed on plural possessives and folded text with a Unicode route. The shared scanner now finds the end of a quoted path even with internal apostrophes, trailing Windows separators or punctuation. Relative path tests cover Unicode, Markdown-encoded brackets and home-like components. A redundant late path rewrite in PR detail was removed. The 28 disclosure tests pass locally.
+
+## Local review round 3
+
+The next two disclosure tests reproduced losses of following instructions and masked relative paths on 1f88f5ea. Check closing quotes before a separate setting and adjacent Japanese text, keep masked relative components and globs intact on a second pass, and preserve punctuation and numeric counts around slash separators. The 30 disclosure tests pass. A raw leading-space name after prose can still resemble a word separator, as documented in the protocol.
