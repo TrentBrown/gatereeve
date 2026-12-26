@@ -14,7 +14,7 @@ Operational task breakdown derived from the plan.
 - **Plan steps:** P1
 - **Rubric criteria:** R1
 - **Depends on:** none
-- **PR:** -
+- **PR:** [#275](https://github.com/TrentBrown/gatereeve/pull/275)
 
 ## I-2 - Report steps and backstop
 
@@ -23,7 +23,7 @@ Operational task breakdown derived from the plan.
 - **Plan steps:** P2
 - **Rubric criteria:** R2, R3, R4, R5, R6
 - **Depends on:** I-1
-- **PR:** -
+- **PR:** [#275](https://github.com/TrentBrown/gatereeve/pull/275)
 
 ## I-3 - Warren dispatch tags
 
@@ -32,7 +32,7 @@ Operational task breakdown derived from the plan.
 - **Plan steps:** P3
 - **Rubric criteria:** R7
 - **Depends on:** I-1
-- **PR:** -
+- **PR:** [#275](https://github.com/TrentBrown/gatereeve/pull/275)
 
 ## I-4 - Steer governance
 
@@ -41,22 +41,22 @@ Operational task breakdown derived from the plan.
 - **Plan steps:** P4
 - **Rubric criteria:** R8, R9, R10, R11
 - **Depends on:** I-1
-- **PR:** -
+- **PR:** [#275](https://github.com/TrentBrown/gatereeve/pull/275)
 
 ## I-5 - CLI, documents and generated files
 
-- **Status:** not-started
+- **Status:** closed
 - **Estimate:** 2h
 - **Plan steps:** P5
 - **Rubric criteria:** R1, R4, R8, R13
 - **Depends on:** I-2, I-3, I-4
-- **PR:** -
+- **PR:** [#275](https://github.com/TrentBrown/gatereeve/pull/275)
 
 ## I-6 - Verification and delivery
 
-- **Status:** not-started
+- **Status:** closed
 - **Estimate:** 4h
 - **Plan steps:** P6
 - **Rubric criteria:** R12, R14
 - **Depends on:** I-5
-- **PR:** -
+- **PR:** [#275](https://github.com/TrentBrown/gatereeve/pull/275)
