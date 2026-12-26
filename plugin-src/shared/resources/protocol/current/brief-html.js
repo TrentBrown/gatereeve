@@ -1,10 +1,9 @@
-// Classify only scope-bearing lines. The findings log has already been removed.
-// A block opener can interrupt a paragraph even if a later line would complete
-// an inline span. Four columns of indentation alone do not interrupt one.
+// Block openers can interrupt wrapped spans. Indentation alone cannot.
 const HTML_BLOCK = /^ {0,3}(?:<(pre|script|style|textarea)(?=[\s/>]|$)|<!--)/iu;
 const BLOCK = /^ {0,3}(?:>|(?:[-+*]|1[.)])\s)/u;
 const HEADING = /^ {0,3}(?:#{1,6}(?:\s|$)|(?:=+|-+)[ \t]*$)/u;
 const THEMATIC_BREAK = /^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*$/u;
+const boundary = line => !line.trim() || HEADING.test(line) || THEMATIC_BREAK.test(line);
 const TOKEN = /<(pre|script|style|textarea)(?=[\s/>]|$)|<!--|`+|\[|\]/giu;
 const DESTINATION = /\([ \t]*<[^<>\n]*>[ \t]*(?:\n[ \t]*)?\)/yu;
 
@@ -20,8 +19,7 @@ function escaped(text, at) {
   return count % 2 === 1;
 }
 
-// Backslashes escape individual opening ticks. Once inside code a backslash
-// is literal, so a closing run only needs to match the opening length.
+// Inside code, backslashes are literal. Only the run length matters.
 function spanEnd(text, start, ticks) {
   const runs = /`+/gu;
   runs.lastIndex = start;
@@ -40,8 +38,7 @@ function closeTag(text, start, name) {
   return -1;
 }
 
-// Read link labels as normal inline text. Only a destination immediately
-// following an unescaped closing bracket is exempt from HTML classification.
+// Scan link labels normally and skip destinations after an unescaped bracket.
 function nextToken(text, start, link) {
   TOKEN.lastIndex = start;
   for (let token; (token = TOKEN.exec(text));) {
@@ -56,8 +53,7 @@ function nextToken(text, start, link) {
   return null;
 }
 
-// Consume tokens in source order. In particular, backticks inside HTML and
-// comment delimiters inside code cannot mask a subsequent real opener.
+// Consume each literal before looking for the next opener.
 function scan(text, open) {
   const ranges = [], link = { open: false };
   let at = 0;
@@ -86,8 +82,7 @@ function scan(text, open) {
   return { ranges, open };
 }
 
-// Prose after a closing delimiter can start a paragraph on that same line.
-// A raw line without a prose suffix cannot begin a new inline span.
+// A raw closing line starts a paragraph only if prose follows the close.
 function startsParagraph(line, open) {
   const block = HTML_BLOCK.exec(line);
   if (!open && !block) return true;
@@ -95,10 +90,6 @@ function startsParagraph(line, open) {
   const start = open ? 0 : block[0].length;
   const close = !open && tag === 'comment' && line[start] === '>' ? start + 1 : closeTag(line, start, tag);
   return close >= 0 && Boolean(line.slice(close).trim());
-}
-
-function boundary(line) {
-  return !line.trim() || HEADING.test(line) || THEMATIC_BREAK.test(line);
 }
 
 function paragraphEnd(lines, start, open) {
@@ -113,8 +104,7 @@ function paragraphEnd(lines, start, open) {
   return end;
 }
 
-// Classify a single block without mutating the input. A marker inside raw
-// content is text. Indentation only starts code at a block boundary.
+// Keep this scan read-only so fence lookahead uses the same paragraph rules.
 function readBlock(lines, start, open) {
   const item = lines[start];
   const marker = fenceMarker(item.line);
@@ -126,8 +116,7 @@ function readBlock(lines, start, open) {
   return { kind: 'text', group, marker, end, ...scan(text, open) };
 }
 
-// Project paragraph offsets back onto the original lines. Preserve leading
-// indentation and inline code bytes, folding whitespace only in the gaps.
+// Map paragraph offsets to lines, folding only the gaps after indentation.
 function classify(lines, ranges) {
   let offset = 0, next = 0;
   for (const item of lines) {
@@ -149,17 +138,14 @@ function classify(lines, ranges) {
   }
 }
 
-// A raw opener at the start can span the disputed marker even through
-// blank lines. For a later tag sample, a break after the closer ends
-// the example.
+// A break after the closer ends a later tag sample. An immediate raw
+// opener stays active even through blank lines.
 function crossesFence(open, immediate, following) {
   return open && open !== 'comment' && (immediate || following?.line.trim());
 }
 
-// A bare marker immediately after a raw close can also be the other half
-// of a marker printed inside the example. Resolve that overlap only within
-// the proposed fence. Use the ordinary paragraph rules so quoted tags,
-// wrapped code and comments have the same meaning in both interpretations.
+// A bare marker after a raw close might finish the example or open code.
+// Resolve the overlap inside the proposed fence, ignoring later examples.
 function adjacentFence(lines, start, close) {
   const separated = !lines[start + 1]?.line.trim();
   const separateBlock = index => separated && !lines[index - 1].line.trim();
