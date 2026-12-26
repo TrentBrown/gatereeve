@@ -36,7 +36,7 @@ export async function protectedMerge(core, input, operation) {
         'Recovered PR identity differs from the claimed merge');
       if (observed.state === 'MERGED') {
         await configuredGit(core)(repository.path, ['fetch', repository.remote ?? 'origin', action.baseBranch]);
-        return await observeIntegration(core, { repository: action.repository, branch: action.baseBranch, hosted: observed }, operation);
+        return await observeIntegration(core, { repository: action.repository, branch: action.baseBranch, hosted: observed }, operation, claimed.state, action.releasePolicy);
       }
       // Compensation belongs to the same claimed action. A second resumption
       // cannot write while this owner is observing or restoring presentation.

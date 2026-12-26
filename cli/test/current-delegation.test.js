@@ -280,6 +280,8 @@ test('delegation never authorizes a release merge or an incompletely passing sli
   openPr(f, f.integration, f.release, final);
   await gates(f);
   await f.request('milestone.pass', { name: 'acceptance' }, 'acceptance');
+  await writeFile(join(f.repo, '.git', 'gatereeve-release.json'), JSON.stringify({
+    version: 1, repository: 'fixture/project', branch: f.release, mode: 'integration-only' }));
   const release = await f.request('merge.prepare', { repository: 'app', number: 12 });
   assert.equal(release.deliveryTarget, 'release');
   await f.request('review.publish', { repository: 'app', number: 12 }, 'publish');

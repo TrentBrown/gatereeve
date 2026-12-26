@@ -36,6 +36,8 @@ async function fixture(t, { rigor = 'full', integration = 'feature-int', release
   await git(repo, ['config', 'commit.gpgsign', 'false']);
   await writeFile(join(repo, 'app.js'), 'export const answer = 41;\n');
   await git(repo, ['add', 'app.js']); await git(repo, ['commit', '-m', 'fixture']);
+  await writeFile(join(repo, '.git', 'gatereeve-release.json'), JSON.stringify({
+    version: 1, repository: 'fixture/project', branch: release, mode: 'integration-only' }));
   const base = (await git(repo, ['rev-parse', 'HEAD'])).trim();
   const bare = join(root, 'host.git');
   await git(root, ['init', '--bare', bare]);
@@ -255,6 +257,7 @@ for (const rigor of ['full', 'light']) test(`per-PR human authorize-merge lets t
   assert.deepEqual(f.gh.calls, ['edit', 'ready', 'checks', 'merge']);
   const status = await f.request('status');
   assert.equal(status.integrations.app.branch, f.release); assert.equal(status.integrations.app.integrationSha, head);
+  assert.deepEqual(status.integrations.app.releasePolicy, action.releasePolicy);
   assert.equal(status.dials.rigor.value, rigor);
 });
 
@@ -696,4 +699,37 @@ test('final handoff leads with mutation evidence scoped to each repository', asy
   assert.equal(mirror.handoff.mutation.repository.alias, 'mirror');
   assert.equal(mirror.handoff.mutation.counts.survived, 3);
   assert.equal(refreshed.handoff.mutation.reference.hash, first.handoff.mutation.reference.hash);
+});
+
+test('FEATURE preflight refuses unsupported deployment policy before a hosted write', async t => {
+  const f = await fixture(t);
+  const head = await branchWith(f, f.integration, 'export const answer = 42;\n');
+  await candidate(f, 'FEATURE', head);
+  openPr(f, f.integration, f.release, head);
+  const file = join(f.repo, '.git', 'gatereeve-release.json');
+  await rm(file, { force: true });
+  const prepare = () => f.request('merge.prepare', { repository: 'app', number: 12 });
+  await assert.rejects(prepare(), /gatereeve-release.json/);
+  for (const mode of ['managed', 'unknown', 'external']) {
+    await writeFile(file, JSON.stringify({ version: 1, repository: 'fixture/project', branch: f.release, mode }));
+    await assert.rejects(prepare(), /policy/iu);
+  }
+  assert.deepEqual(f.gh.calls, []);
+});
+
+test('FEATURE release policy is bound to the action and rechecked after hosted checks', async t => {
+  const f = await fixture(t);
+  const { subject } = await finalPr(f);
+  const action = await f.request('merge.prepare', { repository: 'app', number: 12 });
+  assert.equal(action.releasePolicy.mode, 'integration-only');
+  await f.request('review.publish', { repository: 'app', number: 12 }, 'publish');
+  await authorizeMerge(f, subject, action);
+  const run = f.core.runtime.gh;
+  f.core.runtime.gh = async (root, args) => {
+    const value = await run(root, args);
+    if (args[1] === 'checks') await rm(join(f.repo, '.git', 'gatereeve-release.json'));
+    return value;
+  };
+  await assert.rejects(f.request('merge.execute', { repository: 'app', number: 12 }, 'merge'), /gatereeve-release.json/);
+  assert.equal(f.gh.calls.includes('merge'), false);
 });

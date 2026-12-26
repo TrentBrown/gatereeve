@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:da4cd254959eb69d6eef6ced41d5e65480872bd4ef050ac6a385a3667a5570a9",
+  "protocolHash": "sha256:a7361709bbb027c471cfc0eaf091793d18a8ae7e3e646aa43bbe11f7206fe153",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -22,8 +22,8 @@
     },
     {
       "path": "current/actions.js",
-      "size": 21423,
-      "sha256": "3b57d5077c8d7c79479f31b86bdd70e3c22a406c61328ebb265a9ad2474cb6e7"
+      "size": 22264,
+      "sha256": "0a00c2c87bba3b968fbf3339948718c4a191e5ec828145781e69b5e7d71a9756"
     },
     {
       "path": "current/adapter.js",
@@ -97,8 +97,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 149441,
-      "sha256": "9cd57829325c5f4b817660c82e2102641021e599aa5b2d3a1c220ed3852ba3e0"
+      "size": 148435,
+      "sha256": "6618f234f4c86e6fe7fa3994c781be16ce75934bd119eb245687102c5e829120"
     },
     {
       "path": "current/coverage.js",
@@ -137,8 +137,8 @@
     },
     {
       "path": "current/delivery.js",
-      "size": 9264,
-      "sha256": "879d777ff66f1182e75b07c6084354c97aa1db0535179fe66024147ad3d07454"
+      "size": 9301,
+      "sha256": "87834e7d1f970b76867beb353025b0e492013086d415f2f36ada06b6b0f05e01"
     },
     {
       "path": "current/dependency-scan.js",
@@ -167,8 +167,8 @@
     },
     {
       "path": "current/execution.js",
-      "size": 145021,
-      "sha256": "2842293acb12e0f0c3f4e472ff800e2341a3b21cd82a4e88d58a1c8b4135e73a"
+      "size": 143925,
+      "sha256": "2960d55a320e8c636d66f832e1189cf3ad2afe6d405c2a3a173f5a6cbc3be16c"
     },
     {
       "path": "current/final-handoff.js",
@@ -324,6 +324,16 @@
       "path": "current/recover-review.js",
       "size": 2499,
       "sha256": "45a95241ec5358fa8d6a222d015c3c51fd2401ed8dfefb663eff8cab77510efb"
+    },
+    {
+      "path": "current/release-observation.js",
+      "size": 5358,
+      "sha256": "1a40a6242e9283e66c0650b9703ff227406590d173c804b97964f48a41d526ea"
+    },
+    {
+      "path": "current/release-policy.js",
+      "size": 5233,
+      "sha256": "84320b2f5534bdf87e682ca8fd145c98575158fceb55cfb9ff8daf6a337ab492"
     },
     {
       "path": "current/report-ops.js",

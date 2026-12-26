@@ -1023,6 +1023,104 @@ The latest qualified review may reuse its own finding closures when explicit
 claims, selected history, consumed proof and other inputs remain equivalent;
 a later failure cannot be skipped to resurrect an older pass.
 
+## Project release policy and completion
+
+Before preparing a final FEATURE merge, the project operator chooses the
+completion policy in `gatereeve-release.json` under the directory returned by
+`git rev-parse --path-format=absolute --git-common-dir`. This file is shared by
+worktrees in one clone. Provision it separately on each delivery host. Keep
+write access with the trusted operator. The candidate and gate request cannot
+choose a provider. Use one regular, non-symlink UTF-8 JSON file per repository,
+up to 256 KiB. Only the keys shown for that mode are accepted.
+
+```json
+{"version":1,"repository":"example/app","branch":"main","mode":"integration-only"}
+```
+
+Use the GitHub owner/repository of the configured remote and the exact release
+branch. GateReeve normalizes repository names to lowercase. The modes are
+
+- `managed` uses the same fields as above. Only `trentbrown/gatereeve` supports
+  this mode and it is mandatory there, including when the file is absent.
+  Release Conductor still verifies the shared artifact, completed stage,
+  inclusion of the integrated SHA and current provider facts. Existing
+  `configuration.releaseArtifacts` selections continue to work.
+- `integration-only` explicitly records verified integration as the project's
+  entire release obligation. It makes no deployment claim.
+- `external` additionally requires `publicKey` and `targets`. Use the verifier's
+  Ed25519 public key as standard padded base64 of DER SubjectPublicKeyInfo.
+  List 1–256 distinct, case-sensitive target names of 1–128 ASCII letters,
+  digits, periods, hyphens or underscores, starting with a letter or digit.
+
+```json
+{"version":1,"repository":"example/app","branch":"main","mode":"external","publicKey":"<base64 DER public key>","targets":["host-a"]}
+```
+
+Other projects without a valid policy are blocked at `merge.prepare`. The
+prepared action includes the resolved policy. Review it with the merge
+authorization. If it changes, restore it or prepare and authorize a new action
+before merging. No external deployment is expected at that point. A governed
+merge pins its policy through completion.
+
+### External verifier contract
+
+The project's own verifier checks the running deployment independently of
+GateReeve. It must establish the artifact built from the integrated commit,
+verify its digest on every configured target, then sign the exact UTF-8 bytes
+of a JSON object like the following (substitute real values).
+
+```json
+{
+  "kind": "gatereeve/deployment/1",
+  "repository": "example/app",
+  "branch": "main",
+  "integrationSha": "<full SHA from the integration record>",
+  "artifact": "sha256:<64 lowercase hex digits>",
+  "observedAt": 1790000000000,
+  "status": "success",
+  "targets": [
+    {"name":"host-a","artifact":"sha256:<same 64 lowercase hex digits>","status":"success"}
+  ]
+}
+```
+
+Use the lowercase repository name. The observation time is integer Unix
+milliseconds, strictly later than the integration receipt's observation time,
+no later than the validating host clock and at most 15 minutes old. Synchronize
+clocks. Each expected target must occur exactly once and match the successful
+artifact. Keep the private signing key with the verifier. Atomically replace
+`gatereeve-deployment.json` in the same Git common directory with this envelope,
+using standard padded base64, the same file limits and no extra fields.
+
+```json
+{"payload":"<base64 of those exact bytes>","signature":"<base64 of their Ed25519 signature>"}
+```
+
+The verifier must withdraw or replace its snapshot when deployment state
+changes. GateReeve trusts that mechanism and the local operator. It reads
+signed snapshots and does not contact hosts itself. A change unknown to the
+verifier can remain undetected within the freshness window.
+
+### Recover an integrated run
+
+Use a version with project policy support in the original workspace. Check
+`status` for the current candidate and verified integration on the release
+branch of each repository. Preserve existing approvals, integration records
+and finalization proof. Older integrations without a policy pin can use the
+operator's policy now. For external projects obtain a fresh signed reading of
+the existing deployment. Do not merge or deploy again.
+
+1. Run `gate.execute` with `{"gates":["release"]}`. Check for PASS and inspect
+   the per-repository modes. If evidence was replaced or expired, use a fresh
+   operation ID to collect the replacement. Reuse and final validation require
+   unchanged current evidence.
+2. Refresh missing finalization checks, decide follow-ups and run
+   `gate.execute` with `{"gates":["retention"]}`. Keep the evidence local.
+3. Run `milestone.check` with `{"name":"completion"}`. Resolve outstanding
+   obligations before `milestone.pass` with the same name. If a snapshot
+   changes or expires during this sequence, refresh the reading and repeat
+   from step 1.
+
 ## Enforcement coverage
 
 Protected merge and milestone adapters consult the core and deny unavailable

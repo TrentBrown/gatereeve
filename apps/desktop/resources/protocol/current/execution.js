@@ -4,7 +4,7 @@ import { observe, record } from '../../performance/observe.js';
 import { validationScope } from './validation-scope.js';
 import { coverageClaims, checkReplacementClaims, checkReplacements, validateCoverageDecisions } from './coverage.js';
 import { planningFacts, planningReferences } from './planning.js';
-import { observeReleaseConductor } from '../../release/release-conductor-observer.js';
+import { observeProjects } from './release-observation.js';
 import { executionEnvironment, assertEnvironmentCurrent, environmentChanges } from './environment.js';
 import { runnerEnvironment as resolveRunnerEnvironment } from './runner-profile.js';
 import { runnerDiagnostics } from './diagnostics.js';
@@ -1533,24 +1533,11 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
         provenance: ran.provenance, findings: [], dispositions: [] }];
     } else if (role === 'observation') {
       requireThat(input.gates[0] === 'release' && candidate.scope === 'FEATURE', 'Release observation needs complete-feature scope');
-      const observations = [];
-      for (const repo of candidate.repositories) {
-        const integration = state.integrations[repo.alias];
-        requireThat(integration, 'Release observation requires actual integration');
-        const repository = core.context.repositories.find(item => item.alias === repo.alias);
-        const observed = await (core.runtime.observeRelease ?? observeReleaseConductor)({ requestId: jobId,
-          module: { id: 'gatereeve/release' }, input: { scope: 'FEATURE', inputFingerprint: prepared.hash,
-            evidence: { repositoryRoot: repository.path, workspaceRoot: core.context.workspaceRoot,
-              releaseArtifactId: configuration.releaseArtifacts?.[repo.alias], mergeInputSha: integration.integrationSha } } });
-        artifacts.push(await core.store.putJson(observed));
-        requireThat(observed.observedInputFingerprint === prepared.hash && observed.outcome === 'PASS'
-          && observed.evidence?.featureMergeInputSha === integration.integrationSha
-          && observed.evidence.sharedReceipt?.artifactId && observed.evidence.sharedReceipt?.digest
-          && observed.evidence.retainedDiscovery?.latest?.stage === 'COMPLETE', 'Required release is not verified COMPLETE');
-        observations.push({ repository: repo.alias, ...observed });
-      }
+      const observations = await observeProjects(core, state, candidate, { requestId: jobId,
+        fingerprint: prepared.hash, artifacts, releaseArtifacts: configuration.releaseArtifacts });
+      const summary = observations.map(item => `${item.repository}: ${item.policy.mode}`).join(', ');
       verdicts = [{ gate: 'release', outcome: 'PASS', observations,
-        summary: 'Required completed release observed through the protected Release Conductor evidence reader', findings: [], dispositions: [] }];
+        summary: `Verified completion policy for ${summary}`, findings: [], dispositions: [] }];
     } else {
       verdicts = [await coreEvidence(core, state, candidate, input.gates[0], consumed)];
     }

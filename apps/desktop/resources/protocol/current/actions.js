@@ -8,6 +8,7 @@ import { ExternalBlockerError, ContractError } from '../errors.js';
 import { resolveEntryPoints, recoveryText } from './entry-point.js';
 import { qualifyingDecisions, requireUnexpired, configuredGit, deliveryTarget, deliveryBranches } from './authorization.js';
 import { requirePublishedReview, branchPullRequest, observeHead, observeClosure } from './publication.js';
+import { releasePolicy } from './release-policy.js';
 import { passingGate } from './autonomous.js';
 
 const exec = promisify(execFile);
@@ -98,6 +99,7 @@ export async function prepareMerge(core, input) {
   requireThat(pr.state === 'OPEN', 'PR must be open during preparation (draft or ready for review)');
   await core.assertContext();
   return { contract: CONTRACT, kind: 'github-pr', repository: input.repository, number: input.number,
+    ...(candidate.scope === 'FEATURE' ? { releasePolicy: await releasePolicy(repository, name) } : {}),
     ownerRepo: name, url: pr.url, headBranch: head, baseBranch: pr.baseRefName, head: pin.head, base,
     // Fixed since closed-PR delivery was retired (#209): actions prepared and
     // authorized before then keep their identity.
@@ -213,6 +215,11 @@ export async function merge(core, input, operation) {
   // Only recheck required publication evidence in the final write window.
   await requirePublishedReview(core, action, { observeDecisions:false });
   await core.assertLiveInputs(state, 'merge', currentProof.liveInputs);
+  if (action.releasePolicy) {
+    const name = remoteName(await runGit(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`]));
+    requireThat(identity(action.releasePolicy) === identity(await releasePolicy(repository, name)),
+      'Release policy changed during merge. Prepare and authorize the current action again.');
+  }
   await requireCurrentState(core, state);
   core.assertLiveDeadlines(currentProof.liveInputs);
   if (authorization.standingGrant) requireUnexpired(state.decisions.find(item => item.event === authorization.standingGrant));
@@ -229,9 +236,9 @@ export async function merge(core, input, operation) {
   await observeClosure(core,state,action,observed);
   requireThat(observed.number === action.number && observed.state === 'MERGED' && observed.mergeCommit?.oid, 'Hosted merge outcome is not verified');
   await runGit(repository.path, ['fetch', repository.remote ?? 'origin', action.baseBranch]);
-  return observeIntegration(core, { repository: action.repository, branch: action.baseBranch, hosted: observed, hostedChecks }, operation, state);
+  return observeIntegration(core, { repository: action.repository, branch: action.baseBranch, hosted: observed, hostedChecks }, operation, state, action.releasePolicy);
 }
-export async function observeIntegration(core, input, operation, expectedState = null) {
+export async function observeIntegration(core, input, operation, expectedState = null, mergePolicy = null) {
   const state = expectedState ?? (await core.state()).state;
   if (expectedState) await requireCurrentState(core, expectedState);
   const runGit = configuredGit(core);
@@ -257,8 +264,11 @@ export async function observeIntegration(core, input, operation, expectedState =
   if (input.hosted) requireThat(proof.data.integrationSha === input.hosted.mergeCommit.oid, 'Observed hosted merge differs from integration source');
   const receipt = await core.store.putJson({ contract: CONTRACT, candidate: state.candidate, repository: input.repository,
     proof, hosted: input.hosted ?? null, ...(input.hostedChecks ? { hostedChecks: input.hostedChecks } : {}), observedAt: new Date().toISOString() });
+  // Keep the actual authorized policy through recovery and re-observation.
+  // Public integration.observe input cannot provide or replace this binding.
+  const policy = state.integrations[input.repository]?.releasePolicy ?? mergePolicy;
   const recorded = await core.append(state, 'INTEGRATED', { scope: candidate.scope, candidate: state.candidate, repository: input.repository, repositories: candidate.repositories.map(repo => repo.alias),
-    branch, integrationSha: proof.data.integrationSha, receipt, ...(input.hostedChecks ? { hostedChecks: input.hostedChecks } : {}) }, operation);
+    branch, integrationSha: proof.data.integrationSha, receipt, ...(policy ? { releasePolicy: policy } : {}), ...(input.hostedChecks ? { hostedChecks: input.hostedChecks } : {}) }, operation);
   // The last merge of a delivery with an outside merge closes the run (#199);
   // release owned source references as completion does.
   if (recorded.state?.closure && !state.closure) await core.cleanupSource();

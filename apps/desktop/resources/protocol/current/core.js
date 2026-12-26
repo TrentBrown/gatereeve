@@ -7,7 +7,7 @@ import { observe } from '../../performance/observe.js';
 import { checkIdentity } from './coverage.js';
 import { recordLocalAttempts } from './risk-verification.js';
 import { protectedMerge, resumeDelivery } from './delivery.js';
-import { observeReleaseConductor } from '../../release/release-conductor-observer.js';
+import { observeProjects } from './release-observation.js';
 import { workflowContextGuard } from '../context.js';
 import { ContractError } from '../errors.js';
 import { HIGH_CAPABILITY_PROFILE, validateEvaluatorCapability } from '../agent-workflow.js';
@@ -1126,22 +1126,9 @@ export class CurrentCore {
     return result;
   }
   async refreshRelease(result, candidate, state) {
-    requireThat(result.observations?.length === candidate.repositories.length, 'Shared release observations are incomplete');
-    for (const pin of candidate.repositories) {
-      const previous = result.observations.find(item => item.repository === pin.alias)?.evidence?.sharedReceipt;
-      requireThat(previous?.artifactId && previous.digest, 'Release evidence needs a current shared receipt');
-      const repository = this.context.repositories.find(item => item.alias === pin.alias);
-      const source = state.integrations[pin.alias]?.integrationSha;
-      const refreshed = await (this.runtime.observeRelease ?? observeReleaseConductor)({ requestId: 'release-freshness',
-        module: { id: 'gatereeve/release' }, input: { scope: 'FEATURE', inputFingerprint: result.input.hash,
-          evidence: { repositoryRoot: repository.path, workspaceRoot: this.context.workspaceRoot,
-            releaseArtifactId: previous.artifactId, mergeInputSha: source } } });
-      requireThat(refreshed.outcome === 'PASS' && refreshed.observedInputFingerprint === result.input.hash
-        && refreshed.evidence?.featureMergeInputSha === source
-        && refreshed.evidence.sharedReceipt?.digest === previous.digest
-        && refreshed.evidence.sharedReceipt?.stateSha256 === previous.stateSha256,
-      'Shared release identity or mutable provider facts no longer qualify');
-    }
+    const observations = await observeProjects(this, state, candidate, {
+      requestId: 'release-freshness', fingerprint: result.input.hash, previous: result });
+    return observations.flatMap(item => item.evidence.deployment ? [item.evidence.deployment.deadline] : []);
   }
   async waiverRisk(state, candidate, id) {
     let inputs = { configuration: null, consumed: [], support: [] }, findings = [];
@@ -1202,7 +1189,7 @@ export class CurrentCore {
       await this.store.closure(ref, retained);
       const { result } = await this.recordedResult(ref, state);
       const inputs = await this.store.json(result.input), definition = gate(result.gate);
-      if (result.gate === 'release') await this.refreshRelease(result, candidate, state);
+      if (result.gate === 'release' && result.outcome === 'PASS') deadlines.push(...await this.refreshRelease(result, candidate, state));
       for (const support of inputs.support ?? []) await this.store.currentBytes(support);
       const environmentKey = identity({ configuration: inputs.configuration, source: contentIdentity(candidate), runner: definition.role === 'runner' });
       if(!this.frozenWarrenRunner(ref,inputs)){
@@ -1613,6 +1600,7 @@ export class CurrentCore {
     // Completion retains the final follow-up list (issue #148, spec AC9).
     const followUps = name === 'completion' ? (await followUpRecords(this)).records.map(record => ({ id: record.id, status: record.status, dedupKey: record.dedupKey,
       ...(record.decision ? { decision: record.decision.decision, authorityKind: record.decision.authorityKind } : {}) })) : null;
+    if (name === 'completion') this.assertLiveDeadlines(check.liveInputs);
     const recorded = await this.append(state, 'MILESTONE', { name, candidate: state.candidate, outcomes: check.outcomes ?? [], ...(followUps ? { followUps } : {}) }, operation);
     if (name === 'completion') await this.cleanupSource();
     return recorded;
