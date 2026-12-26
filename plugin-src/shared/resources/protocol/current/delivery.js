@@ -9,11 +9,39 @@ import { configuredGit, qualifyingDecisions, standingValidity } from './authoriz
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code !== 'ESRCH'; } };
 const status = (state, reason, nextAction = null, details = {}) => ({ status: state, reason, nextAction, ...details });
 
+// An earlier write may have succeeded. Only after observing the PR still
+// open can a new authorization replace the claimed policy. Persist it before
+// the write so recovery always sees the policy that governed that attempt.
+async function renewPolicyClaim(core, state, claim, input) {
+  const next = await prepareMerge(core, input);
+  const { releasePolicy: priorPolicy, method: priorMethod, ...prior } = claim.action;
+  const { releasePolicy: nextPolicy, method: nextMethod, ...current } = next;
+  requireThat(identity(prior) === identity(current), 'Recovered source/target changed; reassess the action');
+  if (priorMethod === nextMethod && identity(priorPolicy ?? null) === identity(nextPolicy ?? null)) return claim.action;
+  const candidate = await core.store.json(state.candidate);
+  const authorized = await qualifyingDecisions(core, state, 'authorize-merge', state.candidate.hash, candidate);
+  requireThat(authorized.some(item => identity(item.action) === identity(next)), 'Authorize the changed release policy or method before retrying');
+  const payload = { ...claim, action: next };
+  await core.append(state, 'ACTION_CLAIMED', payload, { id: `renew_${claim.owner}`, hash: identity(payload) });
+  return next;
+}
+
+// A PR selected by branch and the same PR selected by number share a claim.
+// Preserve the recorded key across retries. A lost response can leave no
+// open PR to discover, so use only an unambiguous claim for this candidate.
+function mergeClaimKey({ candidate, actions }, input) {
+  const matching = Object.values(actions).filter(claim => claim.candidate.hash === candidate?.hash
+    && claim.action.repository === input.repository
+    && (input.number === undefined || claim.action.number === input.number));
+  requireThat(matching.length <= 1, 'Ambiguous merge recovery. Select one claimed PR by number.');
+  return matching[0]?.id ?? identity({ candidate, input });
+}
+
 // Claim before the first external write. A recovered call observes the unique
 // PR resource before retrying; it never assumes a lost response meant failure.
 export async function protectedMerge(core, input, operation) {
   let { state } = await core.state();
-  const key = identity({ candidate: state.candidate, input });
+  const key = mergeClaimKey(state, input);
   const prior = state.actions[key];
   if (prior?.running && (prior.host !== hostname() || (core.runtime.processAlive ?? alive)(prior.pid))) {
     return status('running', 'The existing protected merge still owns this action.', 'observe', { actionId: key });
@@ -21,8 +49,9 @@ export async function protectedMerge(core, input, operation) {
   const action = prior?.action ?? await prepareMerge(core, input);
   if (prior) requireThat(state.candidate?.hash === prior.candidate.hash, 'Recovered merge candidate changed');
   const owner = randomUUID();
-  const claimed = await core.append(state, 'ACTION_CLAIMED', { id: key, owner, pid: process.pid, host: hostname(),
-    candidate: state.candidate, action, operation }, { id: `claim_${owner}`, hash: identity({ key, owner }) });
+  const claim = { id: key, owner, pid: process.pid, host: hostname(), candidate: state.candidate, action, operation };
+  const claimed = await core.append(state, 'ACTION_CLAIMED', claim, { id: `claim_${owner}`, hash: identity({ key, owner }) });
+  let expected = action;
   try {
     if (prior) {
       const repository = core.context.repositories.find(item => item.alias === action.repository);
@@ -36,7 +65,7 @@ export async function protectedMerge(core, input, operation) {
         'Recovered PR identity differs from the claimed merge');
       if (observed.state === 'MERGED') {
         await configuredGit(core)(repository.path, ['fetch', repository.remote ?? 'origin', action.baseBranch]);
-        return await observeIntegration(core, { repository: action.repository, branch: action.baseBranch, hosted: observed }, operation);
+        return await observeIntegration(core, { repository: action.repository, branch: action.baseBranch, hosted: observed }, operation, claimed.state, action.releasePolicy);
       }
       // Compensation belongs to the same claimed action. A second resumption
       // cannot write while this owner is observing or restoring presentation.
@@ -44,9 +73,9 @@ export async function protectedMerge(core, input, operation) {
       requireThat(!current.paused && current.eventCount === claimed.state.eventCount, 'Feature state or authority changed during recovery');
       // An open PR stays as it is (draft status is no precondition, so none
       // is restored). Closed-PR delivery is retired (#209).
-      requireThat(identity(action) === identity(await prepareMerge(core, input)), 'Recovered source/target changed; reassess the action');
+      expected = await renewPolicyClaim(core, current, claim, input);
     }
-    return await merge(core, input, operation);
+    return await merge(core, input, operation, expected);
   }
   finally {
     for (;;) {
@@ -87,7 +116,7 @@ export async function resumeDelivery(core, input, operation) {
     } catch (error) { return status('needs-attention', error.message, 'slice.integrate'); }
   }
   if (input.merge && !state.integrations[input.merge.repository]
-    && state.actions[identity({ candidate: state.candidate, input: input.merge })]) {
+    && state.actions[mergeClaimKey(state, input.merge)]) {
     const recovered = await request('merge.execute', input.merge);
     return recovered.status ? recovered : status('waiting', 'Existing merge reconciled; continue delivery.', 'delivery.resume');
   }
