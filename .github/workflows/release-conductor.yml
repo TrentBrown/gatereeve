@@ -306,11 +306,18 @@ jobs:
       - start-preflight
       - trust-pending
       - discover
+    # A selective re-run can retain discovery's successful first-attempt
+    # outputs. Do not reuse a waiting restart decision on a later attempt.
     if: >-
       ${{
         always() && (
           needs.trust-pending.result == 'success' ||
-          (needs.discover.result == 'success' && needs.discover.outputs.stage == 'TRUST_PENDING' && needs.discover.outputs.trust_restart == 'true')
+          (
+            needs.discover.result == 'success' &&
+            needs.discover.outputs.stage == 'TRUST_PENDING' &&
+            needs.discover.outputs.trust_restart == 'true' &&
+            (needs.discover.outputs.condition == 'failed' || github.run_attempt == '1')
+          )
         )
       }}
     uses: ./.github/workflows/coordinated-release-prepare.yml

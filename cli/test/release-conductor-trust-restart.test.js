@@ -93,14 +93,15 @@ test('R3 record-failure step: a failed jobs request still records TRUST_PHASE_FA
 });
 
 // A small evaluator for the workflow's own `if:` expressions.
-function evaluate(expression, needs) {
-  const tokens = expression.replace(/^\$\{\{|\}\}$/gu, '').match(/always\(\)|needs\.[\w-]+\.(?:result|outputs\.[\w-]+)|'[^']*'|==|!=|&&|\|\||[()]/gu);
+function evaluate(expression, needs, attempt = '1') {
+  const tokens = expression.replace(/^\$\{\{|\}\}$/gu, '').match(/always\(\)|github\.run_attempt|needs\.[\w-]+\.(?:result|outputs\.[\w-]+)|'[^']*'|==|!=|&&|\|\||[()]/gu);
   let position = 0;
   const lookup = (path) => path.split('.').slice(1).reduce((value, key) => value?.[key], needs) ?? '';
   function primary() {
     const token = tokens[position++];
     if (token === '(') { const value = or(); position += 1; return value; }
     if (token === 'always()') return true;
+    if (token === 'github.run_attempt') return attempt;
     if (token.startsWith("'")) return token.slice(1, -1);
     return lookup(token);
   }
@@ -143,6 +144,10 @@ test('resume routing requires positive evidence before preparing trust again', a
     assert.equal(evaluate(prepare, resume(outputs)), runsPrepare, JSON.stringify(outputs));
     assert.equal(evaluate(recover, resume(outputs)), runsRecover, JSON.stringify(outputs));
   }
+  // Re-running only failed jobs can reuse successful discovery outputs.
+  const retained = resume({ condition: 'waiting', trust_restart: 'true' });
+  assert.equal(evaluate(prepare, retained, '2'), false, 'selective rerun reused the previous waiting decision');
+  assert.equal(evaluate(recover, retained, '2'), false);
   const refused = resume({ condition: 'waiting', trust_restart: 'true' });
   refused.discover.result = 'failure';
   assert.equal(evaluate(prepare, refused), false);
