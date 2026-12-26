@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:69cd4d3f319e6f862164987950fb5f049e97c266fbb33695a6e90791e7fb671c",
+  "protocolHash": "sha256:c71b511866f57241059df357f0c7fcb80775e111c1afd22b02b83cf9e967ba3a",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -97,8 +97,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 148504,
-      "sha256": "1d8319b341b1537555b6e1b1e1b0f273ca257cc8782a9edd2d997edb959b0bdb"
+      "size": 148714,
+      "sha256": "b145a7976ba521d4c5cdbee85b4e1095c9b044ecc292c4e9e82e3513eda6d856"
     },
     {
       "path": "current/coverage.js",
@@ -137,8 +137,8 @@
     },
     {
       "path": "current/delivery.js",
-      "size": 10434,
-      "sha256": "5932cf4d93d47f7f0d3adfe85f32c66714279af9950f8787860f5b91e1d504a1"
+      "size": 10926,
+      "sha256": "97fdc36785551b44be880ae9b159d88b69f3ed440ca1364f5fd479f0d6c9b77d"
     },
     {
       "path": "current/dependency-scan.js",
@@ -327,13 +327,13 @@
     },
     {
       "path": "current/release-observation.js",
-      "size": 8358,
-      "sha256": "6ecb475bde0cb9467b5e5bc3f42d7c465208c4546a142c763a201f99a6fa3fa1"
+      "size": 8557,
+      "sha256": "e7ae50689971958b06711ed4ca0ba32b88aacd7dc53ed82c725f418d7a92be20"
     },
     {
       "path": "current/release-policy.js",
-      "size": 5306,
-      "sha256": "211b424751704db414f10f0ef660e8352f06e7ccab64237d5368ef1378fc3c6c"
+      "size": 6009,
+      "sha256": "d3fafcb3b1961d2d5e6e6ca6621a82f92faa9e6515f42b8323a56151cdb02c8c"
     },
     {
       "path": "current/report-ops.js",

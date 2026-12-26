@@ -182,6 +182,25 @@ test('mixed projects refresh independently and legacy managed receipts still req
 });
 
 
+test('a release waiver for absent evidence cannot cover failed targets or a changed release report', async t => {
+  const f = await integrated(t, external);
+  const release = id => f.request('gate.execute', { gates: ['release'] }, id);
+  const outcome = async () => (await f.request('milestone.check', { name: 'completion' })).outcomes.find(row => row.id === 'release');
+  await release('missing');
+  const subject = (await f.core.state()).state.candidate.hash;
+  await f.request('human.decide', { kind: 'waive', gates: ['release'], subject, authority: human,
+    reason: 'Verifier unavailable', consequences: 'Deployment unconfirmed' }, 'missing-waiver');
+  assert.ok((await outcome()).exception);
+  const data = payload(f.head);
+  data.targets[1].status = 'failed';
+  await publish(f, data);
+  assert.equal((await outcome()).satisfied, false);
+  await release('failed-target');
+  assert.equal((await outcome()).satisfied, false);
+  await rm(snapshotFile(f));
+  assert.equal((await outcome()).satisfied, false);
+});
+
 test('release waiver risk changes with operator policy and refuses a governed downgrade', async t => {
   const f = await integrated(t, external);
   const { state } = await f.core.state();

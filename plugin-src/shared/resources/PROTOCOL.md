@@ -1068,8 +1068,10 @@ External and integration-only projects must still contain the recorded
 integration on the release branch. GateReeve reads the advertised branch tip
 and checks ancestry locally when the tip advances. If the commit is missing
 locally, fetch that branch and retry. A reset that loses the integration blocks
-completion. A release exception is scoped to the current policy and verified
-integration. Changing policy cannot override an authorized merge.
+completion. A release exception is scoped to the current policy, verified
+integration, latest release result and current external reading. A failed
+target cannot inherit an exception for a missing reading, even if the failed
+reading is later withdrawn. Changing policy cannot override an authorized merge.
 
 ### External verifier contract
 

@@ -4,7 +4,7 @@ import { createPublicKey, verify } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { decode } from './bun-json.js';
-import { HASH, requireThat } from './contracts.js';
+import { HASH, identity, requireThat } from './contracts.js';
 import { sourceGit } from './git-source.js';
 import { readSafe } from './store.js';
 
@@ -71,7 +71,24 @@ export async function releasePolicy(repository, ownerRepo) {
 }
 
 export async function deploymentSnapshot(repository, policy, integrationSha, integratedAt) {
-  const envelope = await metadata(repository, SNAPSHOT);
+  return checkSnapshot(await metadata(repository, SNAPSHOT), policy, integrationSha, integratedAt);
+}
+
+// A missing snapshot and an adverse reading are different risks even if
+// neither qualifies. Bind the live evidence, including changes in freshness.
+export async function deploymentRisk(repository, policy, integrationSha, integratedAt) {
+  const envelope = await metadata(repository, SNAPSHOT, true);
+  if (!envelope) return null;
+  const snapshot = identity(envelope);
+  try {
+    checkSnapshot(envelope, policy, integrationSha, integratedAt);
+    return { snapshot, valid: true };
+  } catch (error) {
+    return { snapshot, valid: false, reason: error.message };
+  }
+}
+
+function checkSnapshot(envelope, policy, integrationSha, integratedAt) {
   requireThat(fields(envelope, ['payload', 'signature']), 'Expected a signed deployment snapshot');
   const bytes = binary(envelope.payload, 'deployment payload');
   const signature = binary(envelope.signature, 'deployment signature');

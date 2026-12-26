@@ -740,6 +740,13 @@ test('FEATURE release policy is bound to the action and rechecked after hosted c
   const fresh = await f.request('merge.prepare', { repository: 'app', number: 12 });
   await assert.rejects(f.request('merge.execute', { repository: 'app', number: 12 }, 'stale-policy'), /Authorize the changed/);
   await authorizeMerge(f, subject, fresh, 'reauthorize');
-  await f.request('merge.execute', { repository: 'app', number: 12 }, 'retry');
+  f.gh.merge = async root => {
+    await git(root, ['push', 'origin', 'HEAD:refs/heads/main']);
+    f.gh.pr.state = 'MERGED';
+    throw new Error('Lost response');
+  };
+  await assert.rejects(f.request('merge.execute', { repository: 'app', number: 12, method: 'merge' }, 'retry'), /Lost response/);
+  await f.request('merge.execute', { repository: 'app', number: 12 }, 'recover-policy');
+  assert.equal(f.gh.calls.filter(command => command === 'merge').length, 1);
   assert.deepEqual((await f.core.state()).state.integrations.app.releasePolicy, replacement);
 });

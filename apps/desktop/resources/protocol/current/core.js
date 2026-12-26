@@ -1132,10 +1132,13 @@ export class CurrentCore {
   }
   async waiverRisk(state, candidate, id) {
     let inputs = { configuration: null, consumed: [], support: [] }, findings = [];
+    let releaseResult = null;
     for (const ref of [...state.results].reverse()) {
       const report = await this.store.json(ref); if (report.gate !== id) continue;
       await this.store.closure(ref); await this.recordedResult(ref, state);
       inputs = await this.store.json(report.input);
+      // A failed reading may have been withdrawn since the last observation.
+      if (id === 'release') releaseResult = ref.hash;
       findings = (report.findings ?? []).filter(item => item.blocking).map(item => identity(item)).sort(); break;
     }
     const gaps = await this.historyGaps(state);
@@ -1170,7 +1173,7 @@ export class CurrentCore {
       await this.store.closure(reference); await this.recordedResult(reference, state);
       reviews.push({ reference, execution: await scope(id, await this.store.json(report.input)), findings: report.findings ?? [] });
     }
-    return identity({ findings, execution: await scope(id, inputs),
+    return identity({ findings, execution: await scope(id, inputs), ...(id === 'release' ? { releaseResult } : {}),
       ...(id === DEPENDENCY_SCAN_GATE ? { dependencyScope: dependencyScope(candidate) } : {}), ...(id === 'review' ? { selection: state.reviewerSelection?.event ?? null, reviews } : {}) });
   }
   frozenWarrenRunner(ref,inputs){

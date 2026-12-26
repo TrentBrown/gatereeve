@@ -3,7 +3,7 @@ import { normalizeRemote } from '../../storage/run-stores.js';
 import { sourceGit } from './git-source.js';
 import { configuredGit } from './authorization.js';
 import { decisionHas, identity, requireThat } from './contracts.js';
-import { deploymentSnapshot, releasePolicy } from './release-policy.js';
+import { deploymentRisk, deploymentSnapshot, releasePolicy } from './release-policy.js';
 
 function checkConductor(observed, fingerprint, source, receipt) {
   const current = observed.evidence?.sharedReceipt;
@@ -83,8 +83,11 @@ export async function releaseRisk(core, state, candidate) {
   const policies = [];
   for (const { alias } of candidate.repositories) {
     const repository = core.context.repositories.find(item => item.alias === alias);
-    const { integration } = await verifiedIntegration(core, state, repository);
-    policies.push({ alias, policy: await authorizedPolicy(core, state, repository, integration) });
+    const { integration, receipt, source } = await verifiedIntegration(core, state, repository);
+    const policy = await authorizedPolicy(core, state, repository, integration);
+    const deployment = policy.mode === 'external'
+      ? await deploymentRisk(repository, policy, source, receipt.observedAt) : null;
+    policies.push({ alias, policy, deployment });
   }
   return policies;
 }

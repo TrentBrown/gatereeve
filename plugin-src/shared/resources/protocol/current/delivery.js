@@ -26,11 +26,21 @@ async function renewPolicyClaim(core, state, claim, input) {
   return next;
 }
 
+// The explicit default and omitted method prepare the same action. Preserve
+// the key of an existing claim, including one recorded with an explicit method.
+function mergeClaimKey({ candidate, actions }, input) {
+  const { method, ...selector } = input;
+  if ((method ?? 'merge') !== 'merge') return identity({ candidate, input });
+  const key = identity({ candidate, input: selector });
+  const explicit = identity({ candidate, input: { ...selector, method: 'merge' } });
+  return !actions[key] && actions[explicit] ? explicit : key;
+}
+
 // Claim before the first external write. A recovered call observes the unique
 // PR resource before retrying; it never assumes a lost response meant failure.
 export async function protectedMerge(core, input, operation) {
   let { state } = await core.state();
-  const key = identity({ candidate: state.candidate, input });
+  const key = mergeClaimKey(state, input);
   const prior = state.actions[key];
   if (prior?.running && (prior.host !== hostname() || (core.runtime.processAlive ?? alive)(prior.pid))) {
     return status('running', 'The existing protected merge still owns this action.', 'observe', { actionId: key });
@@ -105,7 +115,7 @@ export async function resumeDelivery(core, input, operation) {
     } catch (error) { return status('needs-attention', error.message, 'slice.integrate'); }
   }
   if (input.merge && !state.integrations[input.merge.repository]
-    && state.actions[identity({ candidate: state.candidate, input: input.merge })]) {
+    && state.actions[mergeClaimKey(state, input.merge)]) {
     const recovered = await request('merge.execute', input.merge);
     return recovered.status ? recovered : status('waiting', 'Existing merge reconciled; continue delivery.', 'delivery.resume');
   }
