@@ -1,0 +1,90 @@
+import './helpers/private-scratch.js';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { planningFacts, specificationRules, validatePlanning } from '../../plugin-src/shared/resources/protocol/current/planning.js';
+
+const model = '## Failure model\nRefuse concurrent writers.';
+const row = '| R1 | AC1 output | matches | differs | unit test |';
+const spec = (criteria, failure = model, rubric = row) =>
+  [failure, '## Acceptance Criteria', criteria, '## Rubric', rubric].join('\n');
+const ac = '- AC1. Export the value.';
+const rules = body => specificationRules(body, planningFacts(body));
+
+test('literal markers at the margin, after dedent or four columns into an item do not open fences', () => {
+  for (const marker of ['```', '~~~']) {
+    for (const prefix of ['    ', '\t', '- Example\n\n      ', '- Example\nOutside\n\n    ']) {
+      const body = spec(ac) + '\n' + prefix + marker + '\nAC2. Import the value.';
+      assert.deepEqual(planningFacts(body).acceptance.map(item => item.id), ['AC1', 'AC2']);
+    }
+    assert.throws(() => planningFacts(spec(ac) + '\n   ' + marker), /Unclosed code fence/u);
+  }
+});
+
+test('list fences hide samples for both extraction and lint, including nested and numbered items', () => {
+  for (const [item, indent] of [['- Example\n\n    ', '    '], ['12. Example\n       ', '    '],
+    ['- Outer\n  + Inner\n    ', '    '], ['* ', '  '], ['1) ', '   ']]) {
+    const open = ac + '\n' + item + '~~~~text';
+    const body = spec([open, indent + '~~~', indent + '````', indent + '~~~~ info',
+      indent + 'AC9. Always robust.', indent + '~~~~~'].join('\n'));
+    assert.deepEqual(planningFacts(body).acceptance.map(item => item.id), ['AC1']);
+    assert.deepEqual(rules(body), []);
+    assert.throws(() => planningFacts(spec(open)), /Unclosed code fence/u);
+  }
+});
+
+test('setext boundaries exclude the title itself and following prose from each checked section', () => {
+  for (const underline of ['-----', '   ===  ']) {
+    const notes = 'Always useful\n' + underline + '\nAny example.';
+    assert.deepEqual(rules(spec(ac + '\n' + notes, model, row + '\n' + notes)), []);
+    assert.deepEqual(rules(spec(ac, '## Failure model\n' + notes)), ['Failure model section at line 1 is empty']);
+    assert.deepEqual(rules(spec(ac, model + '\nNotes\n' + underline + '\nTODO')), []);
+  }
+});
+
+test('standalone breaks and fenced or over-indented underlines leave the section open', () => {
+  for (const separator of ['\n---', '~~~\nNotes\n===\n~~~', 'Notes\n    ---', '---']) {
+    assert.match(rules(spec([ac, separator, 'Always wrong.'].join('\n'))).join(), /\(always\)/u);
+  }
+});
+
+test('each repeated failure model is checked at its own heading, including grandfathered warnings', async () => {
+  assert.deepEqual(rules(spec(ac, model + '\n' + model)), []);
+  const body = spec(ac, model + '\n## Failure model\n~~~\nSample\n~~~\n  ## FAILURE MODEL ##\nTODO');
+  const expected = ['Failure model section at line 3 is empty', 'Failure model section at line 7 is unresolved (TODO)'];
+  assert.deepEqual(rules(body), expected);
+  const strict = await validatePlanning(body);
+  assert.equal(strict.passed, false);
+  assert.equal(strict.diagnostic, expected.join('; '));
+  const warned = await validatePlanning(body, { grandfathered: true });
+  assert.equal(warned.passed, true);
+  assert.deepEqual(warned.facts.warnings.map(message => message.split(': ').at(-1)), expected);
+});
+
+test('soft wraps hide only complete equal-length spans, including internal backticks and bounds', () => {
+  const wrapped = '- AC1. Export ``a ` tick\nany\nrobust`` or `a\nalways`.';
+  assert.deepEqual(rules(spec(wrapped).replaceAll('\n', '\r\n')), []);
+  assert.deepEqual(rules(spec(ac, model, row + '\nCheck `wrapped\nany` here.')), []);
+  const outside = '- AC1. Always ``3\nany\n2`` robust\nAny value.';
+  assert.match(rules(spec(outside)).join(), /line 4 \(always\); line 6 \(robust\); line 7 \(any\)/u);
+  assert.match(rules(spec('- AC1. Open ``code\nany`')).join(), /line 5 \(any\)/u);
+});
+
+test('unmatched delimiters cannot pair across structural boundaries', () => {
+  for (const boundary of ['\n', '~~~\nsample\n~~~\n', '### Notes\n', '- Next ', 'AC2. ', '| Field | ']) {
+    const body = spec('- AC1. Open `code\n' + boundary + 'always`');
+    assert.match(rules(body).join(), /\(always\)/u, boundary);
+  }
+  const rows = row.replace('output', 'output `') + '\n| R2 | always` | yes | no | test |';
+  assert.match(rules(spec(ac, model, rows)).join(), /line 7 \(always\)/u);
+});
+
+test('fenced examples cannot add rubric fields or hide prose across a setext heading', () => {
+  const rubric = 'R1. AC1 output\nPass: correct\nFail: wrong\nEvidence: test\n~~~\nPass: example\n~~~';
+  assert.equal(planningFacts(spec(ac, model, rubric)).criteria[0].evidence, 'test');
+  assert.match(rules(spec('- AC1. `always\nNotes`\n---')).join(), /line 4 \(always\)/u);
+});
+
+test('a rule after a rubric field does not turn that field into a heading', () => {
+  const rubric = 'R1. AC1 output\nPass: correct\nFail: wrong\nEvidence: test\n---\nAlways wrong.';
+  assert.match(rules(spec(ac, model, rubric)).join(), /line 11 \(always\)/u);
+});

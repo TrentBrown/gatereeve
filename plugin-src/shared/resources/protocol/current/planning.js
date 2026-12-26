@@ -14,23 +14,77 @@ const LIST_PREFIX = /^\s*(?:[-+*]\s+|\d+[.)]\s+)/u;
 // or tildes, and closes only on a line holding a run of the same character at
 // least as long as the opening run, and nothing else. Returns, per line,
 // whether it is prose, and whether a fence is left open.
-const FENCE = /^\s*(`{3,}|~{3,})/u;
+const FENCE = /^ {0,3}(`{3,}|~{3,})/u;
+const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/u;
+
+// Content columns survive blank lines. A dedent can return to a parent list.
+// Five or more spaces after a marker leave indented code in the item.
+function listContent(line, columns) {
+  if (!line.trim()) return line;
+  const indent = line.match(/^ */u)[0].length;
+  while (columns.at(-1) > indent) columns.pop();
+  let content = line.slice(columns.at(-1));
+  if (RULE.test(content)) return content;
+  for (;;) {
+    const item = content.match(/^ {0,3}(?:[-+*]|\d{1,9}[.)])(?: {1,4}(?! )| |$)/u);
+    if (!item) return content;
+    content = content.slice(item[0].length);
+    // Empty list items have one implicit space after the marker.
+    const padding = item[0].endsWith(' ') ? 0 : 1;
+    columns.push(line.length - content.length + padding);
+  }
+}
+
+function expandTabs(line) {
+  const parts = line.split('\t');
+  return parts.map((part, i) => i === parts.length - 1 ? part : part + ' '.repeat(4 - part.length % 4)).join('');
+}
+
 function fences(lines) {
   let fence = null;
-  const prose = lines.map(line => {
-    const marker = line.match(FENCE)?.[1];
-    if (!fence) { if (marker) { fence = marker; return false; } return true; }
-    const closing = line.match(/^\s*(`{3,}|~{3,})\s*$/u)?.[1];
+  const columns = [0];
+  const prose = lines.map(raw => {
+    const line = raw.includes('\t') ? expandTabs(raw) : raw;
+    if (!fence) {
+      fence = listContent(line, columns).match(FENCE)?.[1];
+      return !fence;
+    }
+    const margin = columns.at(-1);
+    if (!line.startsWith(' '.repeat(margin))) return false;
+    const closing = line.slice(margin).match(/^ {0,3}(`{3,}|~{3,})\s*$/u)?.[1];
     if (closing && closing[0] === fence[0] && closing.length >= fence.length) fence = null;
     return false;
   });
-  return { prose, open: fence !== null };
+  return { prose, open: Boolean(fence) };
 }
 const outsideFences = lines => fences(lines).prose;
 
 // Extract identities and referenced text, not semantic adequacy. The original
 // documents remain reviewer inputs. Unknown definitions are errors, never omissions.
 const CONTINUATION_END = /^(?:\|\s*)?(?:AC|R)\d+\b|^\|/u;
+function rubricRow(lines, prose, i, row) {
+  const fields = {}, source = {};
+  // A field's wrapped lines continue it until a blank line, another
+  // field, a heading or a requirement definition (issue #232).
+  let last = null;
+  for (let j = i + 1; j < lines.length; j++) {
+    if (!prose[j]) continue;
+    const rawValue = lines[j].replace(LIST_PREFIX, '');
+    const value = plain(rawValue);
+    const field = value.match(/^(pass|fail|evidence)\s*:\s*(.+)$/iu);
+    if (field) {
+      requireThat(!fields[field[1].toLowerCase()], `Duplicate ${field[1]} for ${row[1]}`);
+      fields[last = field[1].toLowerCase()] = field[2];
+      source[last] = rawValue.replace(/^[\s*_`]*(?:pass|fail|evidence)[\s*_`]*:\s*/iu, '');
+    } else if (setextTitle(lines, prose, j)) break;
+    else if (!value) last = null;
+    else if (last && !/^#/u.test(value) && !CONTINUATION_END.test(value)) { fields[last] += ` ${value}`; source[last] += ` ${rawValue.trim()}`; }
+    else break;
+  }
+  requireThat(['pass', 'fail', 'evidence'].every(key => fields[key]), `Rubric ${row[1]} needs unambiguous pass, fail and evidence descriptions`);
+  return withSource({ id: row[1], criterion: row[2], ...fields, line: i + 1 }, { pass: source.pass, evidence: source.evidence });
+}
+
 export function planningFacts(body) {
   requireThat(typeof body === 'string', 'Planning document must be text');
   const lines = body.split(/\r?\n/u), criteria = [], acceptance = [], warnings = [];
@@ -53,24 +107,8 @@ export function planningFacts(body) {
     }
     const row = text.match(/^(R\d+)(?:[.:)\s—–-]+)(.+)$/u);
     if (row) {
-      const fields = {}, source = {};
-      // A field's wrapped lines continue it until a blank line, another
-      // field, a heading or a requirement definition (issue #232).
-      let last = null;
-      for (let j = i + 1; j < lines.length; j++) {
-        const rawValue = lines[j].replace(LIST_PREFIX, '');
-        const value = plain(rawValue);
-        const field = value.match(/^(pass|fail|evidence)\s*:\s*(.+)$/iu);
-        if (field) {
-          requireThat(!fields[field[1].toLowerCase()], `Duplicate ${field[1]} for ${row[1]}`);
-          fields[last = field[1].toLowerCase()] = field[2];
-          source[last] = rawValue.replace(/^[\s*_`]*(?:pass|fail|evidence)[\s*_`]*:\s*/iu, '');
-        } else if (!value) last = null;
-        else if (last && !/^#/u.test(value) && !CONTINUATION_END.test(value)) { fields[last] += ` ${value}`; source[last] += ` ${rawValue.trim()}`; }
-        else break;
-      }
-      requireThat(['pass', 'fail', 'evidence'].every(key => fields[key]), `Rubric ${row[1]} needs unambiguous pass, fail and evidence descriptions`);
-      criteria.push(withSource({ id: row[1], criterion: row[2], ...fields, line: i + 1 }, { pass: source.pass, evidence: source.evidence })); continue;
+      criteria.push(rubricRow(lines, prose, i, row));
+      continue;
     }
     requireThat(!/^(?:\|\s*)?(?:AC|R)\d+(?:\b|$)/u.test(text), `Unrecognized requirement definition at line ${i + 1}`);
   }
@@ -94,26 +132,59 @@ const UNBOUNDED = Object.freeze([['always', /\balways\b/iu], ['any', /\bany\b/iu
 // phrase. Requirement identifiers (AC1, R2, I-3, D4, P5) are not numerals.
 const BOUND = /failure model|\b(?:at most|at least|up to|no more than|within)\b|\b\d+\b/iu;
 const IDENTIFIER = /\b(?:AC|R|D|P|I-)\d+\b/gu;
+const ATX = /^ {0,3}#{1,6}(?:\s|$)/u;
+const UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/u;
+function setextTitle(lines, prose, i) {
+  const title = lines[i];
+  return prose[i + 1] && UNDERLINE.test(lines[i + 1]) && /^ {0,3}\S/u.test(title)
+    && !ATX.test(title) && !LIST_PREFIX.test(title) && !RULE.test(title)
+    && !UNDERLINE.test(title) && !CONTINUATION_END.test(plain(title))
+    && !/^(?:pass|fail|evidence)\s*:/iu.test(plain(title));
+}
+
+// Pair equal backtick runs only within one block. Preserve newlines so a
+// bound or diagnostic still belongs to its original physical line.
+function wordingLines(lines, prose, facts) {
+  const starts = new Set([...facts.acceptance, ...facts.criteria].map(item => item.line - 1));
+  const isolated = i => !prose[i] || !lines[i].trim() || ATX.test(lines[i])
+    || /^\s*\|/u.test(lines[i]) || RULE.test(lines[i]) || UNDERLINE.test(lines[i]) || setextTitle(lines, prose, i);
+  const result = [];
+  for (let start = 0; start < lines.length;) {
+    let end = start + 1;
+    if (!isolated(start)) {
+      while (!isolated(end) && !starts.has(end) && !LIST_PREFIX.test(lines[end])) end++;
+    }
+    const block = lines.slice(start, end).join('\n');
+    const masked = block.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/gu, span => span.replace(/[^\n]+/gu, ' '));
+    for (const line of masked.split('\n')) result.push(line);
+    start = end;
+  }
+  return result;
+}
+
 // Every section whose heading matches, in order (a spec may repeat a heading).
 function sections(lines, prose, pattern) {
   const found = [];
   for (let start = 0; start < lines.length; start++) {
     if (!prose[start] || !pattern.test(lines[start])) continue;
     let end = start + 1;
-    while (end < lines.length && !(prose[end] && SECTION_END.test(lines[end]))) end++;
+    while (end < lines.length && !(prose[end] && (SECTION_END.test(lines[end]) || setextTitle(lines, prose, end)))) end++;
     found.push({ heading: start, body: Array.from({ length: end - start - 1 }, (_, k) => start + 1 + k) });
   }
   return found;
 }
-export function specificationRules(body, facts) {
-  const lines = body.split(/\r?\n/u), prose = outsideFences(lines), problems = [];
-  const model = sections(lines, prose, /^ {0,3}##\s+failure model\s*#*\s*$/iu)[0];
-  if (!model) problems.push('Specification needs a "## Failure model" section naming the handled conditions and the detect-and-refuse behaviour outside them');
-  else {
+function checkModels(lines, prose, problems) {
+  const models = sections(lines, prose, /^ {0,3}##\s+failure model\s*#*\s*$/iu);
+  if (!models.length) problems.push('Specification needs a "## Failure model" section naming the handled conditions and the detect-and-refuse behaviour outside them');
+  for (const model of models) {
     const content = model.body.filter(i => prose[i] && lines[i].trim());
     if (!content.length) problems.push(`Failure model section at line ${model.heading + 1} is empty`);
     else if (content.some(i => /\bTODO\b/u.test(lines[i]))) problems.push(`Failure model section at line ${model.heading + 1} is unresolved (TODO)`);
   }
+}
+export function specificationRules(body, facts) {
+  const lines = body.split(/\r?\n/u), prose = outsideFences(lines), problems = [];
+  checkModels(lines, prose, problems);
   // The headed sections are linted; extracted AC or rubric lines are the
   // fallback only for a kind whose heading is absent (spec AC4), so lines
   // outside the sections, such as an amendment under Changes, are not linted.
@@ -123,11 +194,10 @@ export function specificationRules(body, facts) {
     if (found.length) for (const section of found) for (const i of section.body) linted.add(i);
     else for (const item of entries) linted.add(item.line - 1);
   }
-  const unbounded = [];
+  const unbounded = [], wording = wordingLines(lines, prose, facts);
   for (const i of [...linted].sort((a, b) => a - b)) {
     if (!prose[i]) continue;
-    // A code span closes on a backtick run of the same length (CommonMark).
-    const text = lines[i].replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/gu, ' ');
+    const text = wording[i];
     const words = UNBOUNDED.filter(([, pattern]) => pattern.test(text)).map(([word]) => word);
     if (words.length && !BOUND.test(text.replace(IDENTIFIER, ' '))) unbounded.push(`line ${i + 1} (${words.join(', ')})`);
   }
