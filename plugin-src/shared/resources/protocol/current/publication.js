@@ -306,8 +306,7 @@ export function publicationDetail(t,clean) {
   return fields.publish(raw,chunk => chunk.split(/(https:\/\/[^\s()<>;]+)/gu).map(part => {
     if (allowed.has(part)) return part;
     return redact(clean(part)).replace(/<[^>\n]*>/gu,publicText)
-      .replace(/\](?=\s*[\[(])/gu,'&#93;').replace(/(?:https?|file):\/\/[^\s)]+/giu,'[external reference]')
-      .replace(/(?:\/(?:Users|private|tmp|home|var|root)\/|[A-Za-z]:\\)\S+/gu,'[local path]');
+      .replace(/\](?=\s*[\[(])/gu,'&#93;').replace(/(?:https?|file):\/\/[^\s)]+/giu,'[external reference]');
   }).join(''));
 }
 

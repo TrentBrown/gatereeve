@@ -1610,7 +1610,9 @@ gate reported, to a recorded decision before Completion (issue #148). Format
   `followUpRedactions` workspace setting replaced by `<redacted>`.
   Configured names also match with whitespace collapsed to hyphens, including
   in issue URLs and PR backlinks. Paths may contain spaces. Quote paths to
-  preserve following prose, since an unquoted path can hide the rest of its line. A
+  preserve following prose, since an unquoted path can hide the rest of its line.
+  Quote paths whose first component begins with a space. A slash spaced
+  between lowercase words can be read as prose. A
   repository without a GitHub remote records `{kind: "seed"}`.
 - **Enforcement.** `milestone.check completion` reports undecided and
   unavailable follow-ups; `merge` reports an undecided non-`preExisting`

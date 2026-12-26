@@ -1,28 +1,44 @@
 import { randomUUID } from 'node:crypto';
 
-// An apostrophe within a name (Team's Drafts) is not a closing quote.
-// Backticks can already be escaped when filtering the rendered PR detail.
+// An apostrophe can belong to a possessive directory name. Prefer the
+// last closing delimiter before a new quoted phrase. Backticks may already
+// be encoded in the public Markdown. A Windows directory can end in '\'.
 function closingQuote(line, path, from) {
   const quote = /(?:['"`]|&#96;)$/u.exec(line.slice(Math.max(0, path - 5), path))?.[0];
   if (!quote) return -1;
-  const close = new RegExp(`(?<!\\\\)${quote}(?=$|[\\s.,;:!?)\\]}])`, 'gu');
-  close.lastIndex = from;
-  return close.exec(line)?.index ?? -1;
+  let close = -1;
+  for (let at = line.indexOf(quote, from); at !== -1; at = line.indexOf(quote, at + quote.length)) {
+    const after = line[at + quote.length] ?? '';
+    if (close !== -1 && /[\s(\[]/u.test(line[at - 1]) && /\S/u.test(after)) break;
+    if (!/[\p{L}\p{N}]/u.test(after)) close = at;
+  }
+  return close;
+}
+
+// A slash inside a repository path is a separator, including after a
+// Unicode component, a route parameter or its Markdown-escaped equivalent.
+function relativeSeparator(line, index) {
+  const before = line.slice(Math.max(0, index - 6), index);
+  return /(?:[\p{L}\p{M}\p{N}_.\])}-]|&#(?:93|95);)$/u.test(before);
+}
+
+// "read / write" is prose even if a later word is a relative path.
+// Require a bare word on each side. Quoting disambiguates leading spaces.
+function proseSlash(line, index) {
+  return /\p{Ll}\s$/u.test(line.slice(Math.max(0, index - 3), index))
+    && /^\s\p{Ll}+(?:\s|$)/u.test(line.slice(index + 1));
 }
 
 // Spaces may belong to the last component, even without an extension.
 // Without a clear closing delimiter withhold the rest of this line.
-// Slashes after route components like [id] and (tabs) are relative.
-export function maskPaths(value, marker = '<path>', prefix = /(?<![\w.\])}-])(?:~|[A-Za-z]:)?[\\/]/gu) {
+export function maskPaths(value, marker = '<path>', prefix = /(?:(?<![\p{L}\p{M}\p{N}_.\])}-])(?:~|[A-Za-z]:))?[\\/]/gu) {
   return value.replace(/.+/gu, line => {
     let result = '', cursor = 0;
     for (const match of line.matchAll(prefix)) {
-      if (match.index < cursor) continue;
-      const from = match.index + match[0].length;
-      const close = closingQuote(line, match.index, from);
-      // Preserve prose such as "read / write" between ordinary words.
-      if (close < 0 && match.index && match[0] === '/' && /^\s[^\\/]*$/u.test(line.slice(from))) continue;
+      if (match.index < cursor || relativeSeparator(line, match.index)) continue;
+      if (match[0] === '/' && proseSlash(line, match.index)) continue;
       result += line.slice(cursor, match.index) + marker;
+      const close = closingQuote(line, match.index, match.index + match[0].length);
       if (close < 0) return result;
       cursor = close;
     }

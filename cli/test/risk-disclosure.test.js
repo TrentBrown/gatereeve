@@ -68,6 +68,34 @@ test('#202: mask apostrophes, leading spaces and encoded quotes but keep route s
   assert.doesNotMatch(publicText('missing /home/demo/Client Plans/notes.txt'), /Plans|notes/u);
 });
 
+test('#202: recognize quoted path endings across possessives, punctuation and Windows separators', () => {
+  for (const [value, expected] of [
+    ["open '/vol/Parents' Evening/notes draft.txt' failed", "open '<path>' failed"],
+    ["read '/tmp/Designers' Plans/private notes.txt' then '/opt/Next File' failed", "read '<path>' then '<path>' failed"],
+    ['open `C:\\Program Files\\Example App\\` then retry', 'open `<path>` then retry'],
+    ['check "/opt/Secret Folder"—retry', 'check "<path>"—retry'],
+    ['open / Leading file.txt', 'open <path>'],
+    ['error:/volume/Team Name/private.txt', 'error:<path>'],
+  ]) assert.equal(clean(value), expected);
+});
+
+test('#202: relative locations and separator prose survive Markdown encoding and line folding', () => {
+  const paths = ['src/café/[slug].tsx', 'src/home/page.tsx', 'src/[id]/page.tsx', 'src/(tabs)/index.js'];
+  for (const path of paths) {
+    const value = path + ' calls client-name in src/dashboard/page.tsx';
+    const finding = { id: 'sample', severity: 'medium', failureScenario: value };
+    const record = { id: 'fu-123456abcdef', finding: { severity: 'medium', class: value + '\nread / write\nsee src/docs' }, status: 'open' };
+    const render = fields => withFollowUps(SUMMARY_START + '\n' + SUMMARY_END, { records: [record], unavailable: [] }, fields);
+    const detail = publicationDetail({ state, pin, render, references: [] }, clean);
+    assert.match(detail, /read \/ write see src\/docs/u);
+    const { summary } = renderRisk({ ...packet, findings: [finding] }, [], [], clean);
+    for (const text of [detail, summary]) {
+      assert.ok(text.replaceAll('&#91;', '[').replaceAll('&#93;', ']').includes(path + ' calls &lt;redacted&gt; in src/dashboard/page.tsx'), text);
+    }
+  }
+  assert.equal(clean('counts pass / fail / skip per suite'), 'counts pass / fail / skip per suite');
+});
+
 test('#202: only a generated withheld reference keeps a number containing the run ID', () => {
   const reference = 'issue 124 (repository name withheld)';
   const record = { id: 'fu-123456abcdef', finding: { class: reference, severity: 'medium' }, status: 'new-work',

@@ -26,3 +26,7 @@ Local verification covers the affected suites, projection comparison, plugin lin
 ## Local review round 1
 
 The first pair found overlapping terms, whitespace normalization, a collision between a public issue number and a numeric run ID, a possessive apostrophe and route separators after brackets. The synthetic cases failed before repair. The repair collects name and run matches before replacing them, preserves the generated withheld reference in its own field and shares path handling between follow-up text and risk formatting. It also handles encoded backticks, first components with leading spaces and a known home prefix in risk prose. The focused publication case and 26 disclosure tests pass. Expand the next verification to the delivery target and dependency scan suites.
+
+## Local review round 2
+
+Both reviewers confirmed the first round examples. The next probes failed on plural possessives and folded text with a Unicode route. The shared scanner now finds the end of a quoted path even with internal apostrophes, trailing Windows separators or punctuation. Relative path tests cover Unicode, Markdown-encoded brackets and home-like components. A redundant late path rewrite in PR detail was removed. The 28 disclosure tests pass locally.
