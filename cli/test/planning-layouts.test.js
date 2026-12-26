@@ -98,3 +98,42 @@ test('the Markdown helper is bound to planning proofs and prior bindings require
   await assert.rejects(assertPlanningProof(earlier), /stale/u);
   await assertPlanningProof(earlier, body);
 });
+
+test('a later item cannot close the previous item’s fence', () => {
+  assert.throws(() => planningFacts(spec(ac + '\n  ~~~text\n  sample\n- AC2. Always import.\n  ~~~text\n  example\n  ~~~')), /Unclosed code fence/u);
+  assert.deepEqual(rules(spec(ac + '\n  ~~~\n\n  ~~~')), []);
+});
+
+test('a one-hyphen setext underline does not introduce a list continuation', () => {
+  assert.deepEqual(rules(spec(ac + '\n\nDetails\n-\n\n    ~~~')), []);
+});
+
+test('a margin rule cannot promote the preceding list continuation to a heading', () => {
+  const body = spec(ac + '\n  Always correct.\n---\n- AC2. Always report.');
+  assert.match(rules(body).join(), /line 5 \(always\); line 7 \(always\)/u);
+});
+
+test('a field-like title outside a rubric row ends the preceding section', () => {
+  const notes = 'Evidence: test output\n===\nAlways robust.';
+  assert.deepEqual(rules(spec(ac + '\n' + notes, model + '\n## Failure model\n\n' + notes)), ['Failure model section at line 3 is empty']);
+});
+
+test('bare list items and list-relative headings break incomplete spans', () => {
+  for (const pair of ['1. Display `mode\n2.\n   ', '  - Display `mode\n    ### Details\n    ']) {
+    assert.match(rules(spec(ac + '\n' + pair + 'Always use `safe`.')).join(), /line 7 \(always\)/u);
+  }
+});
+
+test('wrapped code in a field cannot continue into another field', () => {
+  const rubric = '### R1 — Output\nPass: returns `ok\nFail: always returns `error`\nEvidence: tests';
+  assert.match(rules(spec(ac, model, rubric)).join(), /line 8 \(always\)/u);
+});
+
+test('a wrapped pipeline is not a table row', () => {
+  assert.deepEqual(rules(spec('- AC1. Run `cat file\n  | grep always`.')), []);
+});
+
+test('a fenced example ends the preceding field continuation', () => {
+  const rubric = 'R1. Output\nPass: yes\nFail: no\nEvidence: test\n~~~\nsample\n~~~\nMore prose.';
+  assert.equal(planningFacts(spec(ac, model, rubric)).criteria[0].evidence, 'test');
+});
