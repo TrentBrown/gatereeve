@@ -2,9 +2,11 @@
 // A block opener can interrupt a paragraph even if a later line would complete
 // an inline span. Four columns of indentation alone do not interrupt one.
 const HTML_BLOCK = /^ {0,3}(?:<(pre|script|style|textarea)(?=[\s/>]|$)|<!--)/iu;
-const BLOCK = /^ {0,3}(?:>|(?:=+|-+|(?:[*_-] *){3,}) *$|(?:[-+*]|1[.)])\s|#{1,6}(?:\s|$))/iu;
+const BLOCK = /^ {0,3}(?:>|(?:[-+*]|1[.)])\s)/u;
+const HEADING = /^ {0,3}(?:#{1,6}(?:\s|$)|(?:=+|-+)[ \t]*$)/u;
+const THEMATIC_BREAK = /^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*$/u;
 const TOKEN = /<(pre|script|style|textarea)(?=[\s/>]|$)|<!--|`+|\[|\]/giu;
-const DESTINATION = /\([ \t]*<[^<>\n]*>[ \t]*\)/yu;
+const DESTINATION = /\([ \t]*<[^<>\n]*>[ \t]*(?:\n[ \t]*)?\)/yu;
 
 export const fenceMarker = line => /^ {0,3}(`{3,}|~{3,})/u.exec(line)?.[1];
 export function closesFence(line, fence) {
@@ -95,17 +97,33 @@ function startsParagraph(line, open) {
   return close >= 0 && Boolean(line.slice(close).trim());
 }
 
+function boundary(line) {
+  return !line.trim() || HEADING.test(line) || THEMATIC_BREAK.test(line);
+}
+
 function paragraphEnd(lines, start, open) {
-  const first = lines[start];
+  const first = lines[start].line;
   let end = start + 1;
-  if (first.level || !first.line.trim() || !startsParagraph(first.line, open)) return end;
-  if (!open && /^ {0,3}(?:#{1,6}(?:\s|$)|(?:=+|-+|(?:[*_-] *){3,}) *$)/u.test(first.line)) return end;
+  if (boundary(first) || !startsParagraph(first, open)) return end;
   while (end < lines.length) {
-    const { line, level } = lines[end];
-    if (fenceMarker(line) || level || !line.trim() || HTML_BLOCK.test(line) || BLOCK.test(line)) break;
+    const { line } = lines[end];
+    if (fenceMarker(line) || boundary(line) || HTML_BLOCK.test(line) || BLOCK.test(line)) break;
     end++;
   }
   return end;
+}
+
+// Classify a single block without mutating the input. A marker inside raw
+// content is text. Indentation only starts code at a block boundary.
+function readBlock(lines, start, open) {
+  const item = lines[start];
+  const marker = fenceMarker(item.line);
+  if (!open && marker) return { kind: 'fence', marker, end: start + 1, open: null };
+  if (!open && item.indented) return { kind: 'code', end: start + 1, open: null };
+  const end = paragraphEnd(lines, start, open);
+  const group = lines.slice(start, end);
+  const text = group.map(entry => entry.line).join('\n');
+  return { kind: 'text', group, marker, end, ...scan(text, open) };
 }
 
 // Project paragraph offsets back onto the original lines. Preserve leading
@@ -131,61 +149,63 @@ function classify(lines, ranges) {
   }
 }
 
-// A bare marker just after a raw close can finish the example or start
-// genuine fenced code. Prefer the paired fence unless its apparent closer
-// belongs to another example. A heading or tag sample inside code is not
-// enough evidence: look for a raw element spanning the disputed marker.
-function endsExample(lines, start, marker) {
-  let open = null;
-  for (let i = start + 1; i < lines.length; i++) {
-    const { line } = lines[i];
-    if (closesFence(line, marker)) {
-      if (!open) return false;
-      for (let j = i + 1; j < lines.length; j++) {
-        if (closeTag(lines[j].line, 0, open) >= 0) return true;
-        if (HTML_BLOCK.test(lines[j].line) || fenceMarker(lines[j].line)) break;
-      }
-      return false;
-    }
-    if (!open && !lines[i - 1].line.trim() && fenceMarker(line)) return true;
-    open = scan(line, open).open;
-  }
-  return !lines[start + 1]?.line.trim();
+// A raw opener at the start can span the disputed marker even through
+// blank lines. For a later tag sample, a break after the closer ends
+// the example.
+function crossesFence(open, immediate, following) {
+  return open && open !== 'comment' && (immediate || following?.line.trim());
 }
 
-function markFence(lines, start, marker, literal) {
-  if (literal && closesFence(lines[start].line, literal) && endsExample(lines, start, marker)) {
-    lines[start].code = true;
-    return start + 1;
+// A bare marker immediately after a raw close can also be the other half
+// of a marker printed inside the example. Resolve that overlap only within
+// the proposed fence. Use the ordinary paragraph rules so quoted tags,
+// wrapped code and comments have the same meaning in both interpretations.
+function adjacentFence(lines, start, close) {
+  const separated = !lines[start + 1]?.line.trim();
+  const separateBlock = index => separated && !lines[index - 1].line.trim();
+  const tail = { end: start + 1, open: null };
+  if (close === lines.length) return separated ? tail : { end: close, open: null };
+
+  let open = null, rawStart = -1;
+  for (let i = start + 1; i < close;) {
+    const block = readBlock(lines, i, open);
+    // A labelled example in its own block after a prose paragraph owns
+    // its matching closer. Marker samples inside adjacent code do not.
+    if (block.kind === 'fence' && separateBlock(i)
+      && closesFence(lines[close].line, block.marker)) return tail;
+    if (!open && block.open) rawStart = i;
+    open = block.open;
+    i = block.end;
   }
-  let end = start + 1;
-  while (end < lines.length && !closesFence(lines[end].line, marker)) end++;
-  for (let i = start; i <= end && i < lines.length; i++) lines[i].code = true;
-  return end + 1;
+
+  // A separate raw block leaves preceding prose outside it.
+  if (!crossesFence(open, rawStart === start + 1, lines[close + 1])) return { end: close + 1, open: null };
+  return separateBlock(rawStart) ? tail : { end: close + 1, open };
+}
+
+function fenceExtent(lines, start, marker, literal) {
+  let close = start + 1;
+  while (close < lines.length && !closesFence(lines[close].line, marker)) close++;
+  if (literal && closesFence(lines[start].line, literal)) return adjacentFence(lines, start, close);
+  return { end: Math.min(close + 1, lines.length), open: null };
 }
 
 export function classifyBriefHtml(lines) {
   let open = null, literal = null;
   for (let index = 0; index < lines.length;) {
-    const item = lines[index];
-    const marker = fenceMarker(item.line);
-    if (marker && !open) {
-      index = markFence(lines, index, marker, literal);
-      literal = null;
-      continue;
+    const block = readBlock(lines, index, open);
+    if (block.kind === 'text') {
+      if (!open) literal = null;
+      if (block.marker) literal = literal && closesFence(lines[index].line, literal) ? null : block.marker;
+      if (open && open !== 'comment') lines[index].raw = true;
+      classify(block.group, block.ranges);
+      open = block.open;
+      index = block.end;
+    } else {
+      const extent = block.kind === 'fence' ? fenceExtent(lines, index, block.marker, literal) : block;
+      while (index < extent.end) lines[index++].code = true;
+      open = extent.open;
+      literal = open ? block.marker : null;
     }
-    if (!open) literal = null;
-    if (marker) literal = literal && closesFence(item.line, literal) ? null : marker;
-    // Only an indent at a block boundary starts code. Continuations in a
-    // paragraph are already consumed by the group that opened it.
-    if (!open && item.indented) { item.code = true; index++; continue; }
-    const end = paragraphEnd(lines, index, open);
-    const group = lines.slice(index, end);
-    const text = group.map(entry => entry.line).join('\n');
-    const result = scan(text, open);
-    if (open && open !== 'comment') item.raw = true;
-    classify(group, result.ranges);
-    open = result.open;
-    index = end;
   }
 }

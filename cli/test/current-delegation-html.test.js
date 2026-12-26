@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { briefScope } from '../../plugin-src/shared/resources/protocol/current/delegation.js';
 
-const scope = body => briefScope(Buffer.from(`# Brief\n\n## Goal\nExport.\n\n## Scope\n${body}\n\n## Findings log\n- none\n`));
+function scope(body, newline = '\n') {
+  const brief = `# Brief\n\n## Goal\nExport.\n\n## Scope\n${body}\n\n## Findings log\n- none\n`;
+  return briefScope(Buffer.from(brief.replaceAll('\n', newline)));
+}
 
 for (const [layout, opener] of [
   ['later indented continuation', 'Paragraph\n    continued\n    <pre>'],
@@ -95,6 +98,7 @@ test('a matching marker finishes a raw example before unrelated later markers', 
     const first = `<pre>\n${marker}\n</pre>\n${marker}\n\nAfter  prose.\n\n`;
     const second = `${first}<pre>\n${marker}\na  b\n</pre>`;
     assert.notEqual(scope(second), scope(second.replace('a  b', 'a b')));
+    assert.equal(scope(second), scope(second.replace('After  prose', 'After prose')));
     const fenced = `${first}${marker}html\n<pre>\na  b\n${marker}\n\nMore  prose.`;
     assert.equal(scope(fenced), scope(fenced.replace('After  prose', 'After prose').replace('More  prose', 'More prose')));
     assert.notEqual(scope(fenced), scope(fenced.replace('a  b', 'a b')));
@@ -166,3 +170,61 @@ test('a raw block straddling a marker is distinct from markup shown inside a fen
     }
   }
 });
+
+for (const [ending, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
+  const compare = (body, from, to, equal) => {
+    const changed = body.replace(from, to);
+    assert.notEqual(body, changed);
+    assert.equal(scope(body, newline) === scope(changed, newline), equal, JSON.stringify(body));
+  };
+
+  for (const [marker, other] of [['~~~', '```'], ['```', '~~~']]) {
+    const adjacent = `<pre>\n${marker}\n</pre>\n${marker}\n`;
+
+    test(`${ending} ${marker} keeps a second raw block strict through literal markers or end of input`, () => {
+      for (const tag of ['pre', 'textarea', 'script', 'style']) {
+        for (const tail of ['', `\n${marker}\n</${tag}>`]) {
+          for (const gap of ['', '\n']) {
+            compare(`${adjacent}<${tag}>\n${marker}\n${gap}a  b${tail}`, 'a  b', 'a b', false);
+          }
+        }
+      }
+    });
+
+    test(`${ending} ${marker} ignores other marker styles and info strings inside a real fence`, () => {
+      for (const sample of [`${other}\nb`, `${other}js\nconst x = 1;\n${other}`, `${marker}js\nconst x = 1;`]) {
+        const body = `${adjacent}a  b\n\n${sample}\n${marker}\n\nAfter  prose.`;
+        compare(body, 'a  b', 'a b', false);
+        compare(body, 'After  prose', 'After prose', true);
+      }
+    });
+
+    test(`${ending} ${marker} does not pair tag examples on opposite sides of a genuine closer`, () => {
+      const body = `${adjacent}Show \`sample\ninline <pre>\`\na  b\n${marker}\n\nAfter  prose.\n\nUse \`</pre>\` here.`;
+      compare(body, 'a  b', 'a b', false);
+      compare(body, 'After  prose', 'After prose', true);
+    });
+  }
+
+  test(`${ending} keeps an angle destination literal across a wrapped closing parenthesis`, () => {
+    for (const indent of ['', '  ', '\t']) {
+      compare(`See [x](<pre>\n${indent}).\n\nAfter  prose.`, 'After  prose', 'After prose', true);
+    }
+  });
+
+  test(`${ending} a real thematic break still interrupts an unmatched span`, () => {
+    for (const separator of ['***', '_ _ _', '-\t-\t-']) {
+      compare(`See \`example\n${separator}\nsample <pre>\na  b\n</pre>\nEnd \``, 'a  b', 'a b', false);
+    }
+  });
+
+  test(`${ending} mixed punctuation continues wrapped code and comments`, () => {
+    for (const separator of ['*-*', '_*_', '-_-']) {
+      const span = `See \`a  b\n${separator}\nsample <pre>\`.\n\nAfter  prose.`;
+      const comment = `See <!-- start\n${separator}\nsample <pre>\nend -->.\n\nAfter  prose.`;
+      compare(span, 'a  b', 'a b', false);
+      compare(span, 'After  prose', 'After prose', true);
+      compare(comment, 'After  prose', 'After prose', true);
+    }
+  });
+}
