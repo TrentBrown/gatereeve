@@ -25,7 +25,7 @@ const TAG = 'v0.1.0-rc.47';
 const step = (name, conclusion) => ({ name, status: conclusion === null ? 'in_progress' : 'completed', conclusion });
 const trustJob = (steps, conclusion = 'failure', status = 'completed') => ({ id: nid(), name: TRUST_JOB, status, conclusion, steps });
 const OK_TITLE = `Release Conductor resume ${TAG}`;
-const runsList = (ids, title = (id) => `Release Conductor resume ${TAG}`) => ids.map((id) => ({ id, display_title: title(id), run_attempt: 1 }));
+const runsList = (ids) => ids.map((id) => ({ id, display_title: OK_TITLE, run_attempt: 1 }));
 
 function state(stage, failure = null) {
   return { stage, condition: failure ? 'failed' : 'ready', failure, run: { id: '100' } };
@@ -38,7 +38,29 @@ async function restart(chain, ids, jobsByRun, extra = {}) {
   return trustRestartAllowed(chain, { runs: runsList(ids), jobsByRun, tag: TAG, currentRun: 300, ...extra });
 }
 
-test('R3 trust_restart only follows a pre-submission failure with no earlier TRUST_PHASE_FAILED', async () => {
+test('waiting requires no possible submission in the pending attempt or a later retry', async () => {
+  const pending = { ...state('TRUST_PENDING'), condition: 'waiting', run: { id: '100', attempt: 1 } };
+  const safe = { ...trustJob([step(NOTARIZE_STEP, 'skipped')]), run_id: 100, run_attempt: 1 };
+  const retry = { ...safe, id: nid(), run_attempt: 2 };
+  const runs = [{ ...runsList([100])[0], run_attempt: 2, status: 'completed' }];
+  const allowed = (jobs, prior = []) => restart([...prior, pending], [], { 100: jobs }, { runs, currentAttempt: 1 });
+  assert.equal(await allowed([safe, retry]), true);
+  assert.equal(await allowed([safe, retry], [{ ...state('INITIALIZED'), run: { id: '90', attempt: 1 } }]), false);
+  assert.equal(await allowed([safe, retry], [state('TRUST_PENDING', phaseFailed)]), false);
+  assert.equal(await allowed([{ ...safe, name: 'discover' }, retry]), false, 'pending attempt lacks its trust job');
+  for (const change of [
+    { run_id: 101 }, { run_attempt: 0 }, { run_attempt: 3 }, { run_attempt: null },
+    { steps: [step('build', 'failure')] },
+    { steps: [step(NOTARIZE_STEP, 'cancelled')] },
+    { name: 'recover-trust / recover-trust', steps: [step('recover', 'failure')] },
+    { name: 'another job', steps: [step(NOTARIZE_STEP, 'success')] },
+  ]) {
+    assert.equal(await allowed([safe, { ...retry, ...change }]), false, JSON.stringify(change));
+  }
+  assert.equal(await allowed([{ ...safe, steps: [step(NOTARIZE_STEP, 'failure')] }, retry]), false);
+});
+
+test('R3 failed trust restarts require a pre-submission failure with no earlier TRUST_PHASE_FAILED', async () => {
   const jobs = { 100: jobsOf('rc43-signing-timestamp') };
   const base = [state('INITIALIZED'), state('TRUST_PENDING')];
   assert.equal(await restart(eligible, [300, 100], jobs), true);
@@ -115,6 +137,11 @@ test('R3 a paged listing must match GitHub\'s total_count on every page', async 
   }
   await writeFile(path, 'unreadable\n');
   assert.equal(readJobs(path), null);
+});
+
+test('conductor run listings reject invalid identities and incomplete pages', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'trust-runs-'));
+  const path = join(directory, 'listing.json');
   await writeFile(path, JSON.stringify([{ total_count: 2, workflow_runs: runsList([2, 1]) }]));
   assert.deepEqual(readRuns(path).map((run) => run.id), [2, 1]);
   await writeFile(path, JSON.stringify([{ total_count: 2, workflow_runs: [{ id: '2', display_title: OK_TITLE, run_attempt: 1 }, { id: 1, display_title: OK_TITLE, run_attempt: 1 }] }]));

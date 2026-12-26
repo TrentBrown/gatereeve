@@ -1,4 +1,4 @@
-import { identity } from './contracts.js';
+import { decisionHas, identity } from './contracts.js';
 import { mandateVerdict, planningProof } from './planning-replay.js';
 import { isAutonomous, isGoal, planningDecisions, planningSchedule, planningSubject } from './delegation.js';
 
@@ -24,7 +24,22 @@ async function outcome(core, state, row, current) {
   return schedule.handBack ? 'UNAVAILABLE' : schedule.outcome;
 }
 
-export async function planningStatus(core, state, row) {
+function planningActivity({ type, payload }) {
+  if (type === 'PLANNING_REVIEWED' || type === 'WARREN_REVIEW_INTENT' && payload.kind === 'planning-review') return `planning:${payload.artifact}`;
+  if (type === 'OBSERVATION') return 'planning:' + /^Planning review (?:repair )?attempt \((design|brief|spec)\)/u.exec(payload.reason)?.[1];
+  return payload.slot?.scope ?? payload.reviewScope ?? payload.roundPolicy?.scope;
+}
+// A later design review can reopen planning after approval, even while the
+// phase still says SPECIFYING or PLANNING. Compare each document's activity
+// with the decision that discharged it.
+export function planningOutstanding(scope, events) {
+  const approval = events.findLastIndex(event => event.type === 'DECIDED' &&
+    (decisionHas(event.payload, 'authorize-implementation') ||
+      scope === 'planning:design' && decisionHas(event.payload, 'approve-design')));
+  return approval < 0 || events.slice(approval + 1).some(event => planningActivity(event) === scope);
+}
+
+export async function planningStatus(core, state, row, events = []) {
   row.planningOutcome = 'UNAVAILABLE';
   try {
     const current = await currentInputs(core, state, row.scope);
@@ -32,9 +47,10 @@ export async function planningStatus(core, state, row) {
     row.planningEvidence = identity(current);
     row.planningOutcome = await outcome(core, state, row, current);
   } catch { /* Unreadable documents or results cannot supply a current PASS. */ }
-  // A complete report may no longer authorize these documents. A changed
-  // document can use the next slot, but stale proof cannot refill this one.
+  // Stale proof cannot refill a spent revision. It calls for a decision
+  // only while this scope is still awaiting approval or has reopened.
   const same = !row.planningSubject || row.planningSubject === row.recent.at(-1)?.revision;
-  if (same && row.planningOutcome === 'UNAVAILABLE' && row.attempts.current >= row.attempts.limit)
+  if (same && row.planningOutcome === 'UNAVAILABLE' && row.attempts.current >= row.attempts.limit
+    && planningOutstanding(row.scope, events))
     row.exhausted = true;
 }
