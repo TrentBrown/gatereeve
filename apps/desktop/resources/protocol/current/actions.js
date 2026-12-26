@@ -159,12 +159,13 @@ async function requireCurrentState(core, expected) {
   requireThat(state.runId === expected.runId && state.eventCount === expected.eventCount
     && state.candidate?.hash === expected.candidate?.hash, 'Feature state or authority changed during merge; prepare the current action again');
 }
-export async function merge(core, input, operation) {
+export async function merge(core, input, operation, expected) {
   const { state } = await core.state();
   const initial = await core.check('merge', state);
   requireThat(initial.allowed, 'Merge is blocked', initial);
   const runGit = configuredGit(core);
   const action = await prepareMerge(core, input);
+  requireThat(identity(action) === identity(expected), 'Claimed merge action changed before execution');
   requireThat(['merge', 'squash', 'rebase'].includes(action.method), 'Unsupported merge method');
   const candidate = await core.store.json(state.candidate);
   const authorization = (await qualifyingDecisions(core, state, 'authorize-merge', state.candidate.hash, candidate))

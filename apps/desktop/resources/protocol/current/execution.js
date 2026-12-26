@@ -4,7 +4,7 @@ import { observe, record } from '../../performance/observe.js';
 import { validationScope } from './validation-scope.js';
 import { coverageClaims, checkReplacementClaims, checkReplacements, validateCoverageDecisions } from './coverage.js';
 import { planningFacts, planningReferences } from './planning.js';
-import { observeProjects } from './release-observation.js';
+import { observeProjects, releaseDeadlines } from './release-observation.js';
 import { executionEnvironment, assertEnvironmentCurrent, environmentChanges } from './environment.js';
 import { runnerEnvironment as resolveRunnerEnvironment } from './runner-profile.js';
 import { runnerDiagnostics } from './diagnostics.js';
@@ -1403,6 +1403,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     }
     if (input.gates.every(id => reusable.has(id))) {
       await record({category:'reuse',startedAt:Date.now(),durationMs:0,outcome:'REUSED',reason:ciQualified.size ? 'ci-qualified' : 'equivalent'});
+      if (reusable.has('release')) releaseDeadlines((await core.store.json(reusable.get('release'))).observations);
       return { reused:true, results:input.gates.map(id=>reusable.get(id)), currentCandidate:state.candidate };
     }
   }

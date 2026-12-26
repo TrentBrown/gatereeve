@@ -7,7 +7,7 @@ import { observe } from '../../performance/observe.js';
 import { checkIdentity } from './coverage.js';
 import { recordLocalAttempts } from './risk-verification.js';
 import { protectedMerge, resumeDelivery } from './delivery.js';
-import { observeProjects } from './release-observation.js';
+import { observeProjects, releaseDeadlines, releaseRisk } from './release-observation.js';
 import { workflowContextGuard } from '../context.js';
 import { ContractError } from '../errors.js';
 import { HIGH_CAPABILITY_PROFILE, validateEvaluatorCapability } from '../agent-workflow.js';
@@ -1074,7 +1074,6 @@ export class CurrentCore {
     }
     if (gate(result.gate).at === 'completion') requireThat(identity(inputs.integrations) === identity(state.integrations), 'Integration source changed');
     if (inputs.validUntil) requireThat(Date.now() <= Date.parse(inputs.validUntil), 'External evidence validity expired');
-    if (result.gate === 'release' && result.outcome === 'PASS') await this.refreshRelease(result, candidate, state);
     if (result.mode === 'delta') {
       requireThat(definition.role === 'independent' && result.prior && result.coverage?.complete === true, 'Delta requires independent coverage and prior proof');
       const prior = await this.currentResult(result.prior, await this.store.json(result.priorCandidate), state, new Set(seen), memo, true, true);
@@ -1122,13 +1121,14 @@ export class CurrentCore {
       await this.store.closure([state.candidate, state.decisions, state.integrations, state.validationFailures]);
     }
     if (result.gate === 'packet') requireThat(identity(result.inventory) === identity(await this.inventory(state, candidate, memo)), 'Review packet inventory changed');
+    if (result.gate === 'release' && result.outcome === 'PASS') await this.refreshRelease(result, candidate, state);
     memo.get(LIVE_PROOFS)?.set(identity({ ref, source: contentIdentity(candidate) }), { ref, candidate });
     return result;
   }
   async refreshRelease(result, candidate, state) {
     const observations = await observeProjects(this, state, candidate, {
       requestId: 'release-freshness', fingerprint: result.input.hash, previous: result });
-    return observations.flatMap(item => item.evidence.deployment ? [item.evidence.deployment.deadline] : []);
+    return releaseDeadlines(observations);
   }
   async waiverRisk(state, candidate, id) {
     let inputs = { configuration: null, consumed: [], support: [] }, findings = [];
@@ -1159,6 +1159,7 @@ export class CurrentCore {
         pattern: gateId === 'pattern' ? await patternInputs(this.store, this.context, candidate, { ...this.runtime.pythonGuardOptions, capture: false, allowMissing: true }) : null,
         externalValidity: !input.validUntil || Date.now() <= Date.parse(input.validUntil),
         integrations: gate(gateId).at === 'completion' ? state.integrations : null,
+        ...(gateId === 'release' ? { releasePolicies: await releaseRisk(this, state, candidate) } : {}),
         historyGaps: gaps.filter(gap => gap.gate === null || gap.gate === gateId),
         environment: await executionEnvironment(this.context, candidate, input.configuration ?? {}, gate(gateId).role === 'runner', process.env) });
     };

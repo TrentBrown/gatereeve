@@ -1060,7 +1060,16 @@ Other projects without a valid policy are blocked at `merge.prepare`. The
 prepared action includes the resolved policy. Review it with the merge
 authorization. If it changes, restore it or prepare and authorize a new action
 before merging. No external deployment is expected at that point. A governed
-merge pins its policy through completion.
+merge pins its policy through completion. For a retry after policy drift,
+prepare the same open PR again and explicitly authorize the new policy.
+Recovery checks for an already completed merge before attempting another write.
+
+External and integration-only projects must still contain the recorded
+integration on the release branch. GateReeve reads the advertised branch tip
+and checks ancestry locally when the tip advances. If the commit is missing
+locally, fetch that branch and retry. A reset that loses the integration blocks
+completion. A release exception is scoped to the current policy and verified
+integration. Changing policy cannot override an authorized merge.
 
 ### External verifier contract
 

@@ -4,6 +4,7 @@ import { selection, pairExistingEvaluator, passingReviewRefs } from './helpers/p
 // publication (spec AC6, R8 non-delegated paths, R9). Only GitHub transport is
 // simulated; Git remotes, integration proof and core decisions are real.
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { isolatedTests } from './helpers/isolated-tests.js';
 import { mkdtemp, mkdir, writeFile, readFile, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -732,4 +733,13 @@ test('FEATURE release policy is bound to the action and rechecked after hosted c
   };
   await assert.rejects(f.request('merge.execute', { repository: 'app', number: 12 }, 'merge'), /gatereeve-release.json/);
   assert.equal(f.gh.calls.includes('merge'), false);
+  f.core.runtime.gh = run;
+  const replacement = { ...action.releasePolicy, mode: 'external', targets: ['one'],
+    publicKey: generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).toString('base64') };
+  await writeFile(join(f.repo, '.git', 'gatereeve-release.json'), JSON.stringify(replacement));
+  const fresh = await f.request('merge.prepare', { repository: 'app', number: 12 });
+  await assert.rejects(f.request('merge.execute', { repository: 'app', number: 12 }, 'stale-policy'), /Authorize the changed/);
+  await authorizeMerge(f, subject, fresh, 'reauthorize');
+  await f.request('merge.execute', { repository: 'app', number: 12 }, 'retry');
+  assert.deepEqual((await f.core.state()).state.integrations.app.releasePolicy, replacement);
 });

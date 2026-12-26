@@ -30,6 +30,7 @@ const publish = (f, data) => writeFile(snapshotFile(f), JSON.stringify(signed(da
 test('project policy rejects unsafe metadata, unsupported modes, wrong identities and incomplete verifiers', async t => {
   const f = await fixture(t), repo = f.context.repositories[0];
   const policy = (owner = base.repository) => releasePolicy(repo, owner);
+  await rm(policyFile(f));
   await assert.rejects(policy(), /gatereeve-release.json/);
   const builtin = await policy('TrentBrown/gatereeve');
   assert.equal(builtin.mode, 'managed');
@@ -72,6 +73,7 @@ test('signed deployment evidence binds exact identity, age, status, artifact and
 
 async function integrated(t, mode) {
   const f = await fixture(t, { integration: 'main' });
+  await rm(policyFile(f));
   const head = await branchWith(f, 'topic', 'export const answer = 42;\n');
   await candidate(f, 'FEATURE', head);
   await gates(f);
@@ -120,6 +122,10 @@ for (const policy of [only, external]) test(`recover integrated run with ${polic
     await release('refresh');
   } else {
     assert.equal(result.observations[0].evidence.deployment, undefined);
+    await git(f.repo, ['push', '--force', 'origin', `${f.base}:refs/heads/main`]);
+    await assert.rejects(f.core.assertLiveInputs(state, 'completion', passed.liveInputs), /Cannot verify integration/);
+    assert.equal((await check()).allowed, false);
+    await git(f.repo, ['push', 'origin', 'HEAD:refs/heads/main']);
     await rm(policyFile(f));
     await assert.rejects(f.core.assertLiveInputs(state, 'completion', passed.liveInputs), /gatereeve-release/);
     await configure(f, only);
@@ -132,20 +138,23 @@ for (const policy of [only, external]) test(`recover integrated run with ${polic
 test('mixed projects refresh independently and legacy managed receipts still require current Conductor facts', async t => {
   const a = await fixture(t), b = await fixture(t), c = await fixture(t);
   const repositories = [a, b, c].map((f, index) => ({ ...f.context.repositories[0], alias: ['api', 'web', 'tools'][index] }));
+  await rm(policyFile(c));
   await configure(a, only);
   await configure(b, external);
   await publish(b, payload(b.base));
   const pin = { hash: 'candidate' }, candidate = { scope: 'FEATURE', repositories };
   const integrations = Object.fromEntries(repositories.map(({ alias }) => [alias, {
-    repository: alias, branch: 'main', candidate: pin, integrationSha: b.base, receipt: { hash: alias } }]));
+    repository: alias, branch: 'main', candidate: pin, integrationSha: alias === 'api' ? a.base : b.base, receipt: { hash: alias } }]));
   const state = { candidate: pin, integrations, decisions: [] };
-  let digest = 'original';
+  let digest = 'original', expire = false;
+  const now = Date.now;
   const core = { context: { repositories }, store: { json: async ref => ({ candidate: pin, repository: ref.hash,
-    observedAt: new Date(0).toISOString(), proof: { passed: true, data: { status: 'verified', integrationSha: b.base } } }) },
+    observedAt: new Date(0).toISOString(), proof: { passed: true, data: { status: 'verified', integrationSha: integrations[ref.hash].integrationSha } } }) },
   runtime: {
-    git: async root => root === c.repo ? 'https://github.com/TrentBrown/gatereeve.git' : 'https://github.com/fixture/project.git',
+    git: async root => root === c.repo ? 'ssh://git@github.com/TrentBrown/gatereeve.git' : 'https://github.com/fixture/project.git',
     observeRelease: async request => {
       assert.equal(request.input.evidence.repositoryRoot, c.repo);
+      if (expire) Date.now = () => now() + 900001;
       return { outcome: 'PASS', observedInputFingerprint: 'input', evidence: {
         featureMergeInputSha: b.base, sharedReceipt: { artifactId: 1, digest, stateSha256: 'fixture' },
         retainedDiscovery: { latest: { stage: 'COMPLETE' } } } };
@@ -157,6 +166,11 @@ test('mixed projects refresh independently and legacy managed receipts still req
   await observe({ observations });
   await assert.rejects(observe({ observations: observations.slice(1) }), /incomplete/);
   await assert.rejects(observe({ observations: [observations[1], ...observations.slice(1)] }), /Missing/);
+  for (const previous of [undefined, { observations }]) {
+    expire = true;
+    try { await assert.rejects(observe(previous), /expired during validation/); }
+    finally { Date.now = now; expire = false; }
+  }
   digest = 'changed';
   await assert.rejects(observe({ observations }), /mutable provider/);
   integrations.api.branch = 'feature-int';
@@ -165,4 +179,17 @@ test('mixed projects refresh independently and legacy managed receipts still req
   state.decisions.push({ kind: 'authorize-merge', subject: pin.hash,
     action: { repository: 'api', baseBranch: 'main', ownerRepo: 'fixture/project', releasePolicy: external } });
   await assert.rejects(observe(), /authorized merge/);
+});
+
+
+test('release waiver risk changes with operator policy and refuses a governed downgrade', async t => {
+  const f = await integrated(t, external);
+  const { state } = await f.core.state();
+  const pinned = await f.core.store.json(state.candidate);
+  const risk = () => f.core.waiverRisk(state, pinned, 'release');
+  const original = await risk();
+  await configure(f, only);
+  assert.notEqual(await risk(), original);
+  state.integrations.app.releasePolicy = external;
+  await assert.rejects(risk(), /authorized merge/);
 });

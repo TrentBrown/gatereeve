@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:917bfb6fcbe7c47df0e60c28095affb267abf76aa573e714dde3048d9e67ac83",
+  "protocolHash": "sha256:69cd4d3f319e6f862164987950fb5f049e97c266fbb33695a6e90791e7fb671c",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -22,8 +22,8 @@
     },
     {
       "path": "current/actions.js",
-      "size": 22264,
-      "sha256": "0a00c2c87bba3b968fbf3339948718c4a191e5ec828145781e69b5e7d71a9756"
+      "size": 22379,
+      "sha256": "dd63d8ee603c88baa93dad21efd1c59ed0fd529560c03e55447da05289fc97a5"
     },
     {
       "path": "current/adapter.js",
@@ -97,8 +97,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 148435,
-      "sha256": "6618f234f4c86e6fe7fa3994c781be16ce75934bd119eb245687102c5e829120"
+      "size": 148504,
+      "sha256": "1d8319b341b1537555b6e1b1e1b0f273ca257cc8782a9edd2d997edb959b0bdb"
     },
     {
       "path": "current/coverage.js",
@@ -137,8 +137,8 @@
     },
     {
       "path": "current/delivery.js",
-      "size": 9301,
-      "sha256": "87834e7d1f970b76867beb353025b0e492013086d415f2f36ada06b6b0f05e01"
+      "size": 10434,
+      "sha256": "5932cf4d93d47f7f0d3adfe85f32c66714279af9950f8787860f5b91e1d504a1"
     },
     {
       "path": "current/dependency-scan.js",
@@ -167,8 +167,8 @@
     },
     {
       "path": "current/execution.js",
-      "size": 143925,
-      "sha256": "2960d55a320e8c636d66f832e1189cf3ad2afe6d405c2a3a173f5a6cbc3be16c"
+      "size": 144059,
+      "sha256": "bea480ddf7622edc402c40376fde3c3740a4967fe4aa2b5a5fe2c3be13f371fd"
     },
     {
       "path": "current/final-handoff.js",
@@ -327,8 +327,8 @@
     },
     {
       "path": "current/release-observation.js",
-      "size": 6044,
-      "sha256": "4f71278942d997806d25e0425e39391b692296b814f169ede60bf50b85c2d8ca"
+      "size": 8358,
+      "sha256": "6ecb475bde0cb9467b5e5bc3f42d7c465208c4546a142c763a201f99a6fa3fa1"
     },
     {
       "path": "current/release-policy.js",

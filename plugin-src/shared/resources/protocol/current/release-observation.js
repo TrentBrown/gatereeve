@@ -1,5 +1,6 @@
 import { observeReleaseConductor } from '../../release/release-conductor-observer.js';
-import { remoteName } from './actions.js';
+import { normalizeRemote } from '../../storage/run-stores.js';
+import { sourceGit } from './git-source.js';
 import { configuredGit } from './authorization.js';
 import { decisionHas, identity, requireThat } from './contracts.js';
 import { deploymentSnapshot, releasePolicy } from './release-policy.js';
@@ -39,11 +40,32 @@ async function verifiedIntegration(core, state, repository) {
   return { integration, receipt, source };
 }
 
+// Status and final validation must not fetch into the checkout. An advanced
+// branch qualifies when its advertised tip is locally provable as a descendant.
+async function requireBranchMembership(repository, integration) {
+  const ref = `refs/heads/${integration.branch}`;
+  try {
+    const remote = await sourceGit(repository, ['ls-remote', '--exit-code', '--refs', repository.remote ?? 'origin', ref]);
+    const [tip, name] = remote.trim().split('\t');
+    requireThat(name === ref && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(tip), 'Expected one exact release branch');
+    if (tip !== integration.integrationSha) await sourceGit(repository, ['merge-base', '--is-ancestor', integration.integrationSha, tip]);
+  } catch (cause) {
+    throw new Error(`Cannot verify integration on ${repository.alias} release branch ${integration.branch}. Fetch the current branch and confirm it still contains the recorded integration.`, { cause });
+  }
+}
+
+async function releaseOwner(core, repository) {
+  const url = await configuredGit(core)(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`]);
+  const match = /^github\.com\/([a-z0-9_.-]+\/[a-z0-9_.-]+)$/u.exec(normalizeRemote(url));
+  requireThat(match, 'Release policy requires a GitHub repository');
+  return match[1];
+}
+
 // Old INTEGRATED runs have no policy in their merge authorization. They can
 // acquire fresh proof under the operator's policy without repeating a merge.
 async function authorizedPolicy(core, state, repository, integration) {
   const { alias } = repository;
-  const owner = remoteName(await configuredGit(core)(repository.path, ['config', '--get', `remote.${repository.remote ?? 'origin'}.url`]));
+  const owner = await releaseOwner(core, repository);
   const policy = await releasePolicy(repository, owner);
   const action = state.decisions.findLast(item => item.subject === state.candidate.hash
     && decisionHas(item, 'authorize-merge') && item.action?.repository === alias)?.action;
@@ -51,7 +73,27 @@ async function authorizedPolicy(core, state, repository, integration) {
   if (expected) requireThat(identity(expected) === identity(policy), 'Release policy differs from the authorized merge');
   else if (action) requireThat(action.ownerRepo.toLowerCase() === policy.repository && action.baseBranch === policy.branch,
     'Project differs from the authorized merge');
+  if (policy.mode !== 'managed') await requireBranchMembership(repository, integration);
   return policy;
+}
+
+// A human may waive a missing release result, but the policy and verified
+// integration defining that risk must still be the ones they considered.
+export async function releaseRisk(core, state, candidate) {
+  const policies = [];
+  for (const { alias } of candidate.repositories) {
+    const repository = core.context.repositories.find(item => item.alias === alias);
+    const { integration } = await verifiedIntegration(core, state, repository);
+    policies.push({ alias, policy: await authorizedPolicy(core, state, repository, integration) });
+  }
+  return policies;
+}
+
+export function releaseDeadlines(observations) {
+  const deadlines = observations.flatMap(item => item.evidence.deployment ? [item.evidence.deployment.deadline] : []);
+  const now = Date.now();
+  requireThat(deadlines.every(deadline => now <= deadline), 'External deployment observation expired during validation');
+  return deadlines;
 }
 
 function checkPrevious(previous, fingerprint, source, policy, alias) {
@@ -88,5 +130,6 @@ export async function observeProjects(core, state, candidate, input) {
     requireThat(!input.previous || previous, `Missing release observation for ${alias}`);
     observations.push(await projectObservation(core, state, alias, input, previous));
   }
+  releaseDeadlines(observations);
   return observations;
 }
