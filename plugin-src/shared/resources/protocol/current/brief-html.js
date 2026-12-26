@@ -3,7 +3,7 @@ const BLOCK = /^ {0,3}(?:>|(?:[-+*]|1[.)])\s)/u;
 const HEADING = /^ {0,3}(?:#{1,6}(?:\s|$)|(?:=+|-+)[ \t]*$)/u;
 const THEMATIC_BREAK = /^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*$/u;
 const boundary = line => !line.trim() || HEADING.test(line) || THEMATIC_BREAK.test(line);
-const TOKEN = /<(pre|script|style|textarea)(?=[\s/>]|$)|<\/(pre|script|style|textarea)>|<!--|`+|\[|\]/giu;
+const TOKEN = /<(pre|script|style|textarea)(?=[\s/>]|$)|<!--|`+|\[|\]/giu;
 const DESTINATION = /\([ \t]*(?:\n[ \t]*)?<[^<>\n]*>[ \t]*(?:\n[ \t]*)?\)/yu;
 
 export const fenceMarker = line => /^ {0,3}(`{3,}|~{3,})/u.exec(line)?.[1];
@@ -36,13 +36,12 @@ function closeTag(text, start, name) {
   return -1;
 }
 
-// Collect exposed closing tags while skipping escapes and link destinations.
+// Scan link labels normally and skip destinations after an unescaped bracket.
 function nextToken(text, start, inline) {
   TOKEN.lastIndex = start;
   for (let token; (token = TOKEN.exec(text));) {
     if (escaped(text, token.index)) { TOKEN.lastIndex = token.index + 1; continue; }
-    if (token[2]) inline.ends.push(token[2].toLowerCase());
-    else if (token[0] === '[') inline.label = true;
+    if (token[0] === '[') inline.label = true;
     else if (token[0] === ']') {
       DESTINATION.lastIndex = TOKEN.lastIndex;
       if (inline.label && DESTINATION.test(text)) TOKEN.lastIndex = DESTINATION.lastIndex;
@@ -53,7 +52,7 @@ function nextToken(text, start, inline) {
 }
 
 function scan(text, open) {
-  const ranges = [], inline = { label: false, ends: [] };
+  const ranges = [], inline = { label: false };
   let at = 0;
   while (at < text.length) {
     if (open) {
@@ -77,7 +76,7 @@ function scan(text, open) {
       at = token.index;
     }
   }
-  return { ranges, open, ends: inline.ends };
+  return { ranges, open };
 }
 
 // A raw closing line starts a paragraph only if prose follows the close.
@@ -102,7 +101,6 @@ function paragraphEnd(lines, start, open) {
   return end;
 }
 
-// Keep this scan read-only so fence lookahead uses the same paragraph rules.
 function readBlock(lines, start, open) {
   const item = lines[start];
   const marker = fenceMarker(item.line);
@@ -114,20 +112,20 @@ function readBlock(lines, start, open) {
   return { kind: 'text', group, marker, end, ...scan(text, open) };
 }
 
-// Map paragraph offsets to lines, folding only the gaps after indentation.
+// Fold only gaps outside indentation, inline spans and possible raw content.
 function classify(lines, ranges) {
   let offset = 0, next = 0;
   for (const item of lines) {
     const { line } = item;
     const limit = offset + line.length;
-    let pos = /^\s*/u.exec(line)[0].length;
+    let pos = Math.max(item.rawUntil ?? 0, /^\s*/u.exec(line)[0].length);
     let prose = line.slice(0, pos);
     while (next < ranges.length && ranges[next].start < limit) {
       const { start, end, raw } = ranges[next];
       if (raw) item.raw = true;
       const from = Math.max(pos, start - offset);
       prose += line.slice(pos, from).replace(/\s+/gu, ' ') + line.slice(from, end - offset);
-      pos = end - offset;
+      pos = Math.max(pos, end - offset);
       if (end > limit) break;
       next++;
     }
@@ -142,41 +140,40 @@ function closingFence(lines, start, marker) {
   return close;
 }
 
-// A paired fence owns its tag samples. An unmatched marker can be raw text.
-function hasRawEnd(lines, index, name) {
-  while (index < lines.length) {
-    const block = readBlock(lines, index, null);
-    if (block.ends?.includes(name)) return true;
-    if (block.kind === 'code' && lines[index].line.trim().toLowerCase() === `</${name}>`) return true;
-    if (block.open || (block.marker && closingFence(lines, index, block.marker) < lines.length)) break;
-    index = block.end;
+// The closing line can still have a prose suffix.
+function protectRaw(lines, start, name) {
+  for (let i = start; i < lines.length; i++) {
+    const item = lines[i];
+    const end = closeTag(item.line, 0, name);
+    item.raw = true;
+    item.rawUntil = Math.max(item.rawUntil ?? 0, end < 0 ? item.line.length : end);
+    if (end >= 0) break;
   }
-  return false;
 }
 
-// Resolve a bare marker after a raw close before marking any prose as code.
-function endsExample(lines, start, close) {
-  const separated = !lines[start + 1]?.line.trim();
-  if (close === lines.length) return separated;
-  let open = null, first = true, leadingRaw = false, labelled = false;
-  for (let i = start + 1; i < close;) {
-    const block = readBlock(lines, i, open);
-    if (block.kind === 'fence' && separated && !lines[i - 1].line.trim()
-      && closesFence(lines[close].line, block.marker)) labelled = true;
-    if (!open && block.open) leadingRaw = first;
-    if (lines[i].line.trim()) first = false;
+// In the alternative reading the bare marker finishes a raw example.
+// Keep any raw block or paired fence extending past the disputed closer.
+function protectOverlap(lines, start, close) {
+  let index = start + 1, open = null;
+  while (index < close) {
+    const block = readBlock(lines, index, open);
+    index = block.kind === 'fence' ? closingFence(lines, index, block.marker) + 1 : block.end;
     open = block.open;
-    i = block.end;
   }
-  if (!open || open === 'comment') return false;
-  // A separate labelled fence owns its raw opener. Other marker samples stay literal.
-  return labelled || leadingRaw || hasRawEnd(lines, close + 1, open);
+  if (open && open !== 'comment') protectRaw(lines, close + 1, open);
+  if (index <= lines.length) for (let i = close + 1; i < index; i++) lines[i].code = true;
 }
 
-function fenceEnd(lines, start, marker, literal) {
+function markFence(lines, start, marker, literal) {
   const close = closingFence(lines, start, marker);
-  if (literal && closesFence(lines[start].line, literal) && endsExample(lines, start, close)) return start + 1;
-  return Math.min(close + 1, lines.length);
+  const item = lines[start];
+  // An info string always establishes code. A literal bare marker already
+  // inside an overlap needs another closer to establish a separate pair.
+  if (close < lines.length && literal && closesFence(item.line, literal)) protectOverlap(lines, start, close);
+  const lone = close === lines.length && (item.raw || item.code) && closesFence(item.line, marker);
+  const end = lone ? start + 1 : Math.min(close + 1, lines.length);
+  for (let i = start; i < end; i++) lines[i].code = true;
+  return end;
 }
 
 export function classifyBriefHtml(lines) {
@@ -184,15 +181,17 @@ export function classifyBriefHtml(lines) {
   for (let index = 0; index < lines.length;) {
     const block = readBlock(lines, index, open);
     if (block.kind === 'text') {
-      if (!open) literal = null;
-      if (block.marker) literal = literal && closesFence(lines[index].line, literal) ? null : block.marker;
-      if (open && open !== 'comment') lines[index].raw = true;
+      if (!open || open === 'comment') literal = null;
+      else {
+        lines[index].raw = true;
+        if (block.marker) literal = literal && closesFence(lines[index].line, literal) ? null : block.marker;
+      }
       classify(block.group, block.ranges);
       open = block.open;
       index = block.end;
     } else {
-      const end = block.kind === 'fence' ? fenceEnd(lines, index, block.marker, literal) : block.end;
-      while (index < end) lines[index++].code = true;
+      if (block.marker) index = markFence(lines, index, block.marker, literal);
+      else lines[index++].code = true;
       literal = null;
     }
   }

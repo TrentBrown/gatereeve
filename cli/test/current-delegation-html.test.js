@@ -93,14 +93,15 @@ test('a literal fence marker does not hide subsequent real fenced examples', () 
   }
 });
 
-test('a matching marker finishes a raw example before unrelated later markers', () => {
+test('a disputed bare fence protects its body even when it contains a separate example', () => {
   for (const marker of ['~~~', '```']) {
     const first = `<pre>\n${marker}\n</pre>\n${marker}\n\nAfter  prose.\n\n`;
     const second = `${first}<pre>\n${marker}\na  b\n</pre>`;
     assert.notEqual(scope(second), scope(second.replace('a  b', 'a b')));
-    assert.equal(scope(second), scope(second.replace('After  prose', 'After prose')));
+    assert.notEqual(scope(second), scope(second.replace('After  prose', 'After prose')));
     const fenced = `${first}${marker}html\n<pre>\na  b\n${marker}\n\nMore  prose.`;
-    assert.equal(scope(fenced), scope(fenced.replace('After  prose', 'After prose').replace('More  prose', 'More prose')));
+    assert.notEqual(scope(fenced), scope(fenced.replace('After  prose', 'After prose')));
+    assert.equal(scope(fenced), scope(fenced.replace('More  prose', 'More prose')));
     assert.notEqual(scope(fenced), scope(fenced.replace('a  b', 'a b')));
   }
 });
@@ -127,9 +128,9 @@ test('escaped label punctuation leaves link destinations literal', () => {
   assert.notEqual(scope(raw), scope(raw.replace('a  b', 'a b')));
 });
 
-test('a genuine adjacent bare fence protects code and releases prose after its close', () => {
+test('an adjacent bare fence without a competing raw opener releases prose after its close', () => {
   for (const marker of ['~~~', '```']) {
-    for (const example of ['a  b', '\na  b', 'a  b\n\nc  d', 'a  b\n<pre>']) {
+    for (const example of ['a  b', '\na  b', 'a  b\n\nc  d', 'a  b\n<pre>sample</pre>']) {
       const body = `<pre>\n${marker}\n</pre>\n${marker}\n${example}\n${marker}\n\nAfter  prose.`;
       assert.notEqual(scope(body), scope(body.replace('a  b', 'a b')));
       assert.equal(scope(body), scope(body.replace('After  prose', 'After prose')));
@@ -153,7 +154,7 @@ test('indentation after a block boundary still protects code', () => {
   }
 });
 
-test('a raw block straddling a marker is distinct from markup shown inside a fence', () => {
+test('a raw block straddling a marker is distinct from markup shown inside a labelled fence', () => {
   for (const marker of ['~~~', '```']) {
     const start = `<pre>\n${marker}\n</pre>\n${marker}\n`;
     for (const gap of ['', '\n', 'Start\n    continued\n    ']) {
@@ -164,7 +165,7 @@ test('a raw block straddling a marker is distinct from markup shown inside a fen
       }
     }
     for (const sample of ['# Heading', '<pre>', '<textarea>', '<pre>sample</pre>', '<!-- sample -->']) {
-      const body = `${start}\na  b\n\n${sample}\n${marker}\n\nAfter  prose.`;
+      const body = `${start.trimEnd()}html\n\na  b\n\n${sample}\n${marker}\n\nAfter  prose.`;
       assert.notEqual(scope(body), scope(body.replace('a  b', 'a b')));
       assert.equal(scope(body), scope(body.replace('After  prose', 'After prose')));
     }
@@ -179,7 +180,76 @@ for (const [ending, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
   };
 
   for (const [marker, other] of [['~~~', '```'], ['```', '~~~']]) {
-    const adjacent = `<pre>\n${marker}\n</pre>\n${marker}\n`;
+    const prefix = `<pre>\n${marker}\n</pre>\n`;
+    const adjacent = `${prefix}${marker}\n`;
+    const labelled = `${prefix}${marker}html\n`;
+
+    test(`${ending} ${marker} an unrelated marker does not make a standalone fence ambiguous`, () => {
+      for (const before of [`<!--\n${marker}\n-->\n`, `<pre>\n${other}\n</pre>\n`, `${prefix}\n`]) {
+        const body = `${before}${marker}\n<pre>\na  b\n${marker}\nAfter  prose.`;
+        compare(body, 'a  b', 'a b', false);
+        compare(body, 'After  prose', 'After prose', true);
+      }
+    });
+
+    test(`${ending} ${marker} protects raw text through indented closes and paired marker samples`, () => {
+      for (const tag of ['pre', 'textarea', 'script', 'style']) {
+        for (const sample of ['', `${other}\nsample\n${other}\n`, `${marker}js\nsample\n${marker}\n`]) {
+          const raw = `${adjacent}Intro.\n<${tag}>\n${marker}\na  b\n${sample}c  d\n\n`;
+          const body = `${raw}    </${tag}> After  prose.\nEnd  prose.`;
+          compare(body, 'a  b', 'a b', false);
+          compare(body, 'c  d', 'c d', false);
+          // The indented closing line is also possible code in the fenced reading.
+          compare(body, 'After  prose', 'After prose', false);
+          compare(body, 'End  prose', 'End prose', true);
+          compare(`${raw}</${tag}> After  prose.`, 'After  prose', 'After prose', true);
+        }
+      }
+    });
+
+    test(`${ending} ${marker} an introduction cannot hide an unclosed raw block`, () => {
+      for (const intro of ['Intro.', '\nIntro.\n', 'Intro.\n    continued']) {
+        const body = `${adjacent}${intro}\n<pre>\n${marker}\na  b\n\nLater  line.`;
+        compare(body, 'a  b', 'a b', false);
+        compare(body, 'Later  line', 'Later line', false);
+      }
+    });
+
+    test(`${ending} ${marker} a label disambiguates a leading raw tag sample`, () => {
+      for (const opener of ['<pre>', '\n<textarea>', 'a  line\n<script>', 'style\n<style>']) {
+        const tail = `${opener}\na  b\n${marker}\nAfter  prose.`;
+        compare(adjacent + tail, 'After  prose', 'After prose', false);
+        compare(labelled + tail, 'After  prose', 'After prose', true);
+        compare(adjacent + tail, 'a  b', 'a b', false);
+        compare(labelled + tail, 'a  b', 'a b', false);
+      }
+    });
+
+    test(`${ending} ${marker} neither a later label nor an indented end tag can release earlier code`, () => {
+      for (const tail of [`\na  b\n\n${marker}html\n<pre>\n${marker}`, `a  b\n<pre>\n${marker}\n\n    </pre>`]) {
+        compare(adjacent + tail, 'a  b', 'a b', false);
+      }
+    });
+
+    test(`${ending} ${marker} protects literals in both readings until they agree again`, () => {
+      const start = `${adjacent}Intro.\n<pre>\n${marker}\n`;
+      for (const sample of [
+        `${other}html\n</pre>\na  b\n${other}`,
+        '<textarea>\n</pre>\na  b\n</textarea>',
+        'Show `</pre> a  b` here.',
+      ]) {
+        const body = `${start}${sample}\nAfter  prose.`;
+        compare(body, 'a  b', 'a b', false);
+        compare(body, 'After  prose', 'After prose', true);
+      }
+    });
+
+    test(`${ending} ${marker} a labelled example can span the competing bare closer`, () => {
+      const body = `${adjacent}a  b\n${other}html\n${marker}\nc  d\n${other}\nAfter  prose.`;
+      compare(body, 'a  b', 'a b', false);
+      compare(body, 'c  d', 'c d', false);
+      compare(body, 'After  prose', 'After prose', true);
+    });
 
     test(`${ending} ${marker} keeps raw content strict across blanks on both sides of a marker`, () => {
       for (const tag of ['pre', 'textarea', 'script', 'style']) {
@@ -192,11 +262,12 @@ for (const [ending, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
       }
     });
 
-    test(`${ending} ${marker} releases prose before a second raw block`, () => {
+    test(`${ending} ${marker} preserves a possible code prefix and folds unambiguous prose`, () => {
       for (const intro of ['After  prose.\n', '\nAfter  prose.\n\n', 'After  prose.\n    continued\n    ']) {
         for (const gap of ['', '\n']) {
           const body = `${adjacent}${intro}<pre>\n${marker}\n${gap}a  b\n</pre>`;
-          compare(body, 'After  prose', 'After prose', true);
+          compare(body, 'After  prose', 'After prose', false);
+          compare(body.slice(adjacent.length), 'After  prose', 'After prose', true);
           compare(body, 'a  b', 'a b', false);
         }
       }
@@ -206,17 +277,17 @@ for (const [ending, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
       for (const tail of [`${marker}\n</PRE>`, '\n    </pre>', 'value</pre>', 'a <!-- note -->\n</pre>']) {
         const body = `${adjacent}Some  prose.\n<pre>\n${marker}\n\na  b\n${tail}\nEnd  prose.`;
         compare(body, 'a  b', 'a b', false);
-        compare(body, 'Some  prose', 'Some prose', true);
+        compare(body, 'Some  prose', 'Some prose', false);
         compare(body, 'End  prose', 'End prose', true);
       }
     });
 
-    test(`${ending} ${marker} releases immediate prose after a fenced raw tag sample`, () => {
+    test(`${ending} ${marker} releases immediate prose after a labelled raw tag sample`, () => {
       for (const suffix of [
         '', '\nUse `</pre>` here.', '\n<!-- </pre> -->', '\nSee [x](</pre>).', '\n\\</pre>',
         `\n${other}html\n</pre>\n${other}`, `\n${marker}\n</pre>\n${marker}`,
       ]) {
-        const body = `${adjacent}alpha\n<pre>\n${marker}\nAfter  prose.${suffix}`;
+        const body = `${labelled}alpha\n<pre>\n${marker}\nAfter  prose.${suffix}`;
         compare(body, 'After  prose', 'After prose', true);
         compare(body.replace('alpha', 'a  b'), 'a  b', 'a b', false);
       }
