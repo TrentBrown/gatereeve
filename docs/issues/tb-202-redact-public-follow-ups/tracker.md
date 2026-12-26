@@ -34,3 +34,7 @@ Both reviewers confirmed the first round examples. The next probes failed on plu
 ## Local review round 3
 
 The next two disclosure tests reproduced losses of following instructions and masked relative paths on 1f88f5ea. Check closing quotes before a separate setting and adjacent Japanese text, keep masked relative components and globs intact on a second pass, and preserve punctuation and numeric counts around slash separators. The 30 disclosure tests pass. A raw leading-space name after prose can still resemble a word separator, as documented in the protocol.
+
+## Local review round 4
+
+The interrupted pair produced no saved result. The same revision was reviewed after confirming that both jobs had lost their owner. The expanded review fixture exposed traversal before path masking. The other new fixture checks instructions after a path, comparisons, globs and untrusted URLs. The scanner now runs before folding in review prose and preserves separate tracking links. All 32 disclosure tests and the three focused publication checks passed. The local protocol kept the interrupted attempts and the completed reviews.

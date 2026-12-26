@@ -9,7 +9,7 @@ import { assessmentInputs } from '../../plugin-src/shared/resources/protocol/cur
 import { gateEvidence } from '../../plugin-src/shared/resources/protocol/current/risk-gates.js';
 import { visualAssets } from '../../plugin-src/shared/resources/protocol/current/risk-github.js';
 import { publicText,renderRisk } from '../../plugin-src/shared/resources/protocol/current/risk-render.js';
-import { issueReference, redactor } from '../../plugin-src/shared/resources/protocol/current/follow-ups.js';
+import { issueReference, issueText, redactor } from '../../plugin-src/shared/resources/protocol/current/follow-ups.js';
 import { summaryFindings } from '../../plugin-src/shared/resources/protocol/current/risk-scope.js';
 import { publicationDetail,renderSummary,withHumanAmendments,withDependencyScan,withFollowUps,SUMMARY_START,SUMMARY_END } from '../../plugin-src/shared/resources/protocol/current/publication.js';
 
@@ -123,6 +123,34 @@ test('#202: rescanning published text preserves masked relative segments, prose 
   assert.equal(clean(publicText('cli/test/**/*.test.js misses the case')), publicText('cli/test/**/*.test.js misses the case'));
   assert.doesNotMatch(clean('see _/volume/Team Folder/notes.txt_'), /Folder|notes/u);
   assert.doesNotMatch(clean(publicText('see _/volume/Team Folder/notes.txt_')), /Folder|notes/u);
+});
+
+test('#202: expanded review filters paths before traversal and line folding', () => {
+  const evidence = "Open '/vol/../Team Notes/private file.txt' failed\nread /vol/Team Docs/test.txt\nretry in src/safe.js";
+  const result = { outcome: 'PASS', summary: 'Check names', findings: [{ id: 'f', path: 'app.js', evidence }] };
+  const review = { result, ref: { hash: identity('review') }, receipt: {} };
+  const render = fields => renderSummary({ fields, pin, review, candidate: { criteria: [], scope: 'FEATURE' }, candidateRef: { hash: identity('candidate') } });
+  const detail = publicationDetail({ state, pin, render, references: [] }, clean);
+  assert.doesNotMatch(detail, /Team|Notes|Docs|private file|test\.txt/u);
+  assert.match(detail, /failed .*retry in src\/safe\.js/u);
+});
+
+test('#202: quoted prose, URLs and glob patterns keep following instructions', () => {
+  for (const prefix of ["Open '/vol/Team Notes/file.txt' then check users' permissions", 'Use `read / write`',
+    'Compare CI / CD', 'Use `**/*.test.js`', 'Use `https://example.test/docs`']) {
+    const value = prefix + ' before client-name in src/help.js';
+    const record = { repository: 'app', origin: { kind: 'review' }, dedupKey: 'sample',
+      finding: { class: value, severity: 'medium', path: 'app/__/auth/handler.js' } };
+    const { title, body } = issueText(record, clean);
+    assert.ok(title.endsWith(' before <redacted> in src/help.js'), title);
+    assert.ok(body.includes('`__/auth/handler.js`'), body);
+    if (prefix.startsWith('Open')) assert.ok(title.includes("then check users' permissions"), title);
+    const summary = renderRisk({ ...packet, findings: [{ severity: 'medium', failureScenario: value }] }, [], [], clean).summary;
+    assert.ok(summary.includes(' before &lt;redacted&gt; in src/help.js'), summary);
+  }
+  for (const value of ['see (_/vol/Team Docs/private notes.txt_)', "Open '/vol/Team's Docs/private notes.txt's details",
+    "Open '/vol/Team's Drafts/private notes.txt failed", 'Open "/vol/12\\" Monitor/private notes.txt" failed', 'open / 2025 Plan/private notes.txt'])
+    assert.doesNotMatch(clean(value), /private notes/u);
 });
 
 test('#202: only a generated withheld reference keeps a number containing the run ID', () => {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:5c6cb3436f4e9686b1afcc632f08d6e786ba0581a3b95a291320d750fd7f5082",
+  "protocolHash": "sha256:92ea87cd95192ad317b1c07249381a112b638d2b15789f4c3c2a9bee2023a9ef",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -377,8 +377,8 @@
     },
     {
       "path": "current/risk-fields.js",
-      "size": 9331,
-      "sha256": "4a2afd1e3c4879eb727e081bcad5f0215cd5387a4e32d8ff4986787bf261ab41"
+      "size": 10184,
+      "sha256": "244234eb95b93df4134cc23a703d63cc38f9829159401bacffa3f6e93be471cf"
     },
     {
       "path": "current/risk-gates.js",
