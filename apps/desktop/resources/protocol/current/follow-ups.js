@@ -1,4 +1,4 @@
-import { redactTraversal } from './risk-fields.js';
+import { maskPaths, redactTraversal } from './public-paths.js';
 import { createHash } from 'node:crypto';
 import { lstat, open } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -270,6 +270,28 @@ export async function recordFollowUps(core, input) {
 // redacted of local paths, the workspace, host and run identity, other
 // repositories and the repository's followUpRedactions terms.
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+function configuredNames(repository) {
+  return (repository.followUpRedactions ?? []).flatMap(term => [term, term.trim().replace(/\s+/gu, '-')]);
+}
+
+// Collect matches on the original text. Replacing a short alias first could
+// leave a private suffix or prefix of another exclusion in the output.
+function maskNames(value, patterns, runs) {
+  const spans = [];
+  for (const pattern of patterns) {
+    for (const match of value.matchAll(pattern)) spans.push([match.index, match.index + match[0].length]);
+  }
+  for (const run of runs) {
+    for (const match of value.matchAll(run)) spans.push([match.index, match.index + match[0].length, '<path>']);
+  }
+  let result = '', cursor = 0;
+  for (const [start, end, marker = '<redacted>'] of spans.sort(([a], [b]) => a - b)) {
+    if (start >= cursor) result += value.slice(cursor, start) + marker;
+    cursor = Math.max(cursor, end);
+  }
+  return result + value.slice(cursor);
+}
+
 export function redactor(core, state, repository, ownName = null, encoders = []) {
   // The run store and its root live outside the checkout (issue #173); redact them too.
   const exact = [core.context.featureHome, core.context.workspaceRoot, ...core.context.repositories.map(item => item.path), core.store?.area, core.store?.resolved?.root]
@@ -277,34 +299,31 @@ export function redactor(core, state, repository, ownName = null, encoders = [])
   const folder = basename(core.context.workspaceRoot ?? '');
   const words = [hostname(), hostname().split('.')[0], ...(folder && folder.toLowerCase() !== String(ownName ?? '').toLowerCase() ? [folder] : []),
     ...core.context.repositories.filter(item => encoders.length || item.alias === repository)
-      .flatMap(item => item.followUpRedactions ?? [])]
+      .flatMap(configuredNames)]
     .filter(value => typeof value === 'string' && value.trim().length > 1);
   // A summary contains plain code spans and escaped Markdown prose. Match
   // configured terms in every representation before exposing the result.
   const variants = items => new Set(items.flatMap(word => [word,...encoders.map(encode => encode(word))]).filter(Boolean));
   const aliases = core.context.repositories.filter(item => item.alias !== repository).map(item => item.alias)
     .filter(alias => typeof alias === 'string' && alias.trim().length > 1);
-  const paths = variants(exact), names = variants([...words,...aliases]);
-  const runs = variants(state.runId?.length > 1 ? [state.runId] : []);
-  const clean = (value,terms,relative = false) => {
+  const paths = variants(exact);
+  const names = [...variants([...words,...aliases])].map(word =>
+    new RegExp(`(?<![\\w])${escape(word).replace(/\s+/gu, '\\s+')}(?![\\w])`, 'giu'));
+  const runs = [...variants(state.runId?.length > 1 ? [state.runId] : [])].map(run => new RegExp(escape(run), 'gu'));
+  const clean = (value,relative = false) => {
     let result = String(value ?? '');
-    if (!relative) result = redactTraversal(result);
+    if (!relative) result = redactTraversal(maskPaths(result));
     for (const item of paths) result = result.split(item).join('<path>');
     // Public IDs are preserved only by the renderer that owns their field.
-    if (!relative) for (const run of runs) result = result.replaceAll(run,'<path>');
-    // Every absolute or home path, one segment included (/srv): conservative,
-    // since a repository-relative path never starts with a separator.
-    if (!relative) result = result.replace(/(?<![\w.-])(?:~|[A-Za-z]:)?[\\/][^\s'"`<>()[\]]+/gu, '<path>');
-    for (const word of terms) result = result.replace(new RegExp(`(?<![\\w])${escape(word)}(?![\\w])`, 'giu'), '<redacted>');
-    return result;
+    return maskNames(result, names, relative ? [] : runs);
   };
-  const redact = value => clean(value,names);
+  const redact = value => clean(value);
   // Public issue names can coincide with a host or checkout name.
   // Explicit exclusions still apply across the whole workspace.
   // Only a pinned path bypasses run masking and the absolute-path heuristic.
   // The renderer validates path segments first. A slash following a route
   // parameter is a separator, even when the preceding character is ] or ).
-  redact.repositoryPath = value => !withheldIssue(core,value) && clean(value,names,true) === value;
+  redact.repositoryPath = value => !withheldIssue(core,value) && clean(value,true) === value;
   redact.issue = value => withheldIssue(core,value) ? '<redacted>' : value;
   return redact;
 }
@@ -321,7 +340,7 @@ export function issueReference(core, tracking, host) {
 }
 
 function withheldIssue(core,url) {
-  const listed = core.context.repositories.flatMap(item => item.followUpRedactions ?? []);
+  const listed = core.context.repositories.flatMap(configuredNames);
   return listed.some(term => new RegExp(`(?<![A-Za-z0-9])${escape(term)}(?![A-Za-z0-9])`, 'iu').test(String(url ?? '')));
 }
 
@@ -343,8 +362,6 @@ export async function redactedRecords(core, state, records, host = null) {
     // a client name listed in followUpRedactions).
     return { ...record, repository: clean(record.repository), dedupKey: clean(record.dedupKey), origin: Object.fromEntries(Object.entries(record.origin).map(([key, value]) => [key, clean(value)])),
       finding: Object.fromEntries(Object.entries(record.finding).map(([key, value]) => [key, clean(value)])),
-      // The issue URL keeps its form; a listed client or project name in it
-      // (a repository named after a client) is replaced.
       decision: record.decision ? { ...record.decision, reason: clean(record.decision.reason),
         // Public surfaces print only `reference` (issueReference), never the raw URL.
         tracking: record.decision.tracking ? { kind: record.decision.tracking.kind, reused: record.decision.tracking.reused,
@@ -385,9 +402,7 @@ async function prBacklink(core, record, pr) {
   const target = await ownerRepo(core, pr.repository);
   if (!target) return null;
   const url = `https://github.com/${target}/pull/${pr.number}`;
-  const listed = core.context.repositories.flatMap(item => item.followUpRedactions ?? []);
-  const named = listed.some(term => new RegExp(`(?<![A-Za-z0-9])${escape(term)}(?![A-Za-z0-9])`, 'iu').test(url));
-  return named ? `PR ${pr.number} (repository name withheld)` : url;
+  return withheldIssue(core, url) ? `PR ${pr.number} (repository name withheld)` : url;
 }
 async function fileIssue(core, state, record, pr, gh) {
   const repository = core.context.repositories.find(item => item.alias === record.repository);

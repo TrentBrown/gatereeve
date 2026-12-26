@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { hostname } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fixture, human, openPr, candidate } from './helpers/lightweight-fixture.js';
+import { issues } from './helpers/follow-up-issues.js';
 import { selection, pairedAdapters } from './helpers/paired-review-fixture.js';
 import { revise, seedRounds, reviewers } from './helpers/round-fixture.js';
 import { fixed } from './helpers/sweep-fixture.js';
@@ -51,26 +52,6 @@ async function round(f, label, findings, patch = {}) {
   return f.request('review.execute', {}, `round-${label}`);
 }
 const decide = (f, input, id) => f.request('followup.decide', { reason: 'Test decision.', authority: { ...human, instruction: 'Decide these.' }, ...input }, id);
-// GitHub issues double: list and create, recording every call.
-function issues(f, { fail = () => false, searchLag = false } = {}) {
-  const host = { issues: [], calls: [] };
-  const previous = f.core.runtime.gh;
-  f.core.runtime.gh = async (root, args) => {
-    if (args[0] !== 'issue') return previous(root, args);
-    host.calls.push(args);
-    const repo = args[args.indexOf('--repo') + 1];
-    if (fail(args, host)) throw Object.assign(new Error('Command failed: gh issue'), { stderr: 'HTTP 502' });
-    // searchLag: the search index has not seen any issue yet; a plain list has.
-    if (args[1] === 'list') return JSON.stringify(searchLag && args.includes('--search') ? [] : host.issues.filter(issue => issue.repo === repo && issue.state === 'open'));
-    if (args[1] === 'create') {
-      const number = host.issues.length + 100;
-      host.issues.push({ repo, number, url: `https://github.com/${repo}/issues/${number}`, title: args[args.indexOf('--title') + 1], body: args[args.indexOf('--body') + 1], state: 'open' });
-      return `https://github.com/${repo}/issues/${number}\n`;
-    }
-    throw new Error(`Unexpected gh issue call ${args.join(' ')}`);
-  };
-  return host;
-}
 
 test('R1: non-blocking findings become follow-ups with their origin, finding and reason; blocking ones never do', async t => {
   const f = await run(t);
@@ -296,6 +277,39 @@ test('R4: defaults and who may apply them', async t => {
     const status = (await f.request('status')).followUps;
     assert.deepEqual(status.defaults.map(row => row.decision).sort(), ['accept-risk', 'new-work']);
     assert.equal(applied.skipped.find(row => row.reason === 'no-default')?.id, list.find(row => row.finding.severity === 'high').id);
+  }
+});
+
+test('#202: filed issues, Markdown and PR publication hide slugs and spaced path fragments', async t => {
+  const f = await run(t);
+  const other = join(f.root, 'tools');
+  await mkdir(other);
+  await git(other, ['init', '-b', 'main']);
+  await git(other, ['remote', 'add', 'origin', 'https://github.com/fixture/example-corp.git']);
+  f.core.sourceContext.repositories.push({ alias: 'tools', path: other, remote: 'origin', integrationBranch: 'main', releaseBranch: 'main' });
+  f.core.sourceContext.repositories[0].followUpRedactions = ['Example Corp', 'Example Corp Aurora'];
+  await round(f, 1, [medium({ blocking: false, classStatement: 'Example  Corp EXAMPLE-Corp-Aurora fails at /volume/Hidden Folder/private notes.txt',
+    failureScenario: "Open '/tmp/Team's Hidden Folder/sensitive draft.txt' failed" })]);
+  const [record] = await records(f);
+  const host = issues(f);
+  await decide(f, { followUps: [record.id], decision: 'new-work', pr: 12, prRepository: 'tools' }, 'backlink');
+  const [id] = await recordFollowUps(f.core, { origin: scanOrigin, findings: [scan({ repository: 'tools' })] });
+  const filed = await decide(f, { followUps: [id], decision: 'new-work' }, 'track');
+  const issue = host.issues[0];
+  assert.ok(issue.body.includes(followUpMarker(record.dedupKey)));
+  assert.equal(filed.decided[0].tracking.url, 'https://github.com/fixture/example-corp/issues/101');
+  assert.match(issue.body, /Raised in the review of PR 12 \(repository name withheld\)\./u);
+  assert.doesNotMatch(issue.body, /#12/u);
+  const view = await readFile(join(f.home, FOLLOW_UPS_FILE), 'utf8');
+  openPr(f, 'topic', f.integration, (await git(f.repo, ['rev-parse', 'HEAD'])).trim());
+  const { section } = await f.request('review.publish', { repository: 'app', number: 12 }, 'publish');
+  for (const surface of [issue.title + '\n' + issue.body, view, section]) {
+    assert.doesNotMatch(surface, /example[ -]corp|aurora|volume|hidden|folder|private notes|sensitive|draft\.txt/iu);
+    assert.match(surface, /(?:<redacted>|&lt;redacted&gt;) (?:<redacted>|&lt;redacted&gt;) fails at/u);
+  }
+  for (const surface of [view, section]) {
+    assert.match(surface, /issue 101 \(repository name withheld\)/u);
+    assert.doesNotMatch(surface, /#101/u);
   }
 });
 

@@ -1,20 +1,16 @@
 import { randomUUID } from 'node:crypto';
+import { maskLocalPaths, maskPaths, redactTraversal } from './public-paths.js';
 
-export const redact = value => redactSecrets(value).replace(/(?:\/(?:Users|home|private|tmp|var|root|opt)\/|[A-Za-z]:\\)[^\s"'<>]+/gu,'[local path]');
+export const redact = value => maskLocalPaths(redactSecrets(value), '[local path]', /(?:\/(?:Users|home|private|tmp|var|root|opt)\/|[A-Za-z]:\\)/gu);
 
 export function redactSecrets(value) {
   return String(value ?? '').replace(/\b(?:gh[pousr]_[\w-]{8,}|github_pat_\S+|sk-[\w-]{12,}|AKIA[A-Z0-9]{16})/gu,'[redacted]')
     .replace(/\b(?:(?:api[-_ ]?key|token|password|secret|authorization)\s*[:=]\s*(?:bearer\s+)?|bearer\s+)\S+/giu,'[redacted]')
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/gu,'�');
 }
-// Inspect raw prose before Markdown delimiters become numeric entities.
-// Follow-up records also use this check without passing through Markdown.
-export function redactTraversal(value) {
-  return value.replace(/[^\s'"`<>()[\]]+/gu, token =>
-    /(?<![a-zA-Z0-9.])\.\.(?:[\\/]|$)/u.test(token) ? '[local path]' : token);
-}
+
 export function prose(value) {
-  return redactTraversal(redactSecrets(value))
+  return redactTraversal(redactSecrets(maskPaths(String(value ?? ''), '[local path]')))
     .replace(/(?:\bwww\.|\b(?:https?|ftp|file):\/\/)\S+/giu,'[external reference]')
     .replace(/(?:#|\bGH-|&(?:num|#x0*23);)\d+/giu,'[issue reference]');
 }
@@ -120,8 +116,12 @@ export function publicFields(target,clean,codeValue) {
     ...pinnedFields(target.pin,[],{allowed:clean.repositoryPath,keep,encode:codeValue}),
     question: value => redact(value) === value && clean(value.slice(8)) === value.slice(8)
       ? evidence(value) : '[withheld]',
-    issue: value => /^(?:#|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/)[1-9]\d*$/u.test(value)
-      && target.references.includes(value) ? evidence(value) : value,
+    issue: value => {
+      if (!target.references.includes(value)) return value;
+      // A withheld reference contains only a generated label and public number.
+      if (/^issue [1-9]\d* \(repository name withheld\)$/u.test(value)) return keep(value);
+      return /^(?:#|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/)[1-9]\d*$/u.test(value) ? evidence(value) : value;
+    },
     time: value => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/u.test(value) && Number.isFinite(Date.parse(value))
       ? evidence(value) : value,
   });

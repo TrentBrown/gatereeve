@@ -9,7 +9,7 @@ import { assessmentInputs } from '../../plugin-src/shared/resources/protocol/cur
 import { gateEvidence } from '../../plugin-src/shared/resources/protocol/current/risk-gates.js';
 import { visualAssets } from '../../plugin-src/shared/resources/protocol/current/risk-github.js';
 import { publicText,renderRisk } from '../../plugin-src/shared/resources/protocol/current/risk-render.js';
-import { redactor } from '../../plugin-src/shared/resources/protocol/current/follow-ups.js';
+import { issueReference, issueText, redactor } from '../../plugin-src/shared/resources/protocol/current/follow-ups.js';
 import { summaryFindings } from '../../plugin-src/shared/resources/protocol/current/risk-scope.js';
 import { publicationDetail,renderSummary,withHumanAmendments,withDependencyScan,withFollowUps,SUMMARY_START,SUMMARY_END } from '../../plugin-src/shared/resources/protocol/current/publication.js';
 
@@ -21,6 +21,158 @@ const packet={facts:pin.risk,assessment:assess({facts,reports:[]}),gates:[],exce
 const state={runId:'24',decisions:[]};
 const core={context:{repositories:[{alias:'app',followUpRedactions:['client-name']},{alias:'private-sibling'}]}};
 const clean=redactor(core,state,'app','repo',[publicText]);
+
+test('#202: mask complete spaced paths before replacing configured roots, run IDs or traversal', () => {
+  const clean = redactor({ context: { workspaceRoot: '/fixture root', repositories: [] } }, { runId: 'run-42' }, 'app');
+  for (const path of ['/volume/Team Folder/secret file.txt', '/one spaced leaf', '/[Team Name]/private notes', '~/Example Space/private notes',
+    'C:\\Program Files (x86)\\Hidden Folder\\secret file.txt', '\\\\files\\Team Share\\hidden notes',
+    '/fixture root/private folder/name', '/volume/run-42/private folder/name', '/volume/../private folder/name']) {
+    assert.equal(clean('open ' + path + '\nnext line'), 'open <path>\nnext line');
+    for (const quote of ['"', "'", '`']) {
+      assert.equal(clean('open ' + quote + path + quote + ' failed'), 'open ' + quote + '<path>' + quote + ' failed');
+    }
+  }
+  assert.equal(clean('open "/ Leading space/file" failed'), 'open "<path>" failed');
+  assert.equal(clean('show "\\u0000", \\\\u0001, \\u001B and \\u0085 \\u0041 \\U0000 \\x00'), 'show "\\u0000", \\\\u0001, \\u001B and \\u0085 \\u0041 \\U0000 \\x00');
+  assert.equal(clean('open \\\\u0001\\Team Share\\private file'), 'open <path>');
+  assert.equal(clean('read / write'), 'read / write');
+  assert.equal(clean('src/public folder/file.js'), 'src/public folder/file.js');
+});
+
+test('#202: withhold slug references across repositories without changing safe references', () => {
+  const core = { context: { repositories: [{ alias: 'app' }, { alias: 'tools', followUpRedactions: ['Example  Corp'] }] } };
+  const clean = redactor(core, {}, 'tools');
+  assert.equal(clean('Example  Corp EXAMPLE-Corp Example-Corporate'), '<redacted> <redacted> Example-Corporate');
+  const tracking = { kind: 'issue', repository: 'app', number: 9, url: 'https://github.com/fixture/Example-Corp/issues/9' };
+  assert.equal(issueReference(core, tracking, null), 'issue 9 (repository name withheld)');
+  assert.equal(issueReference(core, tracking, 'tools'), 'issue 9 (repository name withheld)');
+  assert.equal(issueReference(core, tracking, 'app'), '#9');
+  const safe = tracking.url.replace('Corp', 'Corporate');
+  assert.equal(issueReference(core, { ...tracking, url: safe }, 'tools'), safe);
+  assert.equal(clean.issue(tracking.url), '<redacted>');
+  assert.equal(clean.repositoryPath('src/example-corp/file.js'), false);
+});
+
+test('#202: overlapping names and whitespace variants leave no private suffix', () => {
+  const names = ['Example Corp', 'Example Corp Aurora'];
+  for (const terms of [names, [...names].reverse()]) {
+    const filter = redactor({ context: { repositories: [{ alias: 'app', followUpRedactions: terms }] } }, { runId: 'Corp' }, 'app');
+    for (const name of ['Example   Corp', 'Example\tCorp Aurora', 'EXAMPLE-Corp-Aurora', 'Example Corp Aurora'])
+      assert.equal(filter(name + ' fails'), '<redacted> fails');
+  }
+});
+
+test('#202: mask apostrophes, leading spaces and encoded quotes but keep route separators', () => {
+  assert.equal(clean("open '/vol/Team's Drafts/private notes.txt' failed"), "open '<path>' failed");
+  assert.equal(clean('open / Leading space/private notes.txt'), 'open <path>');
+  assert.equal(clean('calls &#96;/usr/bin/env node&#96; then checks'), 'calls &#96;<path>&#96; then checks');
+  for (const path of ['src/[id]/[slug].tsx', 'src/(tabs)/index.js']) assert.equal(clean(path), path);
+  assert.doesNotMatch(publicText('missing /home/demo/Client Plans/notes.txt'), /Plans|notes/u);
+});
+
+test('#202: recognize quoted path endings across possessives, punctuation and Windows separators', () => {
+  for (const [value, expected] of [
+    ["open '/vol/Parents' Evening/notes draft.txt' failed", "open '<path>' failed"],
+    ["read '/tmp/Designers' Plans/private notes.txt' then '/opt/Next File' failed", "read '<path>' then '<path>' failed"],
+    ['open `C:\\Program Files\\Example App\\` then retry', 'open `<path>` then retry'],
+    ['check "/opt/Secret Folder"—retry', 'check "<path>"—retry'],
+    ['open / Leading file.txt', 'open <path>'],
+    ['error:/volume/Team Name/private.txt', 'error:<path>'],
+  ]) assert.equal(clean(value), expected);
+});
+
+test('#202: relative locations and separator prose survive Markdown encoding and line folding', () => {
+  const paths = ['src/café/[slug].tsx', 'src/home/page.tsx', 'src/[id]/page.tsx', 'src/(tabs)/index.js'];
+  for (const path of paths) {
+    const value = path + ' calls client-name in src/dashboard/page.tsx';
+    const finding = { id: 'sample', severity: 'medium', failureScenario: value };
+    const record = { id: 'fu-123456abcdef', finding: { severity: 'medium', class: value + '\nread / write\nsee src/docs' }, status: 'open' };
+    const render = fields => withFollowUps(SUMMARY_START + '\n' + SUMMARY_END, { records: [record], unavailable: [] }, fields);
+    const detail = publicationDetail({ state, pin, render, references: [] }, clean);
+    assert.match(detail, /read \/ write see src\/docs/u);
+    const { summary } = renderRisk({ ...packet, findings: [finding] }, [], [], clean);
+    for (const text of [detail, summary]) {
+      assert.ok(text.replaceAll('&#91;', '[').replaceAll('&#93;', ']').includes(path + ' calls &lt;redacted&gt; in src/dashboard/page.tsx'), text);
+    }
+  }
+  assert.equal(clean('counts pass / fail / skip per suite'), 'counts pass / fail / skip per suite');
+});
+
+test('#202: distinguish closing quotes from later settings and adjacent non-Latin text', () => {
+  for (const quote of ['"', "'", '`']) {
+    const instruction = ' then set mode=' + quote + 'safe' + quote + ' and retry';
+    const open = 'Open ' + quote;
+    const path = '/vol/Team Notes/file.txt';
+    assert.equal(clean(open + path + quote + instruction), open + '<path>' + quote + instruction);
+    assert.equal(clean(open + path + quote + 'を開く'), open + '<path>' + quote + 'を開く');
+  }
+  assert.equal(clean("'/volume/Parents' Evening/private notes.txt'を開く"), "'<path>'を開く");
+});
+
+test('#202: rescanning published text preserves masked relative segments, prose and change counts', () => {
+  const value = 'read / write, then src/client-name/test.js\nretry client-name in src/safe.js';
+  const record = { id: 'fu-123456abcdef', finding: { class: clean(value), severity: 'medium' }, status: 'open' };
+  const render = fields => withFollowUps(SUMMARY_START + '\n' + SUMMARY_END, { records: [record], unavailable: [] }, fields);
+  const detail = publicationDetail({ state, pin, render, references: [] }, clean);
+  const findings = [{ id: 'f', severity: 'medium', failureScenario: value }];
+  const facts = { ...packet.facts, counts: { added: 349, deleted: 89 } };
+  const { summary, sections } = renderRisk({ ...packet, facts, findings }, [], [], clean);
+  for (const text of [detail, summary]) {
+    assert.ok(text.includes('read / write, then src/&lt;redacted&gt;/test.js retry &lt;redacted&gt; in src/safe.js'), text);
+  }
+  assert.match(sections.join(' '), /\+349 \/ −89 · 0 top-level areas · consumer count unavailable/u);
+  assert.equal(clean('cli/test/**/*.test.js misses the case'), 'cli/test/**/*.test.js misses the case');
+  assert.equal(clean(publicText('cli/test/**/*.test.js misses the case')), publicText('cli/test/**/*.test.js misses the case'));
+  assert.doesNotMatch(clean('see _/volume/Team Folder/notes.txt_'), /Folder|notes/u);
+  assert.doesNotMatch(clean(publicText('see _/volume/Team Folder/notes.txt_')), /Folder|notes/u);
+});
+
+test('#202: expanded review filters paths before traversal and line folding', () => {
+  const evidence = "Open '/vol/../Team Notes/private file.txt' failed\nread /vol/Team Docs/test.txt\nretry in src/safe.js";
+  const result = { outcome: 'PASS', summary: 'Check names', findings: [{ id: 'f', path: 'app.js', evidence }] };
+  const review = { result, ref: { hash: identity('review') }, receipt: {} };
+  const render = fields => renderSummary({ fields, pin, review, candidate: { criteria: [], scope: 'FEATURE' }, candidateRef: { hash: identity('candidate') } });
+  const detail = publicationDetail({ state, pin, render, references: [] }, clean);
+  assert.doesNotMatch(detail, /Team|Notes|Docs|private file|test\.txt/u);
+  assert.match(detail, /failed .*retry in src\/safe\.js/u);
+});
+
+test('#202: quoted prose, URLs and glob patterns keep following instructions', () => {
+  for (const prefix of ["Open '/vol/Team Notes/file.txt' then check users' permissions", 'Use `read / write`',
+    'Compare CI / CD', 'Use `**/*.test.js`', 'Use `https://example.test/docs`']) {
+    const value = prefix + ' before client-name in src/help.js';
+    const record = { repository: 'app', origin: { kind: 'review' }, dedupKey: 'sample',
+      finding: { class: value, severity: 'medium', path: 'app/__/auth/handler.js' } };
+    const { title, body } = issueText(record, clean);
+    assert.ok(title.endsWith(' before <redacted> in src/help.js'), title);
+    assert.ok(body.includes('`__/auth/handler.js`'), body);
+    if (prefix.startsWith('Open')) assert.ok(title.includes("then check users' permissions"), title);
+    const summary = renderRisk({ ...packet, findings: [{ severity: 'medium', failureScenario: value }] }, [], [], clean).summary;
+    assert.ok(summary.includes(' before &lt;redacted&gt; in src/help.js'), summary);
+  }
+  for (const value of ['see (_/vol/Team Docs/private notes.txt_)', "Open '/vol/Team's Docs/private notes.txt's details",
+    "Open '/vol/Team's Drafts/private notes.txt failed", 'Open "/vol/12\\" Monitor/private notes.txt" failed', 'open / 2025 Plan/private notes.txt'])
+    assert.doesNotMatch(clean(value), /private notes/u);
+});
+
+test('#202: only a generated withheld reference keeps a number containing the run ID', () => {
+  const reference = 'issue 124 (repository name withheld)';
+  const record = { id: 'fu-123456abcdef', finding: { class: reference, severity: 'medium' }, status: 'new-work',
+    decision: { authorityKind: 'policy-default', tracking: { kind: 'issue', reference } } };
+  const render = fields => withFollowUps(SUMMARY_START + '\n' + SUMMARY_END, { records: [record], unavailable: [] }, fields);
+  const detail = publicationDetail({ state, pin, render, references: [reference] }, clean);
+  assert.ok(detail.endsWith(' — ' + reference), detail);
+  assert.equal(detail.split(reference).length, 2);
+});
+
+test('#202: risk summary filters complete paths before formatting current and retained follow-ups',()=>{
+  const findings=[{id:'sample',severity:'medium',followUp:'new-work',failureScenario:'Open "/tmp/Hidden Folder/private file" failed'}];
+  const material=['fu-abcdef123456 · Read C:\\Hidden Folder\\private file'];
+  const summary=renderRisk({...packet,findings,material,followUpIds:['fu-abcdef123456']},[],[],clean).summary;
+  assert.doesNotMatch(summary,/Hidden|Folder|private file/u);
+  assert.match(summary,/failed/u);
+  assert.match(summary,/fu-abcdef123456/u);
+});
 
 test('individual and grouped scores count equivalent modifier explanations once',()=>{
   const same='all tenants share storage',variant='  All TENANTS\tshare\n storage ';

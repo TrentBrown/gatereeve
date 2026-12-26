@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:da4cd254959eb69d6eef6ced41d5e65480872bd4ef050ac6a385a3667a5570a9",
+  "protocolHash": "sha256:d0757c5d5057c71f76a5ce06c10d21e19022b1e1509230dfc3551c7dfc68ca91",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -177,8 +177,8 @@
     },
     {
       "path": "current/follow-ups.js",
-      "size": 38976,
-      "sha256": "a5274042cf3cabbd07e2a9a4372a164c3f33ec905ee83dc89aee77ff5828ce21"
+      "size": 39270,
+      "sha256": "0a36152e8b108938665ba356fe02b371af7deafba8882a6a0687cbb8a2e17807"
     },
     {
       "path": "current/gate-repair.js",
@@ -301,9 +301,14 @@
       "sha256": "8c109a82a3c82b726c94b1caa47816bc6514ba70efd2f713054c0b9e54b851c9"
     },
     {
+      "path": "current/public-paths.js",
+      "size": 3937,
+      "sha256": "b36b02210b44458ac3e1e4a4793752455150bab921eca7f1faf3cfec0281f194"
+    },
+    {
       "path": "current/publication.js",
-      "size": 39239,
-      "sha256": "0400619a65737e9326facffe51ceabf35f05b22b2a05f3fb7045b71416337cc9"
+      "size": 39145,
+      "sha256": "f9e5fba18c86e8795f96f8aee88bca3dd8f3275a308b4eddf8afc615031222d6"
     },
     {
       "path": "current/python-audit.js",
@@ -377,8 +382,8 @@
     },
     {
       "path": "current/risk-fields.js",
-      "size": 6579,
-      "sha256": "1fbb060a9d3c8eec10d95a9cdbc2badd4b3f888292ac0a41483f7c3325b9161a"
+      "size": 6588,
+      "sha256": "6cc735bc46a452111350f6a38fe31485760366b5949a2bfbb0dae3c1836f9076"
     },
     {
       "path": "current/risk-gates.js",
@@ -412,8 +417,8 @@
     },
     {
       "path": "current/risk-render.js",
-      "size": 11763,
-      "sha256": "7cc92e5905474901fbcba747c50c09761ba2ab4154beb9f6e33994646dfc1ba7"
+      "size": 11796,
+      "sha256": "6c19ec777040adbe54af575874173f178ec2848ba0d6227b79e14d77195dcae0"
     },
     {
       "path": "current/risk-scope.js",

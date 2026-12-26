@@ -129,10 +129,10 @@ function showAdjudication(focus,decision) {
 
 // Retained material entries start with the follow-up ID and a separator.
 // Only that prefix has provenance. Never exempt a copy in the explanation.
-function materialLine(item,ids,identifier) {
+function materialLine(item,ids,identifier,clean) {
   const end = item.indexOf(' · ');
   const id = item.slice(0,end);
-  return end > 0 && ids?.includes(id) ? identifier(id)+' · '+untrusted(item.slice(end+3)) : untrusted(item);
+  return end > 0 && ids?.includes(id) ? identifier(id)+' · '+untrusted(clean(item.slice(end+3))) : untrusted(clean(item));
 }
 
 export function renderRisk(report, attachments, warnings, clean = String) {
@@ -151,9 +151,9 @@ export function renderRisk(report, attachments, warnings, clean = String) {
   if (a.disagreement) focus.push('Assessments differ. See both judgments below.');
   for (const finding of report.findings) if (finding.severity !== 'low')
     focus.push(text(finding.severity)+' finding '+text(finding.id)+(finding.followUp ? ' · follow-up '+text(finding.followUp) : '')+
-      ' · '+untrusted(finding.failureScenario ?? finding.evidence));
+      ' · '+untrusted(clean(finding.failureScenario ?? finding.evidence)));
   for (const gap of report.limitations ?? []) focus.push('Review limitation · '+untrusted(gap));
-  for (const item of report.material) focus.push('Follow-up · '+materialLine(item,report.followUpIds,fields.identifier));
+  for (const item of report.material) focus.push('Follow-up · '+materialLine(item,report.followUpIds,fields.identifier,clean));
   focus.push(...a.disqualifiers.map(text),...warnings.map(text));
   lines.push(bullets(focus));
   const gates = gateLines(report,fields);
