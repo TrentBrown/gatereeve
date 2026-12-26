@@ -1,7 +1,7 @@
 import './helpers/private-scratch.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { planningFacts, specificationRules, validatePlanning } from '../../plugin-src/shared/resources/protocol/current/planning.js';
+import { assertPlanningProof, planningFacts, specificationRules, validatePlanning } from '../../plugin-src/shared/resources/protocol/current/planning.js';
 
 const model = '## Failure model\nRefuse concurrent writers.';
 const row = '| R1 | AC1 output | matches | differs | unit test |';
@@ -87,4 +87,14 @@ test('fenced examples cannot add rubric fields or hide prose across a setext hea
 test('a rule after a rubric field does not turn that field into a heading', () => {
   const rubric = 'R1. AC1 output\nPass: correct\nFail: wrong\nEvidence: test\n---\nAlways wrong.';
   assert.match(rules(spec(ac, model, rubric)).join(), /line 11 \(always\)/u);
+});
+
+test('the Markdown helper is bound to planning proofs and prior bindings require revalidation', async () => {
+  const body = spec(ac);
+  const proof = await validatePlanning(body);
+  assert.match(proof.binding.markdown, /^sha256:[a-f0-9]{64}$/u);
+  const earlier = structuredClone(proof);
+  delete earlier.binding.markdown;
+  await assert.rejects(assertPlanningProof(earlier), /stale/u);
+  await assertPlanningProof(earlier, body);
 });

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:da4cd254959eb69d6eef6ced41d5e65480872bd4ef050ac6a385a3667a5570a9",
+  "protocolHash": "sha256:b67e5e108349baf07dd8f3cb5bd0843e4ef5cec6e00bc5556b6215cda0784ad6",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -276,6 +276,11 @@
       "sha256": "53a30dfd96b98958e4e9de51d4e1d411a120fc283d27a6d348d062bcdfc17f5b"
     },
     {
+      "path": "current/planning-markdown.js",
+      "size": 3402,
+      "sha256": "a14a5c7c64d4996f5437cc430a709fe4243b497deb7afa76f130ad6d592b497d"
+    },
+    {
       "path": "current/planning-rejection.js",
       "size": 4919,
       "sha256": "8c130d264e87b6333eda36f94e7accd22a0b1be85424454001bec3d12bf39ff8"
@@ -292,8 +297,8 @@
     },
     {
       "path": "current/planning.js",
-      "size": 13173,
-      "sha256": "887e028409b749d334c4df8baa07d55df01fb6ead9081649567ebca695c79ca6"
+      "size": 12664,
+      "sha256": "5fa75478893c45ce92bb74dd013d3036f42da6677d5e020278a498a2e38095eb"
     },
     {
       "path": "current/pre-tool-use.js",
