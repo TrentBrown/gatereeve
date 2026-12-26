@@ -155,7 +155,7 @@ test('mixed projects refresh independently and legacy managed receipts still req
     observeRelease: async request => {
       assert.equal(request.input.evidence.repositoryRoot, c.repo);
       if (expire) Date.now = () => now() + 900001;
-      return { outcome: 'PASS', observedInputFingerprint: 'input', evidence: {
+      return { outcome: 'PASS', observedInputFingerprint: request.input.inputFingerprint, evidence: {
         featureMergeInputSha: b.base, sharedReceipt: { artifactId: 1, digest, stateSha256: 'fixture' },
         retainedDiscovery: { latest: { stage: 'COMPLETE' } } } };
     } } };
@@ -178,7 +178,24 @@ test('mixed projects refresh independently and legacy managed receipts still req
   };
   try { await assert.rejects(releaseRisk(core, state, candidate), /expired during validation/); }
   finally { Date.now = now; core.runtime.git = readGit; }
+  // A waiver for a missing external reading must still track the managed
+  // project's independent live receipt, including an explicit artifact pin.
+  await rm(snapshotFile(b));
+  const managed = core.runtime.observeRelease;
+  core.runtime.observeRelease = request => {
+    assert.equal(request.input.evidence.releaseArtifactId, 1);
+    return managed(request);
+  };
+  const risk = () => releaseRisk(core, state, candidate, [], { tools: 1 });
+  const before = await risk();
+  assert.equal(before[2].deployment.digest, 'original');
+  assert.deepEqual(await risk(), before);
   digest = 'changed';
+  assert.notDeepEqual(await risk(), before);
+  core.runtime.observeRelease = () => { throw new Error('Expired artifact'); };
+  assert.notDeepEqual(await risk(), before);
+  core.runtime.observeRelease = managed;
+  await writeFile(snapshotFile(b), JSON.stringify(observations[1].evidence.deployment.envelope));
   await assert.rejects(observe({ observations }), /mutable provider/);
   integrations.api.branch = 'feature-int';
   await assert.rejects(observe(), /release branch/);

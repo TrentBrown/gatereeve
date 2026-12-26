@@ -14,16 +14,39 @@ function checkConductor(observed, fingerprint, source, receipt) {
     && current.stateSha256 === receipt.stateSha256, 'Shared release identity or mutable provider facts no longer qualify');
 }
 
-async function managedObservation(core, repository, input, source, previous) {
-  const receipt = previous?.evidence?.sharedReceipt;
-  if (previous) requireThat(receipt?.artifactId && receipt.digest, 'Release evidence needs a current shared receipt');
-  const observed = await (core.runtime.observeRelease ?? observeReleaseConductor)({ requestId: input.requestId,
+function readConductor(core, repository, input, source, receipt) {
+  return (core.runtime.observeRelease ?? observeReleaseConductor)({ requestId: input.requestId,
     module: { id: 'gatereeve/release' }, input: { scope: 'FEATURE', inputFingerprint: input.fingerprint,
       evidence: { repositoryRoot: repository.path, workspaceRoot: core.context.workspaceRoot,
         releaseArtifactId: receipt?.artifactId ?? input.releaseArtifacts?.[repository.alias], mergeInputSha: source } } });
+}
+
+async function managedObservation(core, repository, input, source, previous) {
+  const receipt = previous?.evidence?.sharedReceipt;
+  if (previous) requireThat(receipt?.artifactId && receipt.digest, 'Release evidence needs a current shared receipt');
+  const observed = await readConductor(core, repository, input, source, receipt);
   if (input.artifacts) input.artifacts.push(await core.store.putJson(observed));
   checkConductor(observed, input.fingerprint, source, receipt);
   return observed;
+}
+
+// Partial release failures retain no complete observations array. Re-read
+// each managed project even if a different project prevented collection.
+// Observation timestamps and transport attempts change on every read.
+async function managedRisk(core, repository, source, releaseArtifacts) {
+  const fingerprint = identity({ repository: repository.alias, source });
+  const input = { requestId: 'release-waiver', fingerprint, releaseArtifacts };
+  let observed;
+  try {
+    observed = await readConductor(core, repository, input, source);
+    checkConductor(observed, fingerprint, source);
+  } catch (error) {
+    const { status, detail, failure, stages, evidence } = observed?.live ?? {};
+    return { unavailable: String(error.message ?? error), live: { status: status ?? null, detail: detail ?? null,
+      failure: failure ?? null, stages: stages ?? [], evidence: evidence ?? [] } };
+  }
+  const { artifactId, digest, stateSha256 } = observed.evidence.sharedReceipt;
+  return { artifactId, digest, stateSha256: stateSha256 ?? null };
 }
 
 async function verifiedIntegration(core, state, repository) {
@@ -79,14 +102,15 @@ async function authorizedPolicy(core, state, repository, integration) {
 
 // A human may waive a missing release result, but the policy and verified
 // integration defining that risk must still be the ones they considered.
-export async function releaseRisk(core, state, candidate, deadlines = []) {
+export async function releaseRisk(core, state, candidate, deadlines = [], releaseArtifacts) {
   const policies = [];
   for (const { alias } of candidate.repositories) {
     const repository = core.context.repositories.find(item => item.alias === alias);
     const { integration, receipt, source } = await verifiedIntegration(core, state, repository);
     const policy = await authorizedPolicy(core, state, repository, integration);
-    const deployment = policy.mode === 'external'
-      ? await deploymentRisk(repository, policy, source, receipt.observedAt) : null;
+    let deployment = null;
+    if (policy.mode === 'external') deployment = await deploymentRisk(repository, policy, source, receipt.observedAt);
+    if (policy.mode === 'managed') deployment = await managedRisk(core, repository, source, releaseArtifacts);
     if (deployment?.valid) deadlines.push(deployment.deadline);
     policies.push({ alias, policy, deployment });
   }

@@ -1162,7 +1162,7 @@ export class CurrentCore {
         pattern: gateId === 'pattern' ? await patternInputs(this.store, this.context, candidate, { ...this.runtime.pythonGuardOptions, capture: false, allowMissing: true }) : null,
         externalValidity: !input.validUntil || Date.now() <= Date.parse(input.validUntil),
         integrations: gate(gateId).at === 'completion' ? state.integrations : null,
-        ...(gateId === 'release' ? { releasePolicies: await releaseRisk(this, state, candidate, deadlines) } : {}),
+        ...(gateId === 'release' ? { releasePolicies: await releaseRisk(this, state, candidate, deadlines, input.configuration?.releaseArtifacts) } : {}),
         historyGaps: gaps.filter(gap => gap.gate === null || gap.gate === gateId),
         environment: await executionEnvironment(this.context, candidate, input.configuration ?? {}, gate(gateId).role === 'runner', process.env) });
     };
