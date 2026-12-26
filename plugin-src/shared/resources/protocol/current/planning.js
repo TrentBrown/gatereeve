@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { digest, identity, requireThat } from './contracts.js';
+import { LIST_PREFIX, markdownLayout, wordingLines } from './planning-markdown.js';
 import { postAcceptanceRows } from './rubric-lifecycle.js';
 
 export const PLANNING_POLICY = 'planning-facts/3';
@@ -8,36 +9,40 @@ const plain = text => text.replace(/[*_`]/gu, '').trim();
 // read by the same extraction, as a non-enumerable property: it never enters
 // serialized facts (issue #232).
 const withSource = (row, source) => Object.defineProperty(row, 'source', { value: source, enumerable: false });
-const LIST_PREFIX = /^\s*(?:[-+*]\s+|\d+[.)]\s+)/u;
-
-// Fenced code (CommonMark): a fence opens on a run of three or more backticks
-// or tildes, and closes only on a line holding a run of the same character at
-// least as long as the opening run, and nothing else. Returns, per line,
-// whether it is prose, and whether a fence is left open.
-const FENCE = /^\s*(`{3,}|~{3,})/u;
-function fences(lines) {
-  let fence = null;
-  const prose = lines.map(line => {
-    const marker = line.match(FENCE)?.[1];
-    if (!fence) { if (marker) { fence = marker; return false; } return true; }
-    const closing = line.match(/^\s*(`{3,}|~{3,})\s*$/u)?.[1];
-    if (closing && closing[0] === fence[0] && closing.length >= fence.length) fence = null;
-    return false;
-  });
-  return { prose, open: fence !== null };
-}
-const outsideFences = lines => fences(lines).prose;
-
 // Extract identities and referenced text, not semantic adequacy. The original
 // documents remain reviewer inputs. Unknown definitions are errors, never omissions.
 const CONTINUATION_END = /^(?:\|\s*)?(?:AC|R)\d+\b|^\|/u;
+function rubricRow(lines, { prose, titles }, i, row) {
+  const fields = {}, source = {}, fieldLines = [];
+  // A field's wrapped lines continue it until a blank line, another
+  // field, a heading or a requirement definition (issue #232).
+  let last = null;
+  for (let j = i + 1; j < lines.length; j++) {
+    if (!prose[j]) { last = null; continue; }
+    const rawValue = lines[j].replace(LIST_PREFIX, '');
+    const value = plain(rawValue);
+    const field = value.match(/^(pass|fail|evidence)\s*:\s*(.+)$/iu);
+    if (field) {
+      fieldLines.push(j);
+      requireThat(!fields[field[1].toLowerCase()], `Duplicate ${field[1]} for ${row[1]}`);
+      fields[last = field[1].toLowerCase()] = field[2];
+      source[last] = rawValue.replace(/^[\s*_`]*(?:pass|fail|evidence)[\s*_`]*:\s*/iu, '');
+    } else if (titles.has(j)) break;
+    else if (!value) last = null;
+    else if (last && !/^#/u.test(value) && !CONTINUATION_END.test(value)) { fields[last] += ` ${value}`; source[last] += ` ${rawValue.trim()}`; }
+    else break;
+  }
+  requireThat(['pass', 'fail', 'evidence'].every(key => fields[key]), `Rubric ${row[1]} needs unambiguous pass, fail and evidence descriptions`);
+  return withSource({ id: row[1], criterion: row[2], ...fields, line: i + 1 }, { pass: source.pass, evidence: source.evidence, fieldLines });
+}
+
 export function planningFacts(body) {
   requireThat(typeof body === 'string', 'Planning document must be text');
   const lines = body.split(/\r?\n/u), criteria = [], acceptance = [], warnings = [];
-  const { prose, open } = fences(lines);
+  const layout = markdownLayout(lines);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (!prose[i]) continue;
+    if (!layout.prose[i]) continue;
     const text = plain(line.replace(/^\s*(?:#{1,6}\s+|[-+]\s+|\d+[.)]\s+)/u, ''));
     const ac = text.match(/^(AC\d+)(?:[.:)\s—–-]+)(.+)$/u);
     if (ac) { acceptance.push({ id: ac[1], text: ac[2].trim(), line: i + 1 }); continue; }
@@ -53,28 +58,11 @@ export function planningFacts(body) {
     }
     const row = text.match(/^(R\d+)(?:[.:)\s—–-]+)(.+)$/u);
     if (row) {
-      const fields = {}, source = {};
-      // A field's wrapped lines continue it until a blank line, another
-      // field, a heading or a requirement definition (issue #232).
-      let last = null;
-      for (let j = i + 1; j < lines.length; j++) {
-        const rawValue = lines[j].replace(LIST_PREFIX, '');
-        const value = plain(rawValue);
-        const field = value.match(/^(pass|fail|evidence)\s*:\s*(.+)$/iu);
-        if (field) {
-          requireThat(!fields[field[1].toLowerCase()], `Duplicate ${field[1]} for ${row[1]}`);
-          fields[last = field[1].toLowerCase()] = field[2];
-          source[last] = rawValue.replace(/^[\s*_`]*(?:pass|fail|evidence)[\s*_`]*:\s*/iu, '');
-        } else if (!value) last = null;
-        else if (last && !/^#/u.test(value) && !CONTINUATION_END.test(value)) { fields[last] += ` ${value}`; source[last] += ` ${rawValue.trim()}`; }
-        else break;
-      }
-      requireThat(['pass', 'fail', 'evidence'].every(key => fields[key]), `Rubric ${row[1]} needs unambiguous pass, fail and evidence descriptions`);
-      criteria.push(withSource({ id: row[1], criterion: row[2], ...fields, line: i + 1 }, { pass: source.pass, evidence: source.evidence })); continue;
+      criteria.push(rubricRow(lines, layout, i, row));
+      continue;
     }
     requireThat(!/^(?:\|\s*)?(?:AC|R)\d+(?:\b|$)/u.test(text), `Unrecognized requirement definition at line ${i + 1}`);
   }
-  requireThat(!open, 'Unclosed code fence makes planning extraction ambiguous');
   requireThat(acceptance.length && criteria.length, 'Specification needs acceptance criteria and rubric definitions');
   for (const [label, entries] of [['acceptance', acceptance], ['rubric', criteria]]) {
     requireThat(new Set(entries.map(item => item.id)).size === entries.length, `Duplicate ${label} identity`);
@@ -95,39 +83,41 @@ const UNBOUNDED = Object.freeze([['always', /\balways\b/iu], ['any', /\bany\b/iu
 const BOUND = /failure model|\b(?:at most|at least|up to|no more than|within)\b|\b\d+\b/iu;
 const IDENTIFIER = /\b(?:AC|R|D|P|I-)\d+\b/gu;
 // Every section whose heading matches, in order (a spec may repeat a heading).
-function sections(lines, prose, pattern) {
+function sections(lines, { prose, titles }, pattern) {
   const found = [];
   for (let start = 0; start < lines.length; start++) {
     if (!prose[start] || !pattern.test(lines[start])) continue;
     let end = start + 1;
-    while (end < lines.length && !(prose[end] && SECTION_END.test(lines[end]))) end++;
+    while (end < lines.length && !(prose[end] && (SECTION_END.test(lines[end]) || titles.has(end)))) end++;
     found.push({ heading: start, body: Array.from({ length: end - start - 1 }, (_, k) => start + 1 + k) });
   }
   return found;
 }
-export function specificationRules(body, facts) {
-  const lines = body.split(/\r?\n/u), prose = outsideFences(lines), problems = [];
-  const model = sections(lines, prose, /^ {0,3}##\s+failure model\s*#*\s*$/iu)[0];
-  if (!model) problems.push('Specification needs a "## Failure model" section naming the handled conditions and the detect-and-refuse behaviour outside them');
-  else {
-    const content = model.body.filter(i => prose[i] && lines[i].trim());
+function checkModels(lines, layout, problems) {
+  const models = sections(lines, layout, /^ {0,3}##\s+failure model\s*#*\s*$/iu);
+  if (!models.length) problems.push('Specification needs a "## Failure model" section naming the handled conditions and the detect-and-refuse behaviour outside them');
+  for (const model of models) {
+    const content = model.body.filter(i => layout.prose[i] && lines[i].trim());
     if (!content.length) problems.push(`Failure model section at line ${model.heading + 1} is empty`);
     else if (content.some(i => /\bTODO\b/u.test(lines[i]))) problems.push(`Failure model section at line ${model.heading + 1} is unresolved (TODO)`);
   }
+}
+export function specificationRules(body, facts) {
+  const lines = body.split(/\r?\n/u), layout = markdownLayout(lines, facts), problems = [];
+  checkModels(lines, layout, problems);
   // The headed sections are linted; extracted AC or rubric lines are the
   // fallback only for a kind whose heading is absent (spec AC4), so lines
   // outside the sections, such as an amendment under Changes, are not linted.
   const linted = new Set();
   for (const [pattern, entries] of [[/^ {0,3}##\s+acceptance criteria\s*#*\s*$/iu, facts.acceptance], [/^ {0,3}##\s+rubric\s*#*\s*$/iu, facts.criteria]]) {
-    const found = sections(lines, prose, pattern);
+    const found = sections(lines, layout, pattern);
     if (found.length) for (const section of found) for (const i of section.body) linted.add(i);
     else for (const item of entries) linted.add(item.line - 1);
   }
-  const unbounded = [];
+  const unbounded = [], wording = wordingLines(lines, layout);
   for (const i of [...linted].sort((a, b) => a - b)) {
-    if (!prose[i]) continue;
-    // A code span closes on a backtick run of the same length (CommonMark).
-    const text = lines[i].replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/gu, ' ');
+    if (!layout.prose[i]) continue;
+    const text = wording[i];
     const words = UNBOUNDED.filter(([, pattern]) => pattern.test(text)).map(([word]) => word);
     if (words.length && !BOUND.test(text.replace(IDENTIFIER, ' '))) unbounded.push(`line ${i + 1} (${words.join(', ')})`);
   }
@@ -142,6 +132,7 @@ export function specificationRules(body, facts) {
 export async function planningBinding() {
   return { policy: PLANNING_POLICY, parser: digest(await readFile(new URL('./planning.js', import.meta.url))),
     contracts: digest(await readFile(new URL('./contracts.js', import.meta.url))),
+    markdown: digest(await readFile(new URL('./planning-markdown.js', import.meta.url))),
     rubricLifecycle: digest(await readFile(new URL('./rubric-lifecycle.js', import.meta.url))) };
 }
 // A grandfathered spec (one already validated under an earlier policy, spec

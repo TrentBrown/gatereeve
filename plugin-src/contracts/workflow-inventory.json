@@ -292,6 +292,7 @@
       "current/entry-point.js",
       "current/generated-inputs.js",
       "current/planning-lint.js",
+      "current/planning-markdown.js",
       "current/planning.js",
       "current/publication.js",
       "current/python-audit.js",
