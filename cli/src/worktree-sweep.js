@@ -24,21 +24,27 @@ export const systemTools = Object.freeze({
 
 const inside = (child, parent) => child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep);
 
-// Main checkouts directly under the root or one level below it. Worktrees are
-// then discovered through `git worktree list`, never by scanning folders.
-export async function discoverRepositories(root) {
+export const DEFAULT_DEPTH = 5;
+
+// Main checkouts can contain other clones. Linked checkouts and submodules
+// with Git files are boundaries. Git supplies the worktree inventory.
+export async function discoverRepositories(root, maxDepth = DEFAULT_DEPTH) {
   const found = [];
   const visit = async (dir, depth) => {
+    let git;
+    try { git = await lstat(join(dir, '.git')); }
+    catch (error) { if (error.code !== 'ENOENT') return; }
+    if (git && !git.isDirectory()) return;
+    if (git && depth > 0) found.push(dir);
+    if (depth >= maxDepth) return;
+
     let entries; try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
     for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-      const path = join(dir, entry.name);
-      const git = await lstat(join(path, '.git')).catch(() => null);
-      if (git?.isDirectory()) found.push(path);
-      else if (!git && depth < 2) await visit(path, depth + 1);
+      if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      await visit(join(dir, entry.name), depth + 1);
     }
   };
-  await visit(resolve(root), 1);
+  await visit(resolve(root), 0);
   return found.sort();
 }
 
@@ -216,10 +222,10 @@ export async function mattersList(tools, worktree, { root = runStores.runStoreRo
   return items;
 }
 
-export async function planSweep({ repositories, root = join(homedir(), 'Code'), cwd = process.cwd(), now = Date.now(), tools = systemTools } = {}) {
+export async function planSweep({ repositories, root = join(homedir(), 'Code'), depth, cwd = process.cwd(), now = Date.now(), tools = systemTools } = {}) {
   // An unsafe run-store root (issue #173) stops the sweep with its identity error.
   await runStores.inspectRoot(runStores.runStoreRoot());
-  const repos = repositories?.length ? repositories.map(item => resolve(item)) : await discoverRepositories(root);
+  const repos = repositories?.length ? repositories.map(item => resolve(item)) : await discoverRepositories(root, depth);
   const here = resolve(cwd);
   const results = [];
   const seen = new Set();
