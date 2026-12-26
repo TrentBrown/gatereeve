@@ -222,7 +222,7 @@ jobs:
             --output-chain "$root/latest-chain.json" \
             --json > "$root/discovery.json"
           cat "$root/discovery.json"
-      - name: Collect every conductor attempt for the tag since the latest state
+      - name: Collect conductor attempts for trust restart
         env:
           CHAIN: ${{ runner.temp }}/release-conductor-discovery/latest-chain.json
           GH_TOKEN: ${{ github.token }}
@@ -231,10 +231,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # A cancelled run records no state, so a pre-submission restart also
-          # needs GitHub's job record of every attempt of every conductor run
-          # for this tag from the latest state's run on (#265). A listing that
-          # can't be read is kept as unreadable, which refuses the restart.
+          # A cancelled run or failed recorder can leave no failure state.
+          # Waiting needs every attempt for this tag, even before the latest
+          # state. Preserve unreadable listings so discovery fails closed.
           mkdir -p "$LATER/jobs"
           if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/release-conductor.yml/runs?per_page=100" > "$LATER/runs.json"; then
             echo unreadable > "$LATER/runs.json"
@@ -254,9 +253,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # A pre-submission trust failure restarts the trust phase only when
-          # the chain never recorded TRUST_PHASE_FAILED and no conductor
-          # attempt for the tag since then started notarization (#265).
+          # An unproven waiting resume stops here for investigation (#281).
           node cli/scripts/classify-trust-failure.js restart --chain "$CHAIN" --runs "$LATER/runs.json" \
             --tag "$RELEASE_TAG" --current-run "$GITHUB_RUN_ID" --jobs-dir "$LATER/jobs" >> "$GITHUB_OUTPUT"
           node -e '
@@ -309,11 +306,18 @@ jobs:
       - start-preflight
       - trust-pending
       - discover
+    # A selective re-run can retain discovery's successful first-attempt
+    # outputs. Do not reuse a waiting restart decision on a later attempt.
     if: >-
       ${{
         always() && (
           needs.trust-pending.result == 'success' ||
-          (needs.discover.result == 'success' && needs.discover.outputs.stage == 'TRUST_PENDING' && (needs.discover.outputs.condition != 'failed' || needs.discover.outputs.trust_restart == 'true'))
+          (
+            needs.discover.result == 'success' &&
+            needs.discover.outputs.stage == 'TRUST_PENDING' &&
+            needs.discover.outputs.trust_restart == 'true' &&
+            (needs.discover.outputs.condition == 'failed' || github.run_attempt == '1')
+          )
         )
       }}
     uses: ./.github/workflows/coordinated-release-prepare.yml
@@ -350,6 +354,26 @@ jobs:
       contents: read
     secrets:
       GATEREEVE_NOTARY_KEY_P8_BASE64: ${{ secrets.GATEREEVE_NOTARY_KEY_P8_BASE64 }}
+
+  # A selective re-run can skip discovery entirely. Report the refusal
+  # downstream of preparation so the skipped call cannot look successful.
+  investigate-trust:
+    needs: [discover, prepare-trust]
+    if: >-
+      ${{
+        always() && needs.discover.result == 'success' &&
+        needs.discover.outputs.stage == 'TRUST_PENDING' &&
+        needs.discover.outputs.condition == 'waiting' &&
+        needs.prepare-trust.result == 'skipped'
+      }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Refuse stale trust discovery
+        shell: bash
+        run: |
+          echo "Cannot reuse a waiting trust decision. Investigate conductor attempts and Apple submission history before a fresh resume." >&2
+          exit 1
 
   trusted-evidence:
     needs:
