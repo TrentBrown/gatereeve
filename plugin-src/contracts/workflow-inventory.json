@@ -293,6 +293,7 @@
       "current/generated-inputs.js",
       "current/planning-lint.js",
       "current/planning.js",
+      "current/public-paths.js",
       "current/publication.js",
       "current/python-audit.js",
       "current/python-pins.js",

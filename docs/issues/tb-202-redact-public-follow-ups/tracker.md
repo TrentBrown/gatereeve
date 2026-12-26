@@ -38,3 +38,5 @@ The next two disclosure tests reproduced losses of following instructions and ma
 ## Local review round 4
 
 The interrupted pair produced no saved result. The same revision was reviewed after confirming that both jobs had lost their owner. The expanded review fixture exposed traversal before path masking. The other new fixture checks instructions after a path, comparisons, globs and untrusted URLs. The scanner now runs before folding in review prose and preserves separate tracking links. All 32 disclosure tests and the three focused publication checks passed. The local protocol kept the interrupted attempts and the completed reviews.
+
+The broader verification exposed two further problems before the next pair. An escaped control in the existing GitHub rewrite fixture was mistaken for a local path, and the scanner pushed the risk field formatter over its file budget. The dedicated public path module lets standalone control escapes reach the existing encoder. The rewrite test, 32 disclosure tests, canonical validation and a byte comparison with the staged module pass.

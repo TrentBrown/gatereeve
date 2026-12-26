@@ -1,4 +1,4 @@
-import { maskPaths, redactTraversal } from './risk-fields.js';
+import { maskPaths, redactTraversal } from './public-paths.js';
 import { createHash } from 'node:crypto';
 import { lstat, open } from 'node:fs/promises';
 import { constants } from 'node:fs';

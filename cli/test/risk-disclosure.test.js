@@ -33,6 +33,8 @@ test('#202: mask complete spaced paths before replacing configured roots, run ID
     }
   }
   assert.equal(clean('open "/ Leading space/file" failed'), 'open "<path>" failed');
+  assert.equal(clean('show "\\u0000", \\\\u0001, \\u001B and \\u0085'), 'show "\\u0000", \\\\u0001, \\u001B and \\u0085');
+  assert.equal(clean('open \\\\u0001\\Team Share\\private file'), 'open <path>');
   assert.equal(clean('read / write'), 'read / write');
   assert.equal(clean('src/public folder/file.js'), 'src/public folder/file.js');
 });
