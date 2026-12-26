@@ -1,3 +1,4 @@
+import { classifyBriefHtml } from './brief-html.js';
 import { mandateVerdict, planningProof } from './planning-replay.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -351,79 +352,11 @@ export function briefLines(bytes) {
   for (const line of bytes.toString('utf8').split(/\r?\n/u)) {
     const marker = FENCE.exec(line)?.[1];
     if (fence) { if (marker && marker[0] === fence[0] && marker.length >= fence.length && !line.slice(line.indexOf(marker) + marker.length).trim()) fence = null; lines.push({ line, code: true }); continue; }
-    if (marker) { fence = marker; lines.push({ line, code: true }); continue; }
+    if (marker) { fence = marker; lines.push({ line, code: true, fenceStart: true }); continue; }
     const heading = /^(#{1,6})\s+(.+)$/u.exec(line);
     lines.push({ line, ...(heading ? { level: heading[1].length, title: heading[2].trim().toLowerCase() } : {}) });
   }
   return lines;
-}
-// The CommonMark HTML blocks that end only at their closing tag and keep their
-// inner whitespace. An opening tag is found anywhere in a prose line, so an
-// inline one fails closed too; a backslash-escaped `\<` is text. An HTML
-// comment is tracked so that a tag inside it opens nothing; comment text is not
-// rendered, so it stays prose. A comment hides tags on later lines only when it
-// starts its line (an HTML block, which runs to `-->`); an inline `<!--` that
-// does not close on its line is text and hides nothing.
-const RAW_HTML_OPEN = /<(pre|script|style|textarea)(?=[\s>]|$)|<!--/giu;
-const RAW_HTML_CLOSE = /<\/(pre|script|style|textarea)>/giu;
-const COMMENT = 'comment';
-const escaped = (text, at) => { let count = 0; while (text[at - 1 - count] === '\\') count++; return count % 2 === 1; };
-// Whether a line is inside or opens raw HTML content (`open` is the tag, or
-// COMMENT, still open from earlier lines), and which remains open after it. A
-// line of fenced or indented code (`opens` false) can close an open tag or
-// comment but never opens one.
-function rawHtml(line, open, opens) {
-  const masked = maskCodeSpans(line);
-  let touched = Boolean(open) && open !== COMMENT, at = 0;
-  for (;;) {
-    if (open) {
-      let end = -1;
-      if (open === COMMENT) { const close = line.indexOf('-->', at); if (close !== -1) end = close + 3; }
-      else {
-        RAW_HTML_CLOSE.lastIndex = at;
-        for (let found; (found = RAW_HTML_CLOSE.exec(line));) if (found[1].toLowerCase() === open) { end = found.index + found[0].length; break; }
-      }
-      if (end === -1) return { open, touched };
-      at = end; open = null;
-    }
-    if (!opens) return { open: null, touched };
-    RAW_HTML_OPEN.lastIndex = at;
-    let found;
-    while ((found = RAW_HTML_OPEN.exec(masked)) && (escaped(masked, found.index)
-      || !found[1] && line.indexOf('-->', found.index + 4) === -1 && !/^ {0,3}$/u.test(line.slice(0, found.index))));
-    if (!found) return { open: null, touched };
-    open = found[1] ? found[1].toLowerCase() : COMMENT; at = found.index + found[0].length;
-    if (open !== COMMENT) touched = true;
-  }
-}
-// Inline code spans: a run of N backticks up to the next run of exactly N. An
-// unclosed run is prose. Returns [start, end) ranges.
-function codeSpans(text) {
-  const spans = []; let index = 0;
-  while (index < text.length) {
-    if (text[index] !== '`') { index++; continue; }
-    let run = index; while (text[run] === '`') run++;
-    const ticks = text.slice(index, run);
-    let close = -1;
-    for (let at = text.indexOf(ticks, run); at !== -1; at = text.indexOf(ticks, at + 1)) {
-      if (text[at - 1] !== '`' && text[at + ticks.length] !== '`') { close = at; break; }
-    }
-    if (close === -1) { index = run; continue; }
-    spans.push([index, close + ticks.length]); index = close + ticks.length;
-  }
-  return spans;
-}
-// The line with its inline code spans blanked, so a tag shown as code is not markup.
-function maskCodeSpans(text) {
-  let out = '', index = 0;
-  for (const [start, end] of codeSpans(text)) { out += text.slice(index, start) + ' '.repeat(end - start); index = end; }
-  return out + text.slice(index);
-}
-// Collapse whitespace runs in prose, keeping inline code spans verbatim.
-function proseWithSpans(text) {
-  let out = '', index = 0;
-  for (const [start, end] of codeSpans(text)) { out += text.slice(index, start).replace(/\s+/gu, ' ') + text.slice(start, end); index = end; }
-  return out + text.slice(index).replace(/\s+/gu, ' ');
 }
 export function briefScope(bytes) {
   const lines = briefLines(bytes);
@@ -435,9 +368,9 @@ export function briefScope(bytes) {
   const outside = lines.filter((_, index) => start === -1 || index < start || index >= end);
   // Each kept line is a typed entry, so no sentinel text can collide with a
   // line's content. Verbatim ("code"): fenced code (blank lines included), raw
-  // HTML content (see rawHtml; tracked over these scope-bearing lines only, so
-  // a findings-log entry never changes how later sections compare; fenced code
-  // can close an open tag but never opens one), any line indented four or more columns (tabs
+  // HTML content (tracked over these scope-bearing lines only, so
+  // a findings-log entry never changes how later sections compare), any line
+  // indented four or more columns (tabs
   // expand to the next multiple of four), which may be an indented code block or
   // a fence nested in a list item, and a blank line between two such lines. This
   // fails closed: such prose only becomes stricter. Elsewhere a blank line's
@@ -447,18 +380,9 @@ export function briefScope(bytes) {
   // in two or more spaces before a line that is neither blank nor a heading
   // keeps a "break" entry: that is a hard line break wherever it renders one, and
   // only stricter elsewhere (before a list item or a fence).
-  let raw = null;
-  // A line indented four or more columns opens raw content only when it
-  // continues a paragraph (the line before is unindented prose); otherwise it
-  // may be indented code, which shows a tag rather than opening one.
-  const continues = index => index > 0 && Boolean(outside[index - 1].line.trim()) && !outside[index - 1].code
-    && !outside[index - 1].level && indentColumns(outside[index - 1].line) < 4;
-  const html = outside.map(({ line, code }, index) => {
-    if (code && !raw) return false;
-    const found = rawHtml(line, raw, !code && (indentColumns(line) < 4 || continues(index))); raw = found.open;
-    return found.touched;
-  });
-  const verbatim = outside.map(({ line, code }, index) => Boolean(code) || html[index] || indentColumns(line) >= 4 && Boolean(line.trim()));
+  for (const item of outside) item.indented = indentColumns(item.line) >= 4 && Boolean(item.line.trim());
+  classifyBriefHtml(outside);
+  const verbatim = outside.map(item => item.code || item.raw || item.indented);
   const kept = [];
   outside.forEach(({ line }, index) => {
     if (verbatim[index]) { kept.push(['code', line]); return; }
@@ -469,7 +393,7 @@ export function briefScope(bytes) {
       else if (kept.length && kept.at(-1)[0] !== 'blank') kept.push(['blank']);
       return;
     }
-    kept.push(['text', /^\s*/u.exec(line)[0] + proseWithSpans(line.trim())]);
+    kept.push(['text', outside[index].prose]);
     const next = outside[index + 1];
     if (!outside[index].level && / {2,}$/u.test(line) && next?.line.trim() && !next.level) kept.push(['break']);
   });
