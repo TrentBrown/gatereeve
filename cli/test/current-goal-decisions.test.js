@@ -5,6 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fixture, human, evaluator, openPr } from './helpers/lightweight-fixture.js';
 import { prepared, pairedAdapters } from './helpers/paired-review-fixture.js';
+import { streamingAdapters } from './helpers/streaming-review-fixture.js';
 import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { currentSnapshot } from '../../plugin-src/shared/resources/protocol/current/adapter.js';
 import { parseDecisionEntries, agentDecisions } from '../../plugin-src/shared/resources/protocol/current/goal.js';
@@ -140,6 +141,8 @@ test('a goal planning decision cites only a review that assessed the current age
   const stopped = stale.rounds.scopes.find(r => r.scope === 'planning:spec');
   assert.equal(stopped.attempts.current, 2);
   assert.equal(stopped.exhausted, true);
+  assert.match(stopped.prompt.question, /attempts exhausted/i);
+  assert.ok(stale.rounds.advice.includes(stopped.handBack));
   assert.equal(stale.delivery.next.step, 'review-handback');
   assert.match(stale.delivery.next.label, /attempts exhausted/i);
   assert.equal(stale.delivery.next.operation, null);
@@ -154,6 +157,69 @@ test('a goal planning decision cites only a review that assessed the current age
   assert.equal(amended.event.payload.authority.kind, 'autonomous-evaluator');
   assert.notEqual((await snapshot(f)).delivery.next.step, 'review-handback');
   assert.ok(mandated.event);
+});
+
+test('completed planning retains stale proof and spent attempts without asking to stop', async t => {
+  const f = await fixture(t, { rigor: 'full', authorize: false });
+  const design = await f.core.store.capture('design.md');
+  await f.request('human.decide', { kind: 'approve-design', subject: design.hash, authority: human,
+    reason: 'Approved design', consequences: 'Review specification' }, 'design');
+  await f.request('spec.validate', {}, 'validate');
+  const granted = await grant(f);
+  const mode = { codex: 'provider-failure' };
+  streamingAdapters(f, { mode });
+  const review = (artifact, id) => f.request('planning.review', { artifact, configuration: { provider: 'codex', model: 'fixture' } }, id);
+  await assert.rejects(review('spec', 'failure'), /transient-service-failure/);
+  mode.codex = 'pass';
+  const retry = await review('spec', 'retry');
+  const spec = status => status.rounds.scopes.find(row => row.scope === 'planning:spec');
+  const scratchpad = join(f.home, 'scratchpad.md');
+  const original = await readFile(scratchpad);
+  const choice = '# Scratchpad\n\n## Late choice\n\n**Answered by:** agent\n\nPicked a default.\n';
+  await writeFile(scratchpad, choice);
+  const pending = await snapshot(f);
+  assert.match(spec(pending).prompt.question, /attempts exhausted/i);
+  assert.equal(pending.delivery.next.step, 'review-handback');
+
+  await writeFile(scratchpad, original);
+  await f.request('human.decide', { kind: 'authorize-implementation', subject: retry.event.payload.subject,
+    reason: 'Confirm the plan under goal autonomy', consequences: 'Authorize implementation',
+    authority: { kind: 'autonomous-evaluator', delegation: granted.event.hash, evaluation: retry.event.hash } }, 'authorize');
+
+  const approved = spec(await snapshot(f));
+  assert.equal(approved.planningOutcome, 'PASS');
+  await writeFile(scratchpad, choice);
+  const checkCompleted = async () => {
+    const status = await snapshot(f);
+    const row = spec(status);
+    assert.equal(status.delivery.next.step, 'prepare');
+    assert.equal(row.planningOutcome, 'UNAVAILABLE');
+    assert.deepEqual(row.attempts, { current: 2, limit: 2, next: 0 });
+    assert.deepEqual(row.recent, approved.recent);
+    assert.equal(row.recent.at(-1).complete, true);
+    assert.equal(row.exhausted, false);
+    assert.equal(row.handBack, null);
+    assert.equal(row.prompt, null);
+    assert.deepEqual(status.rounds.advice, []);
+  };
+  await checkCompleted();
+  await review('design', 'unrelated');
+  await checkCompleted();
+  await assert.rejects(review('spec', 'third'), /exhausted its 2 attempts/);
+
+  // A new spec review reopens this scope even while implementation is authorized.
+  const path = join(f.home, 'spec.md');
+  await writeFile(path, (await readFile(path, 'utf8')) + '\nClarify the default export.\n');
+  mode.codex = 'provider-failure';
+  await assert.rejects(review('spec', 'renewed-failure'), /transient-service-failure/);
+  mode.codex = 'pass';
+  await review('spec', 'renewed-retry');
+  await writeFile(scratchpad, choice.replace('Picked a default.', 'Changed the default.'));
+  const renewed = await snapshot(f);
+  assert.equal(spec(renewed).planningOutcome, 'UNAVAILABLE');
+  assert.match(spec(renewed).prompt.question, /attempts exhausted/i);
+  assert.ok(renewed.rounds.advice.includes(spec(renewed).handBack));
+  assert.equal(renewed.delivery.next.step, 'review-handback');
 });
 
 test('nested headings inside an agent entry stay part of that entry, so a changed choice changes the entries', () => {
