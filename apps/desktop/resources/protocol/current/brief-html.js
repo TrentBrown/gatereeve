@@ -111,26 +111,31 @@ function readBlock(lines, start, open) {
   return { kind: 'text', group, marker, end, ...scan(group.map(entry => entry.line).join('\n'), open) };
 }
 
-// Fold only gaps outside indentation, inline spans and possible raw content.
-function classify(lines, ranges) {
+// The two readings of a disputed fence can protect different spans on one line.
+function protectRanges(lines, ranges) {
   let offset = 0, next = 0;
   for (const item of lines) {
-    const { line } = item;
-    const limit = offset + line.length;
-    let pos = Math.max(item.rawUntil ?? 0, /^\s*/u.exec(line)[0].length);
-    let prose = line.slice(0, pos);
+    const limit = offset + item.line.length;
     while (next < ranges.length && ranges[next].start < limit) {
       const { start, end, raw } = ranges[next];
       if (raw) item.raw = true;
-      const from = Math.max(pos, start - offset);
-      prose += line.slice(pos, from).replace(/\s+/gu, ' ') + line.slice(from, end - offset);
-      pos = Math.max(pos, end - offset);
+      (item.spans ??= []).push([Math.max(0, start - offset), Math.min(end, limit) - offset]);
       if (end > limit) break;
       next++;
     }
-    item.prose = prose + line.slice(pos).trimEnd().replace(/\s+/gu, ' ');
     offset = limit + 1;
   }
+}
+
+function foldProse({ line, spans = [] }) {
+  let pos = /^\s*/u.exec(line)[0].length;
+  let prose = line.slice(0, pos);
+  for (const [start, end] of spans.sort((a, b) => a[0] - b[0])) {
+    if (end <= pos) continue;
+    prose += line.slice(pos, start).replace(/\s+/gu, ' ') + line.slice(Math.max(pos, start), end);
+    pos = end;
+  }
+  return prose + line.slice(pos).trimEnd().replace(/\s+/gu, ' ');
 }
 
 function closingFence(lines, start, marker) {
@@ -139,37 +144,43 @@ function closingFence(lines, start, marker) {
   return close;
 }
 
-// The closing line can still have a prose suffix.
-function protectRaw(lines, start, name) {
-  for (let i = start; i < lines.length; i++) {
-    const item = lines[i];
-    const end = closeTag(item.line, 0, name);
-    item.raw = true;
-    item.rawUntil = Math.max(item.rawUntil ?? 0, end < 0 ? item.line.length : end);
-    if (end >= 0) break;
+// A paired example or an explicit label establishes code in the other reading.
+// Only the part beyond the outer closer still needs protection.
+function protectFenceTail(lines, start, marker, close) {
+  const end = closingFence(lines, start, marker);
+  const labelled = !closesFence(lines[start].line, marker);
+  if (end < lines.length || labelled) {
+    for (let i = close + 1; i <= end && i < lines.length; i++) lines[i].code = true;
   }
+  return end + 1;
 }
 
 // In the alternative reading the bare marker finishes a raw example.
-// Keep any raw block or paired fence extending past the disputed closer.
+// Keep scanning through a raw close: its suffix may open another raw block.
 function protectOverlap(lines, start, close) {
   let index = start + 1, open = null;
-  while (index < close) {
+  while (index < lines.length && (index < close || (open && open !== 'comment'))) {
     const block = readBlock(lines, index, open);
-    index = block.kind === 'fence' ? closingFence(lines, index, block.marker) + 1 : block.end;
+    if (block.kind === 'fence') {
+      index = protectFenceTail(lines, index, block.marker, close);
+      continue;
+    }
+    if (index > close) {
+      lines[index].raw = true;
+      protectRanges(block.group, block.ranges);
+    }
+    index = block.end;
     open = block.open;
   }
-  if (open && open !== 'comment') protectRaw(lines, close + 1, open);
-  if (index <= lines.length) for (let i = close + 1; i < index; i++) lines[i].code = true;
 }
 
 function markFence(lines, start, marker, literal) {
   const close = closingFence(lines, start, marker), item = lines[start];
   const match = literal && closesFence(item.line, literal);
   if (match && close < lines.length) protectOverlap(lines, start, close);
-  // Without a competing closer, a final marker before a separate paragraph
-  // finishes the raw example. An info string always establishes code.
-  const terminal = match && !lines[start + 1]?.line.trim();
+  // Only an adjacent final marker can finish a raw example before a separate
+  // paragraph. A fence after an intervening paragraph may be unclosed code.
+  const terminal = match && lines[start - 1]?.raw && !lines[start + 1]?.line.trim();
   const covered = (item.raw || item.code) && closesFence(item.line, marker);
   const end = close === lines.length && (terminal || covered) ? start + 1 : Math.min(close + 1, lines.length);
   for (let i = start; i < end; i++) lines[i].code = true;
@@ -181,12 +192,12 @@ export function classifyBriefHtml(lines) {
   for (let index = 0; index < lines.length;) {
     const block = readBlock(lines, index, open);
     if (block.kind === 'text') {
-      if (!open || open === 'comment') literal = null;
-      else {
+      // Plain introductions and blank lines cannot resolve a pending marker.
+      if (open && open !== 'comment') {
         lines[index].raw = true;
         if (block.marker) literal = literal && closesFence(lines[index].line, literal) ? null : block.marker;
-      }
-      classify(block.group, block.ranges);
+      } else if (block.open || block.ranges.some(range => range.raw)) literal = null;
+      protectRanges(block.group, block.ranges);
       open = block.open;
       index = block.end;
     } else {
@@ -195,4 +206,5 @@ export function classifyBriefHtml(lines) {
       literal = null;
     }
   }
+  for (const item of lines) if (!item.code) item.prose = foldProse(item);
 }

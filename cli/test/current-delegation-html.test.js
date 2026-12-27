@@ -85,11 +85,13 @@ test('prose and hard breaks after an inline raw close retain their own whitespac
   }
 });
 
-test('a literal fence marker does not hide subsequent real fenced examples', () => {
-  for (const [marker, info] of [['~~~', 'html'], ['~~~', ''], ['```', 'html']]) {
+test('a label or a different marker distinguishes a later fenced example across a blank', () => {
+  for (const [marker, info] of [['~~~', 'html'], ['~~~', ''], ['```', 'html'], ['```', '']]) {
     const body = `<pre>\n~~~\n</pre>\n\n${marker}${info}\n<pre>\na  b\n${marker}\n\nAfter  prose.`;
     assert.notEqual(scope(body), scope(body.replace('a  b', 'a b')));
-    assert.equal(scope(body), scope(body.replace('After  prose', 'After prose')));
+    // The same bare marker may be literal inside a second unclosed raw block.
+    const ambiguous = marker === '~~~' && !info;
+    assert.equal(scope(body) === scope(body.replace('After  prose', 'After prose')), !ambiguous);
   }
 });
 
@@ -184,6 +186,50 @@ for (const [ending, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
     const adjacent = `${prefix}${marker}\n`;
     const labelled = `${prefix}${marker}html\n`;
 
+    test(`${ending} ${marker} keeps a disputed marker across blanks and introductory prose`, () => {
+      for (const gap of ['\n', 'See  below.\n', '\nSee  below.\n\n', 'First\n    continued\n']) {
+        compare(`${prefix}${gap}${marker}\n\nExample  text.`, 'Example  text', 'Example text', false);
+        for (const tag of ['pre', 'textarea', 'script', 'style']) {
+          const start = `${prefix}${gap}${marker}\n<${tag}>\n${marker}\na  b`;
+          compare(start, 'a  b', 'a b', false);
+          const closed = `${start}\n</${tag}>\nAfter  prose.`;
+          compare(closed, 'a  b', 'a b', false);
+          compare(closed, 'After  prose', 'After prose', true);
+          if (gap.includes('See')) compare(closed, 'See  below', 'See below', true);
+          compare(`${prefix}${gap}${marker}html\n<${tag}>\n${marker}\na  b`, 'a  b', 'a b', true);
+        }
+      }
+    });
+
+    test(`${ending} ${marker} preserves new raw content after a disputed closing tag`, () => {
+      const start = `${adjacent}<pre>\n${marker}\nval \`</pre> <textarea>\``;
+      for (const end of ['', '\n</textarea>\nAfter  prose.']) {
+        const body = `${start}\na  b${end}`;
+        compare(body, 'a  b', 'a b', false);
+        if (end) compare(body, 'After  prose', 'After prose', true);
+      }
+      const inline = `${adjacent}<pre>\n${marker}\nval \`</pre> <textarea>\`a  b</textarea> After  prose.`;
+      compare(inline, 'a  b', 'a b', false);
+      compare(inline, 'After  prose', 'After prose', true);
+      const plain = `${adjacent}<pre>\n${marker}\nval </pre> then  prose \`<textarea>\`\nAfter  prose.`;
+      compare(plain, 'then  prose', 'then prose', true);
+      compare(plain, 'After  prose', 'After prose', true);
+      const chained = `${start}\n</textarea> then  prose <style>\na  b\n</style> After  prose.`;
+      compare(chained, 'then  prose', 'then prose', true);
+      compare(chained, 'a  b', 'a b', false);
+      compare(chained, 'After  prose', 'After prose', true);
+    });
+
+    test(`${ending} ${marker} keeps an unclosed labelled alternative strict through end of input`, () => {
+      for (const fence of [other, marker + marker]) {
+        const body = `${adjacent}a\n${fence}html\n${marker}\nExample  text.\n\nMore  code.`;
+        compare(body, 'Example  text', 'Example text', false);
+        compare(body, 'More  code', 'More code', false);
+        const closed = `${body}\n${fence}\nAfter  prose.`;
+        compare(closed, 'After  prose', 'After prose', true);
+      }
+    });
+
     test(`${ending} ${marker} a final matching marker releases a separate prose paragraph`, () => {
       compare(`${adjacent}\nAfter  prose.`, 'After  prose', 'After prose', true);
       compare(`${adjacent}\nAfter  prose.\n\n<pre>\na  b`, 'a  b', 'a b', false);
@@ -192,12 +238,16 @@ for (const [ending, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
       }
     });
 
-    test(`${ending} ${marker} an unrelated marker does not make a standalone fence ambiguous`, () => {
-      for (const before of [`<!--\n${marker}\n-->\n`, `<pre>\n${other}\n</pre>\n`, `${prefix}\n`]) {
+    test(`${ending} ${marker} only a competing raw marker keeps the text after a fence strict`, () => {
+      for (const before of [`<!--\n${marker}\n-->\n`, `<pre>\n${other}\n</pre>\n`, '\n']) {
         const body = `${before}${marker}\n<pre>\na  b\n${marker}\nAfter  prose.`;
         compare(body, 'a  b', 'a b', false);
         compare(body, 'After  prose', 'After prose', true);
       }
+      const disputed = `${prefix}\n${marker}\n<pre>\na  b\n${marker}\nAfter  prose.`;
+      compare(disputed, 'a  b', 'a b', false);
+      compare(disputed, 'After  prose', 'After prose', false);
+      compare(disputed.replace('After', '</pre> After'), 'After  prose', 'After prose', true);
     });
 
     test(`${ending} ${marker} protects raw text through indented closes and paired marker samples`, () => {
