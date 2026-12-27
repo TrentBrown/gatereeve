@@ -531,6 +531,8 @@ test('all gates, actual external integration and completion work without evidenc
   await f.request('gate.execute', { gates: ['finalization'], configuration: { externalRuntimeInputs: { app: [] }, checks: [{ repository: 'app', command: process.execPath, args: ['-e', 'process.exit(0)'], purpose: 'Fixture post-integration verification' }] } }, 'finalize');
   // Provider transport is fixture-injected; the retained conductor observer has
   // separate origin/chain/ancestry tests against its real validation mechanics.
+  f.core.runtime.git = (root, args) => args.join(' ') === 'config --get remote.origin.url'
+    ? 'https://github.com/TrentBrown/gatereeve.git' : git(root, args);
   f.core.runtime.observeRelease = async request => ({ observedInputFingerprint: request.input.inputFingerprint,
     outcome: 'PASS', evidence: { featureMergeInputSha: request.input.evidence.mergeInputSha,
       sharedReceipt: { artifactId: 1, digest: 'sha256:fixture', stateSha256: 'fixture' }, retainedDiscovery: { latest: { stage: 'COMPLETE' } } } });
@@ -667,6 +669,8 @@ for (const drift of [false, true, 'body-after-checks', 'target-after-checks', 'a
   await git(f.repo, ['remote', 'add', 'origin', 'https://github.com/fixture/project.git']);
   await git(f.repo, ['config', `url.${bare}.insteadOf`, 'https://github.com/fixture/project.git']);
   await git(f.repo, ['push', 'origin', 'HEAD:refs/heads/main']);
+  await writeFile(join(f.repo, '.git', 'gatereeve-release.json'), JSON.stringify({
+    version: 1, repository: 'fixture/project', branch: 'main', mode: 'integration-only' }));
   const base = f.head;
   let target = base;
   if (drift === 'advanced-target') {
@@ -764,7 +768,9 @@ for (const drift of [false, true, 'body-after-checks', 'target-after-checks', 'a
     }
     await f.request('merge.execute', { repository: 'app', number: 12 }, 'merge');
     assert.equal(state, 'MERGED'); assert.deepEqual(writes, fallbackScenarios[drift] ? ['ready', 'checks', 'checks', 'merge'] : ['ready', 'checks', 'merge']);
-    assert.equal((await f.request('status')).integrations.app.integrationSha, head);
+    const integration = (await f.request('status')).integrations.app;
+    assert.equal(integration.integrationSha, head);
+    assert.deepEqual(integration.releasePolicy, action.releasePolicy);
   }
   if (fallbackScenarios[drift]) assert.deepEqual(checkCalls, [
     ['pr', 'checks', '12', '--repo', 'fixture/project', '--required', '--watch', '--fail-fast'],

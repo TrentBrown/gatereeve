@@ -319,6 +319,19 @@ as-1234-customer-export-03-observability
 Each slice remains small and independently reviewable while the feature documents
 retain the reasoning and progress of the whole effort.
 
+### Choose how a project completes
+
+Before a final merge, have the operator set the project's release policy in
+`gatereeve-release.json` in the Git common directory. GateReeve's own repository
+uses Release Conductor. Other repositories explicitly choose `external` for
+verified deployments or `integration-only` when verified integration fulfills
+the release obligation. Finalization and retention still apply in both modes.
+
+If an existing run is stuck at `INTEGRATED`, keep its verified merge and use a
+fresh reading of the running deployment. Follow the
+[policy examples, signed snapshot format and recovery steps](plugin-src/shared/resources/PROTOCOL.md#project-release-policy-and-completion)
+to refresh release evidence and check completion without redeploying.
+
 ### When a PR was merged outside GateReeve
 
 If someone merges the feature's PR on GitHub directly, the run still shows an

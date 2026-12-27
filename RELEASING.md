@@ -278,10 +278,18 @@ shows that any conductor run for the tag since that failure started
 notarization, including a cancelled run that recorded nothing, or when that
 record can't be read.
 
-Any other trust failure keeps today's fail-closed handling: one where
-notarization may have started, one GitHub's record can't prove otherwise
-for, a later run attempt, or a recovery failure. It is recorded as
-`TRUST_PHASE_FAILED`.
+If preparation stops and the failure recorder fails or is cancelled, the
+last state may still be `TRUST_PENDING` with condition `waiting`. A fresh
+`resume` checks GitHub's job records for every previous attempt of every
+conductor run for the tag. It prepares again only when those records prove
+notarization never started. Otherwise discovery fails. Investigate the
+conductor jobs, retained artifacts and Apple's submission history for the
+tag before retrying. Do not re-run the original workflow or submit again
+while a prior request remains unresolved.
+
+The recorder uses `TRUST_PHASE_FAILED` when notarization may have started
+or GitHub's records are inconclusive. It also uses this code for failures
+on later attempts and during recovery.
 
 When eligible Apple evidence exists, resume uses the retained submitted bytes
 and request history through bounded trust recovery. It never rebuilds,

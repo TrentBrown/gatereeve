@@ -178,9 +178,20 @@ test('R9: the Completion milestone retains the final follow-up list', async t =>
   const { state } = await f.core.state();
   await f.core.append(state, 'INTEGRATED', { repository: 'app', candidate: state.candidate }, { id: 'integrated', hash: H(77) });
   const current = (await f.core.state()).state;
-  f.core.check = async () => ({ allowed: true, runId: current.runId, eventCount: current.eventCount, outcomes: [], liveInputs: {} });
-  f.core.assertLiveInputs = async () => {};
+  const liveInputs = {};
+  f.core.check = async () => ({ allowed: true, runId: current.runId, eventCount: current.eventCount, outcomes: [], liveInputs });
+  const guards = [];
+  f.core.assertLiveInputs = async (_state, name, inputs) => {
+    assert.equal(name, 'completion');
+    assert.equal(inputs, liveInputs);
+    guards.push('inputs');
+  };
+  f.core.assertLiveDeadlines = inputs => {
+    assert.equal(inputs, liveInputs);
+    guards.push('deadlines');
+  };
   f.core.cleanupSource = async () => {};
   const passed = await f.core.pass('completion', { id: 'completion', hash: H(78) });
+  assert.deepEqual(guards, ['inputs', 'deadlines']);
   assert.deepEqual(passed.event.payload.followUps, [{ id: records[0].id, status: 'accepted-risk', dedupKey: records[0].dedupKey, decision: 'accept-risk', authorityKind: 'human-confirmed' }]);
 });

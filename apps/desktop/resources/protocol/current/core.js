@@ -7,7 +7,7 @@ import { observe } from '../../performance/observe.js';
 import { checkIdentity } from './coverage.js';
 import { recordLocalAttempts } from './risk-verification.js';
 import { protectedMerge, resumeDelivery } from './delivery.js';
-import { observeReleaseConductor } from '../../release/release-conductor-observer.js';
+import { observeProjects, releaseDeadlines, releaseRisk } from './release-observation.js';
 import { workflowContextGuard } from '../context.js';
 import { ContractError } from '../errors.js';
 import { HIGH_CAPABILITY_PROFILE, validateEvaluatorCapability } from '../agent-workflow.js';
@@ -1074,7 +1074,6 @@ export class CurrentCore {
     }
     if (gate(result.gate).at === 'completion') requireThat(identity(inputs.integrations) === identity(state.integrations), 'Integration source changed');
     if (inputs.validUntil) requireThat(Date.now() <= Date.parse(inputs.validUntil), 'External evidence validity expired');
-    if (result.gate === 'release' && result.outcome === 'PASS') await this.refreshRelease(result, candidate, state);
     if (result.mode === 'delta') {
       requireThat(definition.role === 'independent' && result.prior && result.coverage?.complete === true, 'Delta requires independent coverage and prior proof');
       const prior = await this.currentResult(result.prior, await this.store.json(result.priorCandidate), state, new Set(seen), memo, true, true);
@@ -1122,33 +1121,24 @@ export class CurrentCore {
       await this.store.closure([state.candidate, state.decisions, state.integrations, state.validationFailures]);
     }
     if (result.gate === 'packet') requireThat(identity(result.inventory) === identity(await this.inventory(state, candidate, memo)), 'Review packet inventory changed');
+    if (result.gate === 'release' && result.outcome === 'PASS') await this.refreshRelease(result, candidate, state);
     memo.get(LIVE_PROOFS)?.set(identity({ ref, source: contentIdentity(candidate) }), { ref, candidate });
     return result;
   }
   async refreshRelease(result, candidate, state) {
-    requireThat(result.observations?.length === candidate.repositories.length, 'Shared release observations are incomplete');
-    for (const pin of candidate.repositories) {
-      const previous = result.observations.find(item => item.repository === pin.alias)?.evidence?.sharedReceipt;
-      requireThat(previous?.artifactId && previous.digest, 'Release evidence needs a current shared receipt');
-      const repository = this.context.repositories.find(item => item.alias === pin.alias);
-      const source = state.integrations[pin.alias]?.integrationSha;
-      const refreshed = await (this.runtime.observeRelease ?? observeReleaseConductor)({ requestId: 'release-freshness',
-        module: { id: 'gatereeve/release' }, input: { scope: 'FEATURE', inputFingerprint: result.input.hash,
-          evidence: { repositoryRoot: repository.path, workspaceRoot: this.context.workspaceRoot,
-            releaseArtifactId: previous.artifactId, mergeInputSha: source } } });
-      requireThat(refreshed.outcome === 'PASS' && refreshed.observedInputFingerprint === result.input.hash
-        && refreshed.evidence?.featureMergeInputSha === source
-        && refreshed.evidence.sharedReceipt?.digest === previous.digest
-        && refreshed.evidence.sharedReceipt?.stateSha256 === previous.stateSha256,
-      'Shared release identity or mutable provider facts no longer qualify');
-    }
+    const observations = await observeProjects(this, state, candidate, {
+      requestId: 'release-freshness', fingerprint: result.input.hash, previous: result });
+    return releaseDeadlines(observations);
   }
-  async waiverRisk(state, candidate, id) {
+  async waiverRisk(state, candidate, id, deadlines = []) {
     let inputs = { configuration: null, consumed: [], support: [] }, findings = [];
+    let releaseResult = null;
     for (const ref of [...state.results].reverse()) {
       const report = await this.store.json(ref); if (report.gate !== id) continue;
       await this.store.closure(ref); await this.recordedResult(ref, state);
       inputs = await this.store.json(report.input);
+      // A failed reading may have been withdrawn since the last observation.
+      if (id === 'release') releaseResult = ref.hash;
       findings = (report.findings ?? []).filter(item => item.blocking).map(item => identity(item)).sort(); break;
     }
     const gaps = await this.historyGaps(state);
@@ -1172,6 +1162,7 @@ export class CurrentCore {
         pattern: gateId === 'pattern' ? await patternInputs(this.store, this.context, candidate, { ...this.runtime.pythonGuardOptions, capture: false, allowMissing: true }) : null,
         externalValidity: !input.validUntil || Date.now() <= Date.parse(input.validUntil),
         integrations: gate(gateId).at === 'completion' ? state.integrations : null,
+        ...(gateId === 'release' ? { releasePolicies: await releaseRisk(this, state, candidate, deadlines, input.configuration?.releaseArtifacts) } : {}),
         historyGaps: gaps.filter(gap => gap.gate === null || gap.gate === gateId),
         environment: await executionEnvironment(this.context, candidate, input.configuration ?? {}, gate(gateId).role === 'runner', process.env) });
     };
@@ -1182,7 +1173,7 @@ export class CurrentCore {
       await this.store.closure(reference); await this.recordedResult(reference, state);
       reviews.push({ reference, execution: await scope(id, await this.store.json(report.input)), findings: report.findings ?? [] });
     }
-    return identity({ findings, execution: await scope(id, inputs),
+    return identity({ findings, execution: await scope(id, inputs), ...(id === 'release' ? { releaseResult } : {}),
       ...(id === DEPENDENCY_SCAN_GATE ? { dependencyScope: dependencyScope(candidate) } : {}), ...(id === 'review' ? { selection: state.reviewerSelection?.event ?? null, reviews } : {}) });
   }
   frozenWarrenRunner(ref,inputs){
@@ -1202,7 +1193,7 @@ export class CurrentCore {
       await this.store.closure(ref, retained);
       const { result } = await this.recordedResult(ref, state);
       const inputs = await this.store.json(result.input), definition = gate(result.gate);
-      if (result.gate === 'release') await this.refreshRelease(result, candidate, state);
+      if (result.gate === 'release' && result.outcome === 'PASS') deadlines.push(...await this.refreshRelease(result, candidate, state));
       for (const support of inputs.support ?? []) await this.store.currentBytes(support);
       const environmentKey = identity({ configuration: inputs.configuration, source: contentIdentity(candidate), runner: definition.role === 'runner' });
       if(!this.frozenWarrenRunner(ref,inputs)){
@@ -1243,7 +1234,7 @@ export class CurrentCore {
           } catch { requireThat(!outcome.exception.findings, 'A finding-scoped exception cannot replace a missing reviewer'); }
         }
         const waiver = waiverFor(state, outcome.id, state.candidate.hash, contentIdentity(candidate),
-          await this.waiverRisk(state, candidate, outcome.id), report);
+          await this.waiverRisk(state, candidate, outcome.id, deadlines), report);
         requireThat(waiver && identity(waiver) === identity(outcome.exception), 'Exception applicability changed during milestone validation');
         if (waiver.waiverBasis) await this.store.get(waiver.waiverBasis.evidence);
       }
@@ -1613,6 +1604,7 @@ export class CurrentCore {
     // Completion retains the final follow-up list (issue #148, spec AC9).
     const followUps = name === 'completion' ? (await followUpRecords(this)).records.map(record => ({ id: record.id, status: record.status, dedupKey: record.dedupKey,
       ...(record.decision ? { decision: record.decision.decision, authorityKind: record.decision.authorityKind } : {}) })) : null;
+    if (name === 'completion') this.assertLiveDeadlines(check.liveInputs);
     const recorded = await this.append(state, 'MILESTONE', { name, candidate: state.candidate, outcomes: check.outcomes ?? [], ...(followUps ? { followUps } : {}) }, operation);
     if (name === 'completion') await this.cleanupSource();
     return recorded;
