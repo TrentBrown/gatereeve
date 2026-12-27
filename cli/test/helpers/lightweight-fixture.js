@@ -35,6 +35,8 @@ export async function fixture(t, { rigor = 'light', runId = 'run-one', integrati
   for (const [path, body] of Object.entries(files)) { await mkdir(dirname(join(repo, path)), { recursive: true }); await writeFile(join(repo, path), body); }
   await git(repo, ['add', '-A']); await git(repo, ['commit', '-m', 'fixture']);
   const base = (await git(repo, ['rev-parse', 'HEAD'])).trim();
+  await writeFile(join(repo, '.git', 'gatereeve-release.json'), JSON.stringify({
+    version: 1, repository: 'fixture/project', branch: release, mode: 'integration-only' }));
   const bare = join(root, 'host.git');
   await git(root, ['init', '--bare', bare]);
   await git(repo, ['remote', 'add', 'origin', 'https://github.com/fixture/project.git']);

@@ -392,6 +392,8 @@
       "current/warren-mounts.js",
       "current/warren-console.js",
       "current/coordination-state.js",
+      "current/release-policy.js",
+      "current/release-observation.js",
       "current/report.js",
       "current/report-ops.js",
       "current/steers.js",
