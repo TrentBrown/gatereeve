@@ -201,6 +201,34 @@ for (const [ending, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
       }
     });
 
+    test(`${ending} ${marker} keeps raw fence markers independent of the other style`, () => {
+      for (const suffix of [other, other + '\n' + other]) {
+        const before = ['<pre>', marker, suffix, '</pre>', ''].join('\n');
+        for (const gap of ['', '\n\tcode  here\n']) {
+          const start = before + gap + [marker, '<textarea>', marker, 'a  b'].join('\n');
+          compare(start, 'a  b', 'a b', false);
+          const closed = start + '\n</textarea>\nAfter  prose.';
+          compare(closed, 'a  b', 'a b', false);
+          compare(closed, 'After  prose', 'After prose', true);
+          if (gap) compare(closed, 'code  here', 'code here', false);
+          const example = before + gap + [marker + 'html', '<textarea>', marker, 'After  prose.'].join('\n');
+          compare(example, 'After  prose', 'After prose', true);
+        }
+      }
+      const paired = ['<pre>', marker, other, marker, '</pre>', marker, '<pre>', marker, 'After  prose.'];
+      compare(paired.join('\n'), 'After  prose', 'After prose', true);
+    });
+
+    test(`${ending} ${marker} standalone indented code cannot settle an earlier raw marker`, () => {
+      for (const gap of ['\n    example  code\n', '\n\texample  code\n\nMore  prose.\n']) {
+        const start = prefix + gap + [marker, '<textarea>', marker, 'a  b'].join('\n');
+        compare(start, 'example  code', 'example code', false);
+        compare(start, 'a  b', 'a b', false);
+        compare(start + '\n</textarea>', 'a  b', 'a b', false);
+        if (gap.includes('More')) compare(start, 'More  prose', 'More prose', true);
+      }
+    });
+
     test(`${ending} ${marker} preserves new raw content after a disputed closing tag`, () => {
       const start = `${adjacent}<pre>\n${marker}\nval \`</pre> <textarea>\``;
       for (const end of ['', '\n</textarea>\nAfter  prose.']) {
@@ -411,6 +439,21 @@ for (const [ending, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
   test(`${ending} a real thematic break still interrupts an unmatched span`, () => {
     for (const separator of ['***', '_ _ _', '-\t-\t-']) {
       compare(`See \`example\n${separator}\nsample <pre>\na  b\n</pre>\nEnd \``, 'a  b', 'a b', false);
+    }
+  });
+
+  test(`${ending} empty list items cannot interrupt wrapped code or comments`, () => {
+    for (const empty of ['+', '+ ', '* \t', '1. ', '1)\t', '   +  \t']) {
+      const span = 'Show `a  b\n' + empty + '\nsample <pre>`.\n\nAfter  prose.';
+      const comment = 'Show <!-- start\n' + empty + '\nsample <pre>\nend -->.\n\nAfter  prose.';
+      compare(span, 'a  b', 'a b', false);
+      compare(span, 'After  prose', 'After prose', true);
+      compare(comment, 'After  prose', 'After prose', true);
+    }
+    for (const boundary of ['+ item', '*\titem', '1. item', '1) item', '>', '- ']) {
+      const body = 'Show `a  b\n' + boundary + '\nsample <pre>`.\nc  d\n</pre>';
+      compare(body, 'a  b', 'a b', true);
+      compare(body, 'c  d', 'c d', false);
     }
   });
 

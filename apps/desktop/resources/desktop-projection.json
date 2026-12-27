@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:ec754c52b8630f6c2a13493865f6463cf624296e77899669b642cefa7bed1216",
+  "protocolHash": "sha256:28cf16fc5db44d93e43fcdca262608aaecd3fe6ae0f23fb3130b65c9b67db697",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -47,8 +47,8 @@
     },
     {
       "path": "current/brief-html.js",
-      "size": 5875,
-      "sha256": "bbf00e6700cfccd2a5e514ebb36a4ef29ac5f6120ba5fa6efae217ee3eb5e4f1"
+      "size": 6255,
+      "sha256": "0bb05117daf6fcbc33dd8a5f32b206569a637a556187d8037fa8ea6e3bb72dd4"
     },
     {
       "path": "current/brief-inline.js",

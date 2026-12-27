@@ -1,7 +1,8 @@
 import { closeTag, scanInline } from './brief-inline.js';
 
 const HTML_BLOCK = /^ {0,3}(?:<(pre|script|style|textarea)(?=[\s/>]|$)|<!--)/iu;
-const BLOCK = /^ {0,3}(?:>|(?:[-+*]|1[.)])\s)/u;
+// Only a nonempty list item can interrupt a paragraph.
+const BLOCK = /^ {0,3}(?:>|(?:[-+*]|1[.)])[ \t]+[^ \t])/u;
 const HEADING = /^ {0,3}(?:#{1,6}(?:\s|$)|(?:=+|-+)[ \t]*$)/u;
 const THEMATIC_BREAK = /^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*$/u;
 const boundary = line => !line.trim() || HEADING.test(line) || THEMATIC_BREAK.test(line);
@@ -120,23 +121,32 @@ function markFence(lines, start, marker, literal) {
   return end;
 }
 
+// Inside raw HTML, a literal of one fence style cannot close the other.
+function recordMarker(literals, line, marker) {
+  const style = marker[0], pending = literals.get(style);
+  if (pending && closesFence(line, pending)) literals.delete(style);
+  else literals.set(style, marker);
+}
+
 export function classifyBriefHtml(lines) {
-  let open = null, literal = null;
+  const literals = new Map();
+  let open = null;
   for (let index = 0; index < lines.length;) {
     const block = readBlock(lines, index, open);
     if (block.kind === 'text') {
-      // Plain introductions and blank lines cannot resolve a pending marker.
       if (open && open !== 'comment') {
         lines[index].raw = true;
-        if (block.marker) literal = literal && closesFence(lines[index].line, literal) ? null : block.marker;
-      } else if (block.open || block.ranges.some(range => range.raw)) literal = null;
+        if (block.marker) recordMarker(literals, lines[index].line, block.marker);
+      } else if (block.open || block.ranges.some(range => range.raw)) literals.clear();
       protectRanges(block.group, block.ranges);
       open = block.open;
       index = block.end;
+    } else if (block.marker) {
+      index = markFence(lines, index, block.marker, literals.get(block.marker[0]));
+      literals.clear();
     } else {
-      if (block.marker) index = markFence(lines, index, block.marker, literal);
-      else lines[index++].code = true;
-      literal = null;
+      // Like introductory prose and blanks, indented code cannot resolve a marker.
+      lines[index++].code = true;
     }
   }
   for (const item of lines) if (!item.code) item.prose = foldProse(item);
