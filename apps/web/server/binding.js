@@ -10,6 +10,7 @@ export function bind(s, log, records) {
     .map((g) => g.name);
   for (const r of records) {
     r.required = required;
+    setObligations(r, gates);
     if (r === records.at(-1) && !r.invalidated)
       for (const g of gates.filter((x) => x.at === 'acceptance' && x.status === 'Inactive')) {
         if (!r.checks.some((c) => c.name === g.name))
@@ -22,7 +23,7 @@ export function bind(s, log, records) {
       if (!job) continue;
       for (const start of log.filter((l) => l.job === job)) {
         start.round = r.id;
-        if (!item.parent) start.result ??= item.trace;
+        if (!item.parent && item.trace !== start.id) start.result ??= item.trace;
       }
     }
   }
@@ -45,5 +46,15 @@ function linkChecks(r, records) {
     if (item.recheck && !item.recheck.round) item.recheck.round = r.id;
     else if (item.retested)
       item.retested.round = records.find((x) => x.checks.some((c) => c.trace === item.retested.trace))?.id;
+  }
+}
+
+function setObligations(r, gates) {
+  for (const item of r.checks) {
+    const gate = gates.find((g) => g.name === item.name);
+    if (gate && gate.status !== 'Required') {
+      item.required = false;
+      item.obligation = gate.status;
+    }
   }
 }

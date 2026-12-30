@@ -50,6 +50,7 @@ export function analyze(records) {
       const key = finding.key && [r.scope, finding.key].join('/');
       const prior = key && seen.get(key);
       if (r.count === null && finding.state === 'Verified') finding.state = 'Unconfirmed';
+      if (finding.uncertain && !finding.state) finding.state = 'Unknown';
       finding.state ||= findingStatus(finding, r, prior, index, key);
       if (key && r.count !== null) seen.set(key, { ...finding, number: r.number });
     }

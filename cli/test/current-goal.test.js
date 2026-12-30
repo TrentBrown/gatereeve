@@ -217,6 +217,11 @@ test('goal delivery reports ready-pr at a published final PR and never authorize
   assert.equal(goalState.terminal, null);
   assert.match(goalState.reason, /acceptance milestone does not qualify|Agent decision entries changed/u);
   assert.match(await acceptanceMissing(f), /current agent decision entries|review/u);
+  await writeFile(join(f.context.workspaceRoot,'.agentic-workflow.json'),JSON.stringify({schemaVersion:1,featureId:'feature',repositories:{app:{path:'app',integrationBranch:f.integration,releaseBranch:f.release,featureBaseSha:f.base}}}));
+  const staleView=(await inspect(observed.projects[0].id)).detail;
+  assert.equal(staleView.ready,false);
+  assert.equal(staleView.rounds.at(-1).qualified,false);
+  await (await import('node:fs/promises')).unlink(join(f.context.workspaceRoot,'.agentic-workflow.json'));
   await writeFile(join(f.home, 'scratchpad.md'), '# No pending decisions\n');
   assert.equal((await snapshot(f)).goal.terminal, 'ready-pr', 'restoring the reviewed record restores readiness');
   f.gh.pr.headRefOid='b'.repeat(40);

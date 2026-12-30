@@ -69,17 +69,17 @@ async function modelFor(core, s, events, live, ready) {
     e.conditions = e.conditions.map((c) => (c === 'Required · explicit merge authorization' ? c : safe(c)));
   });
 
-  return model;
+  return { model, acceptance: checks.find((c) => c?.name === 'acceptance') };
 }
 
-function summaryFor(entry, s, { merge, records, position, ready, budget }) {
+function summaryFor(entry, s, { merge, records, position, ready, budget, events }) {
   const { core, id, live } = entry;
   const repo =
     core.context.repositories
       .map((r) => (r.alias === 'repository' ? basename(r.path) : r.alias))
       .join(' · ') || basename(core.context.workspaceRoot);
 
-  const requests = requestsFor(s, merge, ready, budget);
+  const requests = requestsFor(s, merge, ready, budget, events);
 
   const common = {
     id,
@@ -101,6 +101,12 @@ function summaryFor(entry, s, { merge, records, position, ready, budget }) {
 
   return common;
 }
+function budgetFor(core, s, events) {
+  return reviewBudget(core, s, events, {
+    goal: s.dials.autonomy.value === 'goal',
+    light: s.dials.rigor.value === 'light',
+  }).catch(() => undefined);
+}
 async function project(entry, detail, links) {
   const { core, id, live } = entry;
   const { state: s, events } = await core.state();
@@ -114,18 +120,14 @@ async function project(entry, detail, links) {
   const records = await roundsFor(core, s, results, files, events);
 
   const ready = await isReady(core, s, live);
-  const budget =
-    live && !ready
-      ? await reviewBudget(core, s, events, {
-          goal: s.dials.autonomy.value === 'goal',
-          light: s.dials.rigor.value === 'light',
-        }).catch(() => undefined)
-      : undefined;
+  const budget = live && !ready ? await budgetFor(core, s, events) : undefined;
   bind(s, log, records);
-  const common = summaryFor(entry, s, { merge, records, position, ready, budget });
+  const common = summaryFor(entry, s, { merge, records, position, ready, budget, events });
   if (!detail) return describe(common);
 
-  const model = await modelFor(core, s, events, live, ready);
+  const { model, acceptance } = await modelFor(core, s, events, live, ready);
+  if (live && records.length && ['IMPLEMENTING', 'ACCEPTING'].includes(s.phase))
+    records.at(-1).qualified = acceptance?.allowed === true;
   const handoff = await handoffFor(core, s, candidate, { merge, ready, live, results });
   const decisions = s.decisions.map((d) => safe(d.kind + ' · ' + d.reason));
 

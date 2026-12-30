@@ -97,6 +97,7 @@ export function verdictFor(r) {
   const failed = latest.find((c) => bad(c.status));
   const blocked = r.count > 0 || failed || r.lanes.some((l) => bad(l.status));
   const cleared =
+    r.qualified !== false &&
     !r.pending &&
     r.count === 0 &&
     (r.required || []).every((name) => latest.some((c) => c.name === name)) &&

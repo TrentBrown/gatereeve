@@ -109,7 +109,13 @@ export async function retained(count, options = {}) {
         candidate,
         reviewRound: jobId === 'solo' ? null : round,
       });
-      jobs[jobId] = { input, slot, jobId, gates: [result.gate], finished: jobId !== options.pending };
+      jobs[jobId] = {
+        input,
+        slot,
+        jobId,
+        gates: [result.gate],
+        finished: jobId !== 'running' && jobId !== options.pending,
+      };
       events.push({
         hash: 'start' + jobId,
         recordedAt: new Date(i * 3600000 + events.length).toISOString(),
@@ -154,7 +160,7 @@ export async function retained(count, options = {}) {
     }
     job('audit' + i, 'runner', scan(i));
     const receipts = ['Atlas', 'Relay'].map((repository) => {
-      const outcome = repository === 'Atlas' && i === 4 ? 'FAIL' : 'PASS';
+      const outcome = repository === 'Atlas' && (i === 4 || options.disabled) ? 'FAIL' : 'PASS';
       const stdout = put('health' + repository + i, {
         policy: 'habit/1',
         verdict: outcome,
@@ -170,7 +176,7 @@ export async function retained(count, options = {}) {
     });
     job('verify' + i, 'runner', {
       gate: 'verification',
-      outcome: receipts[0].outcome,
+      outcome: options.disabled && !options.failedParent ? 'PASS' : receipts[0].outcome,
       runner: put('receipt' + i, { receipts }),
       summary: 'Authorization: hidden-trace',
     });
@@ -232,6 +238,7 @@ export async function retained(count, options = {}) {
           },
         }),
       });
+    if (options.running && i === count - 1) job('running', 'runner', { gate: 'verification' });
     if (options.judge && i === count - 1) job('judge', 'runner', { gate: 'judge', outcome: 'FAIL' });
     if (options.solo && i === count - 1) job('solo', 'first', report(2, 0));
     if (!options.pending || i < count - 1)
@@ -267,7 +274,7 @@ export async function retained(count, options = {}) {
     dials: { autonomy: { value: 'goal' } },
     pendingDecisions: [],
     decisions: [],
-    optionalGates: ['code-health'],
+    optionalGates: options.disabled ? [] : ['code-health'],
     introducedGates: ['dependency-scan'],
     jobs,
     reviewRounds,

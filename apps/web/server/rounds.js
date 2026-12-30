@@ -105,19 +105,21 @@ export async function roundsFor(core, state, results, files, events = []) {
   const solo = await perspectives({ core, state, results, events });
   const records = [],
     epochs = new Map();
+  const history = new Map();
   const entries = state.reviewScopeHistory.concat(Object.values(state.reviewScopes));
   for (const entry of entries) {
     if (!['slice', 'feature-final'].includes(entry.scope)) continue;
     const epoch = epochs.get(entry.scope) || 0;
     epochs.set(entry.scope, epoch + 1);
     const known = new Map();
+    history.set(entry.scope + '-' + epoch, known);
     for (const rev of entry.revisions) {
       records.push(
         await roundFor({ core, state, events, results, records, files, solo }, entry, rev, epoch, known),
       );
     }
   }
-  await pending(core, state, results, records);
+  await pending(core, state, results, records, history);
   recoveries(state, records);
   const change = events.findLast(authorityChange);
   if (change && change.type !== 'CANDIDATE' && records.length) records.at(-1).invalidated = true;
@@ -127,10 +129,10 @@ export async function roundsFor(core, state, results, files, events = []) {
 
 // A reserved review has a journal identity before its first verdict. Show it
 // without charging a round, assuming a pass, or collapsing an earlier attempt.
-async function pending(core, state, results, records) {
+async function pending(core, state, results, records, history) {
   const start = state.reviewRounds.at(-1);
   if (!start || state.boundaryReviewHistory.some((h) => h.round === start.event)) return;
-  const { lanes, slot } = await running(core, state, results, start);
+  const { lanes, slot } = await running(core, state, results, start, history);
   if (!slot || !['feature-final', 'slice'].includes(slot.scope)) return;
   const scope = slot.scope + '-' + slot.epoch;
   const charged = records.find((r) => r.scope === scope && r.number === slot.round);
@@ -156,7 +158,7 @@ async function pending(core, state, results, records) {
   });
 }
 
-async function running(core, state, results, start) {
+async function running(core, state, results, start, history) {
   const lanes = [];
   let slot;
   for (const job of Object.values(state.jobs)
@@ -174,7 +176,7 @@ async function running(core, state, results, start) {
             { provider: name, results: [{ hash: report.trace }], status: report.outcome },
             results,
             null,
-            new Map(),
+            history.get(slot.scope + '-' + slot.epoch) || new Map(),
           )
         : {
             name,

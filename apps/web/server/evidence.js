@@ -1,6 +1,7 @@
 import { consumedCodeHealth } from '../../../plugin-src/shared/resources/protocol/current/code-health.js';
 import { reconstructReview } from '../../../plugin-src/shared/resources/protocol/current/review-activity.js';
 
+import { pendingChecks } from './attempts.js';
 import { safe } from './redact.js';
 export { safe, readable } from './redact.js';
 export async function json(store, ref) {
@@ -157,6 +158,7 @@ export async function evidence(core, state, events, detail) {
         });
     }
   }
+  await pendingChecks(core, state, events, results, starts);
   return { log, results };
 }
 

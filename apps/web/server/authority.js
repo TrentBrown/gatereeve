@@ -28,10 +28,24 @@ function pullLink({ ownerRepo, number }) {
     ? `https://github.com/${ownerRepo}/pull/${number}`
     : null;
 }
-function externalRequest(s, merged) {
+function withdrawn(events, x) {
+  const match = events.findLast(
+    ({ type, payload: p }) =>
+      ['MERGE_BLOCKED', 'PUBLICATION_INVALIDATED', 'REVIEW_PUBLISHED'].includes(type) &&
+      p.repository === x.repository &&
+      (p.candidate?.hash || p.candidate) === x.candidate?.hash &&
+      (p.number === x.number || type === 'REVIEW_PUBLISHED'),
+  );
+  return (
+    match?.type === 'PUBLICATION_INVALIDATED' ||
+    (match?.type === 'REVIEW_PUBLISHED' && match.payload.number !== x.number)
+  );
+}
+function externalRequest(s, merged, events) {
   const x = s.externalBlocker;
   if (!x || merged || s.closure || s.phase === 'COMPLETE' || x.candidate?.hash !== s.candidate?.hash)
     return [];
+  if (withdrawn(events, x)) return [];
   const reason = x.blocker === 'required-review' ? 'Required review' : 'Branch policy';
   return [{ text: reason + ' · PR #' + x.number, blocking: true, url: pullLink(x) }];
 }
@@ -70,18 +84,9 @@ function roundRequests(s, budget) {
       : [];
   });
 }
-export function requestsFor(s, merged = false, ready = false, budget) {
-  const requests = externalRequest(s, merged);
-  if (s.park)
-    requests.push({
-      blocking: true,
-      text: [
-        safe(s.park.record?.question) || 'Resolve parked workflow',
-        ...(s.park.blockers || []).map((x) => safe(x)),
-      ].join(' · '),
-    });
-  if (s.handBack)
-    requests.push({ blocking: true, text: safe(s.handBack.reason) || 'Workflow handed back to operator' });
+export function requestsFor(s, merged = false, ready = false, budget, events = []) {
+  const requests = externalRequest(s, merged, events);
+  interruptions(s, requests);
   if (active(s, ready, merged)) requests.push(...roundRequests(s, budget));
   pendingRequests(s, requests);
   if (!merged && !s.closure && s.goalReady)
@@ -160,4 +165,17 @@ function pendingRequests(s, requests) {
           ' · ' +
           (safe(x.decision.reason) || 'Interrupted decision'),
       });
+}
+
+function interruptions(s, requests) {
+  if (s.park)
+    requests.push({
+      blocking: true,
+      text: [
+        safe(s.park.record?.question) || 'Resolve parked workflow',
+        ...(s.park.blockers || []).map((x) => safe(x)),
+      ].join(' · '),
+    });
+  if (s.handBack)
+    requests.push({ blocking: true, text: safe(s.handBack.reason) || 'Workflow handed back to operator' });
 }

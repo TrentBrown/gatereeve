@@ -29,6 +29,17 @@ function continuing(block, line, depth) {
   }
   return false;
 }
+function credentialContext(line) {
+  const sensitive =
+    /(?:password|passwd|passphrase|secret|api[ -]?key|access[ -]?key|private[ -]?key|credential|token|authorization|cookie|bearer)/iu;
+  if (!sensitive.test(line)) return false;
+  return (
+    line.includes('|') ||
+    line.includes('<') ||
+    line.includes('--') ||
+    /\b(?:password|passwd|passphrase|bearer)\s+\S+/iu.test(line)
+  );
+}
 function mask(block, line, strict) {
   const plain = strict ? line : line.replace(/\b(?:sha256:)?[a-f0-9]{64}\b/gi, 'digest');
   const probe = plain.replace(/[*_`~"'\\]/g, '');
@@ -38,10 +49,11 @@ function mask(block, line, strict) {
     /^(?:\s*[#>-]+\s*)?(?:password|passwd|passphrase|secret|token|api[ -]?key|private[ -]?key)\s*$/iu.test(
       probe,
     );
-  if (label || field.test(probe)) {
-    block.table = probe.includes('|') && /\w\s*\|/u.test(probe);
+  if (label || field.test(probe) || credentialContext(probe)) {
+    block.table = probe.includes('|');
     block.indent = continued ? Math.min(block.indent, depth) : depth;
-    block.waiting = label || /[:=]\s*(?:[|>][+0-9-]*)?\s*(?:#.*)?$/u.test(probe);
+    block.waiting =
+      label || /<[\w-]+>\s*$/u.test(probe) || /[:=]\s*(?:[|>][+0-9-]*)?\s*(?:#.*)?$/u.test(probe);
     return '[withheld]';
   }
   if (continued) return '[withheld]';

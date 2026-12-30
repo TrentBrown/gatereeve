@@ -368,6 +368,7 @@ function everyEdge(events) {
     'run.pause': event('PAUSED'),
     'run.continue': event('RESUMED'),
     'goal.park': event('PARKED'),
+    'publication.invalidated': event('PUBLICATION_INVALIDATED'),
     'authorize-standing': decision('authorize-standing'),
     'revoke-standing': decision('revoke-standing'),
   };
@@ -389,10 +390,27 @@ function everyEdge(events) {
     const resumed = [...suspended, event('RESUMED')];
     assert.equal(transitionView(project(resumed), resumed).path.at(-1), 'Ready PR');
   }
+  for (const start of [implementing, accepting]) {
+    const log = [
+      ...start,
+      event('REVIEW_PUBLISHED', publication),
+      event('GOAL_READY', publication),
+      event('PUBLICATION_INVALIDATED'),
+    ];
+    const model = transitionView(project(log), log);
+    assert.ok(
+      model.edges.some(
+        (e) => e.from === 'Ready PR' && e.to === model.path.at(-1) && e.rule === 'publication.invalidated',
+      ),
+    );
+  }
   expectedOperations(graph, Object.keys(phases));
   phases['Ready PR'] = published;
   for (const { id, from, to, rule } of graph) {
-    const log = [...(phases[from] || phases[to])];
+    const log =
+      rule === 'publication.invalidated'
+        ? [...phases[to], event('REVIEW_PUBLISHED', publication), event('GOAL_READY', publication)]
+        : [...(phases[from] || phases[to])];
     if (from === 'Paused' || from === 'Parked') log.push(event(from === 'Paused' ? 'PAUSED' : 'PARKED'));
     if (rule === 'review.publish') log.push(event('REVIEW_PUBLISHED', publication));
     const trigger =
@@ -432,6 +450,7 @@ function expectedOperations(graph, active) {
     'integration.reconcile': active,
     'slice.integrate': delivery,
     'review.publish': delivery,
+    'publication.invalidated': ['Ready PR'],
     completion: ['INTEGRATED'],
     'run.pause': [...active, 'Ready PR'],
     'goal.park': [...active, 'Ready PR'],
