@@ -1,4 +1,4 @@
-import { perspectives, includeSolo } from './perspectives.js';
+import { perspectives, includeSolo, recoveries } from './perspectives.js';
 import { checksFor } from './checks.js';
 import { json, safe } from './evidence.js';
 import { lane } from './findings.js';
@@ -70,6 +70,10 @@ async function roundFor(ctx, entry, rev, epoch, known) {
     known,
   );
   remember(lanes, known);
+  const stale = lanes.some((l) => {
+    const selection = results.get(l.trace)?.selection || last?.selection;
+    return selection && selection !== state.reviewerSelection?.event;
+  });
   const qualified = checked(events, ref);
   const checks = checksFor(ref?.hash, results, qualified, records);
 
@@ -81,14 +85,14 @@ async function roundFor(ctx, entry, rev, epoch, known) {
     number: rev.round,
     scope: entry.scope + '-' + epoch,
     rev: revisionName(candidate, rev),
-    invalidated: invalidated(state, entry, rev, ref),
+    invalidated: stale || invalidated(state, entry, rev, ref),
     minutes: Number.isFinite(elapsed) ? Math.max(0, Math.round(elapsed / 60000)) : null,
     lanes,
     checks,
   };
 }
 export async function roundsFor(core, state, results, files, events = []) {
-  const solo = await perspectives({ core, state, results });
+  const solo = await perspectives({ core, state, results, events });
   const records = [],
     epochs = new Map();
   const entries = state.reviewScopeHistory.concat(Object.values(state.reviewScopes));
@@ -172,19 +176,4 @@ async function running(core, state, results, start) {
     );
   }
   return { lanes, slot };
-}
-
-function recoveries(state, records) {
-  for (const job of Object.values(state.jobs)) {
-    if (!job.recovery || job.finished || job.abandoned) continue;
-    const publication = state.boundaryReviewHistory.find((h) => h.event === job.recovery.publication);
-    const round = records.find((r) => r.start === publication?.round);
-    if (!round) continue;
-    const name = safe(job.recovery.provider);
-    const prior = round.lanes.find((l) => l.name === name);
-    if (prior) round.checks.push({ ...prior, name: name + ' · earlier attempt', historical: true });
-    round.lanes = round.lanes.filter((l) => l.name !== name);
-    round.lanes.push({ name, status: 'Pending', attempt: job.jobId, output: 'Recovery pending' });
-    round.pending = true;
-  }
 }

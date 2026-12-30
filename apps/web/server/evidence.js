@@ -1,45 +1,8 @@
 import { consumedCodeHealth } from '../../../plugin-src/shared/resources/protocol/current/code-health.js';
 import { reconstructReview } from '../../../plugin-src/shared/resources/protocol/current/review-activity.js';
 
-// No event payload, tool transcript, command line, arbitrary configuration or
-// raw provider record crosses the HTTP boundary.
-const sensitive =
-  /(?:\b(?:password|passwd|secret|api[_ -]?key|(?:[\w-]*[_ -])?token|oauth|session[_ -]?id|set-cookie|x-auth|authorization|private key|bearer|cookie|credentials?)\b|(?:gh[pousr]_|github_pat_|\bsk-|op:\/\/|AKIA)[\w-]+|[a-z][\w+.-]*:\/\/\S+[:?@]\S+|[\w+/-]{45,}={0,2})/iu;
-// Documents retain workflow terms and evidence digests. Trace text follows the
-// stricter policy above and never receives raw commands or provider messages.
-export function readable(value) {
-  return value
-    .replace(/-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\n]*PRIVATE KEY-----|$)/g, '[withheld]')
-    .replace(
-      /^.*(?:password|passwd|token|secret|session[_ -]?(?:id|key)|api[_ -]?key|cookie|authorization|credentials?)[*`~_"' ]*[:=][*`~_"' \t]*\n[ \t]*[^\n]+/gim,
-      '[withheld]',
-    )
-    .split('\n')
-    .map((line) => {
-      const plain = line.replace(/\b(?:sha256:)?[a-f0-9]{64}\b/gi, 'digest');
-      const probe = plain.replace(/[*_`~"'\\]/g, '');
-      return /(?:password|passwd|token|secret|session[_ -]?(?:id|key)|api[_ -]?key|cookie|authorization|credentials?)\s*[:=|]\s*\S|bearer\s+\S|(?:gh[pousr]_|github_pat_|\bsk-|op:\/\/|AKIA)[\w-]+|[a-z][\w+.-]*:\/\/\S+[:?@]\S+|[\w+-]{45,}={0,2}/iu.test(
-        plain + '\n' + probe,
-      )
-        ? '[withheld]'
-        : line;
-    })
-    .join('\n');
-}
-export function safe(value, max = 800) {
-  if (typeof value !== 'string' || !value) return '';
-  return value
-    .replace(/-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\n]*PRIVATE KEY-----|$)/g, '[withheld]')
-    .replace(
-      /^.*(?:password|passwd|token|secret|session[_ -]?(?:id|key)|api[_ -]?key|cookie|authorization|credentials?)[*`~_"' ]*[:=][*`~_"' \t]*\n[ \t]*[^\n]+/gim,
-      '[withheld]',
-    )
-    .slice(0, max + 256)
-    .split('\n')
-    .map((line) => (sensitive.test(line) ? '[withheld]' : line))
-    .join('\n')
-    .slice(0, max);
-}
+import { safe } from './redact.js';
+export { safe, readable } from './redact.js';
 export async function json(store, ref) {
   if (!ref?.hash) return null;
   try {
@@ -82,7 +45,7 @@ async function healthInputs(core, row) {
   const aliases = new Set(
     (await json(core.store, row.pin))?.repositories?.map((repo) => repo.alias).filter(Boolean),
   );
-  const proofs = [{ hash: row.trace }];
+  const proofs = [row.ref];
   if (row.outcome === 'PASS' && runner?.retainedCodeHealth?.verification)
     proofs.push(runner.retainedCodeHealth.verification);
   const receipts = runner?.receipts?.filter((r) => r.purpose === 'code-health') || [];
@@ -90,12 +53,21 @@ async function healthInputs(core, row) {
   if (!aliases.size) for (const r of receipts) aliases.add(r.repository);
   return { aliases, proofs };
 }
+async function measurement(store, proofs, repository, results) {
+  const original = await consumedCodeHealth(store, [proofs[0]], [repository]);
+  if (!proofs[1] || original.outcome === 'PASS') return original;
+  const combined = await consumedCodeHealth(store, proofs, [repository]);
+  if (combined.outcome !== 'PASS') return combined;
+  const source = [...results.values()].find((r) => r.parent === proofs[1].hash && r.repo === repository);
+  const reuse = source?.trace || proofs[1].hash;
+  return { ...combined, reuse, summary: 'Reused from ' + reuse + ' · ' + combined.summary };
+}
 async function healthResults(core, row, results, log) {
   const inputs = await healthInputs(core, row);
   if (!inputs) return;
   const { aliases, proofs } = inputs;
   for (const [index, repository] of [...aliases].entries()) {
-    const { summary, outcome, record } = await consumedCodeHealth(core.store, proofs, [repository]);
+    const { summary, outcome, record, reuse } = await measurement(core.store, proofs, repository, results);
     const traceId = row.trace + '-' + index;
     const groups = record?.groups ?? [];
     const detail = groups.map((g) => safe([g.file, g.smell, g.base + ' → ' + g.head].join(' · '))).join('\n');
@@ -104,6 +76,7 @@ async function healthResults(core, row, results, log) {
       gate: 'code-health',
       repo: repository,
       parent: row.trace,
+      reuse,
       rule: record?.policy || 'code-health/1',
       summary,
       outcome,
@@ -115,22 +88,31 @@ async function healthResults(core, row, results, log) {
       log.push({
         id: traceId,
         at: row.at,
-        title: 'Code health · ' + safe(repository) + ' · ' + outcome + ' · ' + row.attempt.slice(0, 12),
+        title:
+          (reuse ? 'Reused code health · ' : 'Code health · ') +
+          safe(repository) +
+          ' · ' +
+          outcome +
+          ' · ' +
+          row.attempt.slice(0, 12),
         text: safe(summary) + '\n' + detail,
       });
   }
 }
 
-async function resultRow(core, state, event, value, ref) {
+async function resultRow(core, state, event, value, { ref, pin }) {
   const v = event.payload;
   const job = state.jobs[v.jobId];
   const input = await json(core.store, value.input || job?.input);
-  const candidate = input?.candidate?.hash || job?.candidate?.hash;
+  const bound = input?.candidate || job?.candidate || pin;
   const row = {
     ...value,
-    pin: input?.candidate || job?.candidate,
+    ref,
+    pin: bound,
+    selection: input?.configuration?.reviewerSelection,
+    outcome: !input && value.outcome === 'PASS' ? 'Unknown' : value.outcome,
     healthRequired: state.optionalGates.includes('code-health'),
-    candidate,
+    candidate: bound?.hash,
     trace: ref.hash,
     order: event.sequence,
     attempt: v.jobId,
@@ -141,6 +123,7 @@ async function resultRow(core, state, event, value, ref) {
   return row;
 }
 export async function evidence(core, state, events, detail) {
+  const starts = pins(events);
   const log = [],
     results = new Map();
   for (const event of events) {
@@ -154,7 +137,7 @@ export async function evidence(core, state, events, detail) {
         summary: 'Retained result unavailable',
       };
 
-      const row = await resultRow(core, state, event, value, ref);
+      const row = await resultRow(core, state, event, value, { ref, pin: starts.get(v.jobId) });
       results.set(ref.hash, row);
 
       if (value.gate === 'verification') {
@@ -164,9 +147,10 @@ export async function evidence(core, state, events, detail) {
       if (detail)
         log.push({
           id: ref.hash,
+          attempt: v.jobId,
           at: event.recordedAt,
           title: safe(
-            [value.gate, row.provider, value.outcome, v.jobId?.slice(0, 12)].filter(Boolean).join(' · '),
+            [value.gate, row.provider, row.outcome, v.jobId?.slice(0, 12)].filter(Boolean).join(' · '),
           ),
           text: await trace(core.store, ref, value),
         });
@@ -193,7 +177,18 @@ function timeline(event) {
     id: event.hash,
     at: event.recordedAt,
     job: v.jobId,
+    result: event.type === 'JOB_FINISHED' ? v.results?.[0]?.hash : undefined,
     title: event.type.replaceAll('_', ' ') + (v.jobId ? ' · ' + v.jobId.slice(0, 12) : ''),
     text: safe(v.reason) || 'Record ' + event.sequence,
   };
+}
+
+function pins(events) {
+  const starts = new Map();
+  let candidate;
+  for (const { type, payload } of events) {
+    if (type === 'CANDIDATE') candidate = payload;
+    if (type === 'JOB_STARTED') starts.set(payload.jobId, candidate);
+  }
+  return starts;
 }

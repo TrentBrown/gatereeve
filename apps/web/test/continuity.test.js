@@ -83,3 +83,60 @@ test('interleaved finishes identify their own result and round', async () => {
     assert.doesNotMatch(JSON.stringify(log), /hidden-command/);
   }
 });
+
+import { safe } from '../server/evidence.js';
+import { verdictFor } from '../client/rounds.js';
+test('redact prefixed environment settings and formatted multiline secrets', () => {
+  for (const f of [safe, readable])
+    for (const text of [
+      'DB_PASSWORD=demo123',
+      '**Password**:\r\n demo123',
+      'MYSQL_PASSWORD: \n\n `demo123`',
+      'CLIENT_SECRET="demo123"',
+      'APP_API_KEY: demo123',
+    ])
+      assert.doesNotMatch(f(text), /demo123/);
+});
+test('resumed repairs are agent guidance until a separate decision is due', () => {
+  const s = { pendingDecisions: [] },
+    row = {
+      scope: 'feature-final',
+      round: 6,
+      repairResume: 'resume',
+      repairPause: 'Follow instructions',
+      prompt: { nextRound: null, question: 'Follow instructions' },
+    };
+  const requests = () => requestsFor(s, false, false, { scopes: [row] });
+  assert.deepEqual(requests(), []);
+  row.prompt = { nextRound: 7, question: 'Allow one pair?' };
+  assert.equal(requests()[0].blocking, true);
+});
+test('replacing reviewers invalidates clearance and preserves prior individual reports', async () => {
+  const { rounds } = (await retained(7, { changedSelection: true })).detail;
+  assert.equal(verdictFor(rounds.at(-1)).verdict, 'Unknown');
+});
+test('prior selected solo report survives a fresh reviewer selection', async () => {
+  const r = (await retained(7, { solo: true, changedSelection: true })).detail.rounds.at(-1);
+  assert.equal(r.count, 2);
+  assert.equal(r.lanes[0].trace, 'solo');
+});
+test('failed retry retains its start candidate even when input bytes are unavailable', async () => {
+  const r = (await retained(7, { failedRetry: true, missing: 'inputfailedRetry' })).detail.rounds.at(-1);
+  assert.equal(verdictFor(r).verdict, 'Blocked');
+  assert.equal(r.checks.find((c) => c.trace === 'failedRetry').status, 'FAIL');
+});
+test('carried health links to the actual measurement without a fresh recheck', async () => {
+  const r = (await retained(7, { retainedHealth: true })).detail.rounds.at(-1);
+  const check = r.checks.find((c) => c.parent === 'carry' && c.repo === 'Atlas');
+  assert.equal(check.status, 'Reused');
+  assert.equal(check.proof, 'verify6-0');
+  assert.equal(check.source, r.id);
+  assert.equal(check.recheck, undefined);
+});
+test('a previous pending-pair attempt has its own linked result', async () => {
+  const { log, rounds } = (await retained(5, { pending: 'second4' })).detail;
+  for (const job of ['first4', 'retry']) {
+    assert.equal(log.find((x) => x.id === 'event' + job).result, job);
+    assert.equal(log.find((x) => x.id === job).round, rounds[4].id);
+  }
+});

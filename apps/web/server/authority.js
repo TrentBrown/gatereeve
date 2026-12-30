@@ -39,10 +39,17 @@ function reviews(s) {
 function active(s, ready, merged) {
   return !ready && !merged && !s.closure && !s.park && s.phase !== 'COMPLETE';
 }
+function agentAction(row) {
+  if (row.pending && !row.exhausted) return true;
+  if (row.repairResume && !row.prompt?.nextRound && !row.exhausted) return true;
+  if (row.repairPause && !row.handBack && !row.prompt?.nextRound && row.recent?.at(-1)?.blocking === 0)
+    return true;
+  return false;
+}
 function roundRequests(s, budget) {
   const scopes = (budget ?? roundStatus(s, { goal: s.dials?.autonomy?.value === 'goal' })).scopes;
   return scopes.flatMap((row) => {
-    if (row.pending && !row.exhausted) return [];
+    if (agentAction(row)) return [];
     const waiting = row.continuation?.outcome === 'hand-back' && row.continuation.round > row.round;
     const message =
       row.prompt?.question ||

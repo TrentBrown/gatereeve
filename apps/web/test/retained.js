@@ -90,7 +90,7 @@ export async function retained(count, options = {}) {
     charges = [];
   const put = (hash, value) => {
     objects.set(hash, value);
-    return { hash };
+    return { hash, bytes: Buffer.byteLength(JSON.stringify(value)) };
   };
   const spec = { hash: 'spec' };
   for (let i = 0; i < count; i++) {
@@ -102,6 +102,7 @@ export async function retained(count, options = {}) {
     const round = 'boundary' + i;
     reviewRounds.push({ event: round, at: new Date(i * 3600000).toISOString(), candidate });
     charges.push({ ...slot, event: 'charge' + i, candidate });
+    events.push({ type: 'CANDIDATE', hash: 'pin' + i, payload: candidate });
     function job(jobId, provider, result) {
       const input = put('input' + jobId, {
         configuration: { provider, model: 'fixture', reviewerSelection: 'selection' },
@@ -210,10 +211,32 @@ export async function retained(count, options = {}) {
       const two = events.findIndex((e) => e.hash === 'startsecond4');
       if (one >= 0 && two >= 0) [events[one], events[two]] = [events[two], events[one]];
     }
+    if (options.failedRetry && i === count - 1)
+      job('failedRetry', 'runner', {
+        gate: 'verification',
+        outcome: 'FAIL',
+        summary: 'broken',
+        runner: put('failed-runner', { receipts: [] }),
+      });
+    if (options.retainedHealth && i === count - 1)
+      job('carry', 'runner', {
+        gate: 'verification',
+        outcome: 'PASS',
+        runner: put('carry-runner', {
+          receipts: [],
+          retainedCodeHealth: {
+            verification: objects.get('verify' + i) && {
+              hash: 'verify' + i,
+              bytes: Buffer.byteLength(JSON.stringify(objects.get('verify' + i))),
+            },
+          },
+        }),
+      });
     if (options.solo && i === count - 1) job('solo', 'first', report(2, 0));
     if (!options.pending || i < count - 1)
       boundaryReviewHistory.push({
         round,
+        selection: 'selection',
         roundPolicy: slot,
         candidate,
         outcomes,
@@ -248,7 +271,7 @@ export async function retained(count, options = {}) {
     boundaryReviewHistory,
     reviewScopeHistory: [],
     reviewerSelection: {
-      event: 'selection',
+      event: options.changedSelection ? 'replacement' : 'selection',
       selection: {
         reviewers: ['first', 'second'].map((provider) => ({
           provider,
@@ -277,7 +300,11 @@ export async function retained(count, options = {}) {
             ? objects.get(ref.hash)
             : JSON.stringify(objects.get(ref.hash)),
         ),
-      json: async (ref) => objects.get(ref.hash),
+      json: async (ref) => {
+        if (/^verify\d+$|^recheck4$/.test(ref.hash) && !Number.isInteger(ref.bytes))
+          throw Error('Missing length');
+        return objects.get(ref.hash);
+      },
     },
   };
   const files = [

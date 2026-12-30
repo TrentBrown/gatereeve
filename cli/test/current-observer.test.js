@@ -372,6 +372,7 @@ function everyEdge(events) {
     'revoke-standing': decision('revoke-standing'),
   };
   const graph = transitionView(project(events), events).edges;
+  expectedOperations(graph, Object.keys(phases));
   for (const { id, from, to, rule } of graph) {
     const log = [...(phases[from] || phases[to])];
     if (from === 'Paused' || from === 'Parked') log.push(event(from === 'Paused' ? 'PAUSED' : 'PARKED'));
@@ -391,4 +392,44 @@ function everyEdge(events) {
     });
     assert.equal(phase, to, id);
   }
+}
+
+function expectedOperations(graph, active) {
+  // Operation sources, independent of the observer's edge declarations.
+  // The reducer replay above separately checks each conditional destination.
+  const planning = ['SPECIFYING', 'PLANNING'],
+    delivery = ['IMPLEMENTING', 'ACCEPTING'],
+    multiple = [...delivery, 'INTEGRATED'];
+  const matrix = {
+    'approve-design': ['DESIGNING', ...planning],
+    'approve-spec': ['PLANNING'],
+    implementation: ['DESIGNING', 'PLANNING'],
+    'authorize-implementation': delivery,
+    'spec.validate': [...planning, ...multiple],
+    amend: [...planning, ...multiple],
+    'candidate.prepare': multiple,
+    acceptance: delivery,
+    merge: multiple,
+    'integration.observe': multiple,
+    'integration.reconcile': active,
+    'slice.integrate': delivery,
+    'review.publish': delivery,
+    completion: ['INTEGRATED'],
+    'run.pause': active,
+    'goal.park': active,
+    'run.continue': ['Paused', 'Parked'],
+    'authorize-standing': active,
+    'revoke-standing': active,
+    'run.set-dial': multiple,
+  };
+  const expected = Object.entries(matrix).flatMap(([rule, phases]) =>
+    phases.map((from) => from + ' ' + rule),
+  );
+  assert.deepEqual([...new Set(graph.map((e) => e.from + ' ' + e.rule))].sort(), expected.sort());
+  for (const from of [...planning, ...multiple]) {
+    const edges = graph.filter((e) => e.from === from && e.rule === 'amend');
+    assert.deepEqual(new Set(edges.map((e) => e.to)), new Set(['SPECIFYING', 'IMPLEMENTING']));
+  }
+  for (const from of ['Paused', 'Parked'])
+    assert.deepEqual(new Set(graph.filter((e) => e.from === from).map((e) => e.to)), new Set(active));
 }

@@ -1,7 +1,7 @@
 import { html } from 'lit';
 import { tag, tone, note, link } from './ui.js';
 import { bar } from './rounds.js';
-function cellDetails(checks, select, round, pick) {
+function cellDetails(checks, select, round) {
   return html`
     ${
       checks.length
@@ -17,7 +17,7 @@ function cellDetails(checks, select, round, pick) {
                 ${c.items?.map((x) => html`<p>${x.title} · ${x.text}</p>`)}
                 ${c.recheck ? link('Compare previous failure', () => select({ view: 'Activity', ...c.recheck })) : null}
                 ${c.retested?.round ? link('Read passing recheck', () => select({ view: 'Activity', ...c.retested })) : null}
-                ${c.source ? link('Source proof', () => pick({ id: c.source }, c.name)) : null}
+                ${c.source ? link('Source proof', () => select({ view: 'Activity', round: c.source, trace: c.proof })) : null}
                 ${c.trace ? link('Inspect attempt', () => select({ view: 'Activity', trace: c.trace, round: round.id })) : null}
               </article>`,
           )

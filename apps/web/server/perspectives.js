@@ -1,17 +1,14 @@
 import { json, safe } from './evidence.js';
 import { lane } from './findings.js';
 
-function selected(state, configuration) {
-  const selection = state.reviewerSelection;
-  return (
-    selection &&
-    selection.event === configuration?.reviewerSelection &&
-    selection.selection.reviewers.some(
-      (r) =>
-        r.provider === configuration.provider &&
-        r.model === configuration.model &&
-        r.reasoningEffort === (configuration.reasoningEffort ?? 'high'),
-    )
+function selected(selections, configuration) {
+  const selection = selections.get(configuration?.reviewerSelection);
+  if (!selection) return Boolean(configuration?.reviewerSelection);
+  return selection.reviewers.some(
+    (r) =>
+      r.provider === configuration.provider &&
+      r.model === configuration.model &&
+      r.reasoningEffort === (configuration.reasoningEffort ?? 'high'),
   );
 }
 
@@ -28,10 +25,15 @@ function sameSlot(slot, expected) {
 // Never apply a result for another reviewer configuration or candidate.
 export async function perspectives(ctx) {
   const groups = new Map();
+  const selections = new Map(
+    ctx.events.filter((e) => e.type === 'REVIEWERS_SELECTED').map((e) => [e.hash, e.payload.selection]),
+  );
+  if (ctx.state.reviewerSelection)
+    selections.set(ctx.state.reviewerSelection.event, ctx.state.reviewerSelection.selection);
   for (const job of Object.values(ctx.state.jobs)) {
     if (!job.gates.includes('review') || job.recovery) continue;
     const input = await json(ctx.core.store, job.input);
-    if (input?.reviewRound !== null || !selected(ctx.state, input.configuration)) continue;
+    if (input?.reviewRound !== null || !selected(selections, input.configuration)) continue;
     const ref = input.candidate?.hash;
     const rows = groups.get(ref) || [];
     const report = [...ctx.results.values()].findLast((r) => r.attempt === job.jobId && r.gate === 'review');
@@ -59,4 +61,19 @@ export function includeSolo(ctx, expected, lanes, file, known) {
   return earlier
     .filter((x) => ctx.solo.get(expected.hash).some((a) => a.job.jobId === x.attempt))
     .map((x) => ({ ...x, name: x.name + ' · earlier attempt', historical: true }));
+}
+
+export function recoveries(state, records) {
+  for (const job of Object.values(state.jobs)) {
+    if (!job.recovery || job.finished || job.abandoned) continue;
+    const publication = state.boundaryReviewHistory.find((h) => h.event === job.recovery.publication);
+    const round = records.find((r) => r.start === publication?.round);
+    if (!round) continue;
+    const name = safe(job.recovery.provider);
+    const prior = round.lanes.find((l) => l.name === name);
+    if (prior) round.checks.push({ ...prior, name: name + ' · earlier attempt', historical: true });
+    round.lanes = round.lanes.filter((l) => l.name !== name);
+    round.lanes.push({ name, status: 'Pending', attempt: job.jobId, output: 'Recovery pending' });
+    round.pending = true;
+  }
 }

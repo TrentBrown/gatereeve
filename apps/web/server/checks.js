@@ -47,7 +47,7 @@ function scanRule(row) {
     : null;
 }
 function sourceFor(row, records) {
-  const reuse = row.dependencyScan?.reusedFrom?.result?.hash;
+  const reuse = row.reuse || row.dependencyScan?.reusedFrom?.result?.hash;
   return { reuse, source: reuse && records.find((r) => r.checks.some((c) => c.trace === reuse))?.id };
 }
 function provider(row) {
