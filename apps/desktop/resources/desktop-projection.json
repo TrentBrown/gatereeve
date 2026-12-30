@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:fe0cb6de2601d4ace1a4c082d2f1c04b521719659b8a5b5e11370d1c33756d6c",
+  "protocolHash": "sha256:44032a60bde618ba61fc875757801af7ff02511bff3e96858b39f885d8233095",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -107,8 +107,8 @@
     },
     {
       "path": "current/delegation.js",
-      "size": 52121,
-      "sha256": "1bbea6cf9657c39be040a312eb5c0b50f56efd376db86da478eb67ac4e7d3b01"
+      "size": 52235,
+      "sha256": "bf27817bb8c92c53f1426f6bd7dc1469055ead56872466ca9c4f7a526f078bbb"
     },
     {
       "path": "current/delivery-guidance.js",
@@ -247,13 +247,13 @@
     },
     {
       "path": "current/observer.js",
-      "size": 9109,
-      "sha256": "4cd3653b202df18bba477cfd923de8be7825a34268145fea11ce58c8c289f763"
+      "size": 9205,
+      "sha256": "4bcff4cb484f523a9898866fd142ceecbcee7be94a3005de776fb137dae7b95a"
     },
     {
       "path": "current/one-pair.js",
-      "size": 7689,
-      "sha256": "928316558e446ed04b2dd46bb9c39f08b91da3c670db5ebe3b00f9e09fde333c"
+      "size": 7773,
+      "sha256": "980cd1a7ac8548f1fd3c2243260e308bfbe845fa023fe151205f9f6e2a86f680"
     },
     {
       "path": "current/outside-merge.js",

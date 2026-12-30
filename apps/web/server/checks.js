@@ -34,9 +34,17 @@ function comparisonRule(row) {
     const failures = (row.tests || []).filter((t) => t.outcome === 'FAIL' && t.rule);
     return failures.length === 1 ? identity(failures[0].rule) : null;
   }
-  if (row.gate === 'dependency-scan')
-    return row.dependencyScan?.scanner?.name ? identity(row.dependencyScan.scanner) : null;
+  if (row.gate === 'dependency-scan') return scanRule(row);
   return row.rule ? identity([row.repo || '', row.rule]) : null;
+}
+function scanRule(row) {
+  const { scanner, python } = row.dependencyScan || {};
+  return scanner?.name || python?.scanner
+    ? identity([
+        scanner || null,
+        python?.scanner ? [python.scanner, python.version || null, python.excludes || []] : null,
+      ])
+    : null;
 }
 function sourceFor(row, records) {
   const reuse = row.dependencyScan?.reusedFrom?.result?.hash;
@@ -115,6 +123,10 @@ export function checksFor(hash, results, qualified, records) {
     connectRecheck(check, records, checks);
     checks.push(check);
   }
+  const selected =
+    qualified.find((q) => q.id === 'verification')?.result?.hash ||
+    checks.findLast((c) => c.name === 'verification')?.trace;
+  for (const c of checks) if (c.name === 'code-health' && c.parent !== selected) c.historical = true;
   addObligations(checks, qualified, records);
   return checks;
 }

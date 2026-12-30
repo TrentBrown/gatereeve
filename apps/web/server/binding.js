@@ -19,8 +19,8 @@ export function bind(s, log, records) {
       const entry = log.find((l) => l.id === item.trace);
       if (entry && !entry.round) entry.round = r.id;
       const job = item.job || item.attempt;
-      const start = job && log.find((l) => l.job === job);
-      if (start) {
+      if (!job) continue;
+      for (const start of log.filter((l) => l.job === job)) {
         start.round = r.id;
         if (!item.parent) start.result = item.trace;
       }

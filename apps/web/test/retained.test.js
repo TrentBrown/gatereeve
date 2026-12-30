@@ -13,7 +13,7 @@ test('review jobs, retry, paired proof, repair, pending lane and missing report'
   );
   const r = rounds[4];
   assert.equal(r.findings.find((x) => x.state === 'Reopened').reports.length, 2);
-  assert.equal(r.checks.filter((c) => c.historical).length, 1);
+  assert.equal(r.checks.filter((c) => c.historical).length, 3);
   assert.match(r.checks[0].output, /DEMO-37.*archive/);
   assert.equal(rounds[6].checks[0].source, rounds[5].id);
   const waiting = (await retained(6, { pending: 'second5' })).detail;

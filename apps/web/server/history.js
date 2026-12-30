@@ -29,26 +29,29 @@ export function measure(round) {
     count: complete && !round.pending ? findings.filter((x) => x.blocking).length : null,
   };
 }
+function findingStatus(finding, r, prior, index, key) {
+  const adjacent = r.count !== null && prior?.number === r.number - 1;
+  return !finding.blocking
+    ? 'Advisory'
+    : !key
+      ? 'Unknown'
+      : adjacent && prior.state === 'Verified'
+        ? 'Reopened'
+        : adjacent && prior.blocking
+          ? 'Still open'
+          : index
+            ? 'Observed'
+            : 'New';
+}
 export function analyze(records) {
   const seen = new Map();
   return records.map(measure).map((r, index) => {
     for (const finding of r.findings) {
       const key = finding.key && [r.scope, finding.key].join('/');
       const prior = key && seen.get(key);
-      const adjacent = prior?.number === r.number - 1;
-      if (!finding.state)
-        finding.state = !finding.blocking
-          ? 'Advisory'
-          : !key
-            ? 'Unknown'
-            : adjacent && prior.state === 'Verified'
-              ? 'Reopened'
-              : adjacent && prior.blocking
-                ? 'Still open'
-                : index
-                  ? 'Observed'
-                  : 'New';
-      if (key) seen.set(key, { ...finding, number: r.number });
+      if (r.count === null && finding.state === 'Verified') finding.state = 'Unconfirmed';
+      finding.state ||= findingStatus(finding, r, prior, index, key);
+      if (key && r.count !== null) seen.set(key, { ...finding, number: r.number });
     }
     return r;
   });
@@ -59,6 +62,7 @@ function repeat(c, check) {
   return (
     failed(c) &&
     !check.reused &&
+    !c.reused &&
     !(c.proof && c.proof === check.proof) &&
     c.name === check.name &&
     c.repo === check.repo &&
@@ -72,7 +76,8 @@ export function signals(rounds) {
   if (Number.isInteger(a.count) && Number.isInteger(b.count) && b.count > a.count)
     labels.push({ text: `Blockers rose from ${a.count} to ${b.count}` });
   for (const f of b.findings)
-    if (f.state === 'Reopened') labels.push({ text: `Reopened · ${f.title}`, finding: f.id });
+    if (Number.isInteger(a.count) && Number.isInteger(b.count) && f.state === 'Reopened')
+      labels.push({ text: `Reopened · ${f.title}`, finding: f.id });
   const final = (r) => [
     ...new Map(r.checks.filter((c) => !c.historical).map((c) => [[c.name, c.repo].join('@'), c])).values(),
   ];

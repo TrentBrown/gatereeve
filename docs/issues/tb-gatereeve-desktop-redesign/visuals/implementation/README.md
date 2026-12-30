@@ -14,3 +14,5 @@ The blocker sequence is 6, 4, 2, 2, 3, 1, 0. R4 verified the repair, R5 reopened
 [Dark comparison](convergence-dark.png) · [1020](round-1020.png) · [728](round-728.png) · [390](round-390.png) · [320](round-320.png)
 
 The narrow series follows the repaired finding to R6. The rail gives way to a drawer. The two lanes and text verdict remain legible. Browser checks exercise keyboard selection, an independent phone context, Back from an attempt, retained reading, accessible graph names and reduced motion. Measurements cover these viewports in Chromium. A physical-device check belongs to cutover.
+
+The [Definition](definition.png) and [Handoff](handoff.png) captures bookend the implementation loop. Definition has no Convergence tab before review begins. Handoff keeps qualification, merge authority, integration and closure separate. These are browser fixture captures. The CLI goal test independently observes publication of PR 12 through Core and checks the direct edge to Ready PR.

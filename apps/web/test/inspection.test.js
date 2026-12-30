@@ -27,6 +27,7 @@ test('R5 groups health by repository, links redacted attempts, and R6 proves the
       ['Atlas', 'FAIL'],
       ['Relay', 'PASS'],
       ['Atlas', 'PASS'],
+      ['Relay', 'PASS'],
     ],
   );
   assert.equal(overall(health.slice(0, 2)).status, 'FAIL');
@@ -52,7 +53,7 @@ test('R5 groups health by repository, links redacted attempts, and R6 proves the
   assert.equal(verdictFor(d.rounds.at(-1)).verdict, 'PASS');
   const failed = (n) => ({
     ...r,
-    checks: health.slice(0, 2).map((c) => ({ ...c, proof: c.proof + n })),
+    checks: health.slice(0, 2).map((c) => ({ ...c, historical: false, proof: c.proof + n })),
     number: n,
     count: 2,
     findings: [],

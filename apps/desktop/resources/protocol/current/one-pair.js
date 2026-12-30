@@ -3,11 +3,12 @@
 import { identity, requireThat } from './contracts.js';
 import { contentIdentity } from './evidence.js';
 import { boundaryScope, ROUND_CHOICES } from './round-policy.js';
+import { PASSIVE_READER } from './runner-profile.js';
 import { agentDecisions } from './goal.js';
 import { needsBoundedGrant, PAIR_VERSION } from './goal-continuation-rule.js';
 
 export async function decisionDigest(core, state) {
-  return identity(await agentDecisions(core.context.featureHome, state));
+  return identity(await agentDecisions(core.context.featureHome, state, core.context[PASSIVE_READER]));
 }
 
 export function pairPins(state, scope, nextRevision, nextRound, decisions) {

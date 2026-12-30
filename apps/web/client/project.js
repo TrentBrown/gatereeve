@@ -7,7 +7,7 @@ function workflow(ctx) {
   const { data: d, route, select, round } = ctx;
   const current = ['DESIGNING', 'SPECIFYING', 'PLANNING'].includes(d.phase)
     ? 'Definition'
-    : ['ACCEPTING', 'INTEGRATED', 'COMPLETE'].includes(d.phase)
+    : d.ready || ['ACCEPTING', 'INTEGRATED', 'COMPLETE'].includes(d.phase)
       ? 'Handoff'
       : 'Implementation';
   const chapter = route.chapter || (route.round ? 'Implementation' : current);
@@ -64,7 +64,9 @@ function states({ data, select, route }) {
   return html`<section class="block">
     <h2>State machine</h2>
     ${note(version || 'Model unavailable')}
-    <div class="goalmark block">Observed · ${path.join(' → ')} · Now ${data.phase}</div>
+    <div class="goalmark block">
+      Observed · ${path.join(' → ')} · Now ${data.ready ? 'Ready PR' : data.phase}
+    </div>
     ${data.model.authority?.map((x) => tag(x, 'advice'))}
     ${tabs(nodes, origin, (from) => select({ edge: edges.find((e) => e.from === from).id }), 'Inspect transitions from')}
     <div class="states">

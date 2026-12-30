@@ -17,6 +17,7 @@ const transitions = [
   ['completion', 'INTEGRATED', 'COMPLETE', 'Record completion', 'completion'],
   ['slice', 'INTEGRATED', 'IMPLEMENTING', 'Next delivery slice', 'candidate.prepare'],
   ['rework', 'ACCEPTING', 'IMPLEMENTING', 'Replace candidate', 'candidate.prepare'],
+  ['direct-handoff', 'IMPLEMENTING', 'Ready PR', 'Publish qualified review', 'review.publish'],
   ['handoff', 'ACCEPTING', 'Ready PR', 'Hand off to operator', 'review.publish'],
 
   ['recheck', 'SPECIFYING', 'SPECIFYING', 'Change design approval', 'approve-design'],

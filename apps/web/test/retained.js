@@ -2,6 +2,8 @@
 import { evidence } from '../server/evidence.js';
 import { roundsFor } from '../server/rounds.js';
 import { describe } from '../server/history.js';
+import { requestsFor } from '../server/authority.js';
+import { goalStatus, decisionsIdentity } from '../../../plugin-src/shared/resources/protocol/current/goal.js';
 import { bind } from '../server/binding.js';
 const issues = [
   'Duplicate chunk',
@@ -93,7 +95,7 @@ export async function retained(count, options = {}) {
   const spec = { hash: 'spec' };
   for (let i = 0; i < count; i++) {
     const candidate = put('candidate' + i, {
-      repositories: [{ head: revisions[i] }],
+      repositories: ['Atlas', 'Relay'].map((alias) => ({ alias, head: revisions[i] })),
       requirements: { 'spec.md': spec },
     });
     const slot = { scope: 'feature-final', round: i + 1, epoch: 0, revision: 'version' + i };
@@ -101,7 +103,11 @@ export async function retained(count, options = {}) {
     reviewRounds.push({ event: round, at: new Date(i * 3600000).toISOString(), candidate });
     charges.push({ ...slot, event: 'charge' + i, candidate });
     function job(jobId, provider, result) {
-      const input = put('input' + jobId, { configuration: { provider }, candidate, reviewRound: round });
+      const input = put('input' + jobId, {
+        configuration: { provider, model: 'fixture', reviewerSelection: 'selection' },
+        candidate,
+        reviewRound: jobId === 'solo' ? null : round,
+      });
       jobs[jobId] = { input, slot, jobId, gates: [result.gate], finished: jobId !== options.pending };
       events.push({
         hash: 'start' + jobId,
@@ -110,7 +116,31 @@ export async function retained(count, options = {}) {
         sequence: events.length + 1,
         payload: { jobId },
       });
-      const ref = put(jobId, { ...result, input });
+      const activity =
+        result.gate === 'review'
+          ? put('activity-' + jobId, {
+              kind: 'review-activity',
+              contract: 'review-activity/1',
+              jobId,
+              provider,
+              model: 'fixture',
+              input,
+              promptBytes: 10,
+              eventBytes: 64,
+              startedAt: new Date(i * 3600000).toISOString(),
+              retainedAt: new Date(i * 3600000 + 30000).toISOString(),
+              events: put(
+                'stream-' + jobId,
+                [
+                  { type: 'start', job: jobId },
+                  { type: 'tool', command: 'hidden-command-' + jobId },
+                ]
+                  .map((x) => JSON.stringify(x))
+                  .join('\n'),
+              ),
+            })
+          : undefined;
+      const ref = put(jobId, { ...result, input, activity });
       if (jobs[jobId].finished)
         events.push({
           hash: 'event' + jobId,
@@ -155,6 +185,14 @@ export async function retained(count, options = {}) {
               repository: 'Atlas',
               stdout: put('atlas-retested', { policy: 'habit/1', verdict: 'PASS', groups: [] }),
             },
+            ...(options.missingRelay
+              ? []
+              : [
+                  {
+                    ...receipts[1],
+                    stdout: put('relay-retested', { policy: 'habit/1', verdict: 'PASS', groups: [] }),
+                  },
+                ]),
           ],
         }),
       });
@@ -167,6 +205,12 @@ export async function retained(count, options = {}) {
         { results: [job('retry', 'first', { gate: 'review', outcome: 'UNAVAILABLE' })] },
         outcomes[0],
       ];
+    if (i === 4) {
+      const one = events.findIndex((e) => e.hash === 'eventfirst4');
+      const two = events.findIndex((e) => e.hash === 'startsecond4');
+      if (one >= 0 && two >= 0) [events[one], events[two]] = [events[two], events[one]];
+    }
+    if (options.solo && i === count - 1) job('solo', 'first', report(2, 0));
     if (!options.pending || i < count - 1)
       boundaryReviewHistory.push({
         round,
@@ -188,20 +232,51 @@ export async function retained(count, options = {}) {
     events.push({ type: 'JOB_STARTED', hash: 'recoveryStart', payload: { jobId: 'retrying' } });
   }
   if (options.amended) events.push({ type: 'DECIDED', payload: { kind: 'amend' } });
+  events.forEach((e, index) => {
+    e.sequence = index + 1;
+    e.recordedAt = new Date(index * 1000).toISOString();
+  });
   objects.delete(options.missing);
   const state = {
+    dials: { autonomy: { value: 'goal' } },
+    pendingDecisions: [],
+    decisions: [],
     optionalGates: ['code-health'],
     introducedGates: ['dependency-scan'],
     jobs,
     reviewRounds,
     boundaryReviewHistory,
     reviewScopeHistory: [],
-    reviewScopes: { a: { scope: 'feature-final', revisions: charges } },
+    reviewerSelection: {
+      event: 'selection',
+      selection: {
+        reviewers: ['first', 'second'].map((provider) => ({
+          provider,
+          model: 'fixture',
+          reasoningEffort: 'high',
+        })),
+      },
+    },
+    reviewScopes: {
+      'feature-final': {
+        scope: 'feature-final',
+        round: count,
+        decisions: [],
+        continuations: [],
+        revisions: charges,
+        amendedAt: options.renewed ? count : undefined,
+      },
+    },
     candidate: charges.at(-1).candidate,
   };
   const core = {
     store: {
-      get: async (ref) => Buffer.from(JSON.stringify(objects.get(ref.hash))),
+      get: async (ref) =>
+        Buffer.from(
+          typeof objects.get(ref.hash) === 'string'
+            ? objects.get(ref.hash)
+            : JSON.stringify(objects.get(ref.hash)),
+        ),
       json: async (ref) => objects.get(ref.hash),
     },
   };
@@ -217,15 +292,36 @@ export async function retained(count, options = {}) {
   const { results, log } = await evidence(core, state, events, true);
   const records = await roundsFor(core, state, results, files, events);
   bind(state, log, records);
+  const publication = {
+    candidate: state.candidate.hash,
+    ownerRepo: 'example/Atlas',
+    repository: 'Atlas',
+    number: 42,
+    head: revisions.at(-1),
+    decisions: decisionsIdentity([]),
+  };
+  state.publications = count === 7 ? [publication] : [];
+  state.goalReady = state.publications.at(-1);
+  const latest = records.at(-1);
+  const allowed =
+    !latest.invalidated &&
+    latest.lanes.length === 2 &&
+    latest.lanes.every((l) => l.status === 'PASS') &&
+    latest.checks
+      .filter((c) => !c.historical)
+      .every((c) => ['PASS', 'Inactive', 'Reused'].includes(c.status));
+  const ready = goalStatus(state, [{ name: 'acceptance', allowed }]).terminal === 'ready-pr';
+  const requests = requestsFor(state, false, ready);
   return describe({
+    ready,
     id: 'atlas',
     run: 'alternate',
     repo: 'Atlas',
     title: 'Retry uploads',
     phase: count === 7 ? 'ACCEPTING' : 'IMPLEMENTING',
     time: new Date().toISOString(),
-    next: count === 7 ? 'Review PR #42' : 'Resolve blockers',
-    requests: count === 7 ? [{ text: 'Review PR #42', blocking: false }] : [],
+    next: requests[0]?.text || 'Resolve blockers',
+    requests,
     records,
     files,
     log,

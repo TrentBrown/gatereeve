@@ -26,7 +26,8 @@ function cellDetails(checks, select, round, pick) {
   `;
 }
 export function overall(entries) {
-  const rows = [...new Map(entries.map((c) => [c.repo, c])).values()];
+  const current = entries.filter((c) => !c.historical);
+  const rows = [...new Map((current.length ? current : entries).map((c) => [c.repo, c])).values()];
   return (
     rows.find((c) => badStatus(c.status)) ||
     rows.find((c) => !['PASS', 'Reused', 'Inactive', 'Accepted exception'].includes(c.status)) ||

@@ -5,6 +5,7 @@ import {
   followUpSummary,
 } from '../../../plugin-src/shared/resources/protocol/current/follow-ups.js';
 import { catalogFor } from '../../../plugin-src/shared/resources/protocol/current/observer.js';
+import { roundStatus } from '../../../plugin-src/shared/resources/protocol/current/round-status.js';
 import { safe } from './evidence.js';
 function current(s, x) {
   const d = x.decision;
@@ -35,7 +36,25 @@ function reviews(s) {
         : null,
   }));
 }
-export function requestsFor(s, merged = false, ready = false) {
+function active(s, ready, merged) {
+  return !ready && !merged && !s.closure && !s.park && s.phase !== 'COMPLETE';
+}
+function roundRequests(s, budget) {
+  const scopes = (budget ?? roundStatus(s, { goal: s.dials?.autonomy?.value === 'goal' })).scopes;
+  return scopes.flatMap((row) => {
+    if (row.pending && !row.exhausted) return [];
+    const waiting = row.continuation?.outcome === 'hand-back' && row.continuation.round > row.round;
+    const message =
+      row.prompt?.question ||
+      row.repairPause ||
+      row.handBack ||
+      (row.exhausted || waiting ? 'Review decision required' : null);
+    return message
+      ? [{ blocking: true, text: safe(row.scope + ' · Round ' + row.round + ' · ' + message) }]
+      : [];
+  });
+}
+export function requestsFor(s, merged = false, ready = false, budget) {
   const requests = [];
   if (s.park)
     requests.push({
@@ -47,6 +66,7 @@ export function requestsFor(s, merged = false, ready = false) {
     });
   if (s.handBack)
     requests.push({ blocking: true, text: safe(s.handBack.reason) || 'Workflow handed back to operator' });
+  if (active(s, ready, merged)) requests.push(...roundRequests(s, budget));
   pendingRequests(s, requests);
   if (!merged && !s.closure && s.goalReady)
     for (const req of reviews(s))

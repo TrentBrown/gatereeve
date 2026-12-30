@@ -14,6 +14,7 @@ import { progress } from './progress.js';
 import { evidence, json, safe } from './evidence.js';
 import { roundsFor } from './rounds.js';
 
+import { reviewBudget } from '../../../plugin-src/shared/resources/protocol/current/round-status.js';
 import { requestsFor, isReady, handoffFor } from './authority.js';
 export { requestsFor };
 // Optional operator-curated context only. Never promote a reporting destination to a response target.
@@ -45,7 +46,7 @@ const actions = {
   COMPLETE: 'Closed',
 };
 
-async function modelFor(core, s, events, live) {
+async function modelFor(core, s, events, live, ready) {
   const memo = new Map();
   const milestone =
     { IMPLEMENTING: 'acceptance', ACCEPTING: 'merge', INTEGRATED: 'completion' }[s.phase] || 'implementation';
@@ -62,6 +63,7 @@ async function modelFor(core, s, events, live) {
         missing: ['Current implementation authority or planning phase'],
       });
   }
+  if (ready) checks.push({ name: 'review.publish', allowed: true });
   const model = transitionView(s, events, checks.filter(Boolean));
   model.edges.forEach((e) => {
     e.conditions = e.conditions.map((c) => safe(c));
@@ -70,19 +72,20 @@ async function modelFor(core, s, events, live) {
   return model;
 }
 
-function summaryFor(entry, s, { merge, records, position, ready }) {
+function summaryFor(entry, s, { merge, records, position, ready, budget }) {
   const { core, id, live } = entry;
   const repo =
     core.context.repositories
       .map((r) => (r.alias === 'repository' ? basename(r.path) : r.alias))
       .join(' · ') || basename(core.context.workspaceRoot);
 
-  const requests = requestsFor(s, merge, ready);
+  const requests = requestsFor(s, merge, ready, budget);
 
   const common = {
     id,
     position,
     live,
+    ready,
     run: s.runId,
     title: safe(s.featureId.replace(/[-_]+/g, ' ')),
     repo: safe(repo),
@@ -111,11 +114,18 @@ async function project(entry, detail, links) {
   const records = await roundsFor(core, s, results, files, events);
 
   const ready = await isReady(core, s, live);
+  const budget =
+    live && !ready
+      ? await reviewBudget(core, s, events, {
+          goal: s.dials.autonomy.value === 'goal',
+          light: s.dials.rigor.value === 'light',
+        }).catch(() => undefined)
+      : undefined;
   bind(s, log, records);
-  const common = summaryFor(entry, s, { merge, records, position, ready });
+  const common = summaryFor(entry, s, { merge, records, position, ready, budget });
   if (!detail) return describe(common);
 
-  const model = await modelFor(core, s, events, live);
+  const model = await modelFor(core, s, events, live, ready);
   const handoff = await handoffFor(core, s, candidate, { merge, ready, live, results });
   const decisions = s.decisions.map((d) => safe(d.kind + ' · ' + d.reason));
 

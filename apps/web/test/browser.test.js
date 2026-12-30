@@ -12,12 +12,35 @@ test('investigate R5 while R7 arrives, then inspect checks and proof', async (t)
     console.error(e);
     errors.push(e);
   });
-  let count = 5;
+  let count = 5,
+    chapter;
   await page.route('**/*', async (request) => {
     const url = new URL(request.request().url());
     if (url.pathname === '/preferences') return request.fulfill({ json: {} });
     if (url.pathname === '/observe') {
       const { summary, detail } = atlas(count);
+      if (chapter === 'early') {
+        for (const item of [detail, summary])
+          Object.assign(item, {
+            phase: 'SPECIFYING',
+            next: 'Review the specification',
+            rounds: [],
+            advice: [],
+            trend: [],
+            requests: [],
+          });
+        detail.decisions = [
+          'Design approved · Preserve the last verified offset',
+          'Specification · Awaiting validation',
+        ];
+      }
+      if (chapter === 'terminal')
+        detail.handoff = [
+          'Independent review published and qualified',
+          'No confirmed current merge authority',
+          'Final merge unconfirmed',
+          'Closure pending',
+        ];
       return request.fulfill({
         json: {
           projects: [summary],
@@ -43,6 +66,19 @@ test('investigate R5 while R7 arrives, then inspect checks and proof', async (t)
   await click('Recover interrupted uploads');
   await page.locator('.loop').waitFor();
   await shot('workflow');
+  chapter = 'early';
+  await page.reload();
+  await page.getByRole('heading', { name: 'Definition' }).waitFor();
+  await shot('definition');
+  chapter = 'terminal';
+  count = 7;
+  await page.reload();
+  await page.getByText('Final merge unconfirmed').waitFor();
+  await shot('handoff');
+  count = 5;
+  chapter = null;
+  await page.reload();
+  await page.locator('.loop').waitFor();
   await click('Overview');
   await click('Review blockers');
   await click(/Round 5 · 3 blockers · increase/);

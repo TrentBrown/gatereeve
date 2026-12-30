@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CONTRACT, DELEGATED_AUTHORITY, AUTONOMOUS_AUTHORITY, HAND_BACK_TRIGGERS, identity, requireThat, text, mandateRebuttal, automaticDial, decisionHas, latestImplementation, autonomousValue, unattendedValue } from './contracts.js';
 import { ContractError } from '../errors.js';
+import { PASSIVE_READER } from './runner-profile.js';
 import { agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { deliveryBranches, configuredGit } from './authorization.js';
 import { checkCandidate } from './evidence.js';
@@ -193,7 +194,7 @@ async function delegatedBrief(core, state, capture = true) {
 }
 
 export async function planningDecisions(core, state) {
-  return identity({ rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome, state) });
+  return identity({ rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome, state, core.context[PASSIVE_READER]) });
 }
 
 // The documents and subject a planning review binds: exactly what the cited
@@ -271,7 +272,7 @@ export async function reviewPlanning(core, input, operation) {
   const packet = { artifact: input.artifact, decision: PLANNING_ARTIFACTS[input.artifact].decision, rule: planningReviewRule(input.artifact, raised),
     subject, ...(isAutonomous(state) ? { mandate: state.dials.autonomy.mandate, instruction: state.dials.autonomy.authority } : {}),
     // Goal runs hand every agent-answered decision to the planning reviewer (spec AC6).
-    ...(isGoal(state) ? { agentDecisions: { rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome, state) } } : {}),
+    ...(isGoal(state) ? { agentDecisions: { rule: AGENT_DECISION_RULE, entries: await agentDecisions(core.context.featureHome, state, core.context[PASSIVE_READER]) } } : {}),
     documents: Object.entries(documents).map(([name, ref]) => ({ path: `requirements/${name}`, hash: ref.hash })) };
   const view = await newView(core.store, { runId: state.runId });
   let run = null, start;

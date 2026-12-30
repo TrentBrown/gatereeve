@@ -1,3 +1,4 @@
+import { perspectives, includeSolo } from './perspectives.js';
 import { checksFor } from './checks.js';
 import { json, safe } from './evidence.js';
 import { lane } from './findings.js';
@@ -42,9 +43,14 @@ function reviewers(last, candidate, ctx, known) {
   const spec = candidate?.requirements?.[name];
   const file = files.find((f) => f.name === name && f.hash === spec?.hash && f.label !== 'Working');
   const lanes = (last?.outcomes ?? []).map((o) => lane(o, results, file, known));
-  for (const l of lanes) for (const x of l.items || []) if (x.key && !x.fromDisposition) known.set(x.key, x);
 
   return { lanes, file };
+}
+function remember(lanes, known) {
+  for (const l of lanes) for (const x of l.items || []) if (x.key && !x.fromDisposition) known.set(x.key, x);
+}
+function invalidated(state, entry, rev, ref) {
+  return !entry.closed && (state.candidate?.hash !== ref?.hash || entry.amendedAt === rev.round);
 }
 async function roundFor(ctx, entry, rev, epoch, known) {
   const { state, core, events, results, records } = ctx;
@@ -56,9 +62,18 @@ async function roundFor(ctx, entry, rev, epoch, known) {
   const elapsed = Date.parse(last?.at) - Date.parse(began);
 
   const { lanes, file } = reviewers(last, candidate, ctx, known);
+  const prior = includeSolo(
+    ctx,
+    { scope: entry.scope, round: rev.round, revision: rev.revision, epoch, hash: ref?.hash },
+    lanes,
+    file,
+    known,
+  );
+  remember(lanes, known);
   const qualified = checked(events, ref);
   const checks = checksFor(ref?.hash, results, qualified, records);
 
+  checks.push(...prior);
   earlierAttempts(attempts, lanes, checks, { results, file, known });
   return {
     id: attempts[0]?.round || rev.event,
@@ -66,13 +81,14 @@ async function roundFor(ctx, entry, rev, epoch, known) {
     number: rev.round,
     scope: entry.scope + '-' + epoch,
     rev: revisionName(candidate, rev),
-    invalidated: !entry.closed && state.candidate?.hash !== ref?.hash,
+    invalidated: invalidated(state, entry, rev, ref),
     minutes: Number.isFinite(elapsed) ? Math.max(0, Math.round(elapsed / 60000)) : null,
     lanes,
     checks,
   };
 }
 export async function roundsFor(core, state, results, files, events = []) {
+  const solo = await perspectives({ core, state, results });
   const records = [],
     epochs = new Map();
   const entries = state.reviewScopeHistory.concat(Object.values(state.reviewScopes));
@@ -83,7 +99,7 @@ export async function roundsFor(core, state, results, files, events = []) {
     const known = new Map();
     for (const rev of entry.revisions) {
       records.push(
-        await roundFor({ core, state, events, results, records, files }, entry, rev, epoch, known),
+        await roundFor({ core, state, events, results, records, files, solo }, entry, rev, epoch, known),
       );
     }
   }

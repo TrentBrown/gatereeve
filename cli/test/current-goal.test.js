@@ -157,6 +157,8 @@ test('goal delivery reports ready-pr at a published final PR and never authorize
   assert.equal(observed.projects[0].requests[0].text,'Review PR #12');
   const {detail}=await inspect(observed.projects[0].id);
   assert.equal(detail.live,true);
+  assert.equal(detail.model.path.at(-1),'Ready PR');
+  assert.ok(detail.model.edges.some(e=>e.from==='IMPLEMENTING' && e.to==='Ready PR' && e.status==='Permitted'));
   assert.ok(!JSON.stringify(detail.model).includes('discovery is unavailable'));
   await (await import('node:fs/promises')).unlink(join(f.context.workspaceRoot,'.agentic-workflow.json'));
   const result = await f.request('delivery.resume', { merge: { repository: 'app', number: 12, method: 'merge' } }, 'resume');

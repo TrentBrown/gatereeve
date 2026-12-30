@@ -79,6 +79,7 @@ test('observer reads a local Core store, preserves approved bytes and follows re
   await symlink(join(home, 'design.md'), join(home, 'scratchpad.md'));
   await assert.rejects(agentDecisions(home, before.state, true), /unavailable/);
   replay(before.events);
+  everyEdge(before.events);
   const first = await observe();
   assert.deepEqual(first.problems, []);
   assert.equal(first.projects.length, 1);
@@ -95,6 +96,12 @@ test('observer reads a local Core store, preserves approved bytes and follows re
   assert.deepEqual((await core.state()).events, before.events);
   assert.deepEqual(await readdir(core.store.area), names);
   assert.equal(await readFile(join(home, 'design.md'), 'utf8'), '# Changed');
+  const ref = detail.files.find((f) => f.label === 'approve-design');
+  const object = join(core.store.area, 'objects', ref.hash.slice(7));
+  await rename(object, join(temp, 'withheld'));
+  const missing = await observe(id);
+  assert.equal(missing.detail.files.find((f) => f.id === ref.id).body, null);
+  await rename(join(temp, 'withheld'), object);
   await rename(repo, join(temp, 'removed'));
   const archived = await observe(id);
   assert.ok(archived.detail?.files.some((f) => f.body === '# Original'));
@@ -315,4 +322,73 @@ function replay(events) {
   }
   log = impl.slice();
   compare('run.set-dial', event('DIAL_SET', { dial: 'rigor', previous: 'light', value: 'full' }));
+}
+
+function everyEdge(events) {
+  const event = (type, payload = {}) => ({ type, payload });
+  const decision = (kind, actions = []) => event('DECIDED', { kind, actions });
+  const planning = [...events, event('SPEC_VALIDATED')];
+  const implementing = [...planning, decision('authorize-implementation')];
+  const accepting = [...implementing, event('MILESTONE', { name: 'acceptance' })];
+  const integration = event('INTEGRATED', { repository: 'a' });
+  const phases = {
+    DESIGNING: events.slice(0, 1),
+    SPECIFYING: events,
+    PLANNING: planning,
+    IMPLEMENTING: implementing,
+    ACCEPTING: accepting,
+    INTEGRATED: [...accepting, integration],
+  };
+  const publication = {
+    candidate: 'candidate',
+    head: 'head',
+    receiptDigest: 'receipt',
+    repository: 'a',
+    number: 12,
+  };
+  const triggers = {
+    'approve-design': decision('approve-design'),
+    'spec.validate': event('SPEC_VALIDATED'),
+    'approve-spec': decision('approve-spec'),
+    implementation: decision('authorize-implementation'),
+    'authorize-implementation': decision('authorize-implementation'),
+    'candidate.prepare': event('CANDIDATE', { hash: 'candidate' }),
+    'integration.observe': integration,
+    merge: integration,
+    'slice.integrate': event('LOCAL_SLICE_INTEGRATED', { repository: 'a' }),
+    'review.publish': event('GOAL_READY', publication),
+    acceptance: accepting.at(-1),
+    completion: event('MILESTONE', { name: 'completion' }),
+    'run.set-dial': event('DIAL_SET', { dial: 'rigor', previous: 'light', value: 'full' }),
+    'integration.reconcile': event('OUTSIDE_MERGE_RECORDED', {
+      repository: 'a',
+      baseBranch: 'main',
+      delivery: { repositories: [{ alias: 'a', releaseBranch: 'main' }] },
+    }),
+    'run.pause': event('PAUSED'),
+    'run.continue': event('RESUMED'),
+    'goal.park': event('PARKED'),
+    'authorize-standing': decision('authorize-standing'),
+    'revoke-standing': decision('revoke-standing'),
+  };
+  const graph = transitionView(project(events), events).edges;
+  for (const { id, from, to, rule } of graph) {
+    const log = [...(phases[from] || phases[to])];
+    if (from === 'Paused' || from === 'Parked') log.push(event(from === 'Paused' ? 'PAUSED' : 'PARKED'));
+    if (rule === 'review.publish') log.push(event('REVIEW_PUBLISHED', publication));
+    const trigger =
+      rule === 'amend'
+        ? decision('amend', id.startsWith('renew-') ? ['authorize-implementation'] : [])
+        : triggers[rule];
+    assert.ok(trigger, id);
+    let phase = project(log).phase;
+    project(log, undefined, (x) => {
+      phase = x;
+    });
+    assert.equal(phase, from, id);
+    project([...log, trigger], undefined, (x) => {
+      phase = x;
+    });
+    assert.equal(phase, to, id);
+  }
 }
