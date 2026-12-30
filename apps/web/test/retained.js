@@ -232,6 +232,7 @@ export async function retained(count, options = {}) {
           },
         }),
       });
+    if (options.judge && i === count - 1) job('judge', 'runner', { gate: 'judge', outcome: 'FAIL' });
     if (options.solo && i === count - 1) job('solo', 'first', report(2, 0));
     if (!options.pending || i < count - 1)
       boundaryReviewHistory.push({
@@ -254,6 +255,8 @@ export async function retained(count, options = {}) {
     };
     events.push({ type: 'JOB_STARTED', hash: 'recoveryStart', payload: { jobId: 'retrying' } });
   }
+  if (options.raised)
+    events.push({ type: 'DIAL_SET', payload: { dial: 'rigor', previous: 'light', value: 'full' } });
   if (options.amended) events.push({ type: 'DECIDED', payload: { kind: 'amend' } });
   events.forEach((e, index) => {
     e.sequence = index + 1;

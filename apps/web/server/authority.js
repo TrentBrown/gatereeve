@@ -23,6 +23,18 @@ function covers(y, d) {
   if (y.subject !== d.subject || !(y.kind === d.kind || y.actions?.includes(d.kind))) return false;
   return d.kind !== 'waive' || Boolean(d.gates?.length && d.gates.every((g) => y.gates?.includes(g)));
 }
+function pullLink({ ownerRepo, number }) {
+  return /^[\w.-]+\/[\w.-]+$/.test(ownerRepo) && Number.isInteger(number) && number > 0
+    ? `https://github.com/${ownerRepo}/pull/${number}`
+    : null;
+}
+function externalRequest(s, merged) {
+  const x = s.externalBlocker;
+  if (!x || merged || s.closure || s.phase === 'COMPLETE' || x.candidate?.hash !== s.candidate?.hash)
+    return [];
+  const reason = x.blocker === 'required-review' ? 'Required review' : 'Branch policy';
+  return [{ text: reason + ' · PR #' + x.number, blocking: true, url: pullLink(x) }];
+}
 function reviews(s) {
   const latest = new Map();
   for (const pub of s.publications || [])
@@ -30,10 +42,7 @@ function reviews(s) {
   return [...latest.values()].map((pub) => ({
     text: 'Review PR #' + pub.number,
     blocking: false,
-    url:
-      /^[\w.-]+\/[\w.-]+$/.test(pub.ownerRepo) && Number.isInteger(pub.number)
-        ? `https://github.com/${pub.ownerRepo}/pull/${pub.number}`
-        : null,
+    url: pullLink(pub),
   }));
 }
 function active(s, ready, merged) {
@@ -62,7 +71,7 @@ function roundRequests(s, budget) {
   });
 }
 export function requestsFor(s, merged = false, ready = false, budget) {
-  const requests = [];
+  const requests = externalRequest(s, merged);
   if (s.park)
     requests.push({
       blocking: true,
@@ -76,7 +85,7 @@ export function requestsFor(s, merged = false, ready = false, budget) {
   if (active(s, ready, merged)) requests.push(...roundRequests(s, budget));
   pendingRequests(s, requests);
   if (!merged && !s.closure && s.goalReady)
-    for (const req of reviews(s))
+    for (const req of reviews(s).filter((r) => !r.url || !requests.some((item) => item.url === r.url)))
       requests.push(
         ready
           ? req

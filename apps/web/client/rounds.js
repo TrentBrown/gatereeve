@@ -93,7 +93,11 @@ function lane(item, k, go) {
 
 export function verdictFor(r) {
   const latest = [
-    ...new Map(r.checks.filter((c) => !c.historical).map((c) => [c.name + '@' + (c.repo || ''), c])).values(),
+    ...new Map(
+      r.checks
+        .filter((c) => !c.historical && c.required !== false)
+        .map((c) => [c.name + '@' + (c.repo || ''), c]),
+    ).values(),
   ];
   const failed = latest.find((c) => bad(c.status));
   const blocked = r.count > 0 || failed || r.lanes.some((l) => bad(l.status));

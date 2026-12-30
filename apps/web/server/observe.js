@@ -50,7 +50,7 @@ async function modelFor(core, s, events, live, ready) {
   const memo = new Map();
   const milestone =
     { IMPLEMENTING: 'acceptance', ACCEPTING: 'merge', INTEGRATED: 'completion' }[s.phase] || 'implementation';
-  const names = new Set([milestone, ...(s.candidate ? ['acceptance'] : [])]);
+  const names = new Set([milestone, ...(s.candidate ? ['acceptance', 'merge'] : [])]);
   const checks = live
     ? await Promise.all([...names].map((name) => core.check(name, s, memo).catch(() => null)))
     : [];
@@ -66,7 +66,7 @@ async function modelFor(core, s, events, live, ready) {
   if (ready) checks.push({ name: 'review.publish', allowed: true });
   const model = transitionView(s, events, checks.filter(Boolean));
   model.edges.forEach((e) => {
-    e.conditions = e.conditions.map((c) => safe(c));
+    e.conditions = e.conditions.map((c) => (c === 'Required · explicit merge authorization' ? c : safe(c)));
   });
 
   return model;

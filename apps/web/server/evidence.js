@@ -110,6 +110,7 @@ async function resultRow(core, state, event, value, { ref, pin }) {
     ref,
     pin: bound,
     selection: input?.configuration?.reviewerSelection,
+    missingInput: !input,
     outcome: !input && value.outcome === 'PASS' ? 'Unknown' : value.outcome,
     healthRequired: state.optionalGates.includes('code-health'),
     candidate: bound?.hash,

@@ -372,7 +372,25 @@ function everyEdge(events) {
     'revoke-standing': decision('revoke-standing'),
   };
   const graph = transitionView(project(events), events).edges;
+  const published = [
+    ...implementing,
+    event('REVIEW_PUBLISHED', publication),
+    event('GOAL_READY', publication),
+  ];
+  for (const pause of ['PAUSED', 'PARKED']) {
+    const suspended = [...published, event(pause)];
+    const resume = transitionView(project(suspended), suspended).edges.filter(
+      (e) => e.rule === 'run.continue' && e.status === 'Permitted',
+    );
+    assert.deepEqual(
+      resume.map((e) => e.to),
+      ['Ready PR'],
+    );
+    const resumed = [...suspended, event('RESUMED')];
+    assert.equal(transitionView(project(resumed), resumed).path.at(-1), 'Ready PR');
+  }
   expectedOperations(graph, Object.keys(phases));
+  phases['Ready PR'] = published;
   for (const { id, from, to, rule } of graph) {
     const log = [...(phases[from] || phases[to])];
     if (from === 'Paused' || from === 'Parked') log.push(event(from === 'Paused' ? 'PAUSED' : 'PARKED'));
@@ -415,8 +433,8 @@ function expectedOperations(graph, active) {
     'slice.integrate': delivery,
     'review.publish': delivery,
     completion: ['INTEGRATED'],
-    'run.pause': active,
-    'goal.park': active,
+    'run.pause': [...active, 'Ready PR'],
+    'goal.park': [...active, 'Ready PR'],
     'run.continue': ['Paused', 'Parked'],
     'authorize-standing': active,
     'revoke-standing': active,
@@ -431,5 +449,8 @@ function expectedOperations(graph, active) {
     assert.deepEqual(new Set(edges.map((e) => e.to)), new Set(['SPECIFYING', 'IMPLEMENTING']));
   }
   for (const from of ['Paused', 'Parked'])
-    assert.deepEqual(new Set(graph.filter((e) => e.from === from).map((e) => e.to)), new Set(active));
+    assert.deepEqual(
+      new Set(graph.filter((e) => e.from === from).map((e) => e.to)),
+      new Set([...active, 'Ready PR']),
+    );
 }

@@ -1,4 +1,4 @@
-import { perspectives, includeSolo, recoveries } from './perspectives.js';
+import { markGaps, perspectives, includeSolo, recoveries } from './perspectives.js';
 import { checksFor } from './checks.js';
 import { json, safe } from './evidence.js';
 import { lane } from './findings.js';
@@ -91,6 +91,16 @@ async function roundFor(ctx, entry, rev, epoch, known) {
     checks,
   };
 }
+function authorityChange({ type, payload }) {
+  return (
+    type === 'CANDIDATE' ||
+    (type === 'DECIDED' && payload.kind === 'amend') ||
+    (type === 'DIAL_SET' &&
+      payload.dial === 'rigor' &&
+      payload.previous === 'light' &&
+      payload.value === 'full')
+  );
+}
 export async function roundsFor(core, state, results, files, events = []) {
   const solo = await perspectives({ core, state, results, events });
   const records = [],
@@ -109,10 +119,9 @@ export async function roundsFor(core, state, results, files, events = []) {
   }
   await pending(core, state, results, records);
   recoveries(state, records);
-  const change = events.findLast(
-    (e) => e.type === 'CANDIDATE' || (e.type === 'DECIDED' && e.payload.kind === 'amend'),
-  );
-  if (change?.type === 'DECIDED' && records.length) records.at(-1).invalidated = true;
+  const change = events.findLast(authorityChange);
+  if (change && change.type !== 'CANDIDATE' && records.length) records.at(-1).invalidated = true;
+  markGaps(state, results, records);
   return records;
 }
 

@@ -140,3 +140,76 @@ test('a previous pending-pair attempt has its own linked result', async () => {
     assert.equal(log.find((x) => x.id === job).round, rounds[4].id);
   }
 });
+
+test('multiline credential blocks hide every scalar line and preserve subsequent prose', () => {
+  for (const f of [readable, safe])
+    for (const mode of ['|', '>-', '|2-', '>+ # folded', '|+2']) {
+      const clean = f(
+        'config:\r\n  SECRET_KEY_PASSWORD: ' + mode + '\r\n    canary-one\r\n\r\n    canary-two\r\nVisible',
+      );
+      assert.doesNotMatch(clean, /canary/);
+      assert.match(clean, /Visible/);
+    }
+});
+test('supervised GitHub review refusal needs human attention only until cleared', () => {
+  const s = {
+    pendingDecisions: [],
+    candidate: { hash: 'c' },
+    externalBlocker: {
+      candidate: { hash: 'c' },
+      blocker: 'required-review',
+      ownerRepo: 'test/atlas',
+      number: 7,
+    },
+  };
+  const [r] = requestsFor(s);
+  assert.equal(r.blocking, true);
+  assert.match(r.text, /review/i);
+  assert.equal(r.url, 'https://github.com/test/atlas/pull/7');
+  assert.deepEqual(requestsFor(s, true), []);
+  s.candidate.hash = 'next';
+  assert.deepEqual(requestsFor(s), []);
+});
+test('raised rigor invalidates a retained passing light run', async () => {
+  const r = (await retained(7, { raised: true })).detail.rounds.at(-1);
+  assert.equal(verdictFor(r).verdict, 'Unknown');
+});
+test('supplemental evidence remains visible without blocking the loop', async () => {
+  const r = (await retained(7, { judge: true })).detail.rounds.at(-1);
+  assert.equal(r.checks.find((c) => c.name === 'judge').status, 'FAIL');
+  assert.equal(verdictFor(r).verdict, 'PASS');
+});
+test('a missing individual review input cannot reinstate a previous passing pair', async () => {
+  const r = (await retained(7, { solo: true, missing: 'inputsolo' })).detail.rounds.at(-1);
+  assert.equal(r.count, null);
+  assert.notEqual(verdictFor(r).verdict, 'PASS');
+  assert.ok(r.checks.some((c) => c.trace === 'solo' && c.status === 'FAIL'));
+});
+test('a failed health receipt supersedes the acceptance snapshot', () => {
+  const rows = ['old', 'new'].flatMap((trace) => [
+    { trace, gate: 'verification' },
+    { trace: trace + '-0', parent: trace, gate: 'code-health', repo: 'Atlas' },
+  ]);
+  const results = new Map(
+    rows.map((row) => [
+      row.trace,
+      { ...row, candidate: 'c', outcome: row.trace.startsWith('new') ? 'FAIL' : 'PASS' },
+    ]),
+  );
+  const checks = checksFor('c', results, [{ id: 'verification', result: { hash: 'old' } }], []);
+  assert.equal(overall(checks.filter((c) => c.name === 'code-health')).status, 'FAIL');
+});
+
+test('credential columns, code fences and nested values are withheld', () => {
+  for (const f of [safe, readable])
+    for (const body of [
+      '| Account | Password |\n|---|---|\n| me | demo123 |\n| you | demo456 |',
+      'Password:\n```text\ndemo123\ndemo456\n```',
+      'DB_SECRET_KEY: demo123',
+      'Authorization:\n  first: demo123\n  other: demo456',
+      'Password: |\n  demo123\n  demo456',
+      '## Password\n\ndemo123',
+      'password: demo123\n  demo456',
+    ])
+      assert.doesNotMatch(f(body), /demo\d/);
+});

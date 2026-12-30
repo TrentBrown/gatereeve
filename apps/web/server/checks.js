@@ -1,4 +1,4 @@
-import { identity } from '../../../plugin-src/shared/resources/protocol/current/contracts.js';
+import { GATES, identity } from '../../../plugin-src/shared/resources/protocol/current/contracts.js';
 import { safe } from './evidence.js';
 function scanDetails(scan) {
   if (!scan) return [];
@@ -60,6 +60,10 @@ function provider(row) {
       .join(' ') || row.provider,
   );
 }
+function obligation(gate, proof) {
+  if (proof?.required === false || GATES.find((g) => g.id === gate)?.supplemental) return 'Supplemental';
+  return proof?.required ? 'Required' : 'Recorded attempt';
+}
 function recordedCheck(row, prior, records, proof) {
   const { reuse, source } = sourceFor(row, records);
 
@@ -79,7 +83,8 @@ function recordedCheck(row, prior, records, proof) {
         ? 'Reused'
         : row.outcome,
     source,
-    obligation: proof?.required ? 'Required' : 'Recorded attempt',
+    required: proof?.required ?? !GATES.find((g) => g.id === row.gate)?.supplemental,
+    obligation: obligation(row.gate, proof),
     output: [
       safe(row.summary),
       ...(row.tests || []).map((t) => [t.repository, t.purpose, t.outcome].join(' · ')),
@@ -102,6 +107,7 @@ function addObligations(checks, qualified, records) {
     checks.push({
       name: q.id,
       status: q.exception ? 'Accepted exception' : source ? 'Reused' : q.outcome,
+      required: q.required,
       obligation: q.required ? 'Required' : 'Optional',
       source: source?.id,
       proof: q.result?.hash,
@@ -124,8 +130,8 @@ export function checksFor(hash, results, qualified, records) {
     checks.push(check);
   }
   const selected =
-    qualified.find((q) => q.id === 'verification')?.result?.hash ||
-    checks.findLast((c) => c.name === 'verification')?.trace;
+    checks.findLast((c) => c.name === 'verification')?.trace ||
+    qualified.find((q) => q.id === 'verification')?.result?.hash;
   for (const c of checks) if (c.name === 'code-health' && c.parent !== selected) c.historical = true;
   addObligations(checks, qualified, records);
   return checks;

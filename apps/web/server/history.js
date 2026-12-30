@@ -26,7 +26,7 @@ export function measure(round) {
   return {
     ...round,
     findings,
-    count: complete && !round.pending ? findings.filter((x) => x.blocking).length : null,
+    count: complete && !round.incomplete && !round.pending ? findings.filter((x) => x.blocking).length : null,
   };
 }
 function findingStatus(finding, r, prior, index, key) {

@@ -4,6 +4,10 @@ import { outsideMerges } from './outside-merge.js';
 import { requiredGate, project, specificationPhase, decisionDestination } from './core.js';
 
 const transitions = [
+  ['ready-pause', 'Ready PR', 'Paused', 'Pause published work', 'run.pause'],
+  ['ready-park', 'Ready PR', 'Parked', 'Park published work', 'goal.park'],
+  ['ready-resume', 'Paused', 'Ready PR', 'Return to published work', 'run.continue'],
+  ['ready-resume-park', 'Parked', 'Ready PR', 'Resume published work', 'run.continue'],
   ['design', 'DESIGNING', 'SPECIFYING', 'Approve design', 'approve-design'],
   ['observe-pinned', 'IMPLEMENTING', 'INTEGRATED', 'Verify pinned integration', 'integration.observe'],
   ['observe-more', 'INTEGRATED', 'INTEGRATED', 'Verify next integration', 'integration.observe'],
@@ -53,8 +57,7 @@ const guidance = {
     'External delivery requires recorded merge evidence for every required repository.',
   completion: 'Requires recorded final integration and retained closure evidence.',
   'review.publish': 'Publish qualified independent review evidence for the current final PR.',
-  'authorize-standing':
-    'Grant standing authority only with current implementation authority in an active run.',
+  'authorize-standing': 'Requires current implementation authority in an active run.',
   'revoke-standing': 'Record a revocation against the applicable standing grant.',
   'run.pause': 'Pause on a recorded instruction. Retain the prior phase.',
   'run.continue': 'Resume only the recorded suspended phase.',
@@ -63,27 +66,23 @@ const guidance = {
   'slice.integrate': 'An authorized local slice leaves the final feature open.',
 };
 
+function activeEdge(id, from, state) {
+  if (state.paused || state.park) return false;
+  if (id === 'light' && state.dials.rigor.value !== 'light') return false;
+  return from === state.phase || (state.goalReady && from === 'Ready PR');
+}
 function edge(row, state, checks) {
   const [id, from, to, label, rule] = row;
   const check = checks.find((c) => c.name === rule);
-  const current =
-    from === state.phase &&
-    (id !== 'light' || state.dials.rigor.value === 'light') &&
-    !state.paused &&
-    !state.park;
+  const current = activeEdge(id, from, state);
   const result = rule === 'run.continue' ? resumeEdge(row, state) : current ? check : null;
   const status = !result ? 'Unknown' : result.allowed ? 'Permitted' : 'Blocked';
   const conditions = result
     ? [
         ...(result.missing || []).map((s) => 'Required · ' + s),
         ...(result.allowed ? ['Core confirms the evaluated conditions.'] : []),
-        ...(result.outcomes || []).map(
-          (x) =>
-            (x.exception ? 'Exception' : x.satisfied ? 'Satisfied' : 'Missing') +
-            ' · ' +
-            x.id +
-            ' · ' +
-            x.outcome,
+        ...(result.outcomes || []).map((x) =>
+          [x.exception ? 'Exception' : x.satisfied ? 'Satisfied' : 'Missing', x.id, x.outcome].join(' · '),
         ),
       ]
     : [current ? 'No read-only evaluation available.' : 'Outside the current phase.'];
@@ -116,11 +115,12 @@ function conditional(p) {
 }
 function resumeEdge(row, state) {
   const [, from, to] = row;
+  const destination = state.goalReady ? 'Ready PR' : state.phase;
   const here = state.park ? 'Parked' : state.paused ? 'Paused' : state.phase;
   if (from !== here) return null;
   return {
-    allowed: to === state.phase,
-    missing: to === state.phase ? [] : ['Resume returns to ' + state.phase],
+    allowed: to === destination,
+    missing: to === destination ? [] : ['Resume returns to ' + destination],
   };
 }
 export function transitionView(state, events, checks = []) {

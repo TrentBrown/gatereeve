@@ -77,3 +77,25 @@ export function recoveries(state, records) {
     round.pending = true;
   }
 }
+
+// A result can outlive its input. Preserve the known outcome and its slot
+// without guessing the reviewer or allowing an older pass to mask the gap.
+export function markGaps(state, results, records) {
+  for (const report of results.values()) {
+    if (report.gate !== 'review' || !report.missingInput) continue;
+    const slot = state.jobs[report.attempt]?.slot;
+    const round = records.find(
+      (r) => slot && r.scope === slot.scope + '-' + slot.epoch && r.number === slot.round,
+    );
+    if (!round) continue;
+    round.incomplete = true;
+    if ([...round.lanes, ...round.checks].some((c) => c.trace === report.trace)) continue;
+    round.checks.push({
+      name: 'Unattributed review',
+      status: report.outcome,
+      trace: report.trace,
+      job: report.attempt,
+      output: 'Review input unavailable',
+    });
+  }
+}

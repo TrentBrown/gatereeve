@@ -64,9 +64,7 @@ function states({ data, select, route }) {
   return html`<section class="block">
     <h2>State machine</h2>
     ${note(version || 'Model unavailable')}
-    <div class="goalmark block">
-      Observed · ${path.join(' → ')} · Now ${data.ready ? 'Ready PR' : data.phase}
-    </div>
+    <div class="goalmark block">Observed · ${path.join(' → ')} · Now ${path.at(-1) || data.phase}</div>
     ${data.model.authority?.map((x) => tag(x, 'advice'))}
     ${tabs(nodes, origin, (from) => select({ edge: edges.find((e) => e.from === from).id }), 'Inspect transitions from')}
     <div class="states">
