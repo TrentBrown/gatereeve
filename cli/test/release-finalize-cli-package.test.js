@@ -47,7 +47,8 @@ async function seal({ supported, archives }) {
   await chmod(join(temp, 'bin', 'node'), 0o755);
   const log = join(temp, 'args');
   try {
-    await run('/bin/bash', ['-c', script], {
+    // A socket-backed stdin can trigger .bashrc and replace the isolated stub PATH.
+    await run('/bin/bash', ['--norc', '-c', script], {
       env: { PATH: `${join(temp, 'bin')}:/usr/bin:/bin`, RUNNER_TEMP: temp, ARGS_LOG: log, VERSION: 'v0.1.0-rc.47', CLI_PACKAGE_SUPPORTED: supported },
     });
   } catch (error) {

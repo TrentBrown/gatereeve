@@ -1,3 +1,4 @@
+import './helpers/private-scratch.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, mkdir, writeFile, readFile, readdir, symlink, rename } from 'node:fs/promises';
@@ -91,6 +92,9 @@ test('current final delivery only, partial and superseded merges cannot close an
   state.integrations.b = { candidate: { hash: 'old' } };
   assert.equal(finalMerge(state, candidate), null);
   state.integrations.b.candidate.hash = 'c';
+  assert.equal(finalMerge(state, candidate), null);
+  for (const row of Object.values(state.integrations)) row.hostedChecks = {};
+
   assert.equal(finalMerge(state, candidate), 'c');
   assert.equal(finalMerge(state, { ...candidate, scope: 'SLICE' }), null);
 });
@@ -171,4 +175,54 @@ test('one effort across two repositories, a second effort and overlapping roots'
   assert.deepEqual(problems, []);
   assert.deepEqual(projects.map((p) => p.repo).sort(), ['atlas', 'atlas · relay']);
   assert.equal(new Set(projects.map((p) => p.id)).size, 2);
+});
+
+test('a second checkout never supplies working documents for a retained branch with a slash', async (t) => {
+  const base = await mkdtemp(join(tmpdir(), 'gr-origin-'));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const repo = join(base, 'original'),
+    other = join(base, 'duplicate');
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'ignore' });
+  await mkdir(repo);
+  git(repo, 'init', '-b', 'feature/uploads');
+  git(
+    repo,
+    '-c',
+    'user.email=test@example.com',
+    '-c',
+    'user.name=Pat',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '--allow-empty',
+    '-m',
+    'base',
+  );
+  git(repo, 'remote', 'add', 'origin', 'https://example.org/test/atlas.git');
+  const first = await resolveWorkflowContext({ cwd: repo });
+  await mkdir(first.featureHome, { recursive: true });
+  const core = await CurrentCore.at(first);
+  await core.execute({
+    operation: 'run.start',
+    operationId: 'observer-origin',
+    input: { runId: 'alias', implementers: ['observer'], optionalGates: [] },
+  });
+  git(repo, 'worktree', 'add', '--detach', other, 'HEAD');
+  git(other, 'checkout', '--ignore-other-worktrees', 'feature/uploads');
+  const second = await resolveWorkflowContext({ cwd: other });
+  await mkdir(second.featureHome, { recursive: true });
+  await writeFile(join(second.featureHome, 'design.md'), 'Unrelated bytes');
+  const inspect = observer([base]);
+  const firstView = await inspect();
+  assert.equal(firstView.projects.length, 1);
+  assert.ok(firstView.problems.length);
+  const id = firstView.projects[0].id;
+  assert.equal(
+    (await inspect(id)).detail.files.some((f) => f.body === 'Unrelated bytes'),
+    false,
+  );
+  await rename(repo, join(base, 'moved'));
+  const after = await inspect(id);
+  assert.equal(after.detail.live, false);
+  assert.equal(after.detail.run, 'alias');
 });

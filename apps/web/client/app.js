@@ -117,6 +117,15 @@ function paint() {
 function applyObservation(incoming, id) {
   if (incoming.detail?.id && incoming.detail.id !== id) throw Error();
   list = incoming;
+  if (
+    !incoming.detail &&
+    data?.id === id &&
+    route.round &&
+    incoming.projects.some((p) => p.id === id && p.run === route.run && p.problem)
+  ) {
+    error = 'Showing the last observation. Waiting for current evidence.';
+    return;
+  }
   data = incoming.detail;
   error = '';
   if (data && !route.run) {
@@ -140,16 +149,20 @@ async function refresh() {
       cache: 'no-store',
     });
     if (ticket !== serial) return;
-    if (!response.ok) throw Error('Observation unavailable. Check private access.');
+    if ([401, 403].includes(response.status) || response.redirected) {
+      list = null;
+      data = null;
+    }
+    if (!response.ok || response.redirected) throw Error('Observation unavailable. Check private access.');
     const incoming = await response.json();
     if (ticket !== serial) return;
 
     applyObservation(incoming, id);
   } catch {
     if (ticket !== serial) return;
-    list = null;
-    data = null;
-    error = 'Private access unavailable. Waiting to reconnect.';
+    error = list
+      ? 'Offline · Last observation only. Waiting to reconnect.'
+      : 'Private access unavailable. Waiting to reconnect.';
   } finally {
     if (ticket === serial) {
       loading = false;

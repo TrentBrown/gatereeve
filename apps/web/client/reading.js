@@ -67,7 +67,7 @@ function sanitized(body) {
 function markdown(body) {
   const clean = sanitized(body);
   const headings = [];
-  for (const h of clean.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
+  for (const h of clean.querySelectorAll('h1,h2,h3,h4,h5,h6,tbody tr > td:first-child')) {
     h.id = 'part-' + headings.length;
     headings.push(h.textContent);
   }
@@ -101,6 +101,9 @@ ${changes.map((c) => {
       )}
     </div>`;
 }
+function matchesRound(file, round) {
+  return round && (!file.rounds || file.rounds.includes(round.start));
+}
 function reader(ctx, file) {
   const { route, select, data } = ctx;
   if (typeof file.body !== 'string') return note('Unavailable · ' + file.hash);
@@ -108,14 +111,16 @@ function reader(ctx, file) {
   const versions = data.files.filter((x) => x.name === file.name && x.id !== file.id);
   const other = versions.find((x) => x.id === route.compare);
   const jump = (j) => document.getElementById('part-' + j)?.scrollIntoView();
-  const index = headings.findIndex((x) => x.includes(route.heading));
+  const index = headings.findIndex(
+    (x) => x.trim() === route.heading || x.trim().split(/[\s.:·–—]+/u)[0] === route.heading,
+  );
   if (route.heading && index >= 0 && document.querySelector('article') === null)
     requestAnimationFrame(() => jump(index));
   return html`<div class="spread">
       <h2>${file.name} · ${file.label}</h2>
       ${link(ctx.focus ? 'Exit focus' : 'Focus reading', ctx.toggleFocus)}
     </div>
-    ${note(file.hash)}
+    ${note(file.hash)} ${file.labels?.map((label) => note(label))}
     <div class="links">
       ${versions.map((x) => link('Compare with ' + x.label, () => select({ compare: x.id })))}
     </div>
@@ -131,7 +136,7 @@ function reader(ctx, file) {
             <article>${unsafeHTML(markup)}</article>`
     }
     ${file.decision ? note(file.decision) : null}
-    ${ctx.round ? html`<div class="links">${link('Review R' + ctx.round.number, () => select({ view: 'Convergence' }))} ${link('Gates', () => select({ view: 'Gates' }))}</div>` : null}`;
+    ${matchesRound(file, ctx.round) ? html`<div class="links">${link('Review R' + ctx.round.number, () => select({ view: 'Convergence' }))} ${link('Gates', () => select({ view: 'Gates' }))}</div>` : null}`;
 }
 export function files(ctx) {
   const { route, select, data, focus } = ctx;
@@ -174,6 +179,6 @@ export function activity({ data, route, select }) {
         : note('Attempt unavailable')
     }
     <h2 class="block">Timeline</h2>
-    ${data.log.map((l) => html`<button class="entry" aria-pressed=${l === chosen} @click=${() => select({ trace: l.id })}><span>${l.title}</span><small>${l.at}</small></button>`)}
+    ${data.log.map((l) => html`<button class="entry" aria-pressed=${l === chosen} @click=${() => select({ trace: l.id, round: l.round || null, finding: null })}><span>${l.title}</span><small>${l.at}</small></button>`)}
   </div>`;
 }

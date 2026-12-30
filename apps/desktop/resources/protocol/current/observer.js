@@ -1,7 +1,7 @@
 // Read model only. A displayed edge cannot authorize or dispatch an operation.
 import { CONTRACT, GATES, PHASES } from './contracts.js';
-import { countedMerge } from './outside-merge.js';
-import { requiredGate } from './core.js';
+import { outsideMerged } from './outside-merge.js';
+import { requiredGate, project } from './core.js';
 
 const transitions = [
   ['design', 'DESIGNING', 'SPECIFYING', 'Approve design', 'approve-design'],
@@ -21,57 +21,15 @@ const transitions = [
   ['replan', 'PLANNING', 'SPECIFYING', 'Revise the design', 'approve-design'],
   ['renew', 'IMPLEMENTING', 'IMPLEMENTING', 'Renew implementation authority', 'authorize-implementation'],
   ['next-merge', 'INTEGRATED', 'INTEGRATED', 'Integrate another repository', 'merge'],
-  ['local', 'ACCEPTING', 'INTEGRATED', 'Record local slice', 'integration.local'],
+  ['observe', 'ACCEPTING', 'INTEGRATED', 'Verify integrated content', 'integration.observe'],
+  ['local', 'ACCEPTING', 'INTEGRATED', 'Record local slice', 'slice.integrate'],
 ];
-const eventsToPhase = {
-  SPEC_VALIDATED: 'PLANNING',
-  INTEGRATED: 'INTEGRATED',
-  LOCAL_SLICE_INTEGRATED: 'INTEGRATED',
-  PAUSED: 'Paused',
-  PARKED: 'Parked',
-  GOAL_READY: 'Ready PR',
-};
-
-function decisionPhase(v) {
-  if (v.kind === 'approve-design' || v.kind === 'amend') return 'SPECIFYING';
-  if (v.kind === 'authorize-implementation' || v.actions?.includes('authorize-implementation'))
-    return 'IMPLEMENTING';
-}
-function nextPhase(e, state, path) {
-  const v = e.payload;
-  let next = eventsToPhase[e.type];
-
-  if (e.type === 'DECIDED') return decisionPhase(v);
-  if (e.type === 'MILESTONE') next = { acceptance: 'ACCEPTING', completion: 'COMPLETE' }[v.name];
-  if (e.type === 'CANDIDATE') next = 'IMPLEMENTING';
-  if (
-    e.type === 'DIAL_SET' &&
-    v.dial === 'rigor' &&
-    v.previous === 'light' &&
-    ['IMPLEMENTING', 'ACCEPTING', 'INTEGRATED'].includes(path.at(-1))
-  )
-    next = 'DESIGNING';
-  if (e.type === 'OUTSIDE_MERGE_RECORDED' && state.closure?.event === e.hash) next = 'COMPLETE';
-
-  return next;
-}
 function pathFor(state, events) {
   const path = ['DESIGNING'];
-  let beforePause;
-  for (const e of events) {
-    let next = nextPhase(e, state, path);
-    if (e.type === 'PAUSED' || e.type === 'PARKED') beforePause = path.at(-1);
-    if (e.type === 'RESUMED') next = beforePause;
-    if (next && next !== path.at(-1)) path.push(next);
-  }
-  const current = state.park
-    ? 'Parked'
-    : state.paused
-      ? 'Paused'
-      : state.goalReady
-        ? 'Ready PR'
-        : state.phase;
-  if (path.at(-1) !== current) path.push(current);
+  if (events.length)
+    project(events, undefined, (phase) => {
+      if (phase !== path.at(-1)) path.push(phase);
+    });
   return path;
 }
 
@@ -94,7 +52,7 @@ const guidance = {
   'run.continue': 'Resume only the recorded suspended phase.',
   'goal.park': 'Hold for a human decision with recorded blockers.',
   'run.set-dial': 'Raising rigor retires brief authority and requires full planning.',
-  'integration.local': 'An authorized local slice leaves the final feature open.',
+  'slice.integrate': 'An authorized local slice leaves the final feature open.',
 };
 
 function edge(row, state, checks) {
@@ -136,7 +94,9 @@ export function transitionView(state, events, checks = []) {
       ? [['full-' + p, p, 'DESIGNING', 'Raise rigor', 'run.set-dial']]
       : []),
     ['amend-' + p, p, 'SPECIFYING', 'Amend requirements · recheck authority', 'amend'],
-    ['outside-' + p, p, 'COMPLETE', 'Confirmed outside delivery', 'integration.reconcile'],
+    ...(['IMPLEMENTING', 'ACCEPTING', 'INTEGRATED'].includes(p)
+      ? [['outside-' + p, p, 'COMPLETE', 'Confirmed outside delivery', 'integration.reconcile']]
+      : []),
   ]);
   return {
     version: CONTRACT,
@@ -148,14 +108,21 @@ export function transitionView(state, events, checks = []) {
   };
 }
 export function catalogFor(state) {
+  const selected = state?.reviewerSelection?.selection?.reviewers || [];
   return GATES.map((g) => {
     const required = state && requiredGate(state, g);
     return {
       name: g.id,
-      provider: 'Built in · ' + g.role,
+      provider: 'Built in · ' + (g.role || 'supplemental'),
+      config:
+        g.id === 'review'
+          ? selected
+              .map((r) => [r.provider, r.model, r.reasoningEffort].filter(Boolean).join(' · '))
+              .join(' / ') || 'No reviewer selection observed'
+          : undefined,
       version: CONTRACT,
       purpose: g.label,
-      status: !state ? 'Installed' : required ? 'Required' : g.supplemental ? 'Supplemental' : 'Inactive',
+      status: !state ? 'Built in' : required ? 'Required' : g.supplemental ? 'Supplemental' : 'Inactive',
       reason: required
         ? 'Required at ' + g.at
         : g.supplemental
@@ -172,6 +139,12 @@ export function finalMerge(state, candidate) {
   if (state.closure?.kind === 'outside-merge') return state.closure.event;
   if (!state.candidate || candidate?.scope !== 'FEATURE' || !candidate.repositories?.length) return null;
   const aliases = candidate.repositories.map((r) => r.alias);
-  if (!aliases.every((a) => countedMerge(state, a))) return null;
+  if (
+    !aliases.every((a) => {
+      const row = state.integrations[a];
+      return outsideMerged(state, a) || (row?.candidate?.hash === state.candidate.hash && row.hostedChecks);
+    })
+  )
+    return null;
   return state.candidate.hash;
 }

@@ -71,6 +71,25 @@ test('investigate R5 while R7 arrives, then inspect checks and proof', async (t)
     if (width === 1020) await page.emulateMedia({ colorScheme: 'dark' });
     else await page.emulateMedia({ colorScheme: 'light' });
     await shot('round-' + width);
+    const contrast = await page
+      .locator('.judge small')
+      .first()
+      .evaluate((node) => {
+        const parse = (color) => color.match(/[0-9.]+/g).map(Number);
+        const lum = (color) =>
+          parse(color)
+            .slice(0, 3)
+            .reduce((sum, x, i) => {
+              const v = x / (color.startsWith('color(') ? 1 : 255);
+              return (
+                sum + [0.2126, 0.7152, 0.0722][i] * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+              );
+            }, 0);
+        const a = lum(getComputedStyle(node).color),
+          b = lum(getComputedStyle(node.parentElement).backgroundColor);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      });
+    assert.ok(contrast >= 4.5, width + ' contrast ' + contrast);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), String(width));
   }
   await click('Return to live');

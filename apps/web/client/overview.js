@@ -56,7 +56,7 @@ export function sidebar(ctx) {
 function row(p, open, attention) {
   const why = p.requests[0]?.text || p.advice[0]?.text || p.next;
   return html`<div class="projectRow">
-    <button class="task" @click=${() => open({ id: p.id, view: 'Workflow' })}>
+    <button class="task" @click=${() => open({ id: p.id, ...p.state.context })}>
       <span class="sign ${attention ? 'bad' : p.advice.length ? 'advice' : 'ok'}"
         >${icon(attention ? 'flag' : 'pulse')}</span
       >
@@ -67,6 +67,7 @@ function row(p, open, attention) {
         ></span
       >${icon('next')}
     </button>
+    ${p.requests.map((r, i) => html`<div class="line">${tag(r.blocking ? 'Blocking' : 'Action', 'bad')}${i ? r.text : ''} ${r.url ? html`<a href=${r.url} rel="noreferrer" target="_blank">Respond on GitHub</a>` : note('Respond in the originating workflow')}</div>`)}
     ${p.advice.map((a) => html`<div class="line">${tag('Advisory', 'advice', 'pulse')}${link(a.text, () => open({ id: p.id, view: a.gate ? 'Gates' : 'Convergence', ...a }))}</div>`)}
     ${
       p.trend.length

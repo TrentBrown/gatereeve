@@ -1,3 +1,4 @@
+import { findExecutable } from '../../../plugin-src/shared/resources/protocol/local-agent-adapters.js';
 import { documents } from './documents.js';
 import { basename } from 'node:path';
 import { inventory } from './inventory.js';
@@ -11,23 +12,8 @@ import { describe } from './history.js';
 import { progress, evidence, json, safe } from './evidence.js';
 import { roundsFor } from './rounds.js';
 
-export function requestsFor(s, merged = false) {
-  const requests = s.pendingDecisions
-    .filter((x) => !s.decisions.some((y) => y.kind === x.decision.kind && y.subject === x.decision.subject))
-    .map((x) => ({ text: 'Decision · ' + safe(x.decision.kind) }));
-  if (s.park) requests.unshift({ text: safe(s.park.question?.question) || 'Resolve parked workflow' });
-  if (s.handBack) requests.unshift({ text: 'Workflow handed back to operator' });
-  if (s.goalReady && !merged && !s.closure) {
-    for (const pub of s.publications.filter((p) => p.candidate === s.candidate?.hash)) {
-      const url =
-        /^[\w.-]+\/[\w.-]+$/.test(pub.ownerRepo) && Number.isInteger(pub.number)
-          ? `https://github.com/${pub.ownerRepo}/pull/${pub.number}`
-          : null;
-      requests.push({ text: 'Review PR #' + pub.number, url });
-    }
-  }
-  return requests;
-}
+import { requestsFor, isReady, handoffFor } from './authority.js';
+export { requestsFor };
 // Optional operator-curated context only. Never promote a reporting destination to a response target.
 export function linksFor(links, id, run) {
   const allowed =
@@ -57,27 +43,14 @@ const actions = {
   COMPLETE: 'Closed',
 };
 
-function handoffFor(s, merge) {
-  const handoff = [
-    s.goalReady ? 'Independent review published' : 'Readiness unconfirmed',
-    s.decisions.some((d) => d.kind === 'authorize-merge' && d.subject === s.candidate?.hash)
-      ? 'Merge authority recorded'
-      : 'No confirmed current merge authority',
-    merge
-      ? s.closure
-        ? 'Merged outside GateReeve'
-        : 'Final integration observed'
-      : 'Final merge unconfirmed',
-    s.phase === 'COMPLETE' ? 'Recorded closure' : 'Release and closure remain separate',
-  ];
-
-  return handoff;
-}
 async function modelFor(core, s, events, live) {
   const memo = new Map();
   const milestone =
     { IMPLEMENTING: 'acceptance', ACCEPTING: 'merge', INTEGRATED: 'completion' }[s.phase] || 'implementation';
-  const checks = live ? [await core.check(milestone, s, memo).catch(() => null)] : [];
+  const names = new Set([milestone, ...(s.candidate ? ['acceptance'] : [])]);
+  const checks = live
+    ? await Promise.all([...names].map((name) => core.check(name, s, memo).catch(() => null)))
+    : [];
   const model = transitionView(s, events, checks.filter(Boolean));
   model.edges.forEach((e) => {
     e.conditions = e.conditions.map((c) => safe(c));
@@ -86,14 +59,14 @@ async function modelFor(core, s, events, live) {
   return model;
 }
 
-function summaryFor(entry, s, merge, records, position) {
+function summaryFor(entry, s, { merge, records, position, ready }) {
   const { core, id, live } = entry;
   const repo =
     core.context.repositories
       .map((r) => (r.alias === 'repository' ? basename(r.path) : r.alias))
       .join(' · ') || basename(core.context.workspaceRoot);
 
-  const requests = requestsFor(s, merge);
+  const requests = requestsFor(s, merge, ready);
 
   const common = {
     id,
@@ -113,12 +86,10 @@ function summaryFor(entry, s, merge, records, position) {
 
   return common;
 }
-async function project(entry, detail, links, prior) {
+async function project(entry, detail, links) {
   const { core, id, live } = entry;
   const { state: s, events } = await core.state();
   const position = events.at(-1).hash;
-  if (!detail && prior?.position === position && prior.live === live)
-    return { summary: { ...prior, time: new Date().toISOString() } };
 
   const candidate = await json(core.store, s.candidate);
   const merge = finalMerge(s, candidate);
@@ -127,11 +98,13 @@ async function project(entry, detail, links, prior) {
   const { log, results } = await evidence(core, s, events, detail);
   const records = await roundsFor(core, s, results, files, events);
 
-  const common = summaryFor(entry, s, merge, records, position);
+  const ready = await isReady(core, s, live);
+  bind(s, log, records);
+  const common = summaryFor(entry, s, { merge, records, position, ready });
   if (!detail) return describe(common);
 
   const model = await modelFor(core, s, events, live);
-  const handoff = handoffFor(s, merge);
+  const handoff = await handoffFor(core, s, candidate, { merge, ready, live });
   const decisions = s.decisions.map((d) => safe(d.kind + ' · ' + d.reason));
 
   const result = describe({
@@ -141,11 +114,12 @@ async function project(entry, detail, links, prior) {
     log,
     decisions,
     handoff,
-    catalog: catalogFor(s),
+    catalog: installed(s, records),
     links: linksFor(links, id, s.runId),
     progress: live ? await progress(core) : [],
   });
-  if ((await core.state()).events.at(-1).hash !== events.at(-1).hash) throw Error();
+  if ((await core.state()).events.at(-1).hash !== position)
+    result.summary.problem = 'Changed while reading · refresh pending';
   return result;
 }
 export function observer(roots, links = []) {
@@ -157,7 +131,7 @@ export function observer(roots, links = []) {
     const entries = await inventory(roots, problems);
     for (const entry of entries.values()) {
       try {
-        const row = await project(entry, entry.id === selected, links, cache.get(entry.id));
+        const row = await project(entry, entry.id === selected, links);
         cache.set(entry.id, row.summary);
         projects.push(row.summary);
         if (entry.id === selected) detail = row.detail;
@@ -181,8 +155,47 @@ export function observer(roots, links = []) {
       projects,
       detail,
       problems: [...new Set(problems)],
-      catalog: catalogFor(),
+      catalog: installed(),
       time: new Date().toISOString(),
     };
   };
+}
+
+export function installed(state, records = [], path = process.env.PATH) {
+  const tools = { review: ['codex', 'claude'], 'code-health': ['habit-sensors', 'habit-hooks'] };
+  const latest = records.at(-1);
+  return catalogFor(state).map((g) => {
+    const binaries = tools[g.name]?.map(
+      (name) =>
+        name +
+        (findExecutable(name, path)
+          ? ' · executable found, version unverified'
+          : ' · absent on observer PATH'),
+    );
+    const rows = g.name === 'review' ? latest?.lanes : latest?.checks.filter((c) => c.name === g.name);
+    const actual = rows
+      ?.map((c) => [c.name, c.provider, c.order ? 'event ' + c.order : c.status].filter(Boolean).join(' · '))
+      .join(', ');
+    return {
+      ...g,
+      config: [binaries?.join(' / '), g.config && 'Selected for run · ' + safe(g.config)]
+        .filter(Boolean)
+        .join(' · '),
+      actual,
+    };
+  });
+}
+function bind(s, log, records) {
+  const required = catalogFor(s)
+    .filter(
+      (g) => ['verification', 'dependency-scan', 'code-health'].includes(g.name) && g.status === 'Required',
+    )
+    .map((g) => g.name);
+  for (const r of records) {
+    r.required = required;
+    for (const item of [...r.lanes, ...r.checks]) {
+      const entry = log.find((l) => l.id === item.trace);
+      if (entry) entry.round = r.id;
+    }
+  }
 }

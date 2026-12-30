@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { json, safe } from './evidence.js';
+import { json, safe, readable } from './evidence.js';
 const hash = (bytes) => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
 
 async function workingFiles(core, files, add) {
@@ -40,31 +40,45 @@ async function workingFiles(core, files, add) {
 }
 export async function documents(core, s, live) {
   const files = [];
-  const add = (name, label, ref, bytes, decision) => {
-    const id = name + '-' + (label === 'Working' ? 'working' : ref.hash.slice(7));
-    if (files.some((x) => x.id === id)) return;
-    const body =
-      bytes && hash(bytes) === ref.hash && bytes.length <= 1024 * 1024
-        ? safe(bytes.toString('utf8'), 1024 * 1024)
-        : null;
-    files.push({ id, name, label, hash: ref.hash, body, decision });
-  };
+  const add = collector(files);
   for (const d of s.decisions.toReversed()) {
-    for (const [name, ref] of Object.entries(d.documents || {})) {
+    for (const [name, ref] of Object.entries(approvals(d))) {
       if (!ref?.hash || !name.endsWith('.md')) continue;
       const bytes = await core.store.get(ref).catch(() => null);
       add(name, d.kind, ref, bytes, safe(d.reason));
     }
   }
-  for (const { candidate } of s.boundaryReviewHistory) {
+  for (const { candidate, round } of s.boundaryReviewHistory) {
     const source = await json(core.store, candidate);
     for (const [name, ref] of Object.entries(source?.requirements || {})) {
       if (!ref?.hash || !name.endsWith('.md')) continue;
       const bytes = await core.store.get(ref).catch(() => null);
-      add(name, 'Reviewed', ref, bytes);
+      add(name, 'Reviewed', ref, bytes).rounds.push(round);
     }
   }
 
   if (live) await workingFiles(core, files, add);
   return files;
+}
+
+function approvals(d) {
+  return { ...d.documents, 'interview.md': d.interview || d.documents?.['interview.md'] };
+}
+function collector(files) {
+  const add = (name, label, ref, bytes, decision) => {
+    const id = name + '-' + (label === 'Working' ? 'working' : ref.hash.slice(7));
+    const prev = files.find((x) => x.id === id);
+    if (prev) {
+      if (!prev.labels.includes(label)) prev.labels.push(label);
+      return prev;
+    }
+    const body =
+      bytes && hash(bytes) === ref.hash && bytes.length <= 1024 * 1024
+        ? readable(bytes.toString('utf8'))
+        : null;
+    const row = { id, name, label, labels: [label], hash: ref.hash, body, decision, rounds: [] };
+    files.push(row);
+    return row;
+  };
+  return add;
 }

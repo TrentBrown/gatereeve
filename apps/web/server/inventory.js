@@ -48,13 +48,7 @@ async function findRoots(roots, problems) {
   return paths;
 }
 async function fromWorkspace(dir, roots) {
-  let repository = null;
-  try {
-    const raw = JSON.parse(await readSafe(dir, '.agentic-workflow.json'));
-    repository = Object.keys(raw.repositories)[0];
-  } catch (e) {
-    if (e.code !== 'ENOENT') throw e;
-  }
+  const repository = await primary(dir);
   const context = await resolveWorkflowContext({ cwd: dir, repository });
   try {
     if ((await realpath(context.featureHome)) !== context.featureHome || !inside(roots, context.featureHome))
@@ -68,11 +62,16 @@ async function fromWorkspace(dir, roots) {
   )
     throw Error();
   for (const r of context.repositories) if (!inside(roots, await realpath(r.path))) throw Error();
-  const { storeKey } = await storeIdentity(context);
+  const { storeKey, workspace } = await storeIdentity(context);
   const core = await CurrentCore.at(context, {}, { mode: 'read' });
   if (core.store.resolved?.conflict) throw Error();
+  const origin = core.store.resolved?.origin;
+  verifyOrigin(origin, workspace, storeKey);
   if (!(await core.store.active())) return null;
   return { core, id: storeKey, live: true };
+}
+function verifyOrigin(origin, workspace, storeKey) {
+  if (origin && (origin.workspace !== workspace || origin.storeKey !== storeKey)) throw Error();
 }
 async function retained(root, name, roots) {
   if (!/^[0-9a-f]{64}$/.test(name)) return;
@@ -80,7 +79,8 @@ async function retained(root, name, roots) {
   if (!(await lstat(dir)).isDirectory()) throw Error();
   const origin = await readOrigin(dir);
   if (origin.storeKey !== name || !inside(roots, origin.workspace)) return;
-  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(origin.featureId)) throw Error();
+  if (origin.featureId.split('/').some((x) => !x || x === '.' || x === '..' || x.includes('\\')))
+    throw Error();
   const opened = await openStore(root, origin);
   if (!opened || opened.origin.storeId !== origin.storeId) throw Error();
   const home = join(origin.workspace, 'docs', 'issues', origin.featureId);
@@ -96,7 +96,10 @@ async function retained(root, name, roots) {
 async function addRetained(entries, roots, problems) {
   try {
     const root = runStoreRoot();
-    if (!(await inspectRoot(root))) return;
+    if (!(await inspectRoot(root))) {
+      problems.push('Store root unavailable');
+      return;
+    }
     for (const key of await readdir(join(root, STORES))) {
       if (entries.has(key)) continue;
       try {
@@ -131,4 +134,15 @@ export async function inventory(roots, problems) {
   await addRetained(entries, roots, problems);
   for (const id of conflicts) entries.delete(id);
   return entries;
+}
+
+async function primary(dir) {
+  let repository = null;
+  try {
+    const raw = JSON.parse(await readSafe(dir, '.agentic-workflow.json'));
+    repository = Object.keys(raw.repositories)[0];
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+  return repository;
 }

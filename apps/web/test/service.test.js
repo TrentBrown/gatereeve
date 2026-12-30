@@ -42,7 +42,22 @@ test('single identity on all routes, exact methods, origin-bound preferences, no
     });
   }
   for (const path of ['/', '/app.js', '/app.css', '/observe', '/observe?id=atlas', '/preferences']) {
-    for (const identity of [null, 'other']) assert.equal(await send(path, identity), 403);
+    // The fixture peer is out of band. At the trusted socket boundary a browser
+    // claim must never take precedence, including on real preference writes.
+    for (const peer of [null, 'other']) {
+      const ingress = (clientHeaders, authenticatedPeer) => {
+        const headers = { ...clientHeaders };
+        for (const key of Object.keys(headers))
+          if (key.toLowerCase() === 'tailscale-user-login') delete headers[key];
+        if (authenticatedPeer) headers['Tailscale-User-Login'] = authenticatedPeer;
+        return send(
+          path,
+          headers['Tailscale-User-Login'],
+          path === '/preferences' ? { action: 'pin', value: true, id: 'atlas' } : undefined,
+        );
+      };
+      assert.equal(await ingress({ 'Tailscale-User-Login': 'operator' }, peer), 403);
+    }
   }
   const item = { action: 'pin', value: true, id: 'atlas' };
   assert.equal(await send('/observe', 'operator'), 200);
@@ -77,6 +92,7 @@ test('sensitive text is withheld', () => {
     'Authorization: example',
     'password=example',
     'api_key=example',
+    'postgres://alice:example@db/app',
     'ghp_example',
     'op://example',
   ])
@@ -108,7 +124,7 @@ test('only explicit project and run links are contextual, never reply targets', 
     publications: [{ ownerRepo: 'sample/repo', candidate: 'new', number: 7 }],
   };
   assert.deepEqual(
-    requestsFor(s).map((r) => r.url),
+    requestsFor(s, false, true).map((r) => r.url),
     [undefined, urls[0]],
   );
   assert.equal(requestsFor(s, true).length, 1);

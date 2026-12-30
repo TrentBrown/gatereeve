@@ -103,7 +103,7 @@ export function workflowObservation(input) {
 async function projectRetained(store, events) {
   return project(events, await retainedRounds(store, events));
 }
-export function project(events, retained = planningRequests(events)) {
+export function project(events, retained = planningRequests(events), observePhase = null) {
   requireThat(events[0]?.type === 'STARTED', 'Current run is not initialized');
   const first = events[0].payload;
   const state = { contract: CONTRACT, runId: events[0].runId, featureId: first.featureId,
@@ -278,6 +278,7 @@ export function project(events, retained = planningRequests(events)) {
     if (GOAL_READY_STALE.has(event.type)) { state.goalReady = null; delete state.warrenHandoff;
       if (!(event.type === 'DECIDED' && ['accept', 'authorize-merge'].includes(value.kind))) state.publications = []; }
     if (['PAUSED','LOCAL_SLICE_INTEGRATED'].includes(event.type)) delete state.warrenHandoff;
+    observePhase?.(state.park ? 'Parked' : state.paused ? 'Paused' : state.goalReady ? 'Ready PR' : state.phase);
   }
   requireThat(PHASES.includes(state.phase), 'Invalid current phase');
   return state;

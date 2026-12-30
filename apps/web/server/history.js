@@ -12,14 +12,22 @@ export function measure(round) {
   for (const lane of round.lanes)
     for (const issue of lane.items ?? []) {
       const id = issue.key || 'unidentified-' + groups.size;
-      if (!issue.key && issue.blocking) complete = false;
+      if ((!issue.key && issue.blocking) || issue.uncertain) complete = false;
       if (!groups.has(id)) groups.set(id, { ...issue, id, reports: [] });
       const entry = groups.get(id);
-      if (entry.blocking !== issue.blocking) complete = false;
+      if (entry.blocking !== issue.blocking || entry.classId !== issue.classId) {
+        complete = false;
+        entry.state = 'Disputed';
+        entry.blocking = undefined;
+      }
       entry.reports.push({ name: lane.name, text: issue.text });
     }
   const findings = [...groups.values()];
-  return { ...round, findings, count: complete ? findings.filter((x) => x.blocking).length : null };
+  return {
+    ...round,
+    findings,
+    count: complete && !round.pending ? findings.filter((x) => x.blocking).length : null,
+  };
 }
 export function analyze(records) {
   const seen = new Map();
@@ -47,8 +55,8 @@ export function analyze(records) {
 }
 const failed = (c) => c.status === 'FAIL';
 export function signals(rounds) {
-  const [a, b] = rounds.slice(-2);
-  if (!b || a.scope !== b.scope || a.number + 1 !== b.number) return [];
+  const [a, b] = adjacent(rounds);
+  if (!b) return [];
   const labels = [];
   if (Number.isInteger(a.count) && Number.isInteger(b.count) && b.count > a.count)
     labels.push({ text: `Blockers rose from ${a.count} to ${b.count}` });
@@ -84,4 +92,15 @@ export function describe(data) {
   };
   const { records: _records, ...rest } = data;
   return { summary, detail: { ...rest, rounds, advice } };
+}
+
+function adjacent(rounds) {
+  const end = rounds.findLastIndex(
+    (r) => !r.pending && r.lanes.length === 2 && r.lanes.every((l) => ['FAIL', 'PASS'].includes(l.status)),
+  );
+  if (end < 1) return [];
+  const [a, b] = rounds.slice(end - 1, end + 1);
+  if (rounds.at(-1).scope !== b.scope || a.pending) return [];
+  if (!b || a.scope !== b.scope || a.number + 1 !== b.number) return [];
+  return [a, b];
 }

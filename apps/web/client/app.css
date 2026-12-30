@@ -1,11 +1,11 @@
 :root {
   color-scheme: light dark;
-  --paper: var(--background, Canvas);
+  --paper: light-dark(#ffffff, #14171a);
   --ink: var(--foreground, light-dark(#202932, #e5e9ed));
   --faint: color-mix(in srgb, var(--ink) 4%, var(--paper));
   --line: color-mix(in srgb, var(--ink) 14%, var(--paper));
   --rule: color-mix(in srgb, var(--ink) 29%, var(--paper));
-  --sub: color-mix(in srgb, var(--ink) 71%, var(--paper));
+  --sub: color-mix(in srgb, var(--ink) 80%, var(--paper));
   --teal: light-dark(#006f66, #6ce2ca);
   --rust: light-dark(#ad400c, #ffae7a);
   --blue: light-dark(#4056ad, #b1bcff);
@@ -16,6 +16,7 @@
   --round: var(--radius, 12px);
 }
 body {
+  background: var(--paper);
   margin: 0;
 }
 #gr {
@@ -70,7 +71,6 @@ body {
   justify-content: center;
   min-height: 30px;
   border-radius: 6px;
-  transition: background 0.12s;
 }
 #gr button:hover {
   background: var(--mint);
@@ -456,7 +456,8 @@ body {
   border-radius: 50%;
 }
 #gr button:disabled {
-  opacity: 0.35;
+  color: var(--sub);
+  border-style: dashed;
   pointer-events: none;
 }
 #gr .split {

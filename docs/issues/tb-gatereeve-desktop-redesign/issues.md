@@ -149,6 +149,8 @@ Use live review progress and retained activity for the chronological timeline an
 
 ## I-11 - Verify the feature and prepare review evidence
 
+The first independent pair asked for stronger evidence from the Core store. Include the retained-record replay, partial reviewer evidence, context isolation and visual contrast in the repair checks.
+
 - **Status:** in progress
 - **Estimate:** L
 - **Plan steps:** P11

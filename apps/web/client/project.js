@@ -9,7 +9,7 @@ function workflow(ctx) {
     : ['ACCEPTING', 'INTEGRATED', 'COMPLETE'].includes(d.phase)
       ? 'Handoff'
       : 'Implementation';
-  const chapter = route.chapter || current;
+  const chapter = route.chapter || (route.round ? 'Implementation' : current);
   const docs = d.files.map((f) => f.name);
   return html`<div class="block">
       ${tabs(['Definition', 'Implementation', 'Handoff'], chapter, (chapter) => select({ chapter }), 'Chapter', 'toggle')}
@@ -35,7 +35,7 @@ function workflow(ctx) {
 export function catalog(entries) {
   return html`<section class="block">
     <h2>Gate catalog</h2>
-    ${note('Current installation · Suggested order is advisory')}
+    ${note('Observer host · Executable presence does not establish access. Suggested order is advisory.')}
     ${entries.map(
       (c) =>
         html`<div class="divider">
@@ -47,6 +47,7 @@ export function catalog(entries) {
           ${note([c.provider, c.version, c.reason, c.config].filter(Boolean).join(' · '))}
           <p>Requires · ${c.requires || 'No recorded prerequisite'}</p>
           ${note('Suggested · ' + (c.suggest || 'Agent judgment'))}
+          ${c.actual ? note('Latest round · ' + c.actual) : null}
         </div>`,
     )}
     ${entries.length ? null : note('Installation details unavailable.')}
@@ -91,7 +92,7 @@ function cellDetails(checks, select, round, pick) {
                   <h2>${c.name}</h2>
                   ${tag(c.status, tone(c.status))}
                 </div>
-                ${note([c.provider, c.obligation, c.attempt, c.rule, c.order ? 'Event ' + c.order : null, c.proof].filter(Boolean).join(' · '))}
+                ${note([c.provider, c.repo, c.obligation, c.attempt, c.rule, c.order ? 'Event ' + c.order : null, c.proof].filter(Boolean).join(' · '))}
                 <p>${c.output || 'Output unavailable'}</p>
                 ${c.items?.map((x) => html`<p>${x.title} · ${x.text}</p>`)}
                 ${c.source ? link('Source proof', () => pick({ id: c.source }, c.name)) : null}
@@ -170,7 +171,7 @@ export function project(ctx) {
     <div class="links">${d.links.map(external)}</div>
     ${d.problem ? html`<p class="bad">${d.problem}</p>` : null}
     ${d.requests.map((a) => html`<div class="panel spread"><b>${a.text}</b>${a.url ? external({ ...a, text: 'Respond' }) : note('Respond in the originating workflow')}</div>`)}
-    ${route.round ? html`<div class="spread current" aria-live="polite"><span>Inspecting R${round?.number || '?'} · ${round?.rev}　 Latest R${d.rounds.at(-1)?.number} · ${d.rounds.at(-1)?.rev} · ${d.next}</span>${link('Return to live', () => select({ round: null, finding: null }))}</div>` : null}
+    ${route.round ? html`<div class="spread current" aria-live="polite"><span>Inspecting R${round?.number || '?'} · ${round?.rev}　 Latest R${d.rounds.at(-1)?.number} · ${d.rounds.at(-1)?.rev} · ${d.next}</span>${link('Return to live', () => select({ round: null, finding: null, chapter: null, trace: null }))}</div>` : null}
     ${tabs(
       Object.keys(views).filter((v) => v !== 'Catalog'),
       selected,

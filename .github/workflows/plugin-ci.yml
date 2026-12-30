@@ -107,6 +107,7 @@ jobs:
       - run: npm ci --prefix apps/web
       - run: npx playwright install --with-deps chromium --only-shell
         working-directory: apps/web
+      - run: npm audit --prefix apps/web --audit-level=high
       - run: npm test --prefix apps/web
 
   portable-acceptance:

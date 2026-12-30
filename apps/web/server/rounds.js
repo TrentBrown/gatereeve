@@ -6,6 +6,7 @@ import { identity } from '../../../plugin-src/shared/resources/protocol/current/
 function finding(x, file) {
   return {
     key: x.id ? identity(x.id) : null,
+    classId: x.classId ? identity(x.classId) : null,
     title: safe(x.classStatement || x.id, 150),
     text: safe(x.failureScenario || x.evidence),
     blocking: findingBlocks(x),
@@ -17,7 +18,7 @@ function finding(x, file) {
 function dispositions(items, report, known, file) {
   for (const d of report?.dispositions || []) {
     const key = identity(d.id);
-    if (!items || items.some((x) => x.key === key)) continue;
+    if (items.some((x) => x.key === key)) continue;
     const prior = known.get(key);
     if (d.status === 'resolved' || d.status === 'present')
       items.push({
@@ -25,7 +26,8 @@ function dispositions(items, report, known, file) {
         title: prior?.title || safe(d.id),
         text: safe(d.evidence),
         state: d.status === 'resolved' ? 'Verified' : undefined,
-        blocking: d.status === 'present',
+        blocking: d.status === 'present' ? prior?.blocking : false,
+        uncertain: d.status === 'present' && !prior,
         file: file?.id,
         heading: prior?.heading,
       });
@@ -35,7 +37,7 @@ function lane(row, results, file, known) {
   const report = results.get(row.results?.[0]?.hash);
   const items = report?.findings?.map((f) => finding(f, file));
 
-  dispositions(items, report, known, file);
+  if (items) dispositions(items, report, known, file);
   return {
     name: safe(row.provider),
     status: report?.outcome || 'Unknown',
@@ -51,6 +53,9 @@ function lane(row, results, file, known) {
 
 // ROUND_COUNTED can precede BOUNDARY_REVIEWED. Join by the budget epoch,
 // charged revision and round, never by title or the event that reserved it.
+function revisionName(candidate, rev) {
+  return candidate?.repositories?.map((r) => r.head.slice(0, 8)).join(' / ') || rev.revision.slice(7, 15);
+}
 function completed(state, entry, revision, epoch) {
   return state.boundaryReviewHistory.filter((h) => {
     const p = h.roundPolicy;
@@ -83,8 +88,9 @@ function checked(events, ref) {
 }
 function reviewers(last, candidate, ctx, known) {
   const { files, results } = ctx;
-  const spec = candidate?.requirements?.['spec.md'];
-  const file = files.find((f) => f.name === 'spec.md' && f.hash === spec?.hash && f.label !== 'Working');
+  const name = candidate?.requirements?.['brief.md'] ? 'brief.md' : 'spec.md';
+  const spec = candidate?.requirements?.[name];
+  const file = files.find((f) => f.name === name && f.hash === spec?.hash && f.label !== 'Working');
   const lanes = (last?.outcomes ?? []).map((o) => lane(o, results, file, known));
   for (const l of lanes) for (const x of l.items || []) if (x.key) known.set(x.key, x);
 
@@ -105,10 +111,11 @@ async function roundFor(ctx, entry, rev, epoch, known) {
 
   earlierAttempts(attempts, lanes, checks, { results, file, known });
   return {
-    id: rev.event,
+    id: attempts[0]?.round || rev.event,
+    start: last?.round,
     number: rev.round,
     scope: entry.scope + '-' + epoch,
-    rev: candidate?.repositories?.map((r) => r.head.slice(0, 8)).join(' / ') || rev.revision.slice(7, 15),
+    rev: revisionName(candidate, rev),
     invalidated: !entry.closed && state.candidate?.hash !== ref?.hash,
     minutes: Number.isFinite(elapsed) ? Math.max(0, Math.round(elapsed / 60000)) : null,
     lanes,
@@ -130,5 +137,66 @@ export async function roundsFor(core, state, results, files, events = []) {
       );
     }
   }
+  await pending(core, state, results, records);
   return records;
+}
+
+// A reserved review has a journal identity before its first verdict. Show it
+// without charging a round, assuming a pass, or collapsing an earlier attempt.
+async function pending(core, state, results, records) {
+  const start = state.reviewRounds.at(-1);
+  if (!start || state.boundaryReviewHistory.some((h) => h.round === start.event)) return;
+  const { lanes, slot } = await running(core, state, results, start);
+  if (!slot || !['feature-final', 'slice'].includes(slot.scope)) return;
+  const scope = slot.scope + '-' + slot.epoch;
+  const charged = records.find((r) => r.scope === scope && r.number === slot.round);
+  if (charged) {
+    if (!charged.lanes.length)
+      Object.assign(charged, { lanes, pending: true, id: start.event, start: start.event });
+    return;
+  }
+  const candidate = await json(core.store, start.candidate);
+  records.push({
+    id: start.event,
+    start: start.event,
+    pending: true,
+    number: slot.round,
+    scope,
+    rev: candidate?.repositories?.map((r) => r.head.slice(0, 8)).join(' / ') || 'Unknown',
+    minutes: null,
+    invalidated: state.candidate?.hash !== start.candidate.hash,
+    lanes,
+    checks: checksFor(start.candidate.hash, results, [], records),
+  });
+}
+
+async function running(core, state, results, start) {
+  const lanes = [];
+  let slot;
+  for (const job of Object.values(state.jobs)
+    .filter((j) => j.slot && j.gates.includes('review'))
+    .reverse()) {
+    const input = await json(core.store, job.input);
+    if (input?.reviewRound !== start.event || input.candidate?.hash !== start.candidate.hash) continue;
+    const name = safe(input.configuration.provider);
+    if (lanes.some((l) => l.name === name)) continue;
+    slot = job.slot;
+    const report = [...results.values()].findLast((r) => r.attempt === job.jobId && r.gate === 'review');
+    lanes.unshift(
+      report
+        ? lane(
+            { provider: name, results: [{ hash: report.trace }], status: report.outcome },
+            results,
+            null,
+            new Map(),
+          )
+        : {
+            name,
+            status: job.abandoned ? 'Interrupted' : 'Pending',
+            attempt: job.jobId,
+            output: job.finished ? 'Awaiting paired verdict' : 'See Activity for progress',
+          },
+    );
+  }
+  return { lanes, slot };
 }

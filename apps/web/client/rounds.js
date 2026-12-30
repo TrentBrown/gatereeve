@@ -92,11 +92,15 @@ function lane(item, k, go) {
 }
 
 function verdictFor(r) {
-  const latest = [...new Map(r.checks.filter((c) => !c.historical).map((c) => [c.name, c])).values()];
+  const latest = [
+    ...new Map(r.checks.filter((c) => !c.historical).map((c) => [c.name + '@' + (c.repo || ''), c])).values(),
+  ];
   const failed = latest.find((c) => bad(c.status));
   const blocked = r.count > 0 || failed || r.lanes.some((l) => bad(l.status));
   const cleared =
+    !r.pending &&
     r.count === 0 &&
+    (r.required || []).every((name) => latest.some((c) => c.name === name)) &&
     r.lanes.every((l) => l.status === 'PASS') &&
     latest.length &&
     !r.invalidated &&

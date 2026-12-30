@@ -7,7 +7,23 @@ import {
 // No event payload, tool transcript, command line, arbitrary configuration or
 // raw provider record crosses the HTTP boundary.
 const sensitive =
-  /(?:\b(?:password|passwd|secret|api[_ -]?key|(?:[\w-]*[_ -])?token|oauth|session[_ -]?id|set-cookie|x-auth|authorization|private key|bearer|cookie|credentials?)\b|(?:gh[pousr]_|github_pat_|sk-|op:\/\/|AKIA)[\w-]+|https?:\/\/\S+[:?@]\S+|[\w+/-]{45,}={0,2})/iu;
+  /(?:\b(?:password|passwd|secret|api[_ -]?key|(?:[\w-]*[_ -])?token|oauth|session[_ -]?id|set-cookie|x-auth|authorization|private key|bearer|cookie|credentials?)\b|(?:gh[pousr]_|github_pat_|sk-|op:\/\/|AKIA)[\w-]+|[a-z][\w+.-]*:\/\/\S+[:?@]\S+|[\w+/-]{45,}={0,2})/iu;
+// Documents retain workflow terms and evidence digests. Trace text follows the
+// stricter policy above and never receives raw commands or provider messages.
+export function readable(value) {
+  return value
+    .replace(/-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\n]*PRIVATE KEY-----|$)/g, '[withheld]')
+    .split('\n')
+    .map((line) => {
+      const probe = line.replace(/\b(?:sha256:)?[a-f0-9]{64}\b/gi, 'digest');
+      return /(?:password|token|secret|api[_-]?key|cookie|authorization)\s*[:=]\s*\S|bearer\s+\S|(?:gh[pousr]_|github_pat_|sk-|op:\/\/|AKIA)[\w-]+|[a-z][\w+.-]*:\/\/\S+[:?@]\S+|[\w+/-]{45,}={0,2}/iu.test(
+        probe,
+      )
+        ? '[withheld]'
+        : line;
+    })
+    .join('\n');
+}
 export function safe(value, max = 800) {
   if (typeof value !== 'string' || !value) return '';
   return value
@@ -32,7 +48,7 @@ export async function progress(core) {
   return p
     ? p.attempts.map((a) =>
         safe(
-          `${a.provider} · ${a.model || 'unknown model'} · ${a.state} · ${Math.round(a.elapsedMs / 1000)}s · ${a.filesRead} ${a.filesReadBasis} · ${a.activity || 'No current operation'}`,
+          `${a.provider} · ${a.model || 'unknown model'} · ${a.state} · ${Math.round(a.elapsedMs / 1000)}s · ${a.filesRead} ${a.filesReadBasis} · Job ${a.job.slice(0, 12)} · ${a.tokens ? a.tokens.input + ' in / ' + a.tokens.output + ' out' : 'Usage unavailable'}`,
         ),
       )
     : ['Progress unavailable'];
@@ -43,6 +59,7 @@ async function trace(store, ref, outcome) {
   const receipt = await json(store, outcome.receipt);
   const lines = [
     safe(outcome.summary),
+    receipt?.attempt ? 'Attempt · ' + safe(String(receipt.attempt)) : null,
     `Input · ${outcome.input?.hash ?? 'unavailable'}`,
     `Receipt · ${receipt ? outcome.receipt.hash : 'unavailable'}`,
   ];
@@ -75,6 +92,9 @@ async function healthResults(core, row, results, log) {
     results.set(traceId, {
       ...row,
       gate: 'code-health',
+      repo: r.repository,
+      parent: row.trace,
+      rule: record?.policy || 'code-health/1',
       summary,
       outcome,
       trace: traceId,
@@ -128,7 +148,10 @@ export async function evidence(core, state, events, detail) {
       const row = await resultRow(core, state, event, value, ref);
       results.set(ref.hash, row);
 
-      if (value.gate === 'verification') await healthResults(core, row, results, detail ? log : null);
+      if (value.gate === 'verification') {
+        row.tests = await testDetails(core, row);
+        await healthResults(core, row, results, detail ? log : null);
+      }
       if (detail)
         log.push({
           id: ref.hash,
@@ -139,4 +162,16 @@ export async function evidence(core, state, events, detail) {
     }
   }
   return { log, results };
+}
+
+async function testDetails(core, row) {
+  const runner = await json(core.store, row.runner);
+  return runner?.receipts
+    ?.filter((r) => r.purpose !== 'code-health')
+    .map((r) => ({
+      purpose: safe(r.purpose),
+      repository: safe(r.repository),
+      outcome: r.outcome,
+      rule: r.command && r.args ? JSON.stringify([r.repository, r.purpose, r.command, r.args]) : null,
+    }));
 }

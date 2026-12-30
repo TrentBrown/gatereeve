@@ -50,12 +50,12 @@ Each row lists its planned work. I-11 verifies the integrated feature against th
 
 ## Review Log
 
-Local checks and [visual comparison](visuals/implementation/README.md) cover the implementation. Independent assessment pending. R23 and R24 remain separate post-merge decisions.
+Local checks and [visual comparison](visuals/implementation/README.md) cover the implementation. Independent round 1 on a602d26 returned 37 blocking findings across the two reports. Repairs and evidence are under evaluation. R23 and R24 remain separate post-merge decisions.
 
 ## Spec Validation Report
 
 **Spec file** · [spec.md](spec.md)
-**Status** · PASS for specification validation. Product behavior remains untested.
+**Status** · PASS for specification validation. Product verification is tracked separately in the review log.
 
 ### Failure Model and Bounded Criteria
 
