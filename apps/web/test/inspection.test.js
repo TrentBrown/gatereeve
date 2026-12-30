@@ -12,7 +12,7 @@ import { readable } from '../server/evidence.js';
 import { signals } from '../server/history.js';
 import { change } from '../server/prefs.js';
 import { verdictFor } from '../client/rounds.js';
-import { overall } from '../client/project.js';
+import { overall } from '../client/gates.js';
 test('R5 groups health by repository, links redacted attempts, and R6 proves the fix', async () => {
   const { detail: d, summary } = await retained(7);
   assert.deepEqual(
