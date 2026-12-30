@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GateReeve · Observer design</title>
+<style>
+:root{color-scheme:light dark;--paper:var(--background,Canvas);--ink:var(--foreground,light-dark(#202932,#e5e9ed));--faint:color-mix(in srgb,var(--ink) 4%,var(--paper));--line:color-mix(in srgb,var(--ink) 14%,var(--paper));--rule:color-mix(in srgb,var(--ink) 29%,var(--paper));--sub:color-mix(in srgb,var(--ink) 71%,var(--paper));--teal:light-dark(#006f66,#6ce2ca);--rust:light-dark(#ad400c,#ffae7a);--blue:light-dark(#4056ad,#b1bcff);--red:light-dark(#b32b45,#ff90a0);--mint:color-mix(in srgb,var(--teal) 9%,var(--paper));--sand:color-mix(in srgb,var(--rust) 8%,var(--paper));--sky:color-mix(in srgb,var(--blue) 8%,var(--paper));--round:var(--radius,12px)}
+body{margin:0}
+#gr{max-width:1440px;margin:auto;color:var(--ink);font:14px/1.45 var(--font-sans,Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;letter-spacing:-.01em;container:app/inline-size}
+#gr *{box-sizing:border-box;min-width:0}
+#gr :is(h1,h2,h3,p,ul){margin:0}#gr h1{font-size:clamp(24px,3.1cqw,34px);letter-spacing:-.045em;line-height:1.15;font-weight:690;text-wrap:balance}#gr h2{font-size:19px;line-height:1.25;letter-spacing:-.03em;font-weight:660}#gr h3{font-size:15px;letter-spacing:-.018em}
+#gr button,#gr select{font:inherit;color:inherit;letter-spacing:inherit;cursor:pointer;background:transparent;padding:0;border:0;text-align:left}
+#gr button{display:inline-flex;gap:6px;align-items:center;justify-content:center;min-height:30px;border-radius:6px;transition:background .12s}
+#gr button:hover{background:var(--mint);color:var(--teal)}#gr :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+#gr svg{vertical-align:middle;flex:none;overflow:visible}#gr .line,#gr .spread,#gr .links{display:flex;align-items:center;gap:9px;flex-wrap:wrap}#gr .spread{justify-content:space-between}#gr .links{gap:4px 18px;color:var(--teal);font-size:13px;font-weight:600}
+#gr .sub,#gr small{font-size:12.5px;color:var(--sub);font-weight:440}#gr small{display:block;margin-top:3px}
+#gr .eyebrow{font-size:11px;line-height:1.4;font-weight:650;color:var(--sub);text-transform:uppercase;letter-spacing:.105em}
+#gr .ok{color:var(--teal)}#gr .bad{color:var(--rust)}#gr .advice{color:var(--blue)}#gr .reopen{color:var(--red)}
+#gr .tag{font-size:12px;font-weight:600;gap:5px;display:inline-flex;align-items:center;border-radius:32px;background:var(--faint);padding:4px 9px}#gr .tag.ok{background:var(--mint)}#gr .tag.bad{background:var(--sand)}#gr .tag.advice{background:var(--sky)}
+#gr .brand{font-size:18px;letter-spacing:-.04em;font-weight:700;gap:9px}#gr header{border-bottom:1px solid var(--line);padding:12px 1px;gap:4px 10px}#gr .slash{color:var(--rule)}
+#gr .tool{padding:4px 7px;font-size:13px;font-weight:550}#gr .frame{display:grid;grid-template-columns:226px minmax(0,1fr)}
+#gr aside{border-right:1px solid var(--line);padding:18px 16px 24px 0}#gr aside .item{width:100%;display:flex;justify-content:flex-start;gap:10px;padding:10px;font-size:13px;font-weight:560;margin:2px 0}#gr aside .item.on,#gr .pick{background:var(--mint);color:var(--teal);box-shadow:inset 3px 0 var(--teal)}
+#gr aside .proj{display:block;padding:10px 9px 10px 13px}#gr aside .proj small{font-size:12px}#gr .sidehead{margin:19px 0 6px 10px}#gr .pin{float:right}#gr aside .edit{margin:0 0 10px 10px;gap:4px}#gr aside .edit button{min-width:29px}
+#gr main{padding:26px 0 32px 28px;container:body/inline-size}#gr .wide main{padding-left:0}#gr .frame.wide{display:block}
+#gr footer{border-top:1px solid var(--line);padding:12px 0 5px}
+#gr .hero{margin-bottom:18px}#gr .hero h1{margin:6px 0 8px}#gr .hero .line{gap:7px 14px}
+#gr .panel{border-radius:var(--round);padding:16px;background:var(--faint)}
+#gr .block{margin-top:24px}#gr .divider{border-top:1px solid var(--line);margin-top:18px;padding-top:18px}
+#gr .summary{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:16px 0;gap:8px;margin:24px 0 30px}
+#gr .summary>div{display:flex;align-items:center;gap:12px;padding-left:16px;border-left:1px solid var(--line)}
+#gr .summary>div:first-child{border:none;padding-left:0}#gr .num{font-size:30px;line-height:1.1;font-weight:600;letter-spacing:-.04em}
+#gr .summary b{font-size:13px;font-weight:550}
+#gr .task{display:grid;width:100%;grid-template-columns:30px minmax(145px,1fr) minmax(170px,1.3fr) 18px;align-items:center;gap:14px;padding:15px 6px;border-bottom:1px solid var(--line);border-radius:0}
+#gr .task:hover{border-radius:8px}#gr .sign{background:var(--faint);width:30px;height:30px;border-radius:9px;display:grid;place-items:center}#gr .sign.ok{background:var(--mint)}#gr .sign.advice{background:var(--sky)}#gr .sign.bad{background:var(--sand)}
+#gr .task b{font-weight:620}#gr .quiet{color:var(--sub);font-size:13px}#gr .arrow{color:var(--sub);justify-self:end}
+#gr .activeRows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px;margin-top:12px}
+#gr .mini{padding:15px;display:block;background:var(--faint);border-radius:var(--round);width:100%}#gr .mini svg{max-width:85px}
+#gr .nav{display:flex;flex-wrap:wrap;align-items:center;gap:2px clamp(12px,3cqw,30px);border-bottom:1px solid var(--line);margin:4px 0 22px}
+#gr .nav button{padding:9px 0 11px;border-radius:0;border-bottom:2px solid transparent;font-size:13px;font-weight:510;color:var(--sub)}
+#gr .nav button[aria-pressed=true]{color:var(--teal);font-weight:650;border-color:var(--teal)}
+#gr .toggle{display:flex;gap:2px;border-radius:8px;background:var(--faint);padding:3px;flex-wrap:wrap}
+#gr .toggle button{padding:4px 11px;min-height:27px;font-size:12px;font-weight:530;color:var(--sub)}#gr .toggle button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+#gr select{background:var(--paper);border:1px solid var(--line);padding:6px 8px;font-size:13px;border-radius:7px;max-width:100%}
+#gr .chart{position:relative;height:166px;margin:12px 0 16px}
+#gr .chart svg{position:absolute;width:100%;height:105px;top:32px;left:0}
+#gr .chart button{position:absolute;height:100%;top:0;border-radius:10px;justify-content:end;flex-direction:column;padding-bottom:5px;color:var(--sub);font-size:12px}
+#gr .chart button[aria-pressed=true]{background:color-mix(in srgb,var(--teal) 8%,transparent)}
+#gr .chart .val{position:absolute;font-size:13px;font-weight:660;color:var(--ink)}
+#gr .dot{position:absolute;width:12px;height:12px;border-radius:50%;border:2px solid var(--paper);box-shadow:0 0 0 1px currentColor;background:currentColor}
+#gr .point[aria-pressed=true] .dot{width:15px;height:15px;outline:2px solid var(--paper)}
+#gr .point em{font-style:normal;padding:3px 8px}#gr .point[aria-pressed=true] em{background:var(--teal);color:var(--paper);border-radius:6px;font-weight:600}
+#gr .roundhead{border-top:1px solid var(--line);padding-top:16px;margin:14px 0 6px}#gr .roundhead button{font-size:12px;font-weight:580}
+#gr .square{border:1px solid var(--line);width:31px;height:31px;border-radius:50%}#gr button:disabled{opacity:.35;pointer-events:none}
+#gr .split{display:grid;grid-template-columns:minmax(0,1.23fr) minmax(0,1fr);gap:16px;margin:15px 0}
+#gr .loop{position:relative;border-radius:var(--round);background-color:var(--faint);background-image:radial-gradient(var(--line) .7px,transparent .8px);background-size:11px 11px;height:188px;container:loop/inline-size}
+#gr .wires{position:absolute;inset:0;width:100%;height:100%}
+#gr .node{position:absolute;background:var(--paper);border:1px solid var(--line);border-radius:9px;flex-direction:column;gap:4px;font-size:13px;font-weight:600;width:17%;height:68px;top:41px;box-shadow:0 2px 3px color-mix(in srgb,var(--ink) 4%,transparent)}
+#gr .node.judge{width:25%;height:56px;gap:1px}#gr .node.bad{background:color-mix(in srgb,var(--rust) 7%,var(--paper));border-color:color-mix(in srgb,var(--rust) 32%,var(--paper))}
+#gr .node small{font-size:11px;color:inherit;margin:0}#gr .looplabel{position:absolute;top:145px;left:50%;transform:translateX(-50%);font-size:12px;white-space:nowrap;background:var(--faint);padding:2px 8px;font-weight:550}
+#gr .finding{padding:9px;display:grid;grid-template-columns:88px 1fr 16px;width:100%;gap:8px;text-align:left;font-size:13px;min-height:43px;border-bottom:1px solid var(--line);border-radius:0}
+#gr .finding[aria-pressed=true]{background:var(--faint);border-radius:7px;font-weight:600}#gr .finding .line{gap:4px;font-size:12px;font-weight:570}
+#gr .detail{display:grid;gap:9px}#gr .detail p,#gr .copy{max-width:72ch}#gr .trail{display:flex;gap:4px;flex-wrap:wrap}#gr .trail button{flex:1;min-width:52px;font-size:12px}
+#gr .matrix{display:grid;gap:4px;grid-template-columns:minmax(102px,1.4fr) repeat(7,minmax(0,1fr));align-items:stretch;margin:12px 0}
+#gr .matrix button{font-size:12px;padding:5px 1px;min-height:36px;gap:4px}#gr .matrix .label{justify-content:start;font-weight:570}
+#gr .cell{background:var(--faint)}#gr .cell.ok{background:var(--mint)}#gr .cell.bad{background:var(--sand)}#gr .cell.advice{background:var(--sky)}
+#gr .cell[aria-pressed=true]{box-shadow:inset 0 0 0 1.75px currentColor}
+#gr .entry{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:13px 0;border-bottom:1px solid var(--line);border-radius:0;font-size:13px}
+#gr .entry span:first-child{flex:1}#gr .entry.selected{color:var(--teal);font-weight:630}
+#gr .reading{display:grid;grid-template-columns:150px minmax(0,1fr);align-items:start;gap:24px}
+#gr article{max-width:72ch;font-size:15px;line-height:1.68;margin:0 auto}#gr article h2{margin:10px 0 16px;font-size:23px}#gr article h3{font-size:16px;margin:19px 0 6px}
+#gr .change{display:block;margin:6px 0;padding:8px 12px;border-left:3px solid currentColor;font-size:14px}#gr .change.ok{background:var(--mint)}#gr .change.bad{background:var(--sand)}
+#gr .steps{display:flex;align-items:center;gap:8px;margin:19px 0;flex-wrap:wrap}#gr .steps:before{display:none}
+#gr .steps button{font-size:13px;padding:6px 10px;font-weight:580}#gr .track{flex:1;border-top:1px solid var(--rule)}
+#gr .flow{display:flex;gap:7px;align-items:stretch;flex-wrap:wrap;margin-bottom:14px}
+#gr .flow button{flex:1 0 105px;display:flex;align-items:flex-start;flex-direction:column;font-weight:570;padding:12px;background:var(--faint);border:1px solid transparent}
+#gr .flow button[aria-pressed=true]{border-color:currentColor;background:var(--mint);color:var(--teal)}
+#gr .flow small{font-size:11px}#gr .flow .line{gap:4px;font-size:12px}
+#gr .states{display:grid;grid-template-columns:repeat(4,1fr);align-items:center;gap:8px;margin:20px 0}
+#gr .states button{border:1px solid var(--line);border-radius:9px;flex-direction:column;font-weight:610;font-size:13px;padding:12px 2px;position:relative;gap:3px;min-height:72px}
+#gr .states button[aria-pressed=true]{border-color:var(--teal);background:var(--mint)}#gr .states small{margin:0;font-size:11px}
+#gr .notes{margin:12px 0;padding-left:18px}#gr li{margin:6px 0}
+#gr .meta{margin-top:10px}#gr .log{display:grid;grid-template-columns:54px minmax(120px,1fr) auto;gap:10px;align-items:center;width:100%;padding:12px 4px;border-bottom:1px solid var(--line);font-size:13px}
+#gr .log[aria-pressed=true]{background:var(--mint)}
+#gr code{font-family:var(--font-mono,monospace);font-size:12px}
+@container app (max-width:974px){#gr .frame{display:block}#gr main{padding-left:0}#gr aside{border-right:0;border-bottom:1px solid var(--line);padding-right:0}#gr aside .proj{min-height:44px}}
+@container body (max-width:765px){#gr .split{grid-template-columns:1fr}#gr .findings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}#gr .finding{grid-template-columns:76px 1fr 12px;gap:3px}#gr .nav{gap:4px 18px}#gr .summary>div{gap:8px;padding-left:8px}}
+@container body (max-width:602px){#gr .task{grid-template-columns:30px 1fr 16px;gap:3px 10px}#gr .task .taskinfo{grid-column:2;grid-row:2}#gr .task .arrow{grid-column:3;grid-row:1/3}#gr .findings{display:block}#gr .summary>div{flex-direction:column;align-items:flex-start;gap:1px}#gr .summary b{font-size:12px}#gr .summary{margin:17px 0 21px}#gr .reading{grid-template-columns:1fr;gap:15px}#gr .filelist{display:flex;flex-wrap:wrap;gap:5px}#gr .filelist .entry{width:auto;padding:6px;gap:4px}#gr .filelist small{display:none}#gr .matrix{gap:3px;grid-template-columns:88px repeat(7,1fr)}#gr .matrix .label svg,#gr .matrix .cell.bad svg,#gr .matrix .cell.advice svg{display:none}#gr .matrix button{font-size:11px}#gr .states{grid-template-columns:repeat(2,1fr)}#gr .nav{gap:2px 15px}#gr .nav button{font-size:12.5px}#gr .links{gap:3px 12px}#gr .desk{display:none}#gr .eyebrow{font-size:10px}#gr .summary .num{font-size:25px}#gr .roundhead{gap:5px}#gr .trail button{flex:none}#gr .footerText{max-width:160px}}
+@container loop (max-width:385px){#gr .node{font-size:11px}#gr .node small{font-size:10px}}
+@media(pointer:coarse){#gr button,#gr .square,#gr .toggle button,#gr .matrix button{min-height:44px}#gr .square{width:44px}#gr .matrix{min-width:452px}#gr .scroll{overflow-x:auto}}
+#gr .brand svg{color:var(--teal)}#gr .nav{column-gap:clamp(12px,2.6cqw,30px)}
+#gr .nav .tabIcon{display:flex}#gr .summary>div{flex-wrap:wrap}
+#gr .hero .line{gap:5px 15px}#gr .hero h1{font-size:clamp(25px,3.6cqw,34px)}
+#gr .panel.detail h3{font-size:16px}#gr .panel.detail p{max-width:82ch}
+#gr .matrix button.cell{min-width:0}#gr .chart{margin-bottom:0}
+#gr .states{display:flex;gap:14px;flex-direction:column}
+#gr .states .chain{display:flex;align-items:center;gap:7px;width:100%}
+#gr .chain button{flex:1}#gr .chain svg{color:var(--sub)}#gr .states .chain .ok svg{color:var(--teal)}
+#gr .states .chain .bad svg{color:var(--rust)}
+#gr .via{display:flex;align-items:center;gap:8px;font-weight:500;font-size:12px;color:var(--sub);width:100%}
+#gr .via:before,#gr .via:after{content:"";height:1px;background:var(--line);flex:1}
+@container body (min-width:675px) and (max-width:765px){#gr .split{grid-template-columns:1.18fr 1fr;gap:10px}#gr .findings{display:block}#gr .finding{grid-template-columns:76px 1fr 12px;padding:8px 5px}}
+@container body (max-width:684px){#gr .nav .tabIcon{display:none}}
+@container body (max-width:500px){#gr .nav{display:grid;grid-template-columns:repeat(3,1fr);gap:0 5px}#gr .nav button{padding-block:7px}#gr .states .chain{gap:4px}#gr .states button{font-size:12px}#gr .states .chain button svg{display:none}#gr .matrix .cell.bad:before{content:"!"}#gr .matrix .cell.advice:before{content:"✓"}}
+@container app (max-width:550px){#gr .desk,#gr .catalog span{display:none}#gr header .tool{padding:4px}#gr header .line{gap:4px}#gr .brand{font-size:16px;gap:5px}#gr .brand svg{width:20px}#gr header{padding:7px 0}#gr main{padding-top:18px}}
+@container app (max-width:355px){#gr header .slash,#gr header .line:first-child>:nth-child(3){display:none}}
+#gr .story{display:flex;gap:20px;width:100%;padding:12px 16px;background:var(--faint);border-radius:var(--round);text-align:left;justify-content:flex-start;font-size:13px;margin:12px 0 24px}
+#gr .story>svg{margin-left:auto;color:var(--teal)}
+#gr .story:hover{background:var(--mint)}
+#gr .story b{font-weight:620}#gr .spark{flex-shrink:0}
+#gr .goalmark{border-radius:7px;background:var(--mint);color:var(--teal);padding:10px;text-align:center;font-weight:580;font-size:13px;width:100%}
+#gr .bridge{display:grid;justify-items:center;gap:2px;padding:0 4px}#gr .bridge small{margin:0}
+#gr .branches{width:100%;display:grid;gap:20px;grid-template-columns:2fr 1fr}
+#gr .branches .via{margin-bottom:10px}#gr .states{padding:16px;background:var(--faint);border-radius:var(--round)}
+#gr .states button{background:var(--paper)}#gr .states .chain .bad[aria-pressed=true]{background:var(--sand);border-color:var(--rust);color:var(--rust)}
+#gr .filelist .entry{justify-content:flex-start}#gr .reading article{width:100%}
+#gr .change{text-decoration:none}#gr .change.bad{text-decoration:line-through}
+#gr .reading{gap:clamp(20px,5cqw,70px)}
+@container body (max-width:530px){#gr .story{gap:10px;padding:10px}#gr .spark svg{width:80px}#gr .branches{grid-template-columns:1fr}#gr .states{padding:10px}#gr .trail{display:grid;grid-template-columns:repeat(3,1fr)}#gr .steps button{padding:4px;font-size:12px}}
+</style></head>
+<body><div id="gr"></div>
+<script>
+(()=>{
+const root=document.getElementById('gr')
+const icons={logo:'M2 22V12a10 10 0 0 1 20 0v10M6 22V12a6 6 0 0 1 12 0v10M10 22V12a2 2 0 0 1 4 0v10',grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',pane:'M3 4h18v16H3zM10 4v16',tick:'M4 12l5 5L20 6',circle:'M21 12A9 9 0 1 1 3 12a9 9 0 1 1 18 0M8 12l3 3 5-6',arrow:'M4 12h16m-6-6 6 6-6 6',next:'M9 5l7 7-7 7',prev:'M15 5l-7 7 7 7',up:'M5 15l7-7 7 7',down:'M5 9l7 7 7-7',file:'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h6',code:'M7 6l-5 6 5 6M17 6l5 6-5 6M14 3l-4 18',shield:'M12 2l9 4v6q-1 7-9 10-8-3-9-10V6zM8 12l3 3 5-6',warn:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v6m0 3v.1',pulse:'M1 12h5l3-9 5 18 3-9h6',retry:'M4 5v5h5M4 10a8 8 0 1 1 1 7',pin:'M9 3h6M10 3l-2 9-3 3h14l-3-3-2-9M12 15v6',time:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2',map:'M4 3h6v6H4zM14 15h6v6h-6zM7 9v9h7M10 6h7v9',plus:'M12 4v16M4 12h16',minus:'M4 12h16',git:'M6 3v12m0 0a3 3 0 1 0 .01 0M18 9a3 3 0 1 0-.01 0M18 10q0 8-9 8',box:'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M8 5l8 5',eye:'M2 12Q12-3 22 12 12 27 2 12M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',flag:'M5 22V3q4-2 8 0t7 0v10q-3 2-7 0t-8 0'}
+const i=(name,n=15)=>`<svg aria-hidden="true" width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`
+const b=(action,label,c='',attrs='')=>`<button type="button" data-do="${action}" class="${c}" ${attrs}>${label}</button>`
+const pressed=v=>'aria-pressed="'+!!v+'"'
+const tag=(t,c='ok',icon='circle')=>`<span class="tag ${c}">${i(icon,13)} ${t}</span>`
+const link=(cmd,t)=>b(cmd,t+i('arrow',14))
+const toggle=(items,active,action)=>'<div class="toggle">'+items.map((x,j)=>b(action+':'+j,x,'',pressed(j===active))).join('')+'</div>'
+const tabs=(items,active,action)=>'<nav class="nav">'+items.map((x,j)=>b(action+':'+j,x,'',pressed(j===active))).join('')+'</nav>'
+const view=(title,topic,body)=>`<div class="hero"><div class="eyebrow">${topic}</div><h1>${title}</h1>${body}</div>`
+
+const projects=[
+ ['Recover interrupted uploads','Atlas','Ready for review','Review PR #42','Seven rounds · Both reviewers passed','ok','git'],
+ ['Shared links','Atlas · Relay','Needs a decision','Approve the design','How long should a guest link last?','bad','warn'],
+ ['Worker handback','Warren','Round 4','Two rechecks failed','Advisory · Repairs are in progress','advice','pulse'],
+ ['Trace import','Harvester','Planning','Drafting the test plan','Definition','ok','file'],
+ ['Search shortcuts','Atlas','Round 2','Independent review','Implementation','ok','code'],
+ ['Export history','Relay','Merged','Merged PR #38','Archived','ok','tick']
+]
+let order=[0,1,2,3,4,5],pinned=[0],archived=[5],hidden=[],editing=false
+let page='home',p=0,r=7,mode=0,fid=0,gate=2,doc=1,compare=false,phase=2,edge=4,log=1,tab=1,reader=false
+let narrow=()=>root.clientWidth<975,open=!narrow()
+const hash=['67ba09c','a31e7bc','fd913c2','6f57dc6','81b3a75','13b4c1a','ce68e20']
+const mins=[12,16,14,19,18,15,13], counts=[6,4,2,2,3,1,0]
+const finds=[
+ ['Duplicate chunk','AC2','A retry after restart can append the same chunk twice. Record its identity before acknowledging it.','NSSFRF-'],
+ ['Cancel ignored','AC4','An upload can still finish after cancellation. Check the cancellation flag before committing.','----NSF'],
+ ['Overwrite a newer file','AC3','A resumed transfer skips the version check. Compare the destination version again before writing.','NSSSSF-'],
+ ['Stale checkpoint','AC5','A partially written checkpoint may survive a crash. Replace it atomically.','---NF--'],
+ ['Wrong byte count','AC1','The last chunk can be shorter than the negotiated chunk size.','NSF----'],
+ ['Missing retry limit','AC6','A retry can continue after the server refuses the transfer.','NSF----'],
+ ['Empty upload','AC1','An empty upload never acknowledges completion.','NF-----'],
+ ['Expired link','AC7','A transfer can reuse an expired link.','NF-----']
+]
+const life={N:['New','plus','bad'],S:['Still open','minus',''],R:['Reopened','retry','reopen'],F:['Fixed','tick','ok']}
+const at=(j,id)=>finds[id][3][j-1]
+const present=j=>finds.map((_,id)=>id).filter(id=>at(j,id)!=='-').sort((a,b)=>'RNSF'.indexOf(at(j,a))-'RNSF'.indexOf(at(j,b)))
+const gates=['Build & tests','Code health','Dependencies','Codex','Claude'],gi=['code','pulse','box','shield','shield']
+const cells=[['P','P','P','P','P','P','P'],['F1','P','P','T','F2','P','P'],['B1','B1','F1','U','B1','F1','U'],['B4','B3','B1','B2','B2','B1','P'],['B4','B2','B1','B1','B2','P','P']]
+const grades={P:['Pass','tick','ok'],B:['Blocking','warn','bad'],F:['Fixed','tick','advice'],U:['Reused','retry',''],T:['Retried','time','ok']}
+const stories=['Both reviewers flagged a retry issue. Six distinct blockers remain.','Two fixes held. Four blockers remain.','Two more fixes verified. Duplicate chunks and overwrites remain.','The retry fix held, but a stale checkpoint surfaced. Two blockers remain.','One fix held, one issue returned and one appeared. Three blockers remain.','Two fixes verified. Cancellation is the last open issue.','Both reviewers verified the cancellation fix. No review blockers remain.']
+const note=(t,c='')=>`<div class="quiet ${c}">${t}</div>`
+const inside=()=>page==='project'&&p===0
+const nav=()=>`<header class="spread"><div class="line">${b('home',i('logo',23)+'GateReeve','brand')}<span class="slash">/</span>${page==='home'?'<span class="quiet">Observer</span>':b('home','Overview','tool')}${page==='project'?'<span class="slash desk">/</span><span class="quiet desk">'+projects[p][1]+'</span>':''}</div><div class="line">${b('catalog',i('box')+'<span>Gate catalog</span>','tool catalog','aria-label="Gate catalog"')}${b('side',i('pane')+(open&&!reader?'Hide projects':'Projects'),'tool','aria-expanded="'+open+'"')}</div></header>`
+function sidebar(){
+ const list=(name,ids)=>ids.length?`<div class="eyebrow sidehead">${name}</div>`+ids.map(k=>{
+ const [title,repo,state]=projects[k]
+ return b('open:'+k,`${pinned.includes(k)?'<span class="pin ok">'+i('pin',13)+'</span>':''}${title}<small>${repo} · ${state}</small>`,'item proj '+(page==='project'&&p===k?'on':''))+(editing?'<div class="line edit">'+[pinned.includes(k)?'Unpin':'Pin',hidden.includes(k)?'Show':'Hide',archived.includes(k)?'Restore':'Archive'].map((v,j)=>b('edit:'+k+':'+j,v,'sub')).join('')+b('move:'+k+':-1',i('up'),'','aria-label="Move up"')+b('move:'+k+':1',i('down'),'','aria-label="Move down"')+'</div>':'')
+ }).join(''):''
+ const normal=order.filter(k=>!hidden.includes(k)&&!pinned.includes(k))
+ return `<aside><div class="spread">${b('home',i('grid')+' Overview','tool '+(page==='home'?'ok':''))}${b('editmode',editing?'Done':'Edit','tool')}</div>${list('Pinned',order.filter(k=>pinned.includes(k)&&!hidden.includes(k)))}${list('Projects',normal.filter(k=>!archived.includes(k)))}<div class="divider">${b('archive',i('time')+' Archive · '+archived.length,'tool')}</div>${editing?list('Hidden',hidden)+list('Archived',normal.filter(k=>archived.includes(k))):''}</aside>`
+}
+function task(k){
+ const [title,repo,state,lead,detail,c,icon]=projects[k]
+ return b('go:'+k,`<span class="sign ${c}">${i(icon,17)}</span><span><b>${title}</b><small>${repo} · ${state}</small></span><span class="taskinfo">${lead}<small>${detail}</small></span><span class="arrow">${i('next')}</span>`,'task')
+}
+function home(){
+ const active=order.filter(k=>!archived.includes(k)&&!hidden.includes(k))
+ const sets=[[1,0],[2],[3,4,5]].map(xx=>xx.filter(k=>active.includes(k)))
+ const headings=['Needs you','Worth watching','In progress']
+ const needs=sets[0].length
+ const title=['You’re all caught up','One project needs you','Two projects need you'][needs]
+ return view(title,'Overview · '+active.length+' visible projects',note([sets[0].includes(1)?'One design decision':'',sets[0].includes(0)?'One pull request':'',sets[1].length?'One advisory':''].filter(Boolean).join(' · ')))+
+ sets.map((a,j)=>a.length?`<div class="block"><h2>${j===0?"Waiting for you":headings[j]}</h2>${j===2?'<div class="activeRows">'+a.map(k=>b('go:'+k,`<div class="spread"><b>${projects[k][0]}</b>${i(projects[k][6])}</div><small>${projects[k][1]} · ${projects[k][3]}</small>`,'mini')).join('')+'</div>':a.map(k=>task(k)+(k===0?b('see5',`<span class="spark"><svg aria-hidden="true" width="128" height="42" viewBox="0 0 128 42"><path d="M4 6L24 16 44 26H64L84 21 104 31 124 36V40H4Z" fill="var(--mint)"/><path d="M4 6L24 16 44 26H64L84 21 104 31 124 36" fill="none" stroke="var(--teal)" stroke-width="2"/><path d="M64 26L84 21" stroke="var(--rust)" stroke-width="2"/>${counts.map((n,k)=>'<circle cx="'+(4+k*20)+'" cy="'+(36-n*5)+'" r="'+(k===4?4:3)+'" fill="'+(k===4?'var(--rust)':'var(--teal)')+'" stroke="var(--paper)"/>').join('')}</svg></span><span><b>Review blockers fell from six to zero</b><small>See why the count rose in round 5</small></span>${i('arrow')}`,'story'):'')).join('')}</div>`:'').join('')+
+ (!active.length?note('No visible projects. Open Projects and choose Edit to restore a project.'):'')
+}
+function roundBar(){
+ return `<div class="roundhead spread"><div class="line"><h2>Round ${r}</h2><code class="sub">${hash[r-1]}</code><span class="sub">${mins[r-1]} min</span></div><div class="line">${r<7?b('live','Return to live · R7 '+i('arrow'),'ok'):tag('Latest','ok','pulse')}${[-1,1].map(j=>b('round:'+(r+j),i(j<0?'prev':'next'),'square','aria-label="'+(j<0?'Previous':'Next')+' round" '+(r+j>7||r+j<1?'disabled':''))).join('')}</div></div>`
+}
+function chart(){
+ const a=mode===1?mins:counts,top=Math.max(...a),x=j=>(j+.5)*100/7,y=v=>100-91*v/top
+ const pts=a.map((v,j)=>x(j)+','+y(v)).join(' ')
+ return `<div class="chart"><svg viewBox="0 0 100 105" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="var(--teal)" stop-opacity=".14"/><stop offset="1" stop-color="var(--teal)" stop-opacity="0"/></linearGradient></defs>${[10,40,70,100].map(h=>`<path d="M0 ${h}H100" stroke="var(--line)" vector-effect="non-scaling-stroke"/>`).join('')}<polygon points="${x(0)},100 ${pts} ${x(6)},100" fill="url(#fill)"/><polyline points="${pts}" stroke="var(--teal)" stroke-width="2.4" vector-effect="non-scaling-stroke" fill="none"/>${mode===0?`<path d="M${x(3)} ${y(a[3])} L${x(4)} ${y(a[4])}" stroke="var(--rust)" stroke-width="2.4" vector-effect="non-scaling-stroke"/>`:''}</svg>
+ ${a.map((v,j)=>b('round:'+(j+1),`<span class="val" style="top:${y(v)+3}px">${v}${mode?'m':''}</span><span class="dot ${j===4&&!mode?'bad':'ok'}" style="top:${y(v)+32-(r===j+1?7.5:6)}px"></span><em>R${j+1}</em>`,'point',`style="width:13%;left:${x(j)-6.5}%" aria-label="Round ${j+1}, ${v} ${mode?'minutes':'review blockers'}" ${pressed(r===j+1)}`)).join('')}</div>`
+}
+function loop(){
+ const failed=r!==7
+ const node=(idx,icon,title,x,problem=false)=>b(idx===5?(failed?'evidence':'phase:2'):'gate:'+idx,i(icon,19)+title,'node '+(problem?'bad':''),'style="left:'+x+'%"')
+ return `<div class="loop"><svg class="wires" preserveAspectRatio="none" viewBox="0 0 500 188" aria-hidden="true"><path d="M88 75H196 M194 75H208Q221 75 221 58T235 41H260 M194 75H208Q221 75 221 92T235 109H260 M343 41H360Q374 41 374 58T389 75H421 M343 109H360Q374 109 374 92T389 75" fill="none" stroke="var(--rule)" stroke-width="1.4" vector-effect="non-scaling-stroke"/>
+ <path d="${failed?'M438 109V141Q438 156 422 156H78Q62 156 62 141V112M54 121L62 112L70 121':'M62 109V141Q62 156 78 156H422Q438 156 438 141V112M430 121L438 112L446 121'}" stroke="${failed?'var(--rust)':'var(--teal)'}" stroke-width="1.5" fill="none" vector-effect="non-scaling-stroke"/></svg>
+ ${b('source',i('code',19)+'Code','node','style="left:4%"')}${node(r===5||r<3?2:0,'shield','Checks',24,r===5||r<3)}
+ ${[3,4].map((j,k)=>{const bad=cells[j][r-1][0]==='B';return b('gate:'+j,`<span>${i(bad?'warn':'tick',12)} ${gates[j]}</span><small>${bad?'Fix needed':'Passed'}</small>`,'node judge '+(bad?'bad':''),`style="left:47%;top:${13+k*68}px"`)}).join('')}
+ ${node(5,'logo',failed?'Blocked':'Ready',79,failed)}<span class="looplabel ${failed?'bad':'ok'}">${i(failed?'retry':'flag',13)} ${failed?'Repair and recheck':'Ready for handoff'}</span></div>`
+}
+function findings(){
+ const ids=present(r)
+ if(!ids.includes(fid))fid=ids[0]
+ return '<div class="findings">'+ids.map(id=>{
+ const [t,icon,c]=life[at(r,id)]
+ return b('find:'+id,`<span class="line ${c}">${i(icon,13)} ${t}</span><span>${finds[id][0]}</span><span class="arrow">${i('next',13)}</span>`,'finding',pressed(fid===id))
+ }).join('')+'</div>'
+}
+function detail(){
+ const [title,ac,body,h]=finds[fid]
+ return `<div class="panel detail"><div class="spread"><h3>${title} · ${ac}</h3>${tag(life[at(r,fid)][0],life[at(r,fid)][2],life[at(r,fid)][1])}</div><p>${body}</p><div class="trail">${[...h].map((ch,j)=>ch==='-'?'':b('follow:'+(j+1),`R${j+1} ${life[ch][0]}`,life[ch][2]+(r===j+1?' pick':''))).join('')}</div><div class="links">${link('file:1','Read '+ac)}${link('gate:'+(fid===1&&r===5?4:3),'Review evidence')}${link('trace:'+(fid===1&&r===5?2:1),'Trace round')}</div></div>`
+}
+function convergence(){
+ return `<div class="spread"><h2>Review convergence</h2>${toggle(['Blockers','Time'],mode,'metric')}</div>${note(mode?'Elapsed minutes per round':'Distinct open review findings at the end of each round')}${chart()}${roundBar()}<p class="copy">${stories[r-1]}</p><div class="split">${loop()}${findings()}</div>${detail()}`
+}
+
+function gateView(){
+ const code=cells[gate][r-1],g=grades[code[0]],blocked=code[0]==='B'
+ const summary=gate===2?['A dependency introduced a blocking advisory.','The finding remains open on this revision.','A fresh scan verified the repair.','Previous evidence reused. The lockfile is unchanged.','A new vulnerability in atlas-archive 2.4.0','The scan verified the upgrade to 2.4.3.','Scan reused from round 6. The lockfile is unchanged.'][r-1]:
+ gate===1?({F1:'One long method split and rechecked.',F2:'Two complexity findings fixed before review.',T:'A second attempt passed after a tool timeout.',P:'No new health findings.'}[code]):
+ gate===0?'All 84 tests passed.':blocked?code[1]+' blocking '+(code[1]==='1'?'finding':'findings')+' in this report.':'Independent review passed.'
+ return `<div class="spread"><h2>Gate history</h2><div class="links">${link('catalog','What’s enabled?')}</div></div>${note('Select any result to inspect the evidence.')}<div class="scroll"><div class="matrix"><div class="eyebrow" style="align-self:center">Check</div>${counts.map((_,j)=>b('round:'+(j+1),'R'+(j+1),j===r-1?'cell ok':'sub')).join('')}
+ ${cells.map((row,k)=>b('gate:'+k,i(gi[k],14)+gates[k],'label '+(k===gate?'ok':''))+row.map((c,j)=>{
+ const [label,icon,color]=grades[c[0]]
+ return b('cell:'+k+':'+(j+1),i(icon,14)+(c[1]||''),'cell '+color,pressed(gate===k&&j===r-1)+' aria-label="'+gates[k]+', round '+(j+1)+', '+label+' '+(c[1]||'')+'"')
+ }).join('')).join('')}</div></div>
+ <div class="line">${Object.values(grades).map(([label,icon,color])=>`<span class="line sub ${color}">${i(icon,13)}${label}</span>`).join('')}</div>
+ ${roundBar()}<div class="panel detail block"><div class="spread"><h3>${gates[gate]} · Required</h3>${tag(g[0],g[2],g[1])}</div><b>${summary}</b>
+ ${gate===2&&r===5?'<p>DEMO-37 · High severity · Archive entry validation</p><p class="quiet">The new lockfile introduces this issue. Upgrade to 2.4.3 and rescan before acceptance.</p><div class="links">'+link('cell:2:6','See the recheck in R6')+'</div>':''}
+ ${gate===1&&r===5?'<p>Extracted the chunk validator and separated retry handling. Both methods cleared the recheck.</p>':''}
+ ${gate>=3&&r===5?'<p>Duplicate chunk · '+(gate===3?'Overwrite a newer file':'Cancel ignored')+'</p>':''}
+ <div class="links">${link('trace:'+ (gate>=3?gate-2:0),'Inspect evidence')}${link('tab:1','Review convergence')}</div></div>
+ <details class="divider"><summary>Execution order and guidance</summary><p class="copy meta">The two reviews assess the same revision independently. The dependency scan may overlap them. Running it early after a lockfile change can save a review cycle. All required checks must be satisfied for acceptance.</p></details>`
+}
+const rules=[
+ ['Build & tests','Required','Test runner','Run the suite on the candidate before the independent assessments.'],
+ ['Code health','Required','Habit Hooks','Check changed code before review. Record each repair and comparable recheck.'],
+ ['Dependencies','Required','Dependency scanner','Suggested early when lockfiles change. A current qualifying result is required for acceptance.'],
+ ['Independent review','Required','Codex + Claude','Two independent assessments of the same candidate. Both must be accounted for.'],
+ ['Whiteboard','Optional','Independent evaluator','Inactive in this example. No additional design challenge was requested.']]
+function catalog(){
+ return view('Gate catalog','Installation',note('Example configuration · Recover interrupted uploads'))+
+ rules.map(([name,status,provider,text],j)=>`<details class="divider" ${j===2?'open':''}><summary><b>${name}</b> · <span class="${j===4?'sub':'ok'}">${status}</span></summary><div class="panel detail meta"><h3>${provider}</h3><p>${text}</p>${note('Version unavailable in this record') }<div class="links">${j<4?link('gate:'+j,'View project evidence'):''}</div></div></details>`).join('')+'<div class="links block">'+link('back','Back to previous view')+'</div>'
+}
+function work(){
+ return `<div class="steps">${['Definition','Implementation','Handoff'].map((n,k)=>b('phase:'+k,i(k===2?'flag':'circle')+n,k===phase?'pick':'ok',pressed(k===phase))).join('<span class="track"></span>')}</div>`+
+ [()=>`<h2>What we agreed to build</h2><p class="copy meta">Resume an interrupted upload once, without losing a newer file or repeating a chunk.</p>${files.map((t,j)=>b('file:'+j,'<span>'+t[0]+'</span>'+tag(j===0?'Approved':j===1?'Validated':'Retained')+i('next'),'entry')).join('')}`,
+ ()=>`${roundBar()}<div class="meta">${loop()}</div><div class="block detail"><div class="eyebrow">${r===7?'Handoff':'Repair'} · Round ${r}</div><h2>${stories[r-1]}</h2><p>${r===5?'Both reviewers reported the duplicate chunk. A separate dependency gate also failed.':'Select any step to inspect its evidence.'}</p><div class="links">${link('tab:1','See convergence')}${link('tab:2','Inspect gates')}${link('tab:5','Trace round')}</div></div>`,
+ ()=>`<div class="panel detail"><div class="spread"><div class="eyebrow">Assignment goal reached · R7</div>${tag('Ready for you')}</div><h2>PR #42 is ready for human review</h2><p>Both reviewers cleared revision ce68e20. The pull request is open. You decide whether to merge.</p>${note('Atlas · upload-retry → main · 7 rounds · 1h 47m')}<div class="links">${link('round:7','See final reviews')}${link('transition:5','Check merge requirements')}</div></div>${[['Acceptance','Recorded'],['Independent review','2 passed'],['Merge authority','Awaiting owner'],['Integration','No merge observed'],['Completion','Pending']].map(([a,c])=>'<div class="entry"><b>'+a+'</b><span class="sub">'+c+'</span></div>').join('')}`][phase]()
+}
+const files=[['Design','Resume uploads','An interrupted transfer should resume from the last acknowledged chunk. An acknowledged chunk must remain unique.','The server keeps the upload identifier and acknowledged byte offset together.','Store a durable identifier with each acknowledged chunk.'],['Specification','Upload integrity','Requirements apply across retries, browser restarts and concurrent edits.','A retry in the same session must not append a second copy of a chunk.','A retry must never append the same chunk twice, even after a restart.'],['Plan','Delivery sequence','Ship resumable transfers behind the existing upload action.','Validate the byte offset and retry logic.','Test interrupted writes before enabling recovery.'],['Interview','Recovery expectations','People often close their laptop while a large file is uploading.','Recover from a short interruption.','Resume after a restart without overwriting a newer version.']]
+function reading(){
+ const [name,title,intro,prior,current]=files[doc]
+ return `<div class="spread"><h2>${name}</h2>${toggle(['Retained','Compare'],compare?1:0,'compare')}${b('reader',reader?'Exit focus':'Focus reader','tool')}</div>
+ <div class="reading block">${reader?'':`<div class="filelist">${files.map(([n],j)=>b('file:'+j,i('file')+'<span>'+n+'</span>','entry '+(doc===j?'selected':''))).join('')}</div>`}
+ <article style="${reader?'grid-column:1/-1':''}"><div class="eyebrow">${compare?'Version 1 → Version 2':'Version 2 · Retained'} · ${name.toLowerCase()}.md</div><h2>${title}</h2><p>${intro}</p>${doc===1?'<h3>AC1 · Exact length</h3><p>Write precisely the expected number of bytes.</p>':''}<h3>${doc===1?'AC2 · Retry safety':'Recovery'}</h3>${compare?`<del class="change bad">− ${prior}</del><ins class="change ok">+ ${current}</ins>`:'<p>'+current+'</p>'}
+ ${doc===1?['AC3 · Concurrent changes|Check the destination version before writing a resumed transfer.','AC4 · Cancellation|A cancelled transfer must never finalize.','AC5 · Checkpoints|Replace checkpoints atomically.','AC6 · Retry policy|Stop retrying after a refusal.','AC7 · Expiry|Reject an expired transfer link.'].map(s=>'<h3 class="'+(s.startsWith(finds[fid][1])?'ok':'')+'">'+s.split('|')[0]+'</h3><p>'+s.split('|')[1]+'</p>').join(''):''}
+ <div class="links divider">${link('tab:1','See review round '+r)}${link('tab:2','Gate evidence')}</div></article></div>`
+}
+const states=[
+ ['Design','Recorded','Design decision','The operator approved the recovery design.','Approved design · v2'],
+ ['Specify','Recorded','Specification validation','The recorded specification matched the reviewed design.','Specification · v2'],
+ ['Plan','Recorded','Implementation authority','The operator authorized the agreed scope.','Implementation authorized'],
+ ['Implement','7 rounds','Repair loop','Each candidate needs fresh or explicitly reusable evidence. Open findings lead back to repair.','Round 5 returned for repair'],
+ ['Accept','Cleared','Acceptance','Both independent reviewers passed at ce68e20. The earlier round 5 result remains blocked on its own revision.','R7 · Checks satisfied'],
+ ['Integrate','Blocked','Merge into main','The assignment ends at a ready PR. No merge authorization is recorded. An observed outside merge follows a separate path.','Missing · Owner authorization'],
+ ['Complete','Pending','Governed completion','Check the merged revision and applicable release and retention obligations.','Missing · Verified integration'],
+ ['Outside merge','Alternate','Record outside closure','When every final merge is observed, keep evidence that integration happened outside the governed path.','No outside merge observed']]
+function transitions(){
+ const [name,status,rule,body,proof]=states[edge]
+ const node=k=>b('transition:'+k,`<span class="line">${i(k<5?'circle':k===5?'warn':k===7?'git':'time',14)} ${states[k][0]}</span><small>${states[k][1]}</small>`,k===5?'bad':k<5?'ok':'',pressed(edge===k))
+ return `<div class="spread"><h2>State machine</h2>${tag('Latest · R7','ok','flag')}</div><p class="quiet meta">Recorded path through acceptance · Assignment ends at ready PR</p>
+ <div class="states">
+ <div class="chain">${node(0)}${i('arrow')}${node(1)}${i('arrow')}${node(2)}</div>
+ <div class="via ok">${i('down')} Implementation authorized</div>
+ <div class="chain">${node(3)}<span class="bridge">${i('arrow')}<small>6 repairs</small>${i('retry')}</span>${node(4)}</div>
+ <div class="goalmark">${i('flag')} Ready PR · Assignment ends here</div>
+ <div class="branches"><div><div class="via">Governed path</div><div class="chain">${node(5)}${i('arrow')}${node(6)}</div></div><div><div class="via">Alternate closure</div><div class="chain">${node(7)}</div></div></div></div>
+ <div class="panel detail"><div class="eyebrow">${name} · ${status}</div><h2>${rule}</h2><p>${body}</p><b class="${edge===5?'bad':edge<5?'ok':'sub'}">${proof}</b><div class="links">${edge<3?link('file:'+edge,'Read document'):edge<=4?link('round:'+(edge===3?5:7),'See round evidence'):link('phase:2','Inspect handoff')}</div></div>`
+}
+function activity(){
+ const items=[['Gate execution',gates[gate],cells[gate][r-1][0]==='U'?'Reused proof':'Recorded result'],['Codex','Independent review',cells[3][r-1]==='P'?'Passed':'Fix needed'],['Claude','Independent review',cells[4][r-1]==='P'?'Passed':'Fix needed'],['Round assessment','Workflow',r===7?'Ready':'Repair required'],['Candidate','upload-retry',hash[r-1]]]
+ const current=items[log]
+ return `<div class="spread"><h2>Activity</h2>${tag('No active reviewers','','time')}</div>${roundBar()}${[4,0,1,2,3].map(j=>{const [label,who,result]=items[j];return b('log:'+j,`<code>+${Math.floor(mins[r-1]*[.35,.7,.9,1,0][j])}m</code><span><b>${label}</b><small>${who}</small></span><span>${result}</span>`,'log',pressed(log===j))}).join('')}
+ <div class="panel detail block"><div class="eyebrow">Trace inspector · ${hash[r-1]}</div><h3>${current[0]} · ${current[2]}</h3>
+ ${log===1||log===2?`<details open><summary>Review request</summary><p class="meta">Check interrupted transfers against AC1–AC7. Report remaining blockers with evidence.</p></details><details open><summary>Retained output</summary><p class="meta">${r===5?'A restart can append a duplicate chunk. '+(log===1?'A newer version can also be overwritten.':'Cancellation can still finalize a transfer.'):current[2]+' · '+(cells[log+2][r-1][1]||0)+' open findings.'}</p></details>${note('Tool activity unavailable for this attempt.') }`:log===4?note('Candidate '+hash[r-1]+' · upload-retry · Checkpoint and transfer logic. The source diff is unavailable.'):log===0?note('Verification · '+gates[gate]+' · '+grades[cells[gate][r-1][0]][0]):stories[r-1]}<div class="links">${link('gate:'+(log===0?gate:log===2?4:3),'Inspect gate')}</div></div>`
+}
+function project(){
+ const labels=['Workflow','Convergence','Gates','Files','State machine','Activity'].map((t,k)=>'<span class="tabIcon">'+i(['git','pulse','logo','file','map','time'][k],14)+'</span>'+t)
+ return view(projects[0][0],'Atlas · PR #42',`<div class="line sub"><span>Full rigor</span><span>Goal autonomy</span><span>7 rounds · 1h 47m</span>${b('phase:2',i('flag',14)+'Ready for review','ok')}</div>`)+tabs(labels,tab,'tab')+[work,convergence,gateView,reading,transitions,activity][tab]()
+}
+
+function other(){
+ const [title,repo,state,lead,desc,c,icon]=projects[p]
+ const content=[
+ [],['Who can open a shared link?','Anyone with the link can view a published file until it expires. New guest links expire after seven days. A project owner can revoke them earlier.','The design needs your approval before specification.','Design · Guest access','The original conversation has no recorded link.'],
+ ['The second handback check failed','The result arrived after the worker disconnected. A second check could not confirm delivery. The agent is retrying with the same revision.','Advisory only · No decision requested','Recheck history','Attempt 1 · Timed out. Attempt 2 · No receipt.'],
+ ['Preparing the test plan','Verify that each trace is linked to the correct attempt and that duplicate imports are safe.','Draft · No decision requested','Plan · Working copy','Compare a duplicate upload with a newly recorded attempt. Neither may replace earlier evidence.'],
+ ['Two independent reviews underway','The keyboard shortcut now respects text input and active dialogs.','Live activity · Example snapshot','Reviewer activity','Codex · Running · 3 min · 6 commands. Claude · Self-validating · 4 min · 8 files.'],
+ ['History export merged','PR #38 merged into main. The original checkout has been removed.','Retained record · Historical','Evidence available','The merge receipt is retained. The original working document is unavailable.']
+ ][p]
+ return view(title,repo,tag(state,c,icon))+`<div class="panel detail"><div class="eyebrow">${lead}</div><h2>${content[0]}</h2><p>${content[1]}</p>${note(content[2])}</div><details class="divider" open><summary>${content[3]}</summary><p class="meta">${content[4]}</p></details><div class="links block">${link('home','All projects')}</div>`
+}
+let previous='home'
+function render(focus){
+ const before=root.querySelectorAll('button').length
+ let side=open&&!reader
+ root.innerHTML=nav()+`<div class="frame ${side?'':'wide'}">${side?sidebar():''}<main>${page==='home'?home():page==='archive'?view('Archive','Projects',note('Archiving preserves the available records.'))+archived.map(k=>task(k)+b('restore:'+k,'Restore to projects','tool ok')).join('')+(archived.length?'':note('Archive is empty.')):page==='catalog'?catalog():p===0?project():other()}</main></div><footer class="spread sub"><span class="footerText">Design study · Fictional records</span><span>Read only</span></footer>`
+ if(focus&&before){const el=[...root.querySelectorAll('button')].find(x=>x.dataset.do===focus);if(el)el.focus({preventScroll:true})}
+}
+const flip=(list,k)=>list.includes(k)?list.filter(x=>x!==k):[...list,k]
+function select(n,keep=false){r=n;if(!keep||!present(r).includes(fid))fid=present(r)[0]}
+function act(s){
+ const [cmd,...vals]=s.split(':'),[n,j]=vals.map(Number)
+ if(cmd==='side'){open=reader||!open;reader=false}
+ if(cmd==='home'||cmd==='archive'||cmd==='catalog'||cmd==='back'){reader=false;if(cmd==='catalog'&&page!=='catalog')previous=page;page=cmd==='back'?previous:cmd;if(narrow())open=false}
+ if(cmd==='editmode')editing=!editing
+ if(cmd==='edit'){if(j===0)pinned=flip(pinned,n);if(j===1)hidden=flip(hidden,n);if(j===2)archived=flip(archived,n)}
+ if(cmd==='restore'){archived=archived.filter(k=>k!==n);hidden=hidden.filter(k=>k!==n)}
+ if(cmd==='move'){let set=order.filter(k=>[hidden,archived,pinned].every(a=>a.includes(k)===a.includes(n))),other=set[set.indexOf(n)+j];if(other!==undefined){let a=order.indexOf(n),b=order.indexOf(other);[order[a],order[b]]=[order[b],order[a]]}}
+ if(cmd==='open'||cmd==='go'){page='project';p=n;reader=false;if(narrow())open=false;if(!p&&cmd==='go'){tab=0;phase=2;select(7)}}
+ if(cmd==='gate'&&page==='catalog'){p=0;page='project'}
+ if(cmd==='tab'){tab=n;reader=false;if(tab===0)phase=r===7?2:1}
+ if(cmd==='evidence'){tab=2;gate=r===5||r<3?2:3}
+ if(cmd==='see5'){page='project';p=0;select(5);tab=1;mode=0;reader=false;if(narrow())open=false}
+ if(cmd==='metric')mode=n
+ if(cmd==='phase'){tab=0;phase=n;if(n===2)select(7)}
+ if(cmd==='round'||cmd==='follow'||cmd==='live'){select(cmd==='live'?7:n,cmd==='follow');if(tab===0&&phase!==1)tab=1}
+ if(cmd==='find')fid=n
+ if(cmd==='gate'||cmd==='cell'){gate=n;tab=2;if(j)select(j)}
+ if(cmd==='file'){doc=n;tab=3;compare=false}
+ if(cmd==='source'){tab=5;log=4}
+ if(cmd==='compare')compare=!!n
+ if(cmd==='reader')reader=!reader
+ if(cmd==='transition'){tab=4;edge=n}
+ if(cmd==='trace'||cmd==='log'){tab=5;log=n}
+ if(tab!==3)reader=false
+ render(s)
+}
+root.addEventListener('click',ev=>{const t=ev.target.closest('button[data-do]');if(t)act(t.dataset.do)})
+let small=narrow()
+window.addEventListener('resize',()=>{if(small!==narrow()){small=narrow();open=!small;render()}})
+if(location.hash==='#round5'){page='project';select(5)}
+render()
+})()
+</script></body></html>

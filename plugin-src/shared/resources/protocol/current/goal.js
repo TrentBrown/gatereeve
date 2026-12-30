@@ -2,7 +2,8 @@
 // attendance rules. A goal run never asks the human; it ends either at a ready,
 // unmerged final PR or parked behind a PR that lists its blockers. The terminal
 // state is computed from recorded events only, so status never needs the host.
-import { readFile } from 'node:fs/promises';
+import { readSafe } from './store.js';
+import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { requireThat, text, identity } from './contracts.js';
 import { isGoal } from './delegation.js';
@@ -59,11 +60,20 @@ export function parseDecisionEntries(file, markdown) {
 }
 // With the run state, the agent's assessments of Warren steers (issue #267)
 // follow the document entries; the published PR summary lists documents only.
-export async function agentDecisions(featureHome, state = null) {
+export async function agentDecisions(featureHome, state = null, passive = false) {
   const found = [];
   for (const file of DECISION_FILES) {
     let markdown;
-    try { markdown = await readFile(join(featureHome, file), 'utf8'); } catch { continue; }
+    try {
+      if (passive) {
+        const info = await lstat(join(featureHome, file));
+        requireThat(info.isFile() && info.nlink === 1, 'Decision document unavailable for observation');
+        markdown = (await readSafe(featureHome, file)).toString('utf8');
+      } else markdown = await readFile(join(featureHome, file), 'utf8');
+    } catch (error) {
+      if (passive && error.code !== 'ENOENT') throw error;
+      continue;
+    }
     found.push(...parseDecisionEntries(file, markdown).filter(entry => entry.answeredBy === 'agent'));
   }
   return [...found, ...steerDecisionEntries(state)];

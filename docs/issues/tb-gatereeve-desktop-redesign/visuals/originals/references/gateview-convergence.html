@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gateview · Review convergence</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0}
+#gv{
+ --ink:var(--foreground,CanvasText);--sheet:var(--background,Canvas);--line:color-mix(in srgb,var(--ink) 13%,var(--sheet));--faint:color-mix(in srgb,var(--ink) 4%,var(--sheet));--mut:color-mix(in srgb,var(--ink) 66%,var(--sheet));--teal:light-dark(#016f69,#60dfc4);--green:light-dark(#187353,#6eddaf);--amber:light-dark(#a44b16,#ffb580);--blue:light-dark(#4058ac,#adc1ff);--quiet:color-mix(in srgb,var(--teal) 8%,var(--sheet));--warn:color-mix(in srgb,var(--amber) 8%,var(--sheet));--radius-g:12px;
+ font:14px/1.48 var(--font-sans, system-ui,sans-serif);color:var(--ink);max-width:1060px;margin:auto;padding-block:3px 12px;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased
+}
+#gv *{box-sizing:border-box} #gv :is(h1,h2,h3,p){margin:0}#gv button,#gv select{font:inherit;line-height:1.3;color:inherit;cursor:pointer;border:0;background:none;padding:0;text-align:left}
+#gv button:focus-visible,#gv select:focus-visible{outline:2px solid var(--blue);outline-offset:3px}#gv button:hover{filter:contrast(1.18);text-decoration:underline;text-underline-offset:3px}
+#gv svg{flex:none;vertical-align:middle}#gv .row,#gv .inline,#gv .controls,#gv .brand,#gv .file,#gv .history{display:flex;align-items:center;gap:9px}
+#gv .row,#gv .controls,#gv .file,#gv .history{justify-content:space-between}#gv .row,#gv .controls,#gv .wrap{flex-wrap:wrap}
+#gv .controls{font-size:12px;color:var(--mut);border-bottom:1px solid var(--line);padding-bottom:12px}
+#gv .switch{display:inline-flex;padding:3px;border-radius:9px;background:var(--faint);gap:2px}
+#gv .switch button{padding:7px 12px;border-radius:7px;font-weight:500}#gv .switch button[aria-pressed=true]{color:var(--sheet);background:var(--ink);font-weight:600}
+#gv .mark{color:var(--teal)}#gv .crumb{font-weight:400;color:var(--mut);font-size:13px}#gv .mast{margin:20px 0 16px}
+#gv .textbtn,#gv .minor{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:550;color:var(--teal);padding:4px 0}
+#gv .minor{color:var(--mut);padding:5px 8px;border-radius:6px}
+#gv .minor[aria-pressed=true],#gv .minor:hover{background:var(--quiet);color:var(--teal)}
+#gv .eyebrow{font-size:10px;letter-spacing:1.4px;font-weight:650;text-transform:uppercase;color:var(--mut)}
+#gv h1{font-weight:650;font-size:clamp(23px,3.9vw,32px);line-height:1.13;letter-spacing:-.95px;text-wrap:balance}
+#gv h2{font-size:21px;line-height:1.24;font-weight:630;letter-spacing:-.54px;text-wrap:balance}#gv h3{font-size:15px;font-weight:630;letter-spacing:-.2px}
+#gv p{font-size:14px;line-height:1.54;max-width:68ch}#gv .sub{font-size:12px;color:var(--mut);line-height:1.45}#gv .meta{font-size:12px;color:var(--mut);margin-top:7px}
+#gv .endlink{display:inline-flex;gap:5px;align-items:center;font-size:12px;font-weight:600;color:var(--teal);margin-left:13px}#gv .meta{display:flex;align-items:center;flex-wrap:wrap;row-gap:6px}#gv .mono,#gv code{font:12px var(--font-mono,ui-monospace,monospace);letter-spacing:-.2px}
+#gv .tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;line-height:1.4;border-radius:30px;background:var(--quiet);color:var(--teal);padding:5px 10px}
+#gv .graph{position:relative;isolation:isolate;background-color:var(--faint);background-image:radial-gradient(color-mix(in srgb,var(--mut) 17%,transparent) .75px,transparent .9px);background-size:11px 11px;border-radius:var(--radius-g);padding:15px 14px 10px}
+#gv .circuit{position:relative;height:125px;display:grid;grid-template-columns:18% 19% 26% 17%;justify-content:space-between;align-items:center}
+#gv .wire{position:absolute;inset:0;width:100%;height:125px;z-index:-1;overflow:visible}
+#gv .wire path{fill:none;stroke:var(--mut);stroke-width:1.3;vector-effect:non-scaling-stroke;opacity:.7}
+#gv .wire .ret{stroke:var(--amber);opacity:1;stroke-width:1.6}
+#gv .node{position:relative;background:var(--sheet);border:1px solid var(--line);border-radius:9px;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:620;min-height:62px;padding:7px 1px;box-shadow:0 2px 3px color-mix(in srgb,var(--ink) 4%,transparent)}
+#gv .node.hot{background:color-mix(in srgb,var(--amber) 9%,var(--sheet));border-color:color-mix(in srgb,var(--amber) 38%,var(--sheet));color:var(--amber)}
+#gv .node small{font-size:11px;font-weight:500}#gv .twins{display:grid;gap:9px}
+#gv .twins .node{min-height:49px;gap:3px}#gv .twins .node span{display:flex;align-items:center;gap:4px}#gv .route{width:100%;height:37px;display:flex;position:relative;justify-content:center;align-items:center;gap:5px;color:var(--amber);font-size:12px;font-weight:600}
+#gv .route.teal{color:var(--teal)}#gv .route span{background:var(--faint);padding:2px 8px;display:inline-flex;align-items:center;gap:6px}#gv .route .wire{height:37px}
+#gv{max-width:1000px;font-variant-numeric:tabular-nums;--red:light-dark(#b43d44,#ff9094);--sky:color-mix(in srgb,var(--blue) 9%,var(--sheet))}
+#gv .mast{margin:7px 0 14px}#gv .mast .sub{font-size:11px}#gv .deck{padding:20px 0 0;margin-top:18px;border-top:1px solid var(--line)}
+#gv .switch{font-size:12px}#gv .switch button{padding:7px 11px;color:var(--mut)}
+#gv .axis{display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:6px}
+#gv .axis h2{font-size:17px;letter-spacing:-.35px}#gv .axis p{margin-top:2px}
+#gv .plot{position:relative;margin:13px 0 0;height:177px;isolation:isolate}
+#gv .plot>svg{position:absolute;width:100%;height:100%;pointer-events:none;overflow:visible}
+#gv .targets{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));height:177px}
+#gv .pt{position:relative;display:flex;justify-content:center;align-items:end;font-size:12px;color:var(--mut);padding-bottom:3px;border-radius:9px}
+#gv .pt:hover{background:color-mix(in srgb,var(--teal) 5%,transparent);text-decoration:none}
+#gv .pt em{position:absolute;font-style:normal;font-weight:650;color:var(--ink);border-radius:6px;min-width:20px;text-align:center;font-size:14px;transform:translateY(-100%);line-height:19px}
+#gv .pt b,#gv .col b{font-weight:500;line-height:24px;min-width:34px;text-align:center;border-radius:7px}
+#gv .pt[aria-pressed=true] b,#gv .col[data-active=true] b{color:var(--sheet);background:var(--teal);font-weight:650}
+#gv .pt[aria-pressed=true] em{color:var(--teal)}
+#gv .legend{display:flex;gap:8px 16px;flex-wrap:wrap;color:var(--mut);align-items:center;justify-content:center;font-size:12px;margin:11px 0 2px}
+#gv .legend span{display:inline-flex;align-items:center;gap:5px}
+#gv .legend i{width:9px;height:9px;border-radius:3px;background:var(--teal)}
+#gv .section{border-top:1px solid var(--line);padding-top:17px;margin-top:17px}
+#gv .section h2{font-size:19px}#gv .step{display:flex;gap:6px;align-items:center}
+#gv .step button{display:grid;place-items:center;border:1px solid var(--line);width:30px;height:30px;border-radius:50%}
+#gv .step button:disabled{opacity:.3;cursor:default}#gv .step button:enabled:hover{background:var(--quiet)}
+#gv .statement{margin:9px 0 16px;line-height:1.45;max-width:none}
+#gv .comparison{display:grid;grid-template-columns:1.14fr 1fr;gap:22px;align-items:start}
+#gv .comparison>*{min-width:0}#gv .graph{padding:10px 10px 6px}#gv .node{font-size:11.5px}
+#gv .node[aria-pressed=true],#gv .route[aria-pressed=true]{outline:2px solid var(--teal);outline-offset:2px}
+#gv .finds>button{width:100%;border-top:1px solid var(--line);display:grid;grid-template-columns:85px minmax(0,1fr) 14px;gap:4px;align-items:center;font-size:13px;padding:10px 4px;border-radius:0;min-height:42px}
+#gv .finds>button:first-child{border-top:1px solid transparent}#gv .finds>button[aria-pressed=true]{background:var(--faint);border-radius:7px}
+#gv .finds>button>svg{color:var(--mut)}#gv .kind{font-size:12px;font-weight:550;display:inline-flex;gap:4px;align-items:center}
+#gv .again{color:var(--red)}#gv .keep{color:var(--mut)}#gv .new{color:var(--amber)}#gv .fixed{color:var(--green)}
+#gv .explain{margin-top:14px;background:var(--faint);border-radius:var(--radius-g);padding:16px 18px}
+#gv .explain p{max-width:82ch;font-size:13px;margin-top:6px}#gv .explain .sub{font-size:12px}
+#gv .history{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:10px}
+#gv .history button{display:inline-flex;align-items:center;gap:5px;font-size:12px}
+#gv footer{color:var(--mut);font-size:11px;margin-top:17px;padding-top:10px;border-top:1px solid var(--line)}
+#gv .matrix{display:grid;grid-template-columns:minmax(128px,1.8fr) repeat(7,minmax(0,1fr));padding-top:10px}
+#gv .names,#gv .col{display:grid;grid-template-rows:repeat(9,30px);align-items:center;font-size:12px}
+#gv .names{color:var(--mut);grid-template-rows:repeat(9,30px)}#gv .names span{line-height:1.12;padding-right:5px}
+#gv .col{justify-items:center;border-radius:7px}#gv .col:hover,#gv .col[data-active=true]{background:var(--quiet);text-decoration:none}#gv .col span{display:flex;align-items:center;justify-content:center}
+#gv .col .keep{height:3px;width:75%;background:currentColor;border-radius:9px}#gv .col .blank{width:4px;height:4px;border-radius:50%;background:var(--line)}
+#gv .col .fixed,#gv .col .new,#gv .col .again{width:19px;height:19px;border-radius:50%;background:var(--faint)}
+#gv .bar{display:flex;flex-direction:column-reverse;width:46%;max-width:68px;position:absolute;bottom:41px;overflow:hidden;border-radius:6px 6px 0 0}
+#gv .bar span{width:100%}
+#gv .sr{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+@media(max-width:685px){#gv .comparison{grid-template-columns:1fr;gap:12px}#gv .finds>button{grid-template-columns:90px minmax(0,1fr) 14px}#gv .axis{gap:10px}#gv .deck{padding-top:14px}#gv .switch button{padding-inline:10px}#gv .graph{padding-inline:6px}#gv .mast{margin-top:4px}#gv .pt b,#gv .col b{min-width:23px}#gv .matrix{grid-template-columns:108px repeat(7,minmax(0,1fr))}#gv .names{font-size:11px}}
+@media(max-width:365px){#gv .twins .node svg{display:none}#gv .node{font-size:11px}#gv .pt em{font-size:12px}#gv .col b{font-size:11px}#gv .inline{gap:5px}#gv .step{gap:4px}}
+@media(pointer:coarse){#gv .finds>button,#gv .switch button,#gv .history button{min-height:44px}#gv .step button{width:44px;height:44px}}
+#gv .ok,#gv .teal{color:var(--teal)}#gv .hot{color:var(--amber)}
+#gv .col>button{width:100%;height:30px;display:grid;place-items:center}
+#gv .col>button:hover{background:var(--faint);border-radius:6px}
+#gv .col>button[aria-pressed=true]>span{outline:1px solid var(--mut);outline-offset:2px}
+#gv .history button[aria-pressed=true]{font-weight:650;text-decoration:underline;text-underline-offset:3px}
+#gv .col .blank{margin:auto}
+#gv .history button,#gv .kind{line-height:1.5}
+#gv .node.hot{color:var(--amber)}
+#gv .matrix .col:hover{background:var(--faint)}
+#gv .matrix .col[data-active=true]{background:var(--quiet)}
+#gv .step button:focus:not(:focus-visible),#gv .pt:focus:not(:focus-visible),#gv .col button:focus:not(:focus-visible){outline:none}
+@media(pointer:coarse){#gv .col,#gv .names{grid-template-rows:repeat(9,40px)}#gv .col>button{height:40px}}
+</style></head>
+<body>
+<main id="gv">
+<header class="row mast"><div class="brand"><span class="mark" id="logo"></span>Gateview <span class="crumb"> / &nbsp;Atlas &nbsp; / &nbsp;PR #42</span></div><div class="sub">Design study &nbsp; · &nbsp; Fictional run</div></header>
+<h1>Recover interrupted uploads</h1>
+<div class="row meta"><div id="summary"></div><span class="ok inline" id="end"></span></div>
+<section class="deck">
+<div class="axis"><div><h2 id="heading">Review convergence</h2><p class="sub" id="unit"></p></div>
+<div class="switch" role="group" aria-label="Compare rounds by"><button data-mode="0">Blockers</button><button data-mode="1">By finding</button><button data-mode="2">Time</button></div>
+</div>
+<div id="overview"></div>
+</section>
+<section class="section" aria-label="Selected review round">
+<div class="row"><div id="round" class="inline wrap"></div><div class="step"><button id="prev" aria-label="Previous round"></button><button id="next" aria-label="Next round"></button></div></div>
+<p class="statement" aria-live="polite" id="story"></p>
+<div class="comparison"><div id="loop"></div><div class="finds" id="changes"></div></div>
+<div class="explain" aria-live="polite" id="detail"></div>
+</section>
+<footer class="row"><span>Distinct issues across both reviewers · Fixes verified separately</span><span>Read only</span></footer>
+</main>
+<script>
+(()=>{
+const root=document.getElementById('gv'),$=id=>root.querySelector('#'+id)
+const paths={
+gate:'M3 21V11a9 9 0 0 1 18 0v10M7 21V11a5 5 0 0 1 10 0v10M11 21V11a1 1 0 0 1 2 0v10',
+check:'m5 12 4.5 4.5L19 7',alert:'M12 7v6m0 4h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
+code:'m8 6-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',shield:'M12 2 3 6v6c0 5 6 9 9 10 3-1 9-5 9-10V6zM8 12l3 3 5-6',
+file:'M5 2h9l5 5v15H5zM14 2v6h5M8 12h8m-8 4h6',files:'M3 5v15h13M7 2h10l4 4v10H7zM16 2v5h5',
+activity:'M2 12h5l3-9 4 18 3-9h5',down:'m6 9 6 6 6-6',arrow:'M4 12h16m-6-6 6 6-6 6',back:'M20 12H4m6-6-6 6 6 6',
+loop:'M4 10a8 8 0 1 1 1 7M4 4v6h6',time:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2',
+pr:'M5 8v8M8 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0M8 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 16V9q0-4-4-4h-3m3-3-3 3 3 3',
+branch:'M6 3v11a5 5 0 0 0 5 5h8m-4-4 4 4-4 4',flag:'M5 22V3m0 1c6-5 9 4 15 0v10c-6 4-10-5-15 0'
+}
+const icon=(name,size=16)=>'<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[name]+'"/></svg>'
+function graph(){
+ const pass=!opens[r].length,wait=false
+ const base=(ic,t)=>'<button class="node" data-go="'+(ic==='code'?'change':'checks')+'"><span class="ok">'+icon(ic,19)+'</span>'+t+'</button>'
+ const judge=(t,ok)=>'<button class="node '+(ok||wait?'':'hot')+'" data-go="'+t+'"><span>'+icon(wait?'time':ok?'check':'alert',13)+t+'</span><small class="'+(ok?'ok':'')+'">'+(wait?'Reviewing':ok?'Passed':'Fix needed')+'</small></button>'
+ return '<div class="graph"><div class="circuit"><svg class="wire" viewBox="0 0 100 125" preserveAspectRatio="none"><path d="M15 62.5H45Q47 62.5 47 52V43Q47 33 49 33H78Q79.7 33 79.7 43V51Q79.7 62.5 82 62.5H92 M45 62.5Q47 62.5 47 73V82Q47 92 49 92H78Q79.7 92 79.7 82V73Q79.7 62.5 82 62.5"/></svg>'+base('code','Code')+base('shield','Checks')+'<div class="twins">'+judge('Codex',!codex[r].length)+judge('Claude',!claude[r].length)+'</div><button class="node '+(wait||pass?'':'hot')+'" data-go="gate">'+icon('gate',19)+(wait?'Waiting':pass?'Passed':'Blocked')+'</button></div>'+
+ (pass||wait?'<button class="route teal" data-go="gate"><span>'+icon(wait?'time':'check',14)+(wait?'Waiting for both reviews':'Review gate passed')+'</span></button>':'<button class="route" data-go="gate"><svg class="wire" viewBox="0 0 100 37" preserveAspectRatio="none"><path class="ret" d="M91.5 -31V8Q91.5 18 89 18H12Q9 18 9 8V-24 M7.8 -18L9 -25L10.2 -18"/></svg><span>'+icon('loop',14)+'Repair and recheck</span></button>')+'</div>'
+}
+Object.assign(paths,{new:'M12 5v14M5 12h14',keep:'M5 12h14',again:paths.loop,fixed:paths.check,chev:'m9 6 6 6-6 6'})
+const issues={
+ A:['Overwrite a newer file','AC3','A retry can replace edits another user made while the upload was paused.','A competing write now fails the final version check and the newer file survives.'],
+ B:['Duplicate chunk','AC2','A retry after a lost acknowledgement can append the same chunk twice.','The retry test confirms that a repeated chunk is stored exactly once.'],
+ C:['Lost progress','AC1','Restarting the app loses the last confirmed offset.','The restart test recovers the last confirmed offset.'],
+ D:['Expired upload link','AC4','An expired upload link produces a retry loop.','The expired-link test reaches a fresh upload session.'],
+ E:['Incorrect progress','AC5','The progress display counts unconfirmed bytes.','The displayed count now agrees with the saved byte count.'],
+ F:['Empty file rejected','AC6','An empty file never reaches finalization.','The zero-byte upload passes end to end.'],
+ G:['Stale checkpoint','AC1','An older checkpoint can replace a newer one when writes finish out of order.','A test delivers checkpoints out of order and confirms that the newest one wins.'],
+ H:['Cancel ignored','AC7','A cancelled upload can restart when a delayed response arrives.','The late-response test confirms that cancellation survives a retry.']
+}
+const codex=['ABCD','ACD','A','AG','AB','A',''],claude=['ABEF','BD','B','G','BH','','']
+const opens=codex.map((s,i)=>Array.from(new Set(s+claude[i])).sort())
+const revisions=['7e916af','a31e7bc','c41d82e','6a1b089','81b3a75','af09e87','0cc4b6a']
+const work=['First resumable upload implementation.','Handle empty files and count confirmed bytes only.','Save progress and refresh expired upload links.','Deduplicate chunks after an interrupted write.','Reject stale checkpoints and change how retries start.','Use a stable chunk identity and honor cancellation.','Make the final version check atomic with replacement.']
+const stories=[
+ 'Six blockers surfaced. Both reviewers flagged two of the same problems.',
+ 'Two fixes held. The other four issues still block acceptance.',
+ 'The restart and expiry tests now pass. Two blockers remain.',
+ 'The count stayed at two. One fix held, but both reviewers spotted a stale checkpoint.',
+ 'One fix held, one issue returned and a new one surfaced. Open blockers rose from two to three.',
+ 'Two fixes held. Only the overwrite risk remains, open since round 1.',
+ 'The conflicting-write test passed and both reviewers cleared the change. The review summary was published separately.'
+]
+const times=[[10,3,8,6],[5,2,6,7],[6,2,6,5],[4,3,8,7],[7,3,8,7],[6,2,6,4],[4,2,5,4]]
+const totals=times.map(([c,v,a,b])=>c+v+Math.max(a,b)),sum=totals.reduce((a,b)=>a+b)
+const types={again:'Reopened',new:'New',keep:'Still open',fixed:'Fixed'}
+const allIDs=Object.keys(issues)
+function status(k,i){
+ const was=opens[i-1]?.includes(k)
+ if(opens[i].includes(k))return was?'keep':opens.slice(0,i).some(a=>a.includes(k))?'again':'new'
+ return was?'fixed':''
+}
+const moves=i=>Object.keys(types).flatMap(t=>allIDs.filter(k=>status(k,i)===t))
+let r=4,mode=0,sel='B'
+const actionIcon=(t)=>'<span class="kind '+t+'">'+icon(t,14)+types[t]+'</span>'
+const words=(n,noun)=>n+' '+noun+(n===1?'':'s')
+$('logo').innerHTML=icon('gate',22)
+$('prev').innerHTML=icon('back',16);$('next').innerHTML=icon('arrow',16)
+$('summary').textContent='Implementation   /   7 rounds   ·   '+Math.floor(sum/60)+'h '+sum%60+'m elapsed'
+$('end').innerHTML=icon('check',16)+' PR ready after round 7'
+function plot(){
+ const nums=opens.map(a=>a.length)
+ const x=i=>100*(i+.5)/7,y=i=>136-nums[i]*17
+ const points=nums.map((n,i)=>x(i)+','+y(i)).join(' ')
+ const grid=[34,68,102,136].map(n=>'<path d="M0 '+n+'H100" stroke="var(--line)" stroke-width="1"/>').join('')
+ const chart='<svg aria-hidden="true" viewBox="0 0 100 177" preserveAspectRatio="none"><defs><linearGradient id="wash" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--teal)" stop-opacity=".14"/><stop offset="100%" stop-color="var(--teal)" stop-opacity=".01"/></linearGradient></defs>'+grid+'<rect x="'+(x(r)-5.2)+'" y="0" width="10.4" height="150" rx="1.4" ry="10" fill="var(--quiet)"/>'+
+ (mode===0?'<polygon points="'+x(0)+',136 '+points+'" fill="url(#wash)"/><polyline points="'+points+'" stroke="var(--teal)" fill="none" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-width="2.4"/><path d="M'+x(3)+' '+y(3)+'L'+x(4)+' '+y(4)+'" stroke="var(--amber)" stroke-width="2.6" vector-effect="non-scaling-stroke"/>':'')+'</svg>'
+ const buttons=nums.map((n,i)=>{
+ const yy=mode===0?y(i):136-5*totals[i],active=r===i
+ const color=i===4?'var(--amber)':'var(--teal)'
+ let mark=mode===0?'<span style="position:absolute;top:'+yy+'px;transform:translateY(-50%);display:grid;place-items:center;width:'+(active?16:10)+'px;aspect-ratio:1;background:'+color+';border-radius:50%;box-shadow:0 0 0 2px var(--sheet)"><span style="width:'+(active?7:5)+'px;aspect-ratio:1;background:var(--sheet);border-radius:50%"></span></span>':
+ '<span class="bar">'+[times[i][0],times[i][1],Math.max(...times[i].slice(2))].map((n,j)=>'<span style="height:'+5*n+'px;background:var(--'+['blue','mut','teal'][j]+')"></span>').join('')+'</span>'
+ return '<button class="pt" data-r="'+i+'" aria-pressed="'+active+'" aria-label="Round '+(i+1)+', '+words(n,'blocker')+', '+totals[i]+' minutes">'+mark+'<em style="top:'+(yy-11)+'px">'+(mode===0?n:totals[i]+'m')+'</em><b>R'+(i+1)+'</b></button>'
+ }).join('')
+ return '<div class="plot">'+chart+'<div class="targets">'+buttons+'</div></div>'+(mode===2?'<div class="legend"><span><i style="background:var(--blue)"></i>Code</span><span><i style="background:var(--mut)"></i>Checks</span><span><i></i>Parallel review</span></div>':'')
+}
+function matrix(){
+ let names='<div class="names"><b>Finding</b>'+allIDs.map(k=>'<span>'+issues[k][0]+'</span>').join('')+'</div>'
+ let cols=opens.map((a,i)=>'<div class="col" data-active="'+(r===i)+'"><button data-r="'+i+'" aria-label="Round '+(i+1)+', '+words(a.length,'blocker')+'" aria-pressed="'+(r===i)+'"><b>R'+(i+1)+'</b></button>'+allIDs.map(k=>{
+ const s=status(k,i)
+ if(!s)return '<span class="blank"></span>'
+ return '<button data-cell="'+i+k+'" aria-label="Round '+(i+1)+' · '+issues[k][0]+' · '+types[s]+'" aria-pressed="'+(r===i&&sel===k)+'"><span class="'+s+'">'+(s!=='keep'?icon(s,15):'')+'</span></button>'
+ }).join('')+'</div>').join('')
+ return '<div class="matrix">'+names+cols+'</div><div class="legend">'+['new','keep','again','fixed'].map(actionIcon).join('')+'</div>'
+}
+function chart(){
+ root.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.mode)===mode))
+ $('unit').textContent=['Distinct blockers open after each review','Eight distinct issues across seven revisions','Elapsed minutes per round · Overlapping reviews count once'][mode]
+ $('overview').innerHTML=mode===1?matrix():plot()
+}
+function showDetail(){
+ let h='',b='',tail=''
+ const [code,checks,cx,cl]=times[r]
+ const section=(name,content,extra='')=>{h=name;b=content;tail=extra}
+ if(issues[sel]){
+ const [title,ac,problem,fix]=issues[sel],t=status(sel,r)
+ const paired=[codex[r].includes(sel)?'Codex':'',claude[r].includes(sel)?'Claude':''].filter(Boolean)
+ section(title+' · '+ac,t==='fixed'?fix:t==='again'?'The fix from round 4 covered a retry in the same session. After the checkpoint change, restarting the app can append the same chunk twice.':problem,
+ '<p class="sub">'+(t==='fixed'?'Verified by a regression test on '+revisions[r]:paired.join(' and ')+' · '+(paired.length===2?'Both reports refer to this one issue.':'Reported on '+revisions[r]+'.'))+'</p>'+
+ '<div class="history">'+opens.map((_,i)=>{const v=status(sel,i);return v?'<button data-follow="'+i+'" class="'+v+'" aria-pressed="'+(i===r)+'">'+icon(v,13)+'R'+(i+1)+' '+types[v]+'</button>':''}).join('')+'</div>')
+ }else if(sel==='change')section('Implementation · '+code+' min',work[r])
+ else if(sel==='checks')section('Verification · '+checks+' min','Build and tests passed for '+revisions[r]+'. '+(opens[r].length?'The independent reviews still identified blocking defects.':'The tests include a competing write during a paused upload.'))
+ else if(sel==='gate'){
+ const n=codex[r].length+claude[r].length
+ section('Review gate · '+(n?'Blocked':'Passed'),n?words(n,'blocking report')+' from the two reviewers represent '+words(opens[r].length,'distinct issue')+'. The next revision requires fresh verification and independent review.':'Both reviewers passed this revision. The ready PR is the end of this assignment. Merge authorization is separate.','<p class="sub">Code '+code+' min · Checks '+checks+' min · Parallel review '+Math.max(cx,cl)+' min (Codex '+cx+', Claude '+cl+') · Total '+totals[r]+' min</p>')
+ }else{
+ const list=(sel==='Codex'?codex:claude)[r].split('')
+ section(sel+' · '+(sel==='Codex'?cx:cl)+' min',list.length?'Requested changes on '+revisions[r]+'.':'Passed this revision without a blocking finding.',list.length?'<div class="history">'+list.map(k=>'<button class="teal" data-go="'+k+'">'+issues[k][0]+icon('arrow',14)+'</button>').join('')+'</div>':'')
+ }
+ $('detail').innerHTML='<h3>'+h+'</h3><p>'+b+'</p>'+tail
+ root.querySelectorAll('[data-go]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.go===sel))
+}
+function update(){
+ chart()
+ $('prev').disabled=r===0;$('next').disabled=r===6
+ $('round').innerHTML='<h2>Round '+(r+1)+'</h2><code>'+revisions[r]+'</code><span class="sub">'+totals[r]+' min</span>'
+ $('story').textContent=stories[r]
+ $('loop').innerHTML=graph()
+ $('changes').innerHTML=moves(r).map(k=>'<button data-go="'+k+'">'+actionIcon(status(k,r))+'<span>'+issues[k][0]+'</span>'+icon('chev',13)+'</button>').join('')
+ showDetail()
+}
+function change(i,keep=false){
+ if(i<0||i>=opens.length)return
+ r=i
+ if(!keep)sel=mode===2?'gate':moves(i)[0]
+ update()
+}
+root.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return
+ const d=b.dataset
+ if(d.mode!==undefined){mode=Number(d.mode);sel=mode===2?'gate':moves(r)[0];update()}
+ else if(d.cell!==undefined){sel=d.cell[1];change(Number(d.cell[0]),true);root.querySelector('[data-cell="'+d.cell+'"]').focus({preventScroll:true})}
+ else if(d.r!==undefined){change(Number(d.r));root.querySelector('[data-r="'+r+'"]').focus({preventScroll:true})}
+ else if(d.follow!==undefined){change(Number(d.follow),true);root.querySelector('[data-follow="'+r+'"]').focus({preventScroll:true})}
+ else if(d.go!==undefined){sel=d.go;if(mode===1)chart();showDetail();if(!b.isConnected)root.querySelector('[data-go="'+sel+'"]')?.focus({preventScroll:true})}
+ else if(b.id==='prev'||b.id==='next')change(r+(b.id==='next'?1:-1))
+})
+update()
+})()
+</script></body></html>

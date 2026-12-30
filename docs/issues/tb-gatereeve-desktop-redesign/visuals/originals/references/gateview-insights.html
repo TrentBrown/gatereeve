@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gateview · Insights</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0}
+#gv{
+ --ink:var(--foreground,CanvasText);--sheet:var(--background,Canvas);--line:color-mix(in srgb,var(--ink) 13%,var(--sheet));--faint:color-mix(in srgb,var(--ink) 4%,var(--sheet));--mut:color-mix(in srgb,var(--ink) 66%,var(--sheet));--teal:light-dark(#016f69,#60dfc4);--green:light-dark(#187353,#6eddaf);--amber:light-dark(#a44b16,#ffb580);--blue:light-dark(#4058ac,#adc1ff);--quiet:color-mix(in srgb,var(--teal) 8%,var(--sheet));--warn:color-mix(in srgb,var(--amber) 8%,var(--sheet));--radius-g:12px;
+ font:14px/1.48 var(--font-sans, system-ui,sans-serif);color:var(--ink);max-width:1060px;margin:auto;padding-block:3px 12px;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased
+}
+#gv *{box-sizing:border-box} #gv :is(h1,h2,h3,p){margin:0}#gv button,#gv select{font:inherit;line-height:1.3;color:inherit;cursor:pointer;border:0;background:none;padding:0;text-align:left}
+#gv button:focus-visible,#gv select:focus-visible{outline:2px solid var(--blue);outline-offset:3px}#gv button:hover{filter:contrast(1.18);text-decoration:underline;text-underline-offset:3px}
+#gv svg{flex:none;vertical-align:middle}#gv .row,#gv .inline,#gv .controls,#gv .brand,#gv .file,#gv .history{display:flex;align-items:center;gap:9px}
+#gv .row,#gv .controls,#gv .file,#gv .history{justify-content:space-between}#gv .row,#gv .controls,#gv .wrap{flex-wrap:wrap}
+#gv .controls{font-size:12px;color:var(--mut);border-bottom:1px solid var(--line);padding-bottom:12px}
+#gv .switch{display:inline-flex;padding:3px;border-radius:9px;background:var(--faint);gap:2px}
+#gv .switch button{padding:7px 12px;border-radius:7px;font-weight:500}#gv .switch button[aria-pressed=true]{color:var(--sheet);background:var(--ink);font-weight:600}
+#gv .mark{color:var(--teal)}#gv .crumb{font-weight:400;color:var(--mut);font-size:13px}#gv .mast{margin:20px 0 16px}
+#gv .textbtn,#gv .minor{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:550;color:var(--teal);padding:4px 0}
+#gv .minor{color:var(--mut);padding:5px 8px;border-radius:6px}
+#gv .minor[aria-pressed=true],#gv .minor:hover{background:var(--quiet);color:var(--teal)}
+#gv .eyebrow{font-size:10px;letter-spacing:1.4px;font-weight:650;text-transform:uppercase;color:var(--mut)}
+#gv h1{font-weight:650;font-size:clamp(23px,3.9vw,32px);line-height:1.13;letter-spacing:-.95px;text-wrap:balance}
+#gv h2{font-size:21px;line-height:1.24;font-weight:630;letter-spacing:-.54px;text-wrap:balance}#gv h3{font-size:15px;font-weight:630;letter-spacing:-.2px}
+#gv p{font-size:14px;line-height:1.54;max-width:68ch}#gv .sub{font-size:12px;color:var(--mut);line-height:1.45}#gv .meta{font-size:12px;color:var(--mut);margin-top:7px}
+#gv .endlink{display:inline-flex;gap:5px;align-items:center;font-size:12px;font-weight:600;color:var(--teal);margin-left:13px}#gv .meta{display:flex;align-items:center;flex-wrap:wrap;row-gap:6px}#gv .mono,#gv code{font:12px var(--font-mono,ui-monospace,monospace);letter-spacing:-.2px}
+#gv .tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;line-height:1.4;border-radius:30px;background:var(--quiet);color:var(--teal);padding:5px 10px}
+#gv .graph{position:relative;isolation:isolate;background-color:var(--faint);background-image:radial-gradient(color-mix(in srgb,var(--mut) 17%,transparent) .75px,transparent .9px);background-size:11px 11px;border-radius:var(--radius-g);padding:15px 14px 10px}
+#gv .circuit{position:relative;height:125px;display:grid;grid-template-columns:18% 19% 26% 17%;justify-content:space-between;align-items:center}
+#gv .wire{position:absolute;inset:0;width:100%;height:125px;z-index:-1;overflow:visible}
+#gv .wire path{fill:none;stroke:var(--mut);stroke-width:1.3;vector-effect:non-scaling-stroke;opacity:.7}
+#gv .wire .ret{stroke:var(--amber);opacity:1;stroke-width:1.6}
+#gv .node{position:relative;background:var(--sheet);border:1px solid var(--line);border-radius:9px;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:620;min-height:62px;padding:7px 1px;box-shadow:0 2px 3px color-mix(in srgb,var(--ink) 4%,transparent)}
+#gv .node.hot{background:color-mix(in srgb,var(--amber) 9%,var(--sheet));border-color:color-mix(in srgb,var(--amber) 38%,var(--sheet));color:var(--amber)}
+#gv .node small{font-size:11px;font-weight:500}#gv .twins{display:grid;gap:9px}
+#gv .twins .node{min-height:49px;gap:3px}#gv .twins .node span{display:flex;align-items:center;gap:4px}#gv .route{width:100%;height:37px;display:flex;position:relative;justify-content:center;align-items:center;gap:5px;color:var(--amber);font-size:12px;font-weight:600}
+#gv .route.teal{color:var(--teal)}#gv .route span{background:var(--faint);padding:2px 8px;display:inline-flex;align-items:center;gap:6px}#gv .route .wire{height:37px}
+#gv{max-width:1000px;font-variant-numeric:tabular-nums;--red:light-dark(#b43d44,#ff9094);--sky:color-mix(in srgb,var(--blue) 9%,var(--sheet))}
+#gv .mast{margin:7px 0 14px}#gv .mast .sub{font-size:11px}#gv .deck{padding:20px 0 0;margin-top:18px;border-top:1px solid var(--line)}
+#gv .switch{font-size:12px}#gv .switch button{padding:7px 11px;color:var(--mut)}
+#gv .axis{display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:6px}
+#gv .axis h2{font-size:17px;letter-spacing:-.35px}#gv .axis p{margin-top:2px}
+#gv .plot{position:relative;margin:13px 0 0;height:177px;isolation:isolate}
+#gv .plot>svg{position:absolute;width:100%;height:100%;pointer-events:none;overflow:visible}
+#gv .targets{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));height:177px}
+#gv .pt{position:relative;display:flex;justify-content:center;align-items:end;font-size:12px;color:var(--mut);padding-bottom:3px;border-radius:9px}
+#gv .pt:hover{background:color-mix(in srgb,var(--teal) 5%,transparent);text-decoration:none}
+#gv .pt em{position:absolute;font-style:normal;font-weight:650;color:var(--ink);border-radius:6px;min-width:20px;text-align:center;font-size:14px;transform:translateY(-100%);line-height:19px}
+#gv .pt b,#gv .col b{font-weight:500;line-height:24px;min-width:34px;text-align:center;border-radius:7px}
+#gv .pt[aria-pressed=true] b,#gv .col[data-active=true] b{color:var(--sheet);background:var(--teal);font-weight:650}
+#gv .pt[aria-pressed=true] em{color:var(--teal)}
+#gv .legend{display:flex;gap:8px 16px;flex-wrap:wrap;color:var(--mut);align-items:center;justify-content:center;font-size:12px;margin:11px 0 2px}
+#gv .legend span{display:inline-flex;align-items:center;gap:5px}
+#gv .legend i{width:9px;height:9px;border-radius:3px;background:var(--teal)}
+#gv .section{border-top:1px solid var(--line);padding-top:17px;margin-top:17px}
+#gv .section h2{font-size:19px}#gv .step{display:flex;gap:6px;align-items:center}
+#gv .step button{display:grid;place-items:center;border:1px solid var(--line);width:30px;height:30px;border-radius:50%}
+#gv .step button:disabled{opacity:.3;cursor:default}#gv .step button:enabled:hover{background:var(--quiet)}
+#gv .statement{margin:9px 0 16px;line-height:1.45;max-width:none}
+#gv .comparison{display:grid;grid-template-columns:1.14fr 1fr;gap:22px;align-items:start}
+#gv .comparison>*{min-width:0}#gv .graph{padding:10px 10px 6px}#gv .node{font-size:11.5px}
+#gv .node[aria-pressed=true],#gv .route[aria-pressed=true]{outline:2px solid var(--teal);outline-offset:2px}
+#gv .finds>button{width:100%;border-top:1px solid var(--line);display:grid;grid-template-columns:85px minmax(0,1fr) 14px;gap:4px;align-items:center;font-size:13px;padding:10px 4px;border-radius:0;min-height:42px}
+#gv .finds>button:first-child{border-top:1px solid transparent}#gv .finds>button[aria-pressed=true]{background:var(--faint);border-radius:7px}
+#gv .finds>button>svg{color:var(--mut)}#gv .kind{font-size:12px;font-weight:550;display:inline-flex;gap:4px;align-items:center}
+#gv .again{color:var(--red)}#gv .keep{color:var(--mut)}#gv .new{color:var(--amber)}#gv .fixed{color:var(--green)}
+#gv .explain{margin-top:14px;background:var(--faint);border-radius:var(--radius-g);padding:16px 18px}
+#gv .explain p{max-width:82ch;font-size:13px;margin-top:6px}#gv .explain .sub{font-size:12px}
+#gv .history{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:10px}
+#gv .history button{display:inline-flex;align-items:center;gap:5px;font-size:12px}
+#gv footer{color:var(--mut);font-size:11px;margin-top:17px;padding-top:10px;border-top:1px solid var(--line)}
+#gv .matrix{display:grid;grid-template-columns:minmax(128px,1.8fr) repeat(7,minmax(0,1fr));padding-top:10px}
+#gv .names,#gv .col{display:grid;grid-template-rows:repeat(9,30px);align-items:center;font-size:12px}
+#gv .names{color:var(--mut);grid-template-rows:repeat(9,30px)}#gv .names span{line-height:1.12;padding-right:5px}
+#gv .col{justify-items:center;border-radius:7px}#gv .col:hover,#gv .col[data-active=true]{background:var(--quiet);text-decoration:none}#gv .col span{display:flex;align-items:center;justify-content:center}
+#gv .col .keep{height:3px;width:75%;background:currentColor;border-radius:9px}#gv .col .blank{width:4px;height:4px;border-radius:50%;background:var(--line)}
+#gv .col .fixed,#gv .col .new,#gv .col .again{width:19px;height:19px;border-radius:50%;background:var(--faint)}
+#gv .bar{display:flex;flex-direction:column-reverse;width:46%;max-width:68px;position:absolute;bottom:41px;overflow:hidden;border-radius:6px 6px 0 0}
+#gv .bar span{width:100%}
+#gv .sr{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+@media(max-width:685px){#gv .comparison{grid-template-columns:1fr;gap:12px}#gv .finds>button{grid-template-columns:90px minmax(0,1fr) 14px}#gv .axis{gap:10px}#gv .deck{padding-top:14px}#gv .switch button{padding-inline:10px}#gv .graph{padding-inline:6px}#gv .mast{margin-top:4px}#gv .pt b,#gv .col b{min-width:23px}#gv .matrix{grid-template-columns:108px repeat(7,minmax(0,1fr))}#gv .names{font-size:11px}}
+@media(max-width:365px){#gv .twins .node svg{display:none}#gv .node{font-size:11px}#gv .pt em{font-size:12px}#gv .col b{font-size:11px}#gv .inline{gap:5px}#gv .step{gap:4px}}
+@media(pointer:coarse){#gv .finds>button,#gv .switch button,#gv .history button{min-height:44px}#gv .step button{width:44px;height:44px}}
+#gv .ok,#gv .teal{color:var(--teal)}#gv .hot{color:var(--amber)}
+#gv .col>button{width:100%;height:30px;display:grid;place-items:center}
+#gv .col>button:hover{background:var(--faint);border-radius:6px}
+#gv .col>button[aria-pressed=true]>span{outline:1px solid var(--mut);outline-offset:2px}
+#gv .history button[aria-pressed=true]{font-weight:650;text-decoration:underline;text-underline-offset:3px}
+#gv .col .blank{margin:auto}
+#gv .history button,#gv .kind{line-height:1.5}
+#gv .node.hot{color:var(--amber)}
+#gv .matrix .col:hover{background:var(--faint)}
+#gv .matrix .col[data-active=true]{background:var(--quiet)}
+#gv .step button:focus:not(:focus-visible),#gv .pt:focus:not(:focus-visible),#gv .col button:focus:not(:focus-visible){outline:none}
+@media(pointer:coarse){#gv .col,#gv .names{grid-template-rows:repeat(9,40px)}#gv .col>button{height:40px}}
+#gv [hidden]{display:none!important}
+#gv .deck{padding-top:15px;margin-top:15px}
+#gv .scope{border-bottom:1px solid var(--line);display:flex;gap:22px;margin-top:11px;align-items:stretch;flex-wrap:wrap}
+#gv .scope button{font-size:13px;display:inline-flex;gap:6px;align-items:center;padding:11px 0;color:var(--mut);border-bottom:2px solid transparent}
+#gv .scope button[aria-pressed=true]{color:var(--teal);font-weight:650;border-bottom-color:currentColor}
+#gv .scope button:last-child{margin-left:auto}
+#gv #board{padding-top:18px}
+#gv .gategrid{display:grid;grid-template-columns:minmax(130px,1.88fr) repeat(7,minmax(0,1fr));gap:5px 6px;margin-top:14px;align-items:stretch}
+#gv .gategrid .gname{font-size:13px;font-weight:550;align-self:center;display:inline-flex;align-items:center;gap:7px;line-height:1.2}
+#gv .gname[aria-pressed=true]{color:var(--teal);font-weight:650}
+#gv .gname svg{color:var(--mut)}
+#gv .gategrid .rname{font-size:12px;font-weight:500;color:var(--mut);text-align:center;padding:4px;border-radius:6px}
+#gv .gategrid .rname[aria-pressed=true]{font-weight:650;color:var(--teal);background:var(--quiet)}
+#gv .gategrid .box{width:100%;position:relative;display:flex;align-items:center;justify-content:center;gap:5px;padding:9px 1px;border-radius:7px;color:var(--teal);background:var(--quiet);font-size:12px;font-weight:650;min-height:36px}
+#gv .box[aria-pressed=true]{outline:2px solid currentColor;outline-offset:1px}
+#gv .box:hover{box-shadow:inset 0 0 0 1px currentColor;text-decoration:none}
+#gv .box.block{color:var(--amber);background:var(--warn)}#gv .box.repaired{color:var(--blue);background:var(--sky)}
+#gv .box.memo{color:var(--mut);background:var(--faint)}
+#gv .key{display:flex;align-items:center;flex-wrap:wrap;gap:5px 17px;font-size:12px;color:var(--mut);padding:14px 0 1px}
+#gv .key span{display:inline-flex;align-items:center;gap:5px}
+#gv .blue{color:var(--blue)}
+#gv .eyebrow{letter-spacing:1.1px;font-weight:650}
+#gv .row.gtop{gap:7px}
+#gv .gtop h2{font-size:19px}
+#gv .heads{margin:8px 0 14px;display:flex;gap:6px;align-items:center;font-size:12px;color:var(--mut);flex-wrap:wrap}
+#gv .heads span+span:before{content:'·';margin-inline:3px 8px}
+#gv .insight{border-radius:12px;background:var(--faint);padding:16px 18px;margin-top:12px}
+#gv .insight h3{font-size:16px;letter-spacing:-.28px}
+#gv .insight p{margin-top:6px;font-size:13px;max-width:88ch}
+#gv .insight .sub{font-size:12px}
+#gv .flag{display:inline-flex;gap:5px;align-items:center;font-weight:650;font-size:12px}
+#gv .gatebtn{font-size:12px;font-weight:600;color:var(--teal);display:inline-flex;align-items:center;gap:5px;padding:4px 0}
+#gv details{border-bottom:1px solid var(--line)}
+#gv summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;font-size:13px;line-height:1.4;font-weight:580}
+#gv summary::-webkit-details-marker{display:none}
+#gv summary span{display:inline-flex;align-items:center;gap:6px}
+#gv summary span+span{flex-shrink:0}
+#gv details[open] summary span:last-child svg{transform:rotate(180deg)}
+#gv .fine{font-size:13px;margin:0 0 14px;line-height:1.55;max-width:85ch}
+#gv .fine .sub{margin-top:6px}
+#gv .kv{display:grid;grid-template-columns:minmax(110px,25%) 1fr;gap:7px 11px;font-size:13px;margin:0 0 14px}
+#gv .kv div:nth-child(odd){color:var(--mut)}
+#gv .kv div:nth-child(even){min-width:0}
+#gv .origin{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 6px}
+#gv .path{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin:13px 0}
+#gv .path button{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:7px 9px;border:1px solid var(--line);border-radius:8px}
+#gv .path button[aria-pressed=true]{font-weight:600;border-color:var(--teal);color:var(--teal);background:var(--quiet)}
+#gv .path>svg{color:var(--mut)}
+#gv .path b{font-size:11px;color:var(--mut)}
+#gv .stepbar{margin-top:6px}#gv .stepbar details{border:0}#gv .stepbar summary{color:var(--teal)}#gv .stepbar+.section{margin-top:2px}
+#gv .stack{margin:12px 0;display:grid;grid-template-columns:1fr 1fr;gap:22px}
+#gv .stack h3{font-size:14px;margin:5px 0}
+#gv .stack p{font-size:13px}
+#gv .call{margin-top:14px;font-size:12px;color:var(--mut);line-height:1.5}
+#gv .band{display:flex;align-items:center;gap:8px;color:var(--teal);margin:21px 0 4px;font-size:12px;font-weight:650;letter-spacing:.3px}
+#gv .band:after{content:"";height:1px;flex:1;background:var(--line)}
+#gv .provider{display:block;font-size:12px;color:var(--mut);font-weight:400;margin-top:3px}
+#gv .setup summary span{display:block}
+#gv .setup summary .flag{display:inline-flex}
+#gv .setup .tip{margin:5px 0 14px;font-size:13px}
+#gv .setup h2{font-size:18px}
+#gv .pass{color:var(--teal)}
+#gv footer{margin-top:18px}
+@media(max-width:600px){
+#gv .scope{gap:13px}#gv .scope button{font-size:12px}
+#gv .gategrid{grid-template-columns:minmax(90px,1.5fr) repeat(7,minmax(0,1fr));gap:5px 4px}
+#gv .gategrid .gname{font-size:12px}#gv .gname svg{display:none}#gv .box{flex-direction:column;gap:2px!important;padding:4px 0!important;min-height:40px!important}
+#gv .gategrid .rname{font-size:11px;padding:4px 0}
+#gv .key{gap:6px 12px;font-size:11px}#gv .stack{grid-template-columns:1fr;gap:6px}
+#gv .kv{grid-template-columns:90px 1fr;gap:6px}#gv .insight{padding:14px}
+#gv .setup summary{font-size:12px}#gv .flag{font-size:11px}#gv .heads{gap:3px}
+}
+@media(max-width:390px){#gv .scope button>svg{display:none}#gv .scope{gap:12px}#gv .gategrid .gname{font-size:11px}#gv .gategrid{grid-template-columns:85px repeat(7,minmax(0,1fr))}#gv .path{gap:4px}#gv .path button{padding:6px}}
+@media(pointer:coarse){#gv .gategrid .box,#gv .gategrid .rname,#gv .gategrid .gname,#gv .gatebtn{min-height:44px}}
+</style></head><body>
+<style>
+#ins{--ink:var(--foreground,CanvasText);--paper:var(--background,Canvas);--dim:color-mix(in srgb,var(--ink) 67%,var(--paper));--edge:color-mix(in srgb,var(--ink) 13%,var(--paper));--cloud:color-mix(in srgb,var(--ink) 4%,var(--paper));--jade:light-dark(#016f69,#60dfc4);--rust:light-dark(#a54612,#ffb37a);--indigo:light-dark(#4b59a5,#acbcff);--foam:color-mix(in srgb,var(--jade) 8%,var(--paper));--ochre:color-mix(in srgb,var(--rust) 8%,var(--paper));font:14px/1.5 var(--font-sans,system-ui,sans-serif);color:var(--ink);-webkit-font-smoothing:antialiased;max-width:1060px;margin:auto;overflow-wrap:anywhere;padding-block:18px 8px;font-variant-numeric:tabular-nums}
+#ins *{box-sizing:border-box}#ins [hidden]{display:none!important}
+#ins :is(h1,h2,h3,p){margin:0}#ins button{color:inherit;background:none;font:inherit;border:none;padding:0;cursor:var(--cursor-interaction,pointer);text-align:left}
+#ins button:focus-visible{outline:2px solid var(--indigo);outline-offset:2px}
+#ins svg{vertical-align:middle;flex:none}#ins .between,#ins .inline,#ins nav,#ins .legend,#ins .link{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#ins .between{justify-content:space-between}#ins .mute,#ins .legend,#ins footer,#ins .meta{color:var(--dim);font-size:12px}
+#ins .jade,#ins .link{color:var(--jade)}#ins .rust{color:var(--rust)}#ins .indigo{color:var(--indigo)}
+#ins .mast{margin:21px 0 13px}#ins h1{font-size:clamp(26px,4.7vw,34px);font-weight:650;letter-spacing:-1px;line-height:1.14}
+#ins .meta{font-size:13px;margin-top:6px}#ins .top{font-weight:550}#ins .crumb{font-size:13px;color:var(--dim);font-weight:400}
+#ins nav{gap:23px;border-bottom:1px solid var(--edge);margin-bottom:24px}
+#ins nav button{position:relative;font-weight:500;display:flex;align-items:center;gap:6px;min-height:43px;font-size:13px;color:var(--dim)}
+#ins nav button[aria-pressed=true]{color:var(--jade);font-weight:650}
+#ins nav button[aria-pressed=true]:after{content:'';height:2px;background:var(--jade);position:absolute;bottom:-1px;inset-inline:0}
+#ins nav button:hover{color:var(--jade)}#ins .link{font-size:13px;font-weight:600;gap:5px;padding-block:5px}
+#ins .link:hover,#ins summary:hover{text-decoration:underline;text-underline-offset:3px}
+#ins h2{font-size:clamp(19px,3vw,23px);line-height:1.25;letter-spacing:-.55px;font-weight:625;text-wrap:balance}
+#ins .jump{color:var(--jade);font-weight:600;text-decoration:underline;text-underline-offset:3px}#ins .dek{margin:7px 0 18px;color:var(--dim);font-size:13px}
+#ins .plot{--cols: minmax(156px,30%) 1fr 84px;--pad:10px}
+#ins .axis,#ins .datum{display:grid;grid-template-columns:var(--cols);align-items:center;gap:12px;padding:0 var(--pad);width:100%}
+#ins .axis{font-size:11px;color:var(--dim);padding-bottom:6px;font-weight:500}
+#ins .axis>span:last-child,#ins .number{text-align:right}#ins .axis .ticks{display:flex;align-items:center;justify-content:space-between;position:relative}
+#ins .zero{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;font-weight:600;color:var(--ink)}
+#ins .datum{min-height:38px;border-radius:8px;font-size:13px;position:relative}
+#ins .datum:hover{background:var(--cloud)}#ins .datum[aria-pressed=true]{background:var(--foam);font-weight:600}
+#ins .datum[aria-pressed=true]:before{position:absolute;content:'';background:var(--jade);width:3px;height:55%;left:0;border-radius:4px}
+#ins .id{display:flex;align-items:center;gap:9px;min-width:0}#ins .pr{color:var(--dim);font-size:12px;width:25px;flex:none}
+#ins .label{font-size:12px}#ins .round{margin-left:auto;font-size:11px;color:var(--dim)}#ins .number{font-size:12px;font-weight:600}
+#ins .track{height:100%;position:relative;display:flex;align-items:center}
+#ins .track:before{content:'';position:absolute;background:var(--edge);width:100%;height:1px}
+#ins .track:after{position:absolute;content:'';top:0;bottom:0;width:1px;background:var(--dim);left:50%}
+#ins .arm{position:absolute;height:4px;background:color-mix(in srgb,currentColor 48%,var(--paper));border-radius:2px}
+#ins .point{position:absolute;width:10px;height:10px;background:currentColor;transform:translateX(-50%);border-radius:50%}
+#ins .rust .point{border-radius:2px;transform:translateX(-50%) rotate(45deg)}
+#ins .datum[aria-pressed=true] .point{box-shadow:0 0 0 2px var(--paper),0 0 0 3px currentColor}
+#ins .legend{font-size:12px;gap:5px 18px;margin-top:12px}#ins .legend i{width:9px;height:9px;display:inline-block;border-radius:2px;flex:none}
+#ins .mutedbg{background:var(--edge)}#ins .jadebg{background:var(--jade)}#ins .rustbg{background:var(--rust)}#ins .bluebg{background:var(--indigo)}
+#ins .evidence{border-top:1px solid var(--edge);margin:18px 0 0;padding:18px 0}
+#ins .eyebrow{color:var(--dim);font-size:10.5px;text-transform:uppercase;letter-spacing:1.3px;font-weight:650}
+#ins h3{font-size:17px;font-weight:620;line-height:1.32;letter-spacing:-.35px}#ins .title{margin:7px 0}
+#ins .detail{font-size:13px;max-width:82ch;margin:7px 0}
+#ins .trail{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:16px;margin-block:13px 12px}
+#ins .event{display:flex;flex-direction:column;gap:4px;position:relative;align-items:flex-start;font-size:13px;font-weight:550}
+#ins .event:not(:last-child):before{content:'';height:1px;background:var(--edge);position:absolute;left:20px;right:-11px;top:7px}
+#ins .pin{width:15px;height:15px;display:grid;place-items:center;border:1.5px solid currentColor;border-radius:50%;margin-bottom:3px}
+#ins .pin:before{content:'';width:5px;height:5px;border-radius:50%;background:currentColor}#ins .event .mute{font-weight:400}
+#ins .try{background:var(--foam);padding:16px;border-radius:var(--radius,12px);display:flex;align-items:flex-start;gap:12px;font-size:13px}
+#ins .try svg{margin-top:2px;color:var(--jade)}#ins .try strong{color:var(--jade);display:block;margin-bottom:3px}
+#ins details{margin-top:12px;font-size:13px;color:var(--dim)}#ins summary{font-weight:550;cursor:var(--cursor-interaction,pointer);padding:7px 0}
+#ins footer{border-top:1px solid var(--edge);padding-top:12px;margin-top:14px;font-size:11px}
+#ins .health{--cols: minmax(118px,26%) 1fr 55px}
+#ins .dots{display:grid;grid-template-columns:repeat(12,1fr);justify-items:center;align-items:center;gap:2px}#ins .tile{display:grid;place-items:center;height:24px;width:100%;background:var(--cloud);border-radius:5px;font-size:11px}
+#ins .tile.y:hover,.tile.again:hover{outline:1px solid currentColor}#ins .tile.y{background:color-mix(in srgb,var(--jade) 14%,var(--paper));color:var(--jade)}#ins .tile.again{color:var(--rust);background:color-mix(in srgb,var(--rust) 13%,var(--paper))}
+#ins .health .datum{min-height:46px}#ins .health .number{font-size:14px}#ins .health .axis{margin-top:22px}
+#ins .cases{gap:6px;margin-bottom:14px}#ins .cases button{border:1px solid var(--edge);border-radius:7px;padding:5px 10px;font-size:12px}
+#ins .cases button[aria-pressed=true]{color:var(--jade);box-shadow:inset 0 0 0 1px var(--jade);font-weight:600}
+#ins .bar{display:flex;align-items:center;height:14px;border-radius:3px;overflow:hidden}
+#ins .bar span{height:100%}#ins .bar span+span{border-left:1px solid var(--paper)}#ins .b0{background:var(--jade)}#ins .b1{background:light-dark(#8bcabe,#3c8e81)}#ins .b2{background:light-dark(#7775c4,#b2acf9)}
+#ins .duration .datum{min-height:32px}#ins .duration .legend{margin:10px 0 20px}
+#ins .mini{font-size:12px;margin:13px 0;gap:8px 20px}#ins .mini b{font-size:14px}
+#ins .compact{display:none}#ins .back{padding:10px 0 0}
+@media(max-width:620px){
+#ins .plot{--cols:80px 1fr 73px;--pad:7px}#ins .id .label{display:none}#ins .round{margin-left:0}
+#ins .axis,#ins .datum{gap:6px}#ins .health{--cols:110px 1fr 32px}#ins .health .label{font-size:12px;line-height:1.3}
+#ins .dots{gap:1px}#ins .tile{height:18px;border-radius:3px}#ins .tile svg{max-width:100%}#ins .dots span:nth-child(even){color:transparent}
+#ins .duration{--cols:74px 1fr 50px}#ins .duration .id{gap:4px}#ins .duration .pr{font-size:12px}#ins .duration .round{font-size:11px}
+#ins .event{font-size:12px}#ins .event .mute{font-size:11px}
+#ins .trail{column-gap:9px}#ins .event:not(:last-child):before{right:-4px}
+#ins nav{gap:16px}#ins .full{display:none}#ins .compact{display:inline}
+}
+@media(max-width:460px){
+#ins .plot{--cols:58px 1fr 66px;--pad:6px}#ins .axis .ticks{font-size:10px}
+#ins .health{--cols:87px 1fr 23px}#ins .health .axis .dots{font-size:9px}
+#ins .duration{--cols:56px 1fr 40px}#ins .number,#ins .label{font-size:11px}
+#ins .trail{display:flex;flex-direction:column;gap:12px}#ins .event{flex-direction:row;align-items:center;gap:8px;font-size:13px}
+#ins .event:not(:last-child):before{width:1px;height:13px;top:17px;left:7px}#ins .pin{margin:0;flex:none}
+#ins .event .mute{margin-left:auto;text-align:right}#ins nav svg{display:none}#ins nav{justify-content:space-between;gap:4px}
+#ins nav button{font-size:12px}#ins .mast{margin:18px 0 8px}#ins .try{gap:8px}#ins .tile{height:14px}#ins .health .datum{min-height:47px}
+}
+@media(pointer:coarse){#ins button:not(#none),#ins summary{min-height:44px}}
+</style>
+<div id="ins">
+<section id="summaryView">
+<header class="between"><div class="inline top"><span id="imark" class="jade"></span>Gateview <span class="crumb"> / &nbsp;Atlas</span></div><span class="mute">Design study &nbsp;·&nbsp; Fictional data</span></header>
+<div class="mast"><div class="between"><h1>Insights</h1><span class="inline mute" id="date"></span></div><div class="meta">12 independently reviewed PRs &nbsp;·&nbsp; Full rigor &nbsp;·&nbsp; Ready for handoff</div></div>
+<nav aria-label="Insights" id="lenses"></nav>
+<section id="chartarea"></section>
+<section id="ev" class="evidence" aria-label="Run evidence" aria-live="polite"></section>
+<section class="try" id="nextmove"></section>
+<details id="how"><summary>How this is counted</summary><div id="counts"></div></details>
+<footer class="between"><span>Atlas &nbsp; / &nbsp; 12 runs &nbsp; / &nbsp; One gate policy</span><span>Read only</span></footer>
+</section>
+<div class="back" hidden id="backarea"><button id="toins" class="link"></button></div>
+</div>
+<script>
+(()=>{
+const R=document.getElementById('ins'),$=id=>R.querySelector('#'+id)
+const paths={
+gate:'M3 21V11a9 9 0 0 1 18 0v10M7 21V11a5 5 0 0 1 10 0v10M11 21V11a1 1 0 0 1 2 0v10',
+time:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2',loop:'M4 10a8 8 0 1 1 1 7M4 4v6h6',
+cal:'M4 5h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V6q0-1 1-1M7 2v6m10-6v6M3 11h18',
+order:'M3 6h12M3 12h8M3 18h4M18 10v11m-4-4 4 4 4-4',
+pulse:'M2 12h5l3-9 4 18 3-9h5',right:'M4 12h16m-6-6 6 6-6 6',left:'M20 12H4m6-6-6 6 6 6',
+check:'m5 12 4.5 4.5L19 7',idea:'M9 18c0-5-4-5-4-10a7 7 0 0 1 14 0c0 5-4 5-4 10zM10 22h4'
+}
+const ic=(n,s=16)=>'<svg aria-hidden="true" viewBox="0 0 24 24" width="'+s+'" height="'+s+'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[n]+'"/></svg>'
+const runs=[
+ [31,'File preview','Preview large files',3,23,8,24],[32,'Retry limits','Limit retries on timeouts',2,18,6,11],[33,'Export links','Expire shared export links',4,29,11,39],
+ [34,'Batch rename','Rename a selection of files',2,15,5,14],[35,'Sync queue','Resume the offline sync queue',5,39,12,43],[36,'Invite links','Share folder invitations',2,15,7,12],
+ [37,'Photo import','Import photos in the background',4,32,11,27],[38,'ZIP export','Download a folder as a ZIP',3,24,8,22],[39,'File history','Restore a previous version',3,22,9,29],
+ [40,'Thumbnails','Cache image thumbnails',2,21,6,15],[41,'Shared folders','Add shared folder permissions',4,27,10,41],[42,'Upload recovery','Recover interrupted uploads',7,42,17,48]
+].map(([id,short,name,n,c,v,p])=>({id,short,name,n,c,v,p,total:c+v+p}))
+const run=id=>runs.find(x=>x.id===id)
+const scans=[
+ [42,5,9,3,'DEMO-37','atlas-archive','2.4.0','2.4.3',6],[38,1,7,0,'DEMO-26','atlas-zip','1.1.0','1.2.0',2],[35,3,4,1,'DEMO-21','atlas-sync','3.0.0','3.0.1',4],
+ [31,2,-3,1,'DEMO-05','atlas-view','1.0.1','1.0.2',3],[37,1,-4,2,'DEMO-25','atlas-photo','3.1.1','3.2.0',2],
+ [42,1,-6,6,'DEMO-14','atlas-stream','1.8.0','1.8.2',3],[33,1,-8,4,'DEMO-12','atlas-link','1.1.2','1.1.3',2],[35,1,-10,2,'DEMO-19','atlas-buffer','1.8.0','1.8.1',2]
+].map(([id,r,t,b,ref,pkg,old,fixed,next])=>({id,r,t,b,ref,pkg,old,fixed,next}))
+const rules=[
+ ['Deep nesting',[[31,1,'preview'],[33,2,'links'],[35,1,'queue',3],[37,2,'import'],[39,1,'history',2],[41,3,'sharing'],[42,5,'retry']],'Replace nested branches with early returns.','Try a small example of guard clauses in the implementation guide. Track how often the same file triggers this rule again after a verified repair.'],
+ ['High complexity',[[32,1,'retry'],[35,2,'queue'],[37,1,'import',3],[38,1,'export'],[42,1,'upload']],'Extract a separate function for each policy decision.','Try separating policy decisions from I/O during design. Check whether fewer complex functions reach Verification.'],
+ ['Too many parameters',[[33,1,'export'],[36,1,'invite'],[40,1,'images'],[42,5,'upload']],'Group related arguments into an options object.','Try defining an options object at the point where a new function gains several related arguments.'],
+ ['Long function',[[31,2,'preview'],[35,2,'sync'],[41,1,'sharing']],'Move validation into a small helper.','Try separating input validation from state changes in the plan. Watch for a reduction in repeat findings.'],
+ ['Duplicate logic',[[34,1,'rename'],[37,1,'photos']],'Share a helper between both paths.','Inspect both examples before proposing a new rule. Two cases give little evidence for a workflow change.']
+]
+const titles=['Gate timing','Code health','Time to ready'],icons=['order','pulse','time']
+let lens=0,selection=[0,0,42],example=35
+const selected=(key)=>' aria-pressed="'+(key===selection[lens])+'" data-row="'+key+'"'
+const idblock=(u,r)=>'<span class="id"><span class="pr">#'+u.id+'</span><span class="label">'+u.short+'</span><span class="round">'+r+'</span></span>'
+const entry=(t,d)=>'<h2>'+t+'</h2><p class="dek">'+d+'</p>'
+const min=n=>n+'m'
+const total=a=>a.reduce((v,n)=>v+n,0)
+const labelTime=t=>Math.abs(t)+'m '+(t>0?'after':'before')
+const barLabels=['Implementation','Verification','Paired review']
+const tryNext=t=>$('nextmove').innerHTML=ic('idea',19)+'<div><strong>Experiment to try</strong>'+t+'</div>'
+const sortTime=[...runs].sort((a,b)=>b.total-a.total)
+const late=scans.filter(x=>x.t>0),only=late.filter(x=>!x.b)
+function timing(){
+ $('counts').textContent='Each row marks the first fresh report of one newly introduced dependency blocker on a reviewed revision. Times are relative to the start of that round’s paired review. Six of the twelve PRs had such blockers. Reused results, pre-existing risks and scans that confirmed a fix are excluded. A late result alone cannot tell us whether a review could have been avoided.'
+ tryNext('When a lockfile changes, try scanning it before requesting both reviews. Compare the number of late blockers and total time to a ready PR over the next 12 similar runs.')
+ return entry('<span class="rust">'+late.length+' of '+scans.length+'</span> dependency blockers surfaced after review began','Only <button class="jump" data-jump="1">PR #38 · R1</button> passed both reviews in the same round.')+
+ '<div class="plot"><div class="axis"><span>PR <span class="full">&nbsp; / &nbsp; Round</span></span><span class="ticks"><span>−12m</span><span class="zero">Review starts</span><span>+12m</span></span><span>Scan result</span></div>'+
+ scans.map((d,k)=>{
+ const u=run(d.id),pos=50+d.t/24*100,cl=d.t>0?'rust':'jade'
+ return '<button class="datum"'+selected(k)+' aria-label="PR '+d.id+' '+u.name+', round '+d.r+', blocker '+labelTime(d.t)+' review started">'+idblock(u,'R'+d.r)+'<span class="track '+cl+'"><span class="arm" style="left:'+Math.min(pos,50)+'%;width:'+Math.abs(pos-50)+'%"></span><span class="point" style="left:'+pos+'%"></span></span><span class="number '+cl+'">'+labelTime(d.t)+'</span></button>'
+ }).join('')+'</div>'
+}
+function health(){
+ const [rule,instances,,proposal]=rules[selection[1]],n=instances.filter(x=>x[3]).length
+ tryNext(proposal)
+ $('counts').textContent='One mark per PR and enforced Habit Hooks rule, regardless of how many times the check ran. A return requires a comparable recheck that cleared a file and rule, followed by a new increase for that pair in the same PR. That identifies a recurring pattern, which may involve different lines of code. All twelve runs have comparable coverage.'
+ return entry(rule+' affected <span class="jade">'+instances.length+' of 12</span> PRs',n?'In '+n+(n===1?' PR':' PRs')+', the same file triggered the rule again after a verified fix.':'Every repair held through handoff in the observed runs.')+
+ '<div class="plot health"><div class="axis"><span>Rule</span><span class="dots">'+runs.map(u=>'<span>'+u.id+'</span>').join('')+'</span><span>PRs</span></div>'+
+ rules.map(([text,items],i)=>'<button class="datum"'+selected(i)+' aria-label="'+text+', '+items.length+' affected PRs, '+items.filter(a=>a[3]).length+' with repeat findings"><span class="label">'+text+'</span><span class="dots">'+runs.map(u=>{
+ let a=items.find(m=>m[0]===u.id)
+ return '<span data-caseid="'+(a?u.id:0)+'" class="tile '+(a?a[3]?'again':'y':'')+'">'+(a?ic(a[3]?'loop':'check',13):'')+'</span>'
+ }).join('')+'</span><span class="number">'+items.length+'</span></button>').join('')+'</div><div class="legend"><span>Columns are PR numbers</span><span class="jade">'+ic('check')+' Fixed</span><span class="rust">'+ic('loop')+' Returned, then fixed</span></div>'
+}
+function duration(){
+ const pct=Math.round(total(runs.map(u=>u.p))/total(runs.map(u=>u.total))*100)
+ tryNext('Try preparing focused tests alongside the first implementation. Compare time spent on later review rounds for changes of similar size, keeping both reviewers independent.')
+ $('counts').textContent='From implementation start to an independently reviewed, ready PR. Elapsed minutes count once. Parallel reviews end when the slower reviewer finishes. Overlapping checks are counted under review while the pair runs. The median is the midpoint of the two middle durations. Time before implementation, merge and deployment are outside this window.'
+ return entry('<span class="indigo">'+pct+'%</span> of elapsed time went to paired review','Median time to a ready PR was '+(sortTime[5].total+sortTime[6].total)/2+' minutes. Parallel reviews count once.')+
+ '<div class="plot duration"><div class="legend">'+barLabels.map((n,j)=>'<span class="inline"><i class="b'+j+'"></i>'+n+'</span>').join('')+'</div><div class="axis"><span>PR <span class="full">&nbsp; / &nbsp; Rounds</span></span><span class="ticks"><span>0</span><span>30m</span><span>60m</span><span>90m</span><span>120m</span></span><span>Total</span></div>'+
+ sortTime.map(u=>'<button class="datum"'+selected(u.id)+' aria-label="PR '+u.id+' '+u.name+', '+u.n+' rounds, '+u.total+' minutes">'+idblock(u,u.n+' rd')+'<span class="bar">'+[u.c,u.v,u.p].map((n,j)=>'<span class="b'+j+'" style="width:'+n/1.2+'%"></span>').join('')+'</span><span class="number">'+min(u.total)+'</span></button>').join('')+'</div>'
+}
+const heading=(u,extra)=>'<div class="between"><span class="eyebrow">Run evidence &nbsp; / &nbsp; PR #'+u.id+'</span><span class="mute">'+extra+'</span></div><h3 class="title">'+u.name+'</h3>'
+const trail=events=>'<div class="trail">'+events.map(([title,s,cl])=>'<div class="event"><span class="pin '+cl+'"></span><span>'+title+'</span><span class="mute">'+s+'</span></div>').join('')+'</div>'
+function drill(u,round){
+ return u.id===42?'<button class="link" id="openrun" data-round="'+round+'">'+(lens===2?'Explore all 7 rounds in Convergence':'Open round '+round+' in Gates')+ic('right',15)+'</button>':''
+}
+function details(){
+ let h=''
+ if(lens===0){
+ const a=scans[selection[0]],u=run(a.id)
+ const rev=['Paired review',a.b?a.b+' reviewer blocker'+(a.b===1?'':'s'):'Both reviewers passed','indigo'],scan=['Scan failed',labelTime(a.t)+' start','rust']
+ h=heading(u,'Round '+a.r+' of '+u.n+' &nbsp;·&nbsp; '+a.ref)+
+ '<p class="detail">'+a.pkg+' '+a.old+' introduced a high-severity finding. '+(a.t<0?'The result was available before the reviewers began.':a.b?'The reviewers also requested changes, so another round was already needed.':'The dependency finding was the only recorded blocker. This is the strongest case for trying an earlier scan.')+'</p>'+
+ trail([...(a.t<0?[scan,rev]:[rev,scan]),['Fix verified','R'+a.next+' · Version '+a.fixed,'jade']])+drill(u,a.r)
+ }else if(lens===1){
+ const [rule,instances,action]=rules[selection[1]]
+ const [id,r,file,again]=instances.find(x=>x[0]===example)||instances[0],u=run(id)
+ h='<div class="inline cases" role="group" aria-label="Inspect '+rule+' by PR">'+instances.map(a=>'<button data-pr="'+a[0]+'" aria-pressed="'+(a[0]===id)+'">#'+a[0]+(a[3]?' <span class="rust" aria-label="Returned">'+ic('loop',13)+'</span>':'')+'</button>').join('')+'</div>'+heading(u,'Habit Hooks · src/'+file+'.ts')+
+ '<p class="detail">'+(again?'The file cleared the rule in round '+r+' and triggered it again in round '+again+'. ':'The recheck passed before review. ')+'Repair'+(id===42&&r===5&&file==='retry'?' in restoreCheckpoint()':'')+' — '+action+'</p>'+
+ trail(again?[[ 'R'+r+' · Fixed','Count 1 → 0','jade'],['R'+again+' · Returned','Count 0 → 1','rust'],['R'+again+' · Fixed again','Count 1 → 0','jade']]:[['R'+r+' · Detected','Count 0 → 1','rust'],['R'+r+' · Fixed','Count 1 → 0','jade'],['PR ready','No recurrence','jade']])+drill(u,r)
+ }else{
+ const u=run(selection[2])
+ h=heading(u,u.n+' rounds &nbsp;·&nbsp; '+min(u.total)+' elapsed')+trail([['Implementation',min(u.c),'jade'],['Verification',min(u.v),'jade'],['Paired review',min(u.p),'indigo']])+drill(u,5)
+ }
+ $('ev').innerHTML=h
+}
+function draw(){
+ $('lenses').querySelectorAll('button').forEach((b,k)=>b.setAttribute('aria-pressed',k===lens))
+ $('chartarea').innerHTML=[timing,health,duration][lens]()
+ details()
+}
+$('imark').innerHTML=ic('gate',22)
+$('date').innerHTML=ic('cal',15)+' Dec 1–28, 2026'
+$('lenses').innerHTML=titles.map((t,i)=>'<button data-lens="'+i+'">'+ic(icons[i])+t+'</button>').join('')
+$('toins').innerHTML=ic('left')+' Back to Insights'
+
+function navigate(round){
+ const old=document.getElementById('gv')
+ $('backarea').hidden=!round
+ $('summaryView').hidden=!!round
+ old.hidden=!round
+ if(!round){$('openrun')?.focus({preventScroll:true});return}
+ old.querySelector('nav [data-view=gates]').click()
+ old.querySelector('.box[data-pick="'+(lens===1?1:2)+'-'+(round-1)+'"]').click()
+ if(lens===2){old.querySelector('nav [data-view=reviews]').click();old.querySelector('[data-mode="2"]').click()}
+ $('toins').focus({preventScroll:true})
+}
+function save(){
+ if(window.openai?.setWidgetState)window.openai.setWidgetState({modelContent:{insight:titles[lens]},privateContent:{lens,selection,example}})?.catch(()=>{})
+}
+function restore(s){
+ const v=s?.privateContent
+ if(v&&[0,1,2].includes(v.lens)&&Array.isArray(v.selection)&&v.selection.length===3&&v.selection.every(Number.isInteger)&&scans[v.selection[0]]&&rules[v.selection[1]]&&run(v.selection[2])&&run(v.example)){
+ lens=v.lens;selection=v.selection.slice();example=v.example
+ }
+ draw()
+}
+R.addEventListener('click',e=>{
+ const b=e.target.closest('button')
+ if(!b)return
+ const a=b.dataset
+ if(a.lens!==undefined){lens=+a.lens;$('how').open=false;draw()}
+ else if(a.row!==undefined||a.jump!==undefined){
+ selection[lens]=Number(a.row??a.jump)
+ if(lens===1){const items=rules[selection[1]][1];example=(items.find(x=>x[0]===Number(e.target.closest('[data-caseid]')?.dataset.caseid))||items.find(x=>x[3])||items[items.length-1])[0]}
+ draw()
+ R.querySelector('[data-row="'+selection[lens]+'"]').focus({preventScroll:true})
+ }else if(a.pr!==undefined){example=+a.pr;details();R.querySelector('[data-pr="'+a.pr+'"]').focus({preventScroll:true})}
+ else if(a.round!==undefined){navigate(+a.round)}
+ else if(b.id==='toins'){navigate(0)}
+ save()
+})
+restore(window.openai?.widgetState)
+window.addEventListener('openai:set_globals',e=>{if(e.detail?.globals?.widgetState)restore(e.detail.globals.widgetState)})
+})()
+</script>
+<main id="gv" hidden>
+<header class="row mast"><div class="brand"><span class="mark" id="logo"></span>Gateview <span class="crumb"> / &nbsp;Atlas &nbsp; / &nbsp;PR #42</span></div><div class="sub">Design study &nbsp; · &nbsp; Fictional run</div></header>
+<h1>Recover interrupted uploads</h1>
+<div class="row meta"><div id="summary"></div><span class="ok inline" id="end"></span></div>
+<nav class="scope" aria-label="Implementation views"><button data-view="reviews">Convergence</button><button data-view="gates">Gates</button><button data-view="setup">Run setup</button></nav>
+<section id="board"></section>
+<div id="old" hidden>
+<section class="deck">
+<div class="axis"><div><h2 id="heading">Review convergence</h2><p class="sub" id="unit"></p></div>
+<div class="switch" role="group" aria-label="Compare rounds by"><button data-mode="0">Blockers</button><button data-mode="1">By finding</button><button data-mode="2">Time</button></div>
+</div>
+<div id="overview"></div>
+</section>
+<section class="section" aria-label="Selected review round">
+<div class="row"><div id="round" class="inline wrap"></div><div class="step"><button id="prev" aria-label="Previous round"></button><button id="next" aria-label="Next round"></button></div></div>
+<p class="statement" aria-live="polite" id="story"></p>
+<div class="comparison"><div id="loop"></div><div class="finds" id="changes"></div></div>
+<div class="explain" aria-live="polite" id="detail"></div>
+</section>
+</div><footer class="row"><span>Illustrative evidence · No live scans or repository changes</span><span>Read only</span></footer>
+</main>
+<script>
+(()=>{
+const root=document.getElementById('gv'),$=id=>root.querySelector('#'+id)
+const paths={
+gate:'M3 21V11a9 9 0 0 1 18 0v10M7 21V11a5 5 0 0 1 10 0v10M11 21V11a1 1 0 0 1 2 0v10',
+check:'m5 12 4.5 4.5L19 7',alert:'M12 7v6m0 4h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
+code:'m8 6-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',shield:'M12 2 3 6v6c0 5 6 9 9 10 3-1 9-5 9-10V6zM8 12l3 3 5-6',
+file:'M5 2h9l5 5v15H5zM14 2v6h5M8 12h8m-8 4h6',files:'M3 5v15h13M7 2h10l4 4v10H7zM16 2v5h5',
+activity:'M2 12h5l3-9 4 18 3-9h5',down:'m6 9 6 6 6-6',arrow:'M4 12h16m-6-6 6 6-6 6',back:'M20 12H4m6-6-6 6 6 6',
+loop:'M4 10a8 8 0 1 1 1 7M4 4v6h6',time:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2',
+pr:'M5 8v8M8 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0M8 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 16V9q0-4-4-4h-3m3-3-3 3 3 3',
+branch:'M6 3v11a5 5 0 0 0 5 5h8m-4-4 4 4-4 4',flag:'M5 22V3m0 1c6-5 9 4 15 0v10c-6 4-10-5-15 0'
+}
+const icon=(name,size=16)=>'<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[name]+'"/></svg>'
+function graph(){
+ const pass=!opens[r].length,wait=false
+ const base=(ic,t)=>'<button class="node" data-go="'+(ic==='code'?'change':'checks')+'"><span class="ok">'+icon(ic,19)+'</span>'+t+'</button>'
+ const judge=(t,ok)=>'<button class="node '+(ok||wait?'':'hot')+'" data-go="'+t+'"><span>'+icon(wait?'time':ok?'check':'alert',13)+t+'</span><small class="'+(ok?'ok':'')+'">'+(wait?'Reviewing':ok?'Passed':'Fix needed')+'</small></button>'
+ return '<div class="graph"><div class="circuit"><svg class="wire" viewBox="0 0 100 125" preserveAspectRatio="none"><path d="M15 62.5H45Q47 62.5 47 52V43Q47 33 49 33H78Q79.7 33 79.7 43V51Q79.7 62.5 82 62.5H92 M45 62.5Q47 62.5 47 73V82Q47 92 49 92H78Q79.7 92 79.7 82V73Q79.7 62.5 82 62.5"/></svg>'+base('code','Code')+base('shield','Checks')+'<div class="twins">'+judge('Codex',!codex[r].length)+judge('Claude',!claude[r].length)+'</div><button class="node '+(wait||pass?'':'hot')+'" data-go="gate">'+icon('gate',19)+(wait?'Waiting':pass?'Passed':'Blocked')+'</button></div>'+
+ (pass||wait?'<button class="route teal" data-go="gate"><span>'+icon(wait?'time':'check',14)+(wait?'Waiting for both reviews':'Review gate passed')+'</span></button>':'<button class="route" data-go="gate"><svg class="wire" viewBox="0 0 100 37" preserveAspectRatio="none"><path class="ret" d="M91.5 -31V8Q91.5 18 89 18H12Q9 18 9 8V-24 M7.8 -18L9 -25L10.2 -18"/></svg><span>'+icon('loop',14)+'Repair and recheck</span></button>')+'</div>'
+}
+Object.assign(paths,{new:'M12 5v14M5 12h14',keep:'M5 12h14',again:paths.loop,fixed:paths.check,chev:'m9 6 6 6-6 6'})
+const issues={
+ A:['Overwrite a newer file','AC3','A retry can replace edits another user made while the upload was paused.','A competing write now fails the final version check and the newer file survives.'],
+ B:['Duplicate chunk','AC2','A retry after a lost acknowledgement can append the same chunk twice.','The retry test confirms that a repeated chunk is stored exactly once.'],
+ C:['Lost progress','AC1','Restarting the app loses the last confirmed offset.','The restart test recovers the last confirmed offset.'],
+ D:['Expired upload link','AC4','An expired upload link produces a retry loop.','The expired-link test reaches a fresh upload session.'],
+ E:['Incorrect progress','AC5','The progress display counts unconfirmed bytes.','The displayed count now agrees with the saved byte count.'],
+ F:['Empty file rejected','AC6','An empty file never reaches finalization.','The zero-byte upload passes end to end.'],
+ G:['Stale checkpoint','AC1','An older checkpoint can replace a newer one when writes finish out of order.','A test delivers checkpoints out of order and confirms that the newest one wins.'],
+ H:['Cancel ignored','AC7','A cancelled upload can restart when a delayed response arrives.','The late-response test confirms that cancellation survives a retry.']
+}
+const codex=['ABCD','ACD','A','AG','AB','A',''],claude=['ABEF','BD','B','G','BH','','']
+const opens=codex.map((s,i)=>Array.from(new Set(s+claude[i])).sort())
+const revisions=['7e916af','a31e7bc','c41d82e','6a1b089','81b3a75','af09e87','0cc4b6a']
+const work=['First resumable upload implementation.','Handle empty files and count confirmed bytes only.','Save progress and refresh expired upload links.','Deduplicate chunks after an interrupted write.','Reject stale checkpoints and change how retries start.','Use a stable chunk identity and honor cancellation.','Make the final version check atomic with replacement.']
+const stories=[
+ 'Six blockers surfaced. Both reviewers flagged two of the same problems.',
+ 'Two fixes held. The other four issues still block acceptance.',
+ 'The restart and expiry tests now pass. Two blockers remain.',
+ 'The count stayed at two. One fix held, but both reviewers spotted a stale checkpoint.',
+ 'One fix held, one issue returned and a new one surfaced. Open blockers rose from two to three.',
+ 'Two fixes held. Only the overwrite risk remains, open since round 1.',
+ 'The conflicting-write test passed and both reviewers cleared the change. The review summary was published separately.'
+]
+const times=[[10,3,8,6],[5,2,6,7],[6,2,6,5],[4,3,8,7],[7,3,8,7],[6,2,6,4],[4,2,5,4]]
+const totals=times.map(([c,v,a,b])=>c+v+Math.max(a,b)),sum=totals.reduce((a,b)=>a+b)
+const types={again:'Reopened',new:'New',keep:'Still open',fixed:'Fixed'}
+const allIDs=Object.keys(issues)
+function status(k,i){
+ const was=opens[i-1]?.includes(k)
+ if(opens[i].includes(k))return was?'keep':opens.slice(0,i).some(a=>a.includes(k))?'again':'new'
+ return was?'fixed':''
+}
+const moves=i=>Object.keys(types).flatMap(t=>allIDs.filter(k=>status(k,i)===t))
+let r=4,mode=0,sel='B'
+const actionIcon=(t)=>'<span class="kind '+t+'">'+icon(t,14)+types[t]+'</span>'
+const words=(n,noun)=>n+' '+noun+(n===1?'':'s')
+$('logo').innerHTML=icon('gate',22)
+$('prev').innerHTML=icon('back',16);$('next').innerHTML=icon('arrow',16)
+$('summary').textContent='Implementation   /   7 rounds   ·   '+Math.floor(sum/60)+'h '+sum%60+'m elapsed'
+$('end').innerHTML=icon('check',16)+' PR ready after round 7'
+function plot(){
+ const nums=opens.map(a=>a.length)
+ const x=i=>100*(i+.5)/7,y=i=>136-nums[i]*17
+ const points=nums.map((n,i)=>x(i)+','+y(i)).join(' ')
+ const grid=[34,68,102,136].map(n=>'<path d="M0 '+n+'H100" stroke="var(--line)" stroke-width="1"/>').join('')
+ const chart='<svg aria-hidden="true" viewBox="0 0 100 177" preserveAspectRatio="none"><defs><linearGradient id="wash" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--teal)" stop-opacity=".14"/><stop offset="100%" stop-color="var(--teal)" stop-opacity=".01"/></linearGradient></defs>'+grid+'<rect x="'+(x(r)-5.2)+'" y="0" width="10.4" height="150" rx="1.4" ry="10" fill="var(--quiet)"/>'+
+ (mode===0?'<polygon points="'+x(0)+',136 '+points+'" fill="url(#wash)"/><polyline points="'+points+'" stroke="var(--teal)" fill="none" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-width="2.4"/><path d="M'+x(3)+' '+y(3)+'L'+x(4)+' '+y(4)+'" stroke="var(--amber)" stroke-width="2.6" vector-effect="non-scaling-stroke"/>':'')+'</svg>'
+ const buttons=nums.map((n,i)=>{
+ const yy=mode===0?y(i):136-5*totals[i],active=r===i
+ const color=i===4?'var(--amber)':'var(--teal)'
+ let mark=mode===0?'<span style="position:absolute;top:'+yy+'px;transform:translateY(-50%);display:grid;place-items:center;width:'+(active?16:10)+'px;aspect-ratio:1;background:'+color+';border-radius:50%;box-shadow:0 0 0 2px var(--sheet)"><span style="width:'+(active?7:5)+'px;aspect-ratio:1;background:var(--sheet);border-radius:50%"></span></span>':
+ '<span class="bar">'+[times[i][0],times[i][1],Math.max(...times[i].slice(2))].map((n,j)=>'<span style="height:'+5*n+'px;background:var(--'+['blue','mut','teal'][j]+')"></span>').join('')+'</span>'
+ return '<button class="pt" data-r="'+i+'" aria-pressed="'+active+'" aria-label="Round '+(i+1)+', '+words(n,'blocker')+', '+totals[i]+' minutes">'+mark+'<em style="top:'+(yy-11)+'px">'+(mode===0?n:totals[i]+'m')+'</em><b>R'+(i+1)+'</b></button>'
+ }).join('')
+ return '<div class="plot">'+chart+'<div class="targets">'+buttons+'</div></div>'+(mode===2?'<div class="legend"><span><i style="background:var(--blue)"></i>Code</span><span><i style="background:var(--mut)"></i>Checks</span><span><i></i>Parallel review</span></div>':'')
+}
+function matrix(){
+ let names='<div class="names"><b>Finding</b>'+allIDs.map(k=>'<span>'+issues[k][0]+'</span>').join('')+'</div>'
+ let cols=opens.map((a,i)=>'<div class="col" data-active="'+(r===i)+'"><button data-r="'+i+'" aria-label="Round '+(i+1)+', '+words(a.length,'blocker')+'" aria-pressed="'+(r===i)+'"><b>R'+(i+1)+'</b></button>'+allIDs.map(k=>{
+ const s=status(k,i)
+ if(!s)return '<span class="blank"></span>'
+ return '<button data-cell="'+i+k+'" aria-label="Round '+(i+1)+' · '+issues[k][0]+' · '+types[s]+'" aria-pressed="'+(r===i&&sel===k)+'"><span class="'+s+'">'+(s!=='keep'?icon(s,15):'')+'</span></button>'
+ }).join('')+'</div>').join('')
+ return '<div class="matrix">'+names+cols+'</div><div class="legend">'+['new','keep','again','fixed'].map(actionIcon).join('')+'</div>'
+}
+function chart(){
+ root.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.mode)===mode))
+ $('unit').textContent=['Distinct blockers open after each review','Eight distinct issues across seven revisions','Elapsed minutes per round · Overlapping reviews count once'][mode]
+ $('overview').innerHTML=mode===1?matrix():plot()
+}
+function showDetail(){
+ let h='',b='',tail=''
+ const [code,checks,cx,cl]=times[r]
+ const section=(name,content,extra='')=>{h=name;b=content;tail=extra}
+ if(issues[sel]){
+ const [title,ac,problem,fix]=issues[sel],t=status(sel,r)
+ const paired=[codex[r].includes(sel)?'Codex':'',claude[r].includes(sel)?'Claude':''].filter(Boolean)
+ section(title+' · '+ac,t==='fixed'?fix:t==='again'?'The fix from round 4 covered a retry in the same session. After the checkpoint change, restarting the app can append the same chunk twice.':problem,
+ '<p class="sub">'+(t==='fixed'?'Verified by a regression test on '+revisions[r]:paired.join(' and ')+' · '+(paired.length===2?'Both reports refer to this one issue.':'Reported on '+revisions[r]+'.'))+'</p>'+
+ '<div class="history">'+opens.map((_,i)=>{const v=status(sel,i);return v?'<button data-follow="'+i+'" class="'+v+'" aria-pressed="'+(i===r)+'">'+icon(v,13)+'R'+(i+1)+' '+types[v]+'</button>':''}).join('')+'</div>')
+ }else if(sel==='change')section('Implementation · '+code+' min',work[r])
+ else if(sel==='checks')section('Verification · '+checks+' min','Build and tests passed for '+revisions[r]+'. '+(opens[r].length?'The independent reviews still identified blocking defects.':'The tests include a competing write during a paused upload.'))
+ else if(sel==='gate'){
+ const n=codex[r].length+claude[r].length
+ section('Review gate · '+(n?'Blocked':'Passed'),n?words(n,'blocking report')+' from the two reviewers represent '+words(opens[r].length,'distinct issue')+'. The next revision requires fresh verification and independent review.':'Both reviewers passed this revision. The ready PR is the end of this assignment. Merge authorization is separate.','<p class="sub">Code '+code+' min · Checks '+checks+' min · Parallel review '+Math.max(cx,cl)+' min (Codex '+cx+', Claude '+cl+') · Total '+totals[r]+' min</p>')
+ }else{
+ const list=(sel==='Codex'?codex:claude)[r].split('')
+ section(sel+' · '+(sel==='Codex'?cx:cl)+' min',list.length?'Requested changes on '+revisions[r]+'.':'Passed this revision without a blocking finding.',list.length?'<div class="history">'+list.map(k=>'<button class="teal" data-go="'+k+'">'+issues[k][0]+icon('arrow',14)+'</button>').join('')+'</div>':'')
+ }
+ $('detail').innerHTML='<h3>'+h+'</h3><p>'+b+'</p>'+tail
+ root.querySelectorAll('[data-go]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.go===sel))
+}
+function update(){
+ chart()
+ $('prev').disabled=r===0;$('next').disabled=r===6
+ $('round').innerHTML='<h2>Round '+(r+1)+'</h2><code>'+revisions[r]+'</code><span class="sub">'+totals[r]+' min</span>'
+ $('story').textContent=stories[r]
+ $('loop').innerHTML=graph()
+ $('changes').innerHTML=moves(r).map(k=>'<button data-go="'+k+'">'+actionIcon(status(k,r))+'<span>'+issues[k][0]+'</span>'+icon('chev',13)+'</button>').join('')
+ showDetail()
+}
+function change(i,keep=false){
+ if(i<0||i>=opens.length)return
+ r=i
+ if(!keep)sel=mode===2?'gate':moves(i)[0]
+ update()
+}
+root.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b||b.closest("#board,nav"))return
+ const d=b.dataset
+ if(d.mode!==undefined){mode=Number(d.mode);sel=mode===2?'gate':moves(r)[0];update()}
+ else if(d.cell!==undefined){sel=d.cell[1];change(Number(d.cell[0]),true);root.querySelector('[data-cell="'+d.cell+'"]').focus({preventScroll:true})}
+ else if(d.r!==undefined){change(Number(d.r));root.querySelector('[data-r="'+r+'"]').focus({preventScroll:true})}
+ else if(d.follow!==undefined){change(Number(d.follow),true);root.querySelector('[data-follow="'+r+'"]').focus({preventScroll:true})}
+ else if(d.go!==undefined){sel=d.go;if(mode===1)chart();showDetail();if(!b.isConnected)root.querySelector('[data-go="'+sel+'"]')?.focus({preventScroll:true})}
+ else if(b.id==='prev'||b.id==='next')change(r+(b.id==='next'?1:-1))
+})
+update()
+Object.assign(paths,{box:'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',tool:'M10 10a6 6 0 0 1 8-7l-4 4 3 3 4-4a6 6 0 0 1-8 8l-7 7-3-3z',config:'M3 6h9m4 0h5M3 18h4m4 0h10M16 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M11 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0',doc:'M5 2h10l4 4v16H5zM14 2v5h5M8 12h8m-8 4h6'})
+let view='gates',gatePick=2
+const board=$('board')
+const names=['Build & tests','Code health','Dependencies','Codex','Claude']
+const providers=['Verification · Project test runner','Habit Hooks · Verification','vulnicide + Snyk · npm','Independent review','Independent review']
+const gicons=['code','activity','box','shield','shield']
+const health=[['1b789df','high-complexity','src/upload.ts','resumeUpload','Extracted the retry policy and split the error paths.'],null,null,null,['96b5fd0','deep-nesting','src/retry.ts','restoreCheckpoint','Replaced nested retry branches with early returns.'],null,null]
+
+const depFrom=[0,0,2,2,4,5,5]
+const depIssue=[['DEMO-14','atlas-stream','1.8.0','1.8.2','High','Unbounded retry allocation'],['DEMO-37','atlas-archive','2.4.0','2.4.3','High','Archive entry validation']]
+const verdict=['block','block','repaired','memo','block','repaired','memo']
+const short={pass:'Passed',block:'Blocking',repaired:'Verified fix',memo:'Reused',retry:'Retried'}
+const ico={pass:'check',block:'alert',repaired:'tool',memo:'loop',retry:'time'}
+function category(g,i){
+ if(g===0)return ['pass',0]
+ if(g===1)return health[i]?['repaired',i===4?2:1]:i===3?['retry',0]:['pass',0]
+ if(g===2)return [verdict[i],['1','1','1',0,'1','1',0][i]]
+ let n=(g===3?codex:claude)[i].length
+ return [n?'block':'pass',n]
+}
+const gbutton=(label,g,i=r)=>'<button class="gatebtn" data-pick="'+g+'-'+i+'">'+label+' '+icon('arrow',13)+'</button>'
+const fold=(h,sub,content,open=false)=>'<details '+(open?'open':'')+'><summary><span>'+h+'</span><span class="flag">'+sub+' '+icon('down',14)+'</span></summary>'+content+'</details>'
+const kv=entries=>'<div class="kv">'+entries.map(([k,v])=>'<div>'+k+'</div><div>'+v+'</div>').join('')+'</div>'
+const note=(t,v,desc,extra='')=>'<div class="insight"><div class="row"><h3>'+t+'</h3>'+v+'</div><p>'+desc+'</p>'+extra+'</div>'
+const flag=(s,style='ok',ic='check')=>'<span class="flag '+style+'">'+icon(ic,15)+s+'</span>'
+const viewerLink='<button class="gatebtn" data-view="reviews">Inspect review round '+icon('arrow',14)+'</button>'
+function receipt(){
+ if(![1,2].includes(gatePick))return ''
+ const isDep=gatePick===2,from=isDep?depFrom[r]:r
+ const origin='R'+(from+1)+' · '+revisions[from]
+ const evidence=isDep?[
+  ['Adapter','vulnicide · Snyk CLI · dependency-scan/3'],
+  ['Input','web/package.json · package-lock.json'],
+  ['Compared with','main · 849ea9f'],
+  ['Source',origin+(r===from?' · Fresh scan':' · Reused observations')],
+  ['Introduced',[0,1,4].includes(r)?(r===4?'DEMO-37 · atlas-archive@2.4.0':'DEMO-14 · atlas-stream@1.8.0'):'None in covered targets'],
+  ['Pre-existing','DEMO-02 · atlas-codec@1.2.0 · Present'],
+  ['Unavailable','None']
+ ]:[
+  ['Adapter','Habit Hooks · code-health/1'],
+  ['Compared with','main · 849ea9f'],
+  ['Review input',origin+' · web'],
+  ['Earlier result',health[r]?'FAIL · '+health[r][0]:r===3?'UNAVAILABLE · unreadable output':'No earlier attempt'],
+  ['Accepted result','PASS · 0 new enforced groups'],
+  ['Coverage','Changed files · compared by file, category and source rule']
+ ]
+ return fold('Structured output','Example',kv(evidence))
+}
+const ruler=()=>'<div class="row gtop"><h2>Round '+(r+1)+' <span class="sub"> &nbsp;/&nbsp; </span> '+names[gatePick]+'</h2><div class="step"><button data-step="-1" aria-label="Previous round" '+(r===0?'disabled':'')+'>'+icon('back')+'</button><button data-step="1" aria-label="Next round" '+(r===6?'disabled':'')+'>'+icon('arrow')+'</button></div></div><div class="heads"><span>'+providers[gatePick]+'</span><span>Revision <code>'+revisions[r]+'</code></span><span>Required</span></div>'
+function grid(){
+ let html='<div class="gategrid"><span class="eyebrow" style="align-self:center">Check</span>'+revisions.map((v,i)=>'<button class="rname" data-pick="'+gatePick+'-'+i+'" aria-pressed="'+(i===r)+'">R'+(i+1)+'</button>').join('')
+ names.forEach((title,g)=>{
+ html+='<button class="gname" aria-pressed="'+(g===gatePick)+'" data-pick="'+g+'-'+r+'">'+icon(gicons[g],15)+title+'</button>'
+ revisions.forEach((rev,i)=>{
+ const [type,n]=category(g,i),reuse=g===2&&depFrom[i]!==i
+ const desc=(reuse?'Reused from round '+(depFrom[i]+1)+' · ':'')+short[type]+(n?' · '+n:'')
+ html+='<button class="box '+type+'" aria-pressed="'+(gatePick===g&&i===r)+'" data-pick="'+g+'-'+i+'" aria-label="'+title+', round '+(i+1)+', '+desc+'">'+icon(reuse?'loop':ico[type],15)+(n||'')+'</button>'
+ })
+ })
+ return html+'</div><div class="key"><span>'+icon('check',15)+' Pass</span><span class="hot">'+icon('alert',15)+' Blocking</span><span class="blue">'+icon('tool',15)+' Fixed</span><span>'+icon('loop',15)+' Reused</span><span class="teal">'+icon('time',15)+' Retried</span></div>'
+}
+function deps(){
+ const from=depFrom[r],fresh=from===r,block=verdict[r]==='block',fix=verdict[r]==='repaired',v=depIssue[r<4?0:1],prev=r===2?0:4
+ const [id,pkg,bad,good,severity,desc]=v
+ const header=block?(fresh?'One new vulnerability':'One unresolved vulnerability'):fix?'One vulnerability fixed':'No new blocking vulnerabilities'
+ const extra=block?(fresh?'The new lockfile introduces '+pkg+'@'+bad+'. Upgrade to '+good+' and rescan before acceptance.':'Round 1 already found this issue. Unchanged inputs allow reuse. The original failure still blocks acceptance.'):fix?'A fresh scan of the same manifest and package no longer reports '+id+'. The version changed from '+bad+' to '+good+'.':'The inputs match round '+(from+1)+'. GateReeve reused its observations. This round earns no additional fix.'
+ const track=block?gbutton('See the fresh check in R'+(r<2?3:6),2,r<2?2:5):fix?gbutton('See first report in R'+(prev+1),2,prev):gbutton('Open source scan in R'+(from+1),2,from)
+ return note(header,block?flag('Fail','hot','alert'):flag('Pass'),extra,'<div class="tight">'+track+'</div>')+
+ (block||fix?fold('<span class="mono">'+id+'</span> '+pkg+'@'+(block?bad:good),block?'High':'Fixed',kv([['Finding',desc],['Location','web/package.json · package-lock.json'],['Dependency','Transitive · Production'],['Severity',severity+' · '+(block?'Introduced relative to main':'Original rating')],['Comparison',block?'Missing from the base scan. Present on the branch.':'Previously present in the branch scan. Absent on the new branch scan with comparable coverage and scanner settings.']]),true):'')+
+ fold('Existing risk on main','1 present',kv([['Advisory','DEMO-02 · atlas-codec@1.2.0'],['Severity','High · pre-existing on both sides'],['Effect','Visible for follow-up. Excluded from the count introduced by this change.']]))+
+ fold('Scan evidence',fresh?'Fresh':'Reused from R'+(from+1),kv([['Policy','dependency-scan/3 · npm · Production and development'],['Result for','web · '+revisions[r]+' compared with main at 849ea9f'],['Observations','R'+(from+1)+' · '+revisions[from]+' · '+(fresh?'Base and branch scanned':'Same scanner, policy, dependencies and inputs within 24 hours')],['Tests consumed',fresh?'2 · both targets covered':'0 · original scan reused'],['Verdict',block?'FAIL · One high vulnerability introduced':'PASS · No new high or critical vulnerabilities']]))
+}
+function codeHealth(){
+ let h=health[r]
+ if(!h)return note(r===3?'The second check passed':'No new enforced regressions',flag('Pass'),r===3?'The first attempt returned no readable report. A fresh check on the same revision passed. The failed attempt remains in the record.':'The enforced rule counts did not increase relative to the base. This is a pass on the reviewed revision.')+
+ (r===3?fold('Attempt 1','Unavailable','<p class="fine">No usable output. This attempt establishes neither a pass nor a repair.</p>'):'')+
+ fold('Habit Hooks evidence','Pass',kv([['Revision',revisions[r]],['Compared with','main · 849ea9f'],['Scope','web · Changed source files · Enforced rules'],['Result','No increase by file, category and source rule.']]),true)+gbutton('Inspect the repairs in R5',1,4)
+ const rows=[h,...(r===4?[[h[0],'too-many-parameters','src/upload.ts','resumeUpload','Grouped checkpoint options into a single parameter.']]:[])]
+ return note(words(rows.length,'regression')+(rows.length===1?' was':' were')+' fixed before review',flag('Pass on recheck'), 'An earlier check failed on '+h[0]+'. The revised code passed on '+revisions[r]+'. Both attempts belong to the preparation for this round.')+
+ rows.map((a,i)=>fold(a[1], 'Fixed',kv([['File','<code>'+a[2]+'</code>'],['Example',a[3]+'() · '+a[4]],['Rule count','Base 0 → first check 1 → recheck 0'],['Evidence','Same file, rule, baseline, coverage and detector settings. The regression group cleared.']]),i===0)).join('')+
+ fold('Verification attempts','2 checks',kv([['Before review','FAIL · '+h[0]+' · '+words(rows.length,'regression')],['Consumed','PASS · '+revisions[r]+' · reviewed revision'],['Gate policy','code-health/1 · enforced for web'],['Comparison','Freshly checked with matched inputs. Group-level evidence only.']]))
+}
+function reviewGate(){
+ let p=gatePick===3?codex:claude,q=gatePick===3?claude:codex,ids=[...p[r]]
+ return note(ids.length?words(ids.length,'blocking finding'):'No blocking findings',ids.length?flag('Changes requested','hot','alert'):flag('Passed'),words(opens[r].length,'distinct blocker')+' across the pair. A shared issue appears in both reports and counts once in review convergence.',viewerLink)+ids.map(k=>fold(issues[k][0],issues[k][1],'<p class="fine">'+issues[k][2]+'</p><p class="fine sub">'+(q[r].includes(k)?'Both reviewers reported this finding.':'Reported by '+names[gatePick]+'.')+'</p>')).join('')
+}
+function checks(){
+ return note('Build and tests passed',flag('Pass'),'The local checks passed on the revision consumed by the independent reviewers. Code health has its own verdict inside Verification.',gbutton('Inspect code health',1))+
+ fold('Verification receipts','Local',kv([['Build','web · passed'],['Focused tests','Upload and recovery suites · passed'],['Revision',revisions[r]],['Scope','These are the local checks. Final hosted CI is a separate observation.']]),true)
+}
+function order(){
+ const first=[0,1,2].includes(r)
+ const seq=first?[2,0,1,3]:[0,1,3,2]
+ const captions=['Tests',health[r]?'Health recheck':'Code health',depFrom[r]===r?'Dependency scan':'Scan reused','Review pair']
+ const desc=['The first scan flagged a new issue. A code-health repair followed before the reviewers assessed this revision.','The agent checked for reusable dependency evidence early. The first scan still applied.','After the package update, the agent requested a fresh scan first to verify the fix.','Verification was retried before review. The final dependency check reused R3.','The agent reran Verification after the code-health fixes. The scan ran after the reviewers and found a new risk. Running it earlier might have saved a review.','After the review pair, a fresh dependency scan confirmed the upgrade.','The last dependency check reused R6. The final hosted CI and acceptance checks followed.']
+ return '<div class="stepbar">'+fold('Execution order &amp; guidance','Round '+(r+1),'<div class="eyebrow">Observed in this example</div><div class="path">'+seq.map((g,j)=>'<button data-pick="'+g+'-'+r+'" aria-pressed="'+(gatePick===g||g===3&&gatePick===4)+'"><b>'+(j+1)+'</b>'+captions[g]+'</button>').join(icon('arrow',13))+'</div><p class="fine">'+desc[r]+'</p><div class="stack"><div><h3>Required</h3><p>Use Verification for the reviewed revision. Include required code health. Resolve the dependency gate before acceptance.</p></div><div><h3>Suggested</h3><p>Check changed dependency files early. Run inexpensive local checks before asking two reviewers to spend time on the revision.</p></div></div>',false)+'</div>'
+}
+const setupData=[
+ ['Acceptance · this run',[
+ ['Source and requirements','GateReeve core','Automatic','Check the exact source and approved requirements. The agent prepares the candidate before running checks.','context'],
+ ['Build, test and runtime','Project runner','Required','The reviewer pair consumes Verification for this revision. Select focused checks for affected behavior.','verification'],
+ ['Code health','Habit Hooks · Inside Verification','Required','Enabled by default for this example. A human can opt out. Run early while repairs are inexpensive.','code-health/1'],
+ ['Dependencies','vulnicide + Snyk · npm','Required','Evaluate each candidate before acceptance. Scan changed dependencies early. Matching inputs can reuse recent observations. Python uses pip-audit when applicable.','dependency-scan/3'],
+ ['Independent review','Codex and Claude · Separate reports','Required','Two providers assess the same revision independently after Verification. Keep original reports and any later adjudication distinct.','review'],
+ ['Packet integrity','GateReeve core','Automatic','Validate the retained references at the milestone. Present the missing record if this fails.','packet']
+ ]],
+ ['Optional and supplemental',[
+ ['Whiteboard assessment','Independent assessment','Off','Enable at run start if required. This example did not select it.','whiteboard'],
+ ['Pattern review','Dedicated assessment','Not requested','Request separately when the applicable rules justify a dedicated check. No report is expected here.','pattern'],
+ ['Additional assessments','Specification, code, decisions and more','Not requested','These six supplemental checks are available individually. Their responsibilities may also appear in the paired review.','spec · code · judge · reconcile · triage · explanation']
+ ]],
+ ['Completion · after integration',[
+ ['Finalization','Project runner','Later','Check the required finalization obligations for this integrated feature.','finalization'],
+ ['Release evidence','Observation','Later','Check required release evidence under the project policy. The ready PR is not a release.','release'],
+ ['Record retention','GateReeve core','Later','Confirm that the required evidence is available. This gate cannot be waived.','retention']
+ ]]
+]
+function setup(){
+ return '<div class="setup"><h2>Run setup</h2><p class="sub tight">Atlas · Full rigor · Goal autonomy · Stop at a ready PR</p>'+
+ note('What runs when',flag('Example policy','teal','config'),'The run records which gates apply. GateReeve enforces prerequisites and the agent chooses when to run the other checks. Select a row to see the rule and suggested timing.')+
+ setupData.map(([k,list])=>'<div class="band">'+k+'</div>'+list.map(([title,p,s,desc,id])=>fold(title+'<small class="provider">'+p+'</small>',s,'<p class="fine">'+desc+'</p><div class="fine sub">Protocol ID &nbsp; <code>'+id+'</code></div>'+({'code-health/1':1,'dependency-scan/3':2,'verification':0,'review':3}[id]!==undefined?gbutton('Show round evidence',{'code-health/1':1,'dependency-scan/3':2,'verification':0,'review':3}[id]):''))).join('')).join('')+'</div>'
+}
+function drawBoard(expand=false){
+ root.querySelectorAll('nav [data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view))
+ board.hidden=view==='reviews';$('old').hidden=view!=='reviews'
+ if(view==='reviews'){change(r);return}
+ if(view==='setup'){board.innerHTML=setup();return}
+ board.innerHTML='<div class="axis"><div><h2>Gate history</h2><p class="sub">Select a check to inspect its findings and evidence</p></div><button class="gatebtn" data-view="setup">What’s enabled? '+icon('arrow',14)+'</button></div>'+grid()+order()+'<div class="section">'+ruler()+'<div aria-live="polite">'+[checks,codeHealth,deps,reviewGate,reviewGate][gatePick]()+receipt()+'</div></div>'
+ if(expand)board.querySelector('.stepbar details').open=true
+}
+const navIcons=['activity','gate','config']
+root.querySelectorAll('nav button').forEach((b,i)=>b.insertAdjacentHTML('afterbegin',icon(navIcons[i],16)))
+root.addEventListener('click',e=>{
+ let b=e.target.closest('button')
+ if(!b)return
+ let a=b.dataset,expand=!!board.querySelector('.stepbar details[open]')
+ 
+ if(a.view!==undefined){view=a.view;expand=false}
+ else if(a.pick!==undefined){[gatePick,r]=a.pick.split('-').map(Number);view='gates'}
+ else if(a.step!==undefined){r=Math.min(6,Math.max(0,r+Number(a.step)))}
+ else return
+ drawBoard(expand)
+ if(view==='gates'&&a.view===undefined){
+ const focus=board.querySelector('.box[aria-pressed=true]')
+ focus.focus({preventScroll:true})
+ }else if(!b.isConnected)root.querySelector('nav button[aria-pressed=true]').focus({preventScroll:true})
+})
+drawBoard()
+})()
+</script></body></html>

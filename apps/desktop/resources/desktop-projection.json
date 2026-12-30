@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:2140f3f562b207e6f8a428f0a9c80c06c61ee9085cc6ac8fc6228317cbc5d1da",
+  "protocolHash": "sha256:5de28037ab3a66edad347e0a65860ad84bbbef8eaaffc35180b8dd5e9b59c1da",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -97,8 +97,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 148791,
-      "sha256": "bc09e62ddd097811fde5e86c0a5b2a1c4943b2d6dd1f4b372f9a98ad5dec1b5f"
+      "size": 149339,
+      "sha256": "aea60a16c6ae7eb525a45007094b091181382d15a275b0460d9be9c82046c5c7"
     },
     {
       "path": "current/coverage.js",
@@ -212,8 +212,8 @@
     },
     {
       "path": "current/goal.js",
-      "size": 12932,
-      "sha256": "a3240d9dcaaf32af899e8014989d0f6a1430957189e3798636a2ef0a21965730"
+      "size": 13347,
+      "sha256": "59dec5e19be59cdeaf04c757d577a11b2aa764974624ed466608ac033e9b101f"
     },
     {
       "path": "current/grant-setup-ci.js",
@@ -244,6 +244,11 @@
       "path": "current/observation.js",
       "size": 1950,
       "sha256": "a4858ffe4eb93754e4280ff1c4b50ab55503a47f6c2885daacc84af1602aa68a"
+    },
+    {
+      "path": "current/observer.js",
+      "size": 8787,
+      "sha256": "c6c31078d9c42fd5baf88c6f466158aa68027c827149c85551efda3e3bc0214c"
     },
     {
       "path": "current/one-pair.js",
@@ -477,8 +482,8 @@
     },
     {
       "path": "current/runner-profile.js",
-      "size": 4082,
-      "sha256": "8e987fb6603c4ef5651fa1b382f4a7f423d71ca695fc5d0e72210b006ad4c1a0"
+      "size": 4235,
+      "sha256": "5f390084c5e910f29ac215ee81902777ae41f22cb5b588a124952d1351a00aa2"
     },
     {
       "path": "current/source-retention.js",
