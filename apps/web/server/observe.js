@@ -15,7 +15,7 @@ import { evidence, json, safe } from './evidence.js';
 import { roundsFor } from './rounds.js';
 
 import { reviewBudget } from '../../../plugin-src/shared/resources/protocol/current/round-status.js';
-import { requestsFor, isReady, handoffFor } from './authority.js';
+import { requestsFor, isReady, handoffFor, withFollowUps } from './authority.js';
 export { requestsFor };
 // Optional operator-curated context only. Never promote a reporting destination to a response target.
 export function linksFor(links, id, run) {
@@ -109,10 +109,11 @@ function budgetFor(core, s, events) {
 }
 async function project(entry, detail, links) {
   const { core, id, live } = entry;
-  const { state: s, events } = await core.state();
+  const { state, events } = await core.state();
   const position = events.at(-1).hash;
 
-  const candidate = await json(core.store, s.candidate);
+  const candidate = await json(core.store, state.candidate);
+  const s = await withFollowUps(core, state, events, candidate);
   const merge = finalMerge(s, candidate);
 
   const files = detail ? await documents(core, s, live) : [];

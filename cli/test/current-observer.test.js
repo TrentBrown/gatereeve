@@ -447,7 +447,7 @@ function expectedOperations(graph, active) {
     acceptance: delivery,
     merge: multiple,
     'integration.observe': multiple,
-    'integration.reconcile': active,
+    'integration.reconcile': [...active, 'Ready PR'],
     'slice.integrate': delivery,
     'review.publish': delivery,
     'publication.invalidated': ['Ready PR'],

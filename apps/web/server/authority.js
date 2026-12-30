@@ -1,4 +1,7 @@
-import { qualifyingDecisions } from '../../../plugin-src/shared/resources/protocol/current/authorization.js';
+import {
+  qualifyingDecisions,
+  deliveryBranches,
+} from '../../../plugin-src/shared/resources/protocol/current/authorization.js';
 import { goalStatus, agentDecisions } from '../../../plugin-src/shared/resources/protocol/current/goal.js';
 import {
   followUpRecords,
@@ -87,6 +90,7 @@ function roundRequests(s, budget) {
 export function requestsFor(s, merged = false, ready = false, budget, events = []) {
   const requests = externalRequest(s, merged, events);
   interruptions(s, requests);
+  followUpRequests(s, requests, merged);
   if (active(s, ready, merged)) requests.push(...roundRequests(s, budget));
   pendingRequests(s, requests);
   if (!merged && !s.closure && s.goalReady)
@@ -98,15 +102,30 @@ export function requestsFor(s, merged = false, ready = false, budget, events = [
       );
   return requests;
 }
+export async function withFollowUps(core, s, events, candidate) {
+  const followUps = followUpSummary(await followUpRecords(core, events));
+  const release =
+    candidate?.scope === 'FEATURE' ||
+    candidate?.repositories?.some(
+      (repo) => !deliveryBranches(core.context.repositories.find((r) => r.alias === repo.alias)).distinct,
+    );
+  return { ...s, followUps, releaseTarget: release };
+}
+function followUpRequests(s, requests, merged) {
+  if (merged || s.closure || s.phase === 'COMPLETE') return;
+  for (const id of s.followUps?.openHigh || []) {
+    requests.push({
+      text: 'High follow-up · ' + safe(id) + ' · Human decision required before release',
+      blocking: Boolean(s.releaseTarget || s.phase === 'INTEGRATED'),
+    });
+  }
+}
 export async function isReady(core, s, live) {
   if (!live || !s.goalReady) return false;
   try {
     const acceptance = await core.check('acceptance', s);
     const decisions = await agentDecisions(core.context.featureHome, s, true);
-    return (
-      goalStatus(s, [acceptance], decisions, followUpSummary(await followUpRecords(core)))?.terminal ===
-      'ready-pr'
-    );
+    return goalStatus(s, [acceptance], decisions, s.followUps)?.terminal === 'ready-pr';
   } catch {
     return false;
   }

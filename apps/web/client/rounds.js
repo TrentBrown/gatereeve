@@ -1,3 +1,4 @@
+import { verdictFor, laneCount, loopLabel } from './verdict.js';
 import { html, svg } from 'lit';
 import { icon, tag, link, note, tabs, bad, tone } from './ui.js';
 function series(rounds, key) {
@@ -91,26 +92,9 @@ function lane(item, k, go) {
   </button>`;
 }
 
-export function verdictFor(r) {
-  const required = r.checks.filter((c) => !c.historical && c.required !== false);
-  const latest = [...new Map(required.map((c) => [c.name + '@' + (c.repo || ''), c])).values()];
-  const failed = latest.find((c) => bad(c.status));
-  const blocked = r.count > 0 || failed || r.lanes.some((l) => bad(l.status));
-  const cleared =
-    r.qualified !== false &&
-    !r.pending &&
-    r.count === 0 &&
-    (r.required || []).every((name) => latest.some((c) => c.name === name)) &&
-    r.lanes.every((l) => l.status === 'PASS') &&
-    latest.length &&
-    !r.invalidated &&
-    latest.every((c) => ['PASS', 'Reused', 'Accepted exception', 'Inactive'].includes(c.status));
-  const verdict = blocked ? 'Blocked' : cleared ? 'PASS' : 'Unknown';
-
-  return { failed, blocked, cleared, verdict };
-}
+export { verdictFor, laneCount };
 export function loop({ round: r, select }) {
-  const { failed, blocked, cleared, verdict } = verdictFor(r);
+  const { failed, blocked, verdict } = verdictFor(r);
   const go = (gate) => select({ view: 'Gates', gate, round: r.id });
   return html`<div class="loop">
     <svg class="wires" preserveAspectRatio="none" viewBox="0 0 500 188" aria-hidden="true">
@@ -136,13 +120,11 @@ export function loop({ round: r, select }) {
     <button
       class="node ${tone(verdict)}"
       style="left:79%"
-      @click=${() => go(failed?.name || r.lanes.find((l) => bad(l.status))?.name)}
+      @click=${() => go(verdict === 'Exception' ? 'review' : failed?.name || r.lanes.find((l) => bad(l.status))?.name)}
     >
       ${icon(blocked ? 'warn' : 'logo', 19)}${verdict}
     </button>
-    <span class="looplabel ${tone(verdict)}"
-      >${r.invalidated ? 'Superseded proof' : blocked ? 'Repair and recheck' : cleared ? 'Review cleared' : 'Evidence incomplete'}</span
-    >
+    <span class="looplabel ${tone(verdict)}">${loopLabel(r, verdict)}</span>
   </div>`;
 }
 function report({ data, round, select }, item) {
@@ -180,9 +162,7 @@ export function investigation(ctx, withTrend = true) {
     <div class="split">
       <div>
         ${loop(ctx)}
-        <div class="spread">
-          ${r.lanes.map((l) => note(l.name + ' · ' + (l.items?.filter((x) => x.blocking).length ?? 'unknown') + (l.items?.filter((x) => x.blocking).length === 1 ? ' blocker' : ' blockers')))}
-        </div>
+        <div class="spread">${r.lanes.map((l) => note(l.name + ' · ' + laneCount(l)))}</div>
       </div>
       <div>
         <div class="spread">

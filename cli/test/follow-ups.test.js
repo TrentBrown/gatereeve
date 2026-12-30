@@ -399,8 +399,18 @@ test('R6: Completion and the release merge wait on follow-ups; status reports th
   const status = (await f.request('status')).followUps;
   assert.deepEqual([status.counts.byStatus, status.counts.bySeverity, status.undecided.length, status.openHigh], [{ undecided: 3 }, { low: 1, high: 1, critical: 1 }, 3, [h.id]]);
   assert.match(status.next, /Open high follow-up/u);
+  const { requestsFor, withFollowUps } = await import('../../apps/web/server/authority.js');
+  async function attention() {
+    const { state, events } = await f.core.state();
+    const view = await withFollowUps(f.core, state, events, await f.core.store.json(state.candidate));
+    return requestsFor(view, false, false, { scopes: [] }).filter(x => x.text.includes('follow-up'));
+  }
+  const requests = await attention();
+  assert.equal(requests.length, 1);
+  assert.ok(requests[0].blocking && requests[0].text.includes(h.id));
   await decide(f, { followUps: [h.id], decision: 'accept-risk' }, 'accept-high');
   assert.doesNotMatch(await missing(f, 'merge'), /open high follow-up/u, 'a pre-existing critical never counts as an open high');
+  assert.deepEqual(await attention(), []);
   issues(f);
   await f.request('followup.decide', { reason: 'Defaults.', defaults: true, select: { status: 'undecided' }, authority: { kind: 'policy-default', instruction: 'Accept the defaults.', context: 'Completion' } }, 'defaults');
   assert.doesNotMatch(await missing(f, 'completion'), /follow-ups/u);

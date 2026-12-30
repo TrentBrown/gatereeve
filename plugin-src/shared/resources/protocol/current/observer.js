@@ -4,6 +4,7 @@ import { outsideMerges } from './outside-merge.js';
 import { requiredGate, project, specificationPhase, decisionDestination } from './core.js';
 
 const transitions = [
+  ['published-exit', 'Ready PR', 'COMPLETE', 'Confirmed outside delivery', 'integration.reconcile'],
   ['withdraw', 'Ready PR', 'IMPLEMENTING', 'Publication withdrawn', 'publication.invalidated'],
   ['withdraw-accepted', 'Ready PR', 'ACCEPTING', 'Return to acceptance', 'publication.invalidated'],
   ['ready-pause', 'Ready PR', 'Paused', 'Pause published work', 'run.pause'],

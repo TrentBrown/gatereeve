@@ -1,7 +1,13 @@
 // Review prose may mention identifiers with an environment prefix. Normalize
 // display markup for detection only. Never restore the normalized string.
-const field =
-  /(?:password|passwd|passphrase|token|secret(?:[ -]?key)?|session[ -]?(?:id|key)|api[ -]?key|cookie|authorization|credentials?|private[ -]?key|access[ -]?key|bearer|x-auth)\s*[:=|]/iu;
+const key =
+  /(?:password|passwd|passphrase|token|secret(?:[ -]?key)?|session[ -]?(?:id|key)|api[ -]?key|cookie|authorization|credentials?|private[ -]?key|access[ -]?key|bearer|x-auth)/iu;
+const field = new RegExp(key.source + String.raw`\s*[:=]`, 'iu');
+const label = new RegExp(String.raw`^\s*(?:[#>-]+\s*)?` + key.source + String.raw`\s*$`, 'iu');
+const element = new RegExp(String.raw`<\s*[\w.-]*` + key.source + String.raw`(?:\s|>)`, 'iu');
+const flag = new RegExp(String.raw`(?:^|\s)--[\w-]*` + key.source + String.raw`(?:\s+|=)`, 'iu');
+const column = new RegExp(String.raw`^(?:[\w.-]+\s*)?` + key.source + '$', 'iu');
+const spaced = /^\s*(?:password|passphrase|passwd)\s+\S+\s*$/iu;
 const traceField =
   /(?:^|[\W_])(?:password|passwd|secret|api[_ -]?key|token|oauth|session[_ -]?(?:id|key)|cookie|x-auth|authorization|private[_ -]?key|bearer|credentials?)(?:$|[\W_])/iu;
 const marker =
@@ -29,36 +35,40 @@ function continuing(block, line, depth) {
   }
   return false;
 }
-function credentialContext(line) {
-  const sensitive =
-    /(?:password|passwd|passphrase|secret|api[ -]?key|access[ -]?key|private[ -]?key|credential|token|authorization|cookie|bearer)/iu;
-  if (!sensitive.test(line)) return false;
-  return (
-    line.includes('|') ||
-    line.includes('<') ||
-    line.includes('--') ||
-    /\b(?:password|passwd|passphrase|bearer)\s+\S+/iu.test(line)
-  );
+// A header governs every data row. A key/value row in an ordinary table
+// protects only that row. Prose mentioning credentials is not a header.
+function tableField(probe, next) {
+  if (!probe.includes('|')) return null;
+  const divider = next.replace(/^[>\s]+/u, '').trim();
+  const header = divider.includes('|') && divider.includes('-') && /^[\s:|-]+$/u.test(divider);
+  const cells = probe.split('|');
+  if (header && cells.some((cell) => key.test(cell))) return 'header';
+  return cells.some((cell) => column.test(cell.trim())) ? 'row' : null;
 }
-function mask(block, line, strict) {
+function assignment(probe) {
+  return spaced.test(probe) || field.test(probe) || element.test(probe) || flag.test(probe);
+}
+function mask(block, line, strict, next) {
   const plain = strict ? line : line.replace(/\b(?:sha256:)?[a-f0-9]{64}\b/gi, 'digest');
   const probe = plain.replace(/[*_`~"'\\]/g, '');
   const depth = line.search(/\S/u);
   const continued = continuing(block, line, depth);
-  const label =
-    /^(?:\s*[#>-]+\s*)?(?:password|passwd|passphrase|secret|token|api[ -]?key|private[ -]?key)\s*$/iu.test(
-      probe,
-    );
-  if (label || field.test(probe) || credentialContext(probe)) {
-    block.table = probe.includes('|');
+  if (block.fence || (block.table && continued)) return '[withheld]';
+  const cell = tableField(probe, next);
+  block.table = cell === 'header';
+  if (cell) {
+    block.indent = null;
+    return '[withheld]';
+  }
+  const standalone = label.test(probe);
+  if (standalone || assignment(probe)) {
     block.indent = continued ? Math.min(block.indent, depth) : depth;
     block.waiting =
-      label || /<[\w-]+>\s*$/u.test(probe) || /[:=]\s*(?:[|>][+0-9-]*)?\s*(?:#.*)?$/u.test(probe);
+      standalone || /<[\w-]+>\s*$/u.test(probe) || /[:=]\s*(?:[|>][+0-9-]*)?\s*(?:#.*)?$/u.test(probe);
     return '[withheld]';
   }
   if (continued) return '[withheld]';
   block.indent = null;
-  block.table = false;
   return protectedLine(line, plain, probe, strict) ? '[withheld]' : line;
 }
 function hide(value, strict) {
@@ -67,7 +77,7 @@ function hide(value, strict) {
     .replace(/\r\n?/g, '\n')
     .replace(/-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\n]*PRIVATE KEY-----|$)/g, '[withheld]')
     .split('\n')
-    .map((line) => mask(block, line, strict))
+    .map((line, i, lines) => mask(block, line, strict, lines[i + 1] || ''))
     .join('\n');
 }
 export function readable(value) {

@@ -9,13 +9,11 @@ export function bind(s, log, records) {
     )
     .map((g) => g.name);
   for (const r of records) {
-    r.required = required;
-    setObligations(r, gates);
-    if (r === records.at(-1) && !r.invalidated)
-      for (const g of gates.filter((x) => x.at === 'acceptance' && x.status === 'Inactive')) {
-        if (!r.checks.some((c) => c.name === g.name))
-          r.checks.push({ name: g.name, status: 'Inactive', output: g.reason });
-      }
+    if (r === records.at(-1) && !r.invalidated) applyCurrent(r, gates, required);
+    else {
+      const confirmed = r.checks.filter((c) => c.obligation === 'Required').map((c) => c.name);
+      r.required = confirmed.length ? [...new Set(confirmed)] : required;
+    }
     for (const item of [...r.lanes, ...r.checks]) {
       const entry = log.find((l) => l.id === item.trace);
       if (entry && !entry.round) entry.round = r.id;
@@ -49,7 +47,12 @@ function linkChecks(r, records) {
   }
 }
 
-function setObligations(r, gates) {
+function applyCurrent(r, gates, required) {
+  r.required = required;
+  for (const g of gates.filter((x) => x.at === 'acceptance' && x.status === 'Inactive')) {
+    if (!r.checks.some((c) => c.name === g.name))
+      r.checks.push({ name: g.name, status: 'Inactive', output: g.reason });
+  }
   for (const item of r.checks) {
     const gate = gates.find((g) => g.name === item.name);
     if (gate && gate.status !== 'Required') {
