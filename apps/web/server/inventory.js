@@ -63,16 +63,25 @@ async function fromWorkspace(dir, roots) {
   )
     throw Error();
   for (const r of context.repositories) if (!inside(roots, await realpath(r.path))) throw Error();
-  const { storeKey, workspace } = await storeIdentity(context);
-  const core = await CurrentCore.at({ ...context, [PASSIVE_READER]: true }, {}, { mode: 'read' });
+  const { storeKey, workspace, checkout } = await storeIdentity(context);
+  // Keep the resolver's WeakMap identity intact through all Core checks.
+  context[PASSIVE_READER] = true;
+  const core = await CurrentCore.at(context, {}, { mode: 'read' });
   if (core.store.resolved?.conflict) throw Error();
   const origin = core.store.resolved?.origin;
-  verifyOrigin(origin, workspace, storeKey);
-  if (!(await core.store.active())) return null;
+  verifyOrigin(origin, workspace, storeKey, checkout);
+  if (!(await core.store.active())) {
+    if (origin) throw Error();
+    return null;
+  }
   return { core, id: storeKey, live: true };
 }
-function verifyOrigin(origin, workspace, storeKey) {
-  if (origin && (origin.workspace !== workspace || origin.storeKey !== storeKey)) throw Error();
+function verifyOrigin(origin, workspace, storeKey, checkout) {
+  if (
+    origin &&
+    (origin.checkout !== checkout || origin.workspace !== workspace || origin.storeKey !== storeKey)
+  )
+    throw Error();
 }
 async function retained(root, name, roots) {
   if (!/^[0-9a-f]{64}$/.test(name)) return;
@@ -92,7 +101,8 @@ async function retained(root, name, roots) {
     repositories: [],
   };
   const core = new CurrentCore({ ...context, [PASSIVE_READER]: true }, new CurrentStore(home, dir));
-  if (await core.store.active()) return { core, id: name, live: false };
+  if (!(await core.store.active())) throw Error();
+  return { core, id: name, live: false };
 }
 async function addRetained(entries, roots, problems) {
   try {

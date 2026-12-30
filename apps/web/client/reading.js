@@ -170,12 +170,13 @@ export function activity({ data, route, select }) {
     : data.log.findLast(matches);
   return html`<div class="block">
     <h2>Activity · current run</h2>
-    ${route.round ? note('Inspecting retained activity for this round') : data.progress?.map((p) => html`<div class="panel">${p}</div>`)}
+    ${route.round ? note('Inspecting retained activity for this round') : null}
+    ${data.progress?.filter(matches).map((p) => html`<div class="panel">${p.trace ? link(p.text, () => select({ trace: p.trace, round: p.round || null })) : p.text}</div>`)}
     ${
       chosen
         ? html`<div class="panel detail block">
             <h3>${chosen.title}</h3>
-            ${note(chosen.at)}
+            ${note(chosen.at)}${chosen.result ? link('Open result', () => select({ trace: chosen.result })) : null}
             <pre>${chosen.text || 'Detail unavailable or withheld'}</pre>
             ${note('Only safe retained fields are shown.')}
           </div>`

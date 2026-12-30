@@ -1,6 +1,6 @@
 // Read model only. A displayed edge cannot authorize or dispatch an operation.
 import { CONTRACT, GATES, PHASES } from './contracts.js';
-import { outsideMerged } from './outside-merge.js';
+import { outsideMerges } from './outside-merge.js';
 import { requiredGate, project, specificationPhase, decisionDestination } from './core.js';
 
 const transitions = [
@@ -18,7 +18,7 @@ const transitions = [
   ['slice', 'INTEGRATED', 'IMPLEMENTING', 'Next delivery slice', 'candidate.prepare'],
   ['rework', 'ACCEPTING', 'IMPLEMENTING', 'Replace candidate', 'candidate.prepare'],
   ['handoff', 'ACCEPTING', 'Ready PR', 'Hand off to operator', 'review.publish'],
-  ['revoke', 'ACCEPTING', 'ACCEPTING', 'Revoke standing authority', 'revoke-standing'],
+
   ['recheck', 'SPECIFYING', 'SPECIFYING', 'Change design approval', 'approve-design'],
   ['replan', 'PLANNING', 'SPECIFYING', 'Revise the design', 'approve-design'],
   ['renew', 'IMPLEMENTING', 'IMPLEMENTING', 'Renew implementation authority', 'authorize-implementation'],
@@ -49,6 +49,8 @@ const guidance = {
     'External delivery requires recorded merge evidence for every required repository.',
   completion: 'Requires recorded final integration and retained closure evidence.',
   'review.publish': 'Publish qualified independent review evidence for the current final PR.',
+  'authorize-standing':
+    'Grant standing authority only with current implementation authority in an active run.',
   'revoke-standing': 'Record a revocation against the applicable standing grant.',
   'run.pause': 'Pause on a recorded instruction. Retain the prior phase.',
   'run.continue': 'Resume only the recorded suspended phase.',
@@ -128,9 +130,9 @@ export function transitionView(state, events, checks = []) {
       ? [['full-' + p, p, 'DESIGNING', 'Raise rigor', 'run.set-dial']]
       : []),
     ...conditional(p),
-    ...(['IMPLEMENTING', 'ACCEPTING', 'INTEGRATED'].includes(p)
-      ? [['outside-' + p, p, 'COMPLETE', 'Confirmed outside delivery', 'integration.reconcile']]
-      : []),
+    ['outside-' + p, p, 'COMPLETE', 'Confirmed outside delivery', 'integration.reconcile'],
+    ['revoke-' + p, p, p, 'Revoke standing authority', 'revoke-standing'],
+    ['standing-' + p, p, p, 'Grant standing authority', 'authorize-standing'],
   ]);
   return {
     version: CONTRACT,
@@ -165,19 +167,24 @@ export function catalogFor(state) {
           : state
             ? 'Outside this run’s selected obligations'
             : 'Select a project for applicability',
-      requires: g.id === 'review' ? 'Verification evidence' : null,
+      requires: ['spec', 'judge', 'review'].includes(g.id) ? 'Verification evidence' : null,
       suggest: ['code-health', 'dependency-scan'].includes(g.id) ? 'Before independent review' : null,
     };
   });
 }
 export function finalMerge(state, candidate) {
-  if (state.closure?.kind === 'outside-merge') return state.closure.event;
+  const external = outsideMerges(state);
+  if (!state.candidate && state.closure?.kind === 'outside-merge') return state.closure.event;
+  if (external.some((x) => !['equal', 'contains'].includes(x.candidateHead))) return null;
   if (!state.candidate || candidate?.scope !== 'FEATURE' || !candidate.repositories?.length) return null;
   const aliases = candidate.repositories.map((r) => r.alias);
   if (
     !aliases.every((a) => {
       const row = state.integrations[a];
-      return outsideMerged(state, a) || (row?.candidate?.hash === state.candidate.hash && row.hostedChecks);
+      return (
+        external.some((x) => x.repository === a) ||
+        (row?.candidate?.hash === state.candidate.hash && row.hostedChecks)
+      );
     })
   )
     return null;

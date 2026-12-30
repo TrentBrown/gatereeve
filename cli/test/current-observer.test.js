@@ -22,6 +22,7 @@ import {
   catalogFor,
   transitionView,
 } from '../../plugin-src/shared/resources/protocol/current/observer.js';
+import { DATABASE_NAME } from '../../plugin-src/shared/resources/protocol/current/workflow-database.js';
 import { CONTRACT } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
 
 test('observer reads a local Core store, preserves approved bytes and follows retained history', async (t) => {
@@ -111,6 +112,11 @@ test('current final delivery only, partial and superseded merges cannot close an
 
   assert.equal(finalMerge(state, candidate), 'c');
   assert.equal(finalMerge(state, { ...candidate, scope: 'SLICE' }), null);
+  state.closure = { kind: 'outside-merge', event: 'closure' };
+  state.outsideMerges = [{ repository: 'a', candidate: state.candidate, candidateHead: 'unrelated' }];
+  assert.equal(finalMerge(state, candidate), null);
+  state.outsideMerges[0].candidateHead = 'contains';
+  assert.equal(finalMerge(state, candidate), 'c');
 });
 test('a pending operation differs from an asked question and a superseded decision', () => {
   const state = {
@@ -239,6 +245,20 @@ test('a second checkout never supplies working documents for a retained branch w
   const after = await inspect(id);
   assert.equal(after.detail.live, false);
   assert.equal(after.detail.run, 'alias');
+  const fresh = join(base, 'fresh');
+  git(base, 'clone', '-q', join(base, 'moved'), fresh);
+  git(fresh, 'remote', 'set-url', 'origin', 'https://example.org/test/atlas.git');
+  git(fresh, 'worktree', 'add', '--detach', repo, 'HEAD');
+  git(repo, 'checkout', '--ignore-other-worktrees', 'feature/uploads');
+  await mkdir(first.featureHome, { recursive: true });
+  await writeFile(join(first.featureHome, 'design.md'), 'Replacement');
+  const reused = await observer([repo])(id);
+  assert.ok(reused.problems.length);
+  assert.equal(reused.detail.live, false);
+  assert.ok(!reused.detail.files.some((f) => f.body === 'Replacement'));
+  await rename(join(core.store.area, DATABASE_NAME), join(base, 'offline.sqlite'));
+  const missing = await observer([base])();
+  assert.ok(missing.problems.includes('Retained history unreadable'));
 });
 
 function replay(events) {
@@ -259,10 +279,11 @@ function replay(events) {
   assert.ok(specificationAuthorized(project(log), 'p'));
   assert.equal(specificationAuthorized(project(log), 'stale'), false);
   compare('spec.validate', event('SPEC_VALIDATED'));
+  for (const kind of ['authorize-standing', 'revoke-standing']) compare(kind, event('DECIDED', { kind }));
   const impl = log.slice();
   compare('amend', event('DECIDED', { kind: 'amend' }));
   assert.equal(project(log).phase, 'SPECIFYING');
-  log = impl;
+  log = impl.slice();
   compare('amend', event('DECIDED', { kind: 'amend', actions: ['authorize-implementation'] }));
   assert.equal(project(log).phase, 'IMPLEMENTING');
   const paused = [...log, event('PAUSED')];
@@ -274,4 +295,24 @@ function replay(events) {
     ['IMPLEMENTING'],
   );
   compare('integration.observe', event('INTEGRATED', { repository: 'a' }));
+  compare('completion', event('MILESTONE', { name: 'completion' }));
+  log = impl.slice();
+  compare('acceptance', event('MILESTONE', { name: 'acceptance' }));
+  const accepting = log.slice();
+  compare('merge', event('INTEGRATED', { repository: 'a' }));
+  compare('candidate.prepare', event('CANDIDATE', { hash: 'next' }));
+  log = accepting.slice();
+  compare('slice.integrate', event('LOCAL_SLICE_INTEGRATED', { repository: 'a' }));
+  const outside = event('OUTSIDE_MERGE_RECORDED', {
+    repository: 'a',
+    baseBranch: 'main',
+    delivery: { repositories: [{ alias: 'a', releaseBranch: 'main' }] },
+  });
+  for (const start of [events.slice(0, 1), events, [...events, event('SPEC_VALIDATED')], impl, accepting]) {
+    log = start.slice();
+    compare('integration.reconcile', outside);
+    assert.equal(project(log).phase, 'COMPLETE');
+  }
+  log = impl.slice();
+  compare('run.set-dial', event('DIAL_SET', { dial: 'rigor', previous: 'light', value: 'full' }));
 }

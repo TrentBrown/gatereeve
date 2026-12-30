@@ -110,7 +110,7 @@ export function project(ctx) {
         ${link('Return to live', () => ctx.open({ id: d.id }))}`
     : views[selected]({ ...ctx, round });
   if (ctx.focus && selected === 'Files') return body;
-  return html`${d.problem ? html`<p role="status" class="advice">${d.problem}</p>` : null}${title(d.title, d.repo + ' · ' + d.phase, html`<div class="line">${tag(d.goal, 'advice', 'flag')}<b>${d.next}</b></div>`)}
+  return html`${d.warning ? note(d.warning) : null}${d.problem ? html`<p role="status" class="advice">${d.problem}</p>` : null}${title(d.title, d.repo + ' · ' + d.phase, html`<div class="line">${tag(d.goal, 'advice', 'flag')}<b>${d.next}</b></div>`)}
     <div class="links">${d.links.map(external)}</div>
     ${d.requests.map((a) => html`<div class="panel spread"><b>${a.text}</b>${a.url ? external({ ...a, text: 'Respond' }) : note('Respond in the originating workflow')}</div>`)}
     ${comparison(d, route, round, select)}

@@ -58,6 +58,8 @@ function repeat(c, check) {
   const reasons = new Set([check.rule, ...(check.rules || [])].filter(Boolean));
   return (
     failed(c) &&
+    !check.reused &&
+    !(c.proof && c.proof === check.proof) &&
     c.name === check.name &&
     c.repo === check.repo &&
     [c.rule, ...(c.rules || [])].some((rule) => reasons.has(rule))
@@ -89,6 +91,7 @@ export function describe(data) {
   const { id, run, title, repo, phase, goal, next, requests, merge, time, problem } = data;
   const summary = {
     position: data.position,
+    warning: data.warning,
     live: data.live,
     id,
     run,

@@ -23,12 +23,13 @@ function dispositions(items, entries, known, file) {
     if (d.status === 'resolved' || present)
       items.push({
         key,
+        fromDisposition: true,
         classId: prior?.classId,
         title: prior?.title || safe(d.id),
         text: safe(d.evidence),
         state: d.status === 'resolved' ? 'Verified' : undefined,
         blocking: present ? prior?.blocking : false,
-        uncertain: present && !prior,
+        uncertain: present && typeof prior?.blocking !== 'boolean',
         file: file?.id,
         heading: prior?.heading,
       });

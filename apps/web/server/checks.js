@@ -13,9 +13,17 @@ function scanDetails(scan) {
   for (const key of ['introduced', 'preExisting'])
     for (const item of scan[key] ?? []) {
       lines.push(
-        [key, item.vulnId, item.severity, item.package, item.versions, item.manifest, item.status].join(
-          ' · ',
-        ),
+        [
+          key,
+          item.repository,
+          item.vulnId,
+          item.severity,
+          item.package,
+          item.versions,
+          item.manifest,
+          item.fixedIn?.length ? 'Fixed in ' + item.fixedIn.join(', ') : null,
+          item.status,
+        ].join(' · '),
       );
     }
   return lines.filter(Boolean).map((x) => safe(x));
@@ -55,6 +63,7 @@ function recordedCheck(row, prior, records, proof) {
     trace: row.trace,
     parent: row.parent,
     provider: provider(row),
+    job: row.attempt,
     attempt: (prior ? 'Retry · ' : '') + row.attempt,
     status: proof?.exception
       ? 'Accepted exception'
@@ -72,6 +81,7 @@ function recordedCheck(row, prior, records, proof) {
       ),
     ].join('\n'),
     order: row.order,
+    reused: Boolean(reuse),
     proof: reuse || row.trace,
   };
 }
@@ -101,8 +111,23 @@ export function checksFor(hash, results, qualified, records) {
 
     const proof = qualified.find((x) => x.id === row.gate && x.result?.hash === (row.parent || row.trace));
 
-    checks.push(recordedCheck(row, prior, records, proof));
+    const check = recordedCheck(row, prior, records, proof);
+    connectRecheck(check, records, checks);
+    checks.push(check);
   }
   addObligations(checks, qualified, records);
   return checks;
+}
+
+function connectRecheck(check, records, checks) {
+  if (!['code-health', 'dependency-scan'].includes(check.name) || check.status !== 'PASS' || check.reused)
+    return;
+  const matches = (c) => c.name === check.name && c.repo === check.repo && !c.historical;
+  const previous = records.at(-1);
+  const same = checks.findLast(matches);
+  const prior = same || previous?.checks.findLast(matches);
+  if (!prior || prior.status !== 'FAIL' || !prior.rule || prior.rule !== check.rule || !prior.trace) return;
+  check.recheck = { round: same ? null : previous.id, trace: prior.trace };
+  check.output += '\nFresh check passed · compare ' + (same ? 'earlier' : 'R' + previous.number) + ' failure';
+  prior.retested = { round: null, trace: check.trace };
 }

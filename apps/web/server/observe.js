@@ -10,7 +10,8 @@ import {
 } from '../../../plugin-src/shared/resources/protocol/current/observer.js';
 
 import { describe } from './history.js';
-import { progress, evidence, json, safe } from './evidence.js';
+import { progress } from './progress.js';
+import { evidence, json, safe } from './evidence.js';
 import { roundsFor } from './rounds.js';
 
 import { requestsFor, isReady, handoffFor } from './authority.js';
@@ -90,7 +91,7 @@ function summaryFor(entry, s, { merge, records, position, ready }) {
     next: requests[0]?.text || actions[s.phase],
     time: new Date().toISOString(),
     requests,
-    problem: requests.some((r) => r.uncertain) ? 'Published PR · current qualification unknown' : undefined,
+    warning: requests.some((r) => r.uncertain) ? 'Published PR · current qualification unknown' : undefined,
     merge,
     records,
   };
@@ -127,7 +128,7 @@ async function project(entry, detail, links) {
     handoff,
     catalog: installed(s, records),
     links: linksFor(links, id, s.runId),
-    progress: live ? await progress(core, s) : [],
+    progress: live ? await progress(core, s, records, log) : [],
   });
   if ((await core.state()).events.at(-1).hash !== position) {
     result.detail.progress = [];

@@ -15,21 +15,25 @@ function current(s, x) {
     'authorize-merge': s.candidate?.hash,
   }[d.kind];
   if (target && target !== d.subject) return false;
-  if (s.decisions.some((y) => (y.kind === d.kind || y.actions?.includes(d.kind)) && y.subject === d.subject))
-    return false;
+  if (s.decisions.some((y) => covers(y, d))) return false;
   return !s.closure && s.phase !== 'COMPLETE';
 }
+function covers(y, d) {
+  if (y.subject !== d.subject || !(y.kind === d.kind || y.actions?.includes(d.kind))) return false;
+  return d.kind !== 'waive' || Boolean(d.gates?.length && d.gates.every((g) => y.gates?.includes(g)));
+}
 function reviews(s) {
-  return (s.publications || [])
-    .filter((p) => p.candidate === s.candidate?.hash)
-    .map((pub) => ({
-      text: 'Review PR #' + pub.number,
-      blocking: false,
-      url:
-        /^[\w.-]+\/[\w.-]+$/.test(pub.ownerRepo) && Number.isInteger(pub.number)
-          ? `https://github.com/${pub.ownerRepo}/pull/${pub.number}`
-          : null,
-    }));
+  const latest = new Map();
+  for (const pub of s.publications || [])
+    if (pub.candidate === s.candidate?.hash) latest.set(pub.repository || pub.ownerRepo, pub);
+  return [...latest.values()].map((pub) => ({
+    text: 'Review PR #' + pub.number,
+    blocking: false,
+    url:
+      /^[\w.-]+\/[\w.-]+$/.test(pub.ownerRepo) && Number.isInteger(pub.number)
+        ? `https://github.com/${pub.ownerRepo}/pull/${pub.number}`
+        : null,
+  }));
 }
 export function requestsFor(s, merged = false, ready = false) {
   const requests = [];
@@ -105,13 +109,19 @@ export async function handoffFor(core, s, candidate, { merge, ready, live, resul
 
 function pendingRequests(s, requests) {
   const pending = new Map(
-    s.pendingDecisions.map((x) => [JSON.stringify([x.decision.kind, x.decision.gates]), x]),
+    s.pendingDecisions.map((x) => [
+      JSON.stringify([x.decision.kind, x.decision.gates, x.decision.subject]),
+      x,
+    ]),
   );
   for (const x of pending.values())
     if (current(s, x))
       requests.push({
         blocking: true,
         text:
-          'Decision · ' + safe(x.decision.kind) + ' · ' + (safe(x.decision.reason) || 'Interrupted decision'),
+          'Decision · ' +
+          safe([x.decision.kind, ...(x.decision.gates || [])].join(' · ')) +
+          ' · ' +
+          (safe(x.decision.reason) || 'Interrupted decision'),
       });
 }

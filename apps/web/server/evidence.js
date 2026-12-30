@@ -1,13 +1,10 @@
 import { receiptVerdict } from '../../../plugin-src/shared/resources/protocol/current/code-health.js';
-import {
-  reviewProgress,
-  reconstructReview,
-} from '../../../plugin-src/shared/resources/protocol/current/review-activity.js';
+import { reconstructReview } from '../../../plugin-src/shared/resources/protocol/current/review-activity.js';
 
 // No event payload, tool transcript, command line, arbitrary configuration or
 // raw provider record crosses the HTTP boundary.
 const sensitive =
-  /(?:\b(?:password|passwd|secret|api[_ -]?key|(?:[\w-]*[_ -])?token|oauth|session[_ -]?id|set-cookie|x-auth|authorization|private key|bearer|cookie|credentials?)\b|(?:gh[pousr]_|github_pat_|sk-|op:\/\/|AKIA)[\w-]+|[a-z][\w+.-]*:\/\/\S+[:?@]\S+|[\w+/-]{45,}={0,2})/iu;
+  /(?:\b(?:password|passwd|secret|api[_ -]?key|(?:[\w-]*[_ -])?token|oauth|session[_ -]?id|set-cookie|x-auth|authorization|private key|bearer|cookie|credentials?)\b|(?:gh[pousr]_|github_pat_|\bsk-|op:\/\/|AKIA)[\w-]+|[a-z][\w+.-]*:\/\/\S+[:?@]\S+|[\w+/-]{45,}={0,2})/iu;
 // Documents retain workflow terms and evidence digests. Trace text follows the
 // stricter policy above and never receives raw commands or provider messages.
 export function readable(value) {
@@ -16,7 +13,7 @@ export function readable(value) {
     .split('\n')
     .map((line) => {
       const probe = line.replace(/\b(?:sha256:)?[a-f0-9]{64}\b/gi, 'digest');
-      return /(?:password|passwd|token|secret|api[_-]?key|cookie|authorization|credential)["']?\s*[:=]\s*\S|bearer\s+\S|(?:gh[pousr]_|github_pat_|sk-|op:\/\/|AKIA)[\w-]+|[a-z][\w+.-]*:\/\/\S+[:?@]\S+|[\w+-]{45,}={0,2}/iu.test(
+      return /(?:password|passwd|token|secret|session[_ -]?(?:id|key)|api[_ -]?key|cookie|authorization|credentials?)["']?\s*[:=]\s*\S|bearer\s+\S|(?:gh[pousr]_|github_pat_|\bsk-|op:\/\/|AKIA)[\w-]+|[a-z][\w+.-]*:\/\/\S+[:?@]\S+|[\w+-]{45,}={0,2}/iu.test(
         probe,
       )
         ? '[withheld]'
@@ -43,18 +40,6 @@ export async function json(store, ref) {
   }
 }
 
-export async function progress(core, state) {
-  const p = await reviewProgress(core).catch(() => null);
-  return p
-    ? p.attempts
-        .filter((a) => Object.hasOwn(state.jobs, a.job))
-        .map((a) =>
-          safe(
-            `${a.provider} · ${a.model || 'unknown model'} · ${a.state} · ${Math.round(a.elapsedMs / 1000)}s · ${a.filesRead} ${a.filesReadBasis} · Job ${a.job.slice(0, 12)} · ${a.tokens ? a.tokens.input + ' in / ' + a.tokens.output + ' out' : 'Usage unavailable'}`,
-          ),
-        )
-    : ['Progress unavailable'];
-}
 async function trace(store, ref, outcome) {
   const input = await json(store, outcome.input);
   const config = input?.configuration;
@@ -107,7 +92,7 @@ async function healthResults(core, row, results, log) {
       log.push({
         id: traceId,
         at: row.at,
-        title: 'Code health · ' + row.attempt,
+        title: 'Code health · ' + safe(r.repository) + ' · ' + outcome + ' · ' + row.attempt.slice(0, 12),
         text: safe(summary) + '\n' + detail,
       });
   }
@@ -116,7 +101,7 @@ async function healthResults(core, row, results, log) {
 async function resultRow(core, state, event, value, ref) {
   const v = event.payload;
   const job = state.jobs[v.jobId];
-  const input = await json(core.store, value.input);
+  const input = await json(core.store, value.input || job?.input);
   const candidate = input?.candidate?.hash || job?.candidate?.hash;
   const row = {
     ...value,
@@ -135,17 +120,14 @@ export async function evidence(core, state, events, detail) {
     results = new Map();
   for (const event of events) {
     const v = event.payload;
-    if (detail)
-      log.push({
-        id: event.hash,
-        at: event.recordedAt,
-        title: event.type.replaceAll('_', ' '),
-        text: safe(v.reason) || 'Record ' + event.sequence,
-      });
+    if (detail) log.push(timeline(event));
     if (event.type !== 'JOB_FINISHED') continue;
-    for (const ref of v.results || []) {
-      const value = await json(core.store, ref);
-      if (!value) continue;
+    for (const [index, ref] of (v.results || []).entries()) {
+      const value = (await json(core.store, ref)) || {
+        gate: state.jobs[v.jobId]?.gates?.[index] || 'Unknown',
+        outcome: 'Unknown',
+        summary: 'Retained result unavailable',
+      };
 
       const row = await resultRow(core, state, event, value, ref);
       results.set(ref.hash, row);
@@ -178,4 +160,15 @@ async function testDetails(core, row) {
       outcome: r.outcome,
       rule: r.command && r.args ? JSON.stringify([r.repository, r.purpose, r.command, r.args]) : null,
     }));
+}
+
+function timeline(event) {
+  const v = event.payload;
+  return {
+    id: event.hash,
+    at: event.recordedAt,
+    job: event.type === 'JOB_STARTED' ? v.jobId : undefined,
+    title: event.type.replaceAll('_', ' ') + (v.jobId ? ' · ' + v.jobId.slice(0, 12) : ''),
+    text: safe(v.reason) || 'Record ' + event.sequence,
+  };
 }

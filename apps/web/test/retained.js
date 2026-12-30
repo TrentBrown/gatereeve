@@ -47,7 +47,7 @@ function scan(i) {
   return {
     gate: 'dependency-scan',
     outcome: i === 4 ? 'FAIL' : 'PASS',
-    summary: i === 5 ? 'Upgrade to 2.4.3 verified' : 'Dependency evidence',
+    summary: 'Dependency evidence',
     dependencyScan: {
       scanner: { name: 'example', version: '1.3.2' },
       scannedAt: new Date(i * 3600000).toISOString(),
@@ -62,7 +62,18 @@ function scan(i) {
       ],
       introduced:
         i === 4
-          ? [{ vulnId: 'DEMO-37', severity: 'High', package: 'archive', versions: ['2.4.0'], status: 'new' }]
+          ? [
+              {
+                vulnId: 'DEMO-37',
+                repository: 'Atlas',
+                manifest: 'package-lock.json',
+                fixedIn: ['2.4.3'],
+                severity: 'High',
+                package: 'archive',
+                versions: ['2.4.0'],
+                status: 'new',
+              },
+            ]
           : [],
       reusedFrom: i === 6 ? { result: { hash: 'audit5' } } : null,
     },
@@ -92,6 +103,13 @@ export async function retained(count, options = {}) {
     function job(jobId, provider, result) {
       const input = put('input' + jobId, { configuration: { provider }, candidate, reviewRound: round });
       jobs[jobId] = { input, slot, jobId, gates: [result.gate], finished: jobId !== options.pending };
+      events.push({
+        hash: 'start' + jobId,
+        recordedAt: new Date(i * 3600000 + events.length).toISOString(),
+        type: 'JOB_STARTED',
+        sequence: events.length + 1,
+        payload: { jobId },
+      });
       const ref = put(jobId, { ...result, input });
       if (jobs[jobId].finished)
         events.push({
@@ -109,7 +127,13 @@ export async function retained(count, options = {}) {
       const stdout = put('health' + repository + i, {
         policy: 'habit/1',
         verdict: outcome,
-        groups: outcome === 'FAIL' ? [{ file: 'client.js', smell: 'Complexity', base: 9, head: 21 }] : [],
+        groups:
+          outcome === 'FAIL'
+            ? [
+                { file: 'client.js', smell: 'Complexity', base: 9, head: 21 },
+                { file: 'main.js', smell: 'Oversized', base: 150, head: 240 },
+              ]
+            : [],
       });
       return { purpose: 'code-health', outcome, repository, stdout };
     });
@@ -119,6 +143,21 @@ export async function retained(count, options = {}) {
       runner: put('receipt' + i, { receipts }),
       summary: 'Authorization: hidden-trace',
     });
+    if (i === 4)
+      job('recheck4', 'runner', {
+        gate: 'verification',
+        outcome: 'PASS',
+        runner: put('recheck-runner', {
+          receipts: [
+            {
+              purpose: 'code-health',
+              outcome: 'PASS',
+              repository: 'Atlas',
+              stdout: put('atlas-retested', { policy: 'habit/1', verdict: 'PASS', groups: [] }),
+            },
+          ],
+        }),
+      });
     const outcomes = ['first', 'second'].map((provider, n) => ({
       provider,
       results: [job(provider + i, provider, report(i, n))],
@@ -137,6 +176,18 @@ export async function retained(count, options = {}) {
         at: new Date(i * 3600000 + [12, 16, 14, 19, 18, 15, 13][i] * 60000).toISOString(),
       });
   }
+  if (options.recovery) {
+    const pair = boundaryReviewHistory.at(-1);
+    pair.event = 'publication';
+    jobs.retrying = {
+      ...jobs['first' + (count - 1)],
+      jobId: 'retrying',
+      finished: false,
+      recovery: { publication: 'publication', provider: 'first' },
+    };
+    events.push({ type: 'JOB_STARTED', hash: 'recoveryStart', payload: { jobId: 'retrying' } });
+  }
+  if (options.amended) events.push({ type: 'DECIDED', payload: { kind: 'amend' } });
   objects.delete(options.missing);
   const state = {
     optionalGates: ['code-health'],
@@ -173,7 +224,8 @@ export async function retained(count, options = {}) {
     title: 'Retry uploads',
     phase: count === 7 ? 'ACCEPTING' : 'IMPLEMENTING',
     time: new Date().toISOString(),
-    requests: [],
+    next: count === 7 ? 'Review PR #42' : 'Resolve blockers',
+    requests: count === 7 ? [{ text: 'Review PR #42', blocking: false }] : [],
     records,
     files,
     log,

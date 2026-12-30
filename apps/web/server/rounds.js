@@ -42,7 +42,7 @@ function reviewers(last, candidate, ctx, known) {
   const spec = candidate?.requirements?.[name];
   const file = files.find((f) => f.name === name && f.hash === spec?.hash && f.label !== 'Working');
   const lanes = (last?.outcomes ?? []).map((o) => lane(o, results, file, known));
-  for (const l of lanes) for (const x of l.items || []) if (x.key) known.set(x.key, x);
+  for (const l of lanes) for (const x of l.items || []) if (x.key && !x.fromDisposition) known.set(x.key, x);
 
   return { lanes, file };
 }
@@ -88,6 +88,11 @@ export async function roundsFor(core, state, results, files, events = []) {
     }
   }
   await pending(core, state, results, records);
+  recoveries(state, records);
+  const change = events.findLast(
+    (e) => e.type === 'CANDIDATE' || (e.type === 'DECIDED' && e.payload.kind === 'amend'),
+  );
+  if (change?.type === 'DECIDED' && records.length) records.at(-1).invalidated = true;
   return records;
 }
 
@@ -144,11 +149,26 @@ async function running(core, state, results, start) {
           )
         : {
             name,
-            status: job.abandoned ? 'Interrupted' : 'Pending',
+            status: job.abandoned ? 'Interrupted' : job.finished ? 'Unknown' : 'Pending',
             attempt: job.jobId,
             output: job.finished ? 'Awaiting paired verdict' : 'See Activity for progress',
           },
     );
   }
   return { lanes, slot };
+}
+
+function recoveries(state, records) {
+  for (const job of Object.values(state.jobs)) {
+    if (!job.recovery || job.finished || job.abandoned) continue;
+    const publication = state.boundaryReviewHistory.find((h) => h.event === job.recovery.publication);
+    const round = records.find((r) => r.start === publication?.round);
+    if (!round) continue;
+    const name = safe(job.recovery.provider);
+    const prior = round.lanes.find((l) => l.name === name);
+    if (prior) round.checks.push({ ...prior, name: name + ' · earlier attempt', historical: true });
+    round.lanes = round.lanes.filter((l) => l.name !== name);
+    round.lanes.push({ name, status: 'Pending', attempt: job.jobId, output: 'Recovery pending' });
+    round.pending = true;
+  }
 }

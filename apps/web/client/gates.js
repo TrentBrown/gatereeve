@@ -15,6 +15,8 @@ function cellDetails(checks, select, round, pick) {
                 ${note([c.provider, c.repo, c.obligation, c.attempt, c.rule, c.order ? 'Event ' + c.order : null, c.proof].filter(Boolean).join(' · '))}
                 <p>${c.output || 'Output unavailable'}</p>
                 ${c.items?.map((x) => html`<p>${x.title} · ${x.text}</p>`)}
+                ${c.recheck ? link('Compare previous failure', () => select({ view: 'Activity', ...c.recheck })) : null}
+                ${c.retested?.round ? link('Read passing recheck', () => select({ view: 'Activity', ...c.retested })) : null}
                 ${c.source ? link('Source proof', () => pick({ id: c.source }, c.name)) : null}
                 ${c.trace ? link('Inspect attempt', () => select({ view: 'Activity', trace: c.trace, round: round.id })) : null}
               </article>`,

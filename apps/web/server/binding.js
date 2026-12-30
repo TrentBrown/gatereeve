@@ -1,6 +1,7 @@
 import { catalogFor } from '../../../plugin-src/shared/resources/protocol/current/observer.js';
 export function bind(s, log, records) {
   const gates = catalogFor(s);
+  linkJobs(s, log, records);
   const required = gates
     .filter(
       (g) =>
@@ -17,6 +18,26 @@ export function bind(s, log, records) {
     for (const item of [...r.lanes, ...r.checks]) {
       const entry = log.find((l) => l.id === item.trace);
       if (entry && !entry.round) entry.round = r.id;
+      const job = item.job || item.attempt;
+      const start = job && log.find((l) => l.job === job);
+      if (start) {
+        start.round = r.id;
+        if (!item.parent) start.result = item.trace;
+      }
     }
+  }
+}
+
+function linkJobs(s, log, records) {
+  for (const r of records) {
+    for (const item of r.checks)
+      if (item.recheck && !item.recheck.round) item.recheck.round = r.id;
+      else if (item.retested)
+        item.retested.round = records.find((x) => x.checks.some((c) => c.trace === item.retested.trace))?.id;
+    for (const x of log)
+      if (x.job) {
+        const slot = s.jobs?.[x.job]?.slot;
+        if (slot && r.scope === slot.scope + '-' + slot.epoch && r.number === slot.round) x.round = r.id;
+      }
   }
 }

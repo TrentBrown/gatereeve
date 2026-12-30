@@ -149,6 +149,16 @@ test('goal delivery reports ready-pr at a published final PR and never authorize
   const status = await snapshot(f);
   assert.equal(status.goal.terminal, 'ready-pr', JSON.stringify(status.goal));
   assert.equal(status.goal.ready.number, 12);
+  const {observer}=await import('../../apps/web/server/observe.js');
+  await writeFile(join(f.context.workspaceRoot,'.agentic-workflow.json'),JSON.stringify({schemaVersion:1,featureId:'feature',repositories:{app:{path:'app',integrationBranch:f.integration,releaseBranch:f.release,featureBaseSha:f.base}}}));
+  const inspect=observer([f.context.workspaceRoot]);
+  const observed=await inspect();
+  assert.deepEqual(observed.problems,[]);
+  assert.equal(observed.projects[0].requests[0].text,'Review PR #12');
+  const {detail}=await inspect(observed.projects[0].id);
+  assert.equal(detail.live,true);
+  assert.ok(!JSON.stringify(detail.model).includes('discovery is unavailable'));
+  await (await import('node:fs/promises')).unlink(join(f.context.workspaceRoot,'.agentic-workflow.json'));
   const result = await f.request('delivery.resume', { merge: { repository: 'app', number: 12, method: 'merge' } }, 'resume');
   assert.equal(result.status, 'ready-for-human', JSON.stringify(result));
   assert.equal(result.nextAction, 'human.authorize-merge');

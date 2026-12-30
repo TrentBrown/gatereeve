@@ -14,6 +14,7 @@ test('Core-shaped records lead from a reopened blocker to the exact table cell a
     if (url.pathname === '/observe') {
       if (count === 0) return route.fulfill({ status: 500 });
       const { summary, detail } = await retained(count);
+      detail.files[0].body += '\n\n' + 'Text of retained requirements.\n\n'.repeat(90);
       return route.fulfill({
         json: { projects: [summary], prefs: {}, problems: [], time: summary.time, detail },
       });
@@ -22,9 +23,21 @@ test('Core-shaped records lead from a reopened blocker to the exact table cell a
   });
   await page.goto('https://observer.test/#id=atlas&view=Workflow');
   await page.getByRole('button', { name: /Reopened.*Duplicate chunk/ }).click();
-  count = 7;
-  await page.getByText(/Latest R7/).waitFor({ timeout: 9000 });
   await page.getByRole('button', { name: 'Read R12', exact: true }).click();
+  await page.locator('article td[id]').last().waitFor();
+  const offset = await page.evaluate(async () => {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    window.scrollTo(0, 840);
+    return window.scrollY;
+  });
+  assert.ok(offset > 500);
+  count = 7;
+  await page
+    .getByText(/Latest R7/)
+    .first()
+    .waitFor({ timeout: 9000 });
+  assert.match(await page.locator('main').innerText(), /Review PR #42/);
+  assert.equal(await page.evaluate(() => window.scrollY), offset);
   assert.equal(await page.locator('article td[id]').last().textContent(), 'R12');
   assert.equal(await page.getByText(/Linked paragraph unavailable/).count(), 0);
   count = 0;
