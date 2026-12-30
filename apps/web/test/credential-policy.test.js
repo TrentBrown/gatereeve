@@ -41,6 +41,38 @@ function* cases() {
     yield 'Account | **' + label + '** | State\n---|---|---\nme | demo123 | OK\nyou | demo456 | OK';
     yield 'The ' + label + ' is demo123';
   }
+  for (const label of [
+    'Authorization token',
+    'Session access token',
+    'Password reset token',
+    'Authorization API key',
+    'Client secret key',
+    'Token secret (prod)',
+  ]) {
+    yield 'Account | ' + label + '\n---|---\nme | demo123\nother | demo456';
+    yield '| **' + label + '** | demo123 |';
+  }
+  for (const name of ['DB_PASSWORD', 'API_TOKEN', 'session_id'])
+    for (const reversed of [false, true]) {
+      const sensitive = reversed ? { value: 'demo123', name } : { name, value: 'demo123' };
+      const plain = { name: 'USER', value: 'normal' };
+      for (const rows of [
+        [sensitive, plain],
+        [plain, sensitive],
+        [plain, sensitive, plain],
+      ]) {
+        const compact = JSON.stringify(rows);
+        yield compact;
+        yield JSON.stringify(rows, null, 2);
+        yield compact.replace(',"value":"demo123"', ',\n"value":"demo123"');
+        yield compact.replace('"demo123","name"', '"demo123",\n"name"');
+      }
+    }
+  yield 'Sign in with token demo123';
+  yield 'Connect using API key demo123';
+  yield '## Credentials\n\n```\ndemo123\ndemo456\n```';
+  yield 'Log in with password demo123';
+  yield 'Use password demo123 for sign-in.';
   yield 'The staging password is demo123';
   yield 'The staging password is\n  demo123';
   yield '---\r\n- name: DB_PASSWORD\r\n  value: >-\r\n    demo123\r\n---';
@@ -89,4 +121,26 @@ test('ordinary documentation after a credential record or under a policy heading
   ].join('\n');
   assert.equal(readable(rows), rows);
   assert.ok(readable('- name: DB_PASSWORD\n  value: demo123\n' + rows).endsWith(rows));
+});
+
+test('policy headings and explanatory table cells stay readable without exposing assignments', () => {
+  const policy = [
+    '## Credentials',
+    '',
+    'Rotate them every month.',
+    '',
+    '## Authorization',
+    'Authorization is enforced at the ingress.',
+    '',
+    'Evidence | Notes',
+    '---|---',
+    'R3 | Response inspection for the access token',
+    'R4 | Protect a seeded secret',
+    'R5 | Check the password policy',
+  ].join('\n');
+  assert.equal(readable(policy), policy);
+  for (const label of ['Password', 'Credentials', 'Authorization', 'API key']) {
+    assert.doesNotMatch(readable('## ' + label + '\n\ndemo123'), /demo123/);
+    assert.doesNotMatch(readable('## ' + label + '\n\npassword: demo123'), /demo123/);
+  }
 });

@@ -1,5 +1,6 @@
 import {
   policyTimeline,
+  authorityChange,
   roundAuthority,
 } from '../../../plugin-src/shared/resources/protocol/current/observer-round.js';
 import { markGaps, perspectives, includeSolo, recoveries } from './perspectives.js';
@@ -65,12 +66,12 @@ async function roundFor(ctx, entry, rev, epoch, known) {
     known,
   );
   remember(lanes, known);
-  const { closed, policy, outcomes, qualified } = roundAuthority(ctx, entry, rev, ref);
+  const { closed, policy, outcomes, qualified, evidenceEnd } = roundAuthority(ctx, entry, rev, ref);
   const stale = lanes.some((l) => {
     const selection = results.get(l.trace)?.selection || last?.selection;
     return selection && selection !== (policy ? policy.selection : state.reviewerSelection?.event);
   });
-  const checks = checksFor(ref?.hash, results, outcomes, records);
+  const checks = checksFor(ref?.hash, results, outcomes, records, evidenceEnd);
 
   checks.push(...prior);
   earlierAttempts(attempts, lanes, checks, { results, file, known });
@@ -88,16 +89,6 @@ async function roundFor(ctx, entry, rev, epoch, known) {
     lanes,
     checks,
   };
-}
-function authorityChange({ type, payload }) {
-  return (
-    type === 'CANDIDATE' ||
-    (type === 'DECIDED' && payload.kind === 'amend') ||
-    (type === 'DIAL_SET' &&
-      payload.dial === 'rigor' &&
-      payload.previous === 'light' &&
-      payload.value === 'full')
-  );
 }
 export async function roundsFor(core, state, results, files, source = []) {
   const { events = [], liveCheck } = Array.isArray(source) ? { events: source } : source;

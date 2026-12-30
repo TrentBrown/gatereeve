@@ -58,6 +58,7 @@ const lightRun = state => state.dials.rigor.value === 'light';
 // The decisions log a full-rigor paired review reads as supporting input (execution.js).
 const REVIEW_SUPPORT_DOCUMENTS = ['decisions.md'];
 const GOAL_READY_STALE = new Set(['DECIDED', 'FOLLOW_UP_RECORDED', 'FOLLOW_UP_DECIDED', 'SPEC_VALIDATED', 'REVIEWERS_SELECTED', 'REVIEW_ROUND_STARTED', 'BOUNDARY_REVIEWED', 'REVIEW_ADJUDICATED', 'CANDIDATE', 'JOB_FINISHED', 'INTEGRATED', OUTSIDE_MERGE, 'DIAL_SET', 'STEERS_OBSERVED', 'STEER_ASSESSED']);
+export const readinessEvents = Object.freeze([...GOAL_READY_STALE]);
 // A human stay-light decision covers the current tripwire hits only when every
 // current hit was named in it; a new hit needs a new decision (spec AC4).
 function stayLightCovers(state, hits) {

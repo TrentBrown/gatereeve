@@ -16,6 +16,7 @@ export function laneCount(lane) {
 export function loopLabel(r, verdict) {
   if (r.invalidated) return 'Superseded proof';
   if (verdict === 'Exception') return 'Accepted review exception';
+  if (verdict === 'Adjudicated') return 'Adjudicated dissent';
   if (verdict === 'Blocked') return 'Repair and recheck';
   return verdict === 'PASS' ? 'Review cleared' : 'Evidence incomplete';
 }

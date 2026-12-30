@@ -58,7 +58,10 @@ function states({ data, select, route }) {
   const { edges, path, version } = data.model;
   const edge = route.edge
     ? edges.find((e) => e.id === route.edge)
-    : edges.find((e) => e.status !== 'Unknown') || edges.find((e) => e.from === data.phase) || edges[0];
+    : edges.find((e) => e.from === path.at(-1) && e.status !== 'Unknown') ||
+      edges.find((e) => e.from === path.at(-1)) ||
+      edges.find((e) => e.from === data.phase) ||
+      edges[0];
   const origin = edge?.from || data.phase;
   const nodes = [...new Set(edges.map((e) => e.from))];
   return html`<section class="block">

@@ -65,22 +65,49 @@ function liveOutcomes(check, hash) {
   if (check?.candidate?.hash !== hash) return { outcomes: [], qualified: false };
   return { outcomes: check.outcomes ?? [], qualified: check.allowed === true };
 }
+export function authorityChange({ type, payload }) {
+  return (
+    type === 'CANDIDATE' ||
+    (type === 'DECIDED' && payload.kind === 'amend') ||
+    (type === 'DIAL_SET' &&
+      payload.dial === 'rigor' &&
+      payload.previous === 'light' &&
+      payload.value === 'full')
+  );
+}
+// Gate selection belongs to the charge. Decisions may arrive after review,
+// but only until the candidate, authority, round or scope changes.
+function revisionWindow(events, entry, rev, hash) {
+  const anchor = events.findIndex((e) => e.hash && e.hash === rev.event);
+  if (anchor < 0) return [];
+  let start = anchor;
+  while (start > 0 && events[start].type !== 'CANDIDATE') start--;
+  if (events[start].type === 'CANDIDATE' && events[start].payload.hash !== hash) return [];
+  const next = entry.revisions[entry.revisions.indexOf(rev) + 1]?.event;
+  let end = anchor + 1;
+  while (end < events.length) {
+    const event = events[end];
+    if (authorityChange(event)) break;
+    if (event.hash && (event.hash === entry.closed?.event || event.hash === next)) break;
+    end++;
+  }
+  return events.slice(start, end);
+}
 export function roundAuthority(ctx, entry, rev, ref) {
   const { state, events, policies, liveCheck } = ctx;
   const hash = ref?.hash;
   const closed = Boolean(entry.closed);
   const current = !closed && hash && hash === state.candidate?.hash && entry.revisions.at(-1) === rev;
-  const cutoff = entry.closed?.event ?? rev.event;
-  const index = events.findIndex((e) => e.hash === cutoff);
-  const historical = !current && index >= 0;
-  const policy = historical ? policies.get(cutoff) : null;
+  const policy = current ? null : (policies.get(rev.event) ?? policies.get(entry.closed?.event));
   if (current && liveCheck !== undefined) {
     return { closed, policy, ...liveOutcomes(liveCheck, hash) };
   }
+  const window = revisionWindow(events, entry, rev, hash);
   return {
     closed,
     policy,
-    outcomes: recordedAcceptance(historical ? events.slice(0, index + 1) : events, hash),
+    evidenceEnd: current ? undefined : window.at(-1)?.sequence,
+    outcomes: recordedAcceptance(current && !window.length ? events : window, hash),
   };
 }
 export function bindObligations(r, state, current) {

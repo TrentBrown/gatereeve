@@ -84,3 +84,22 @@ Core projects attention, transitions, gate obligations and convergence. A live c
 
 **Alternatives considered:**
 Per-view permission checks, assuming the newest slice is active, and independent per-line masking.
+
+## [5] Separate review policy, later decisions and readiness changes
+
+[x] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Rebuild the projections and browser bundle at the previous revision. No journal migration, permission change or deployment is involved.
+
+**Blast Radius:** Core observation and Web display of retained records
+
+Inspect every credential-bearing record before clipping. Preserve explanatory text separately from assigned values. Snapshot gate policy at the reviewed revision and collect acceptance evidence only within its candidate and authority window. Keep original dissent visible when Core adjudicates it. Show the event that retired readiness even when another operation has the same destination. Keep pending human completion decisions visible after archival.
+
+**Triggered by:** Round 10 found disclosures beyond the first field and disagreement between historical evidence, Core readiness and operator attention.
+
+**Alternatives considered:**
+Use the scope closing policy for every round, collapse all transitions by endpoint, or assume every merged feature is complete.

@@ -3,7 +3,7 @@ import { CONTRACT, GATES, PHASES } from './contracts.js';
 import { outsideMerges } from './outside-merge.js';
 import { specificationAuthorized, requiredGate, specificationPhase, decisionDestination } from './core.js';
 
-import { transitions, observedPath } from './observer-path.js';
+import { transitions, observedPath, readinessRows } from './observer-path.js';
 const guidance = {
   'approve-design': 'Human or delegated approval of the exact design. Changes can reopen specification.',
   'approve-spec': 'The validator must cover the approved design and this specification.',
@@ -43,12 +43,26 @@ function edge(row, state, checks) {
         ...(result.missing || []).map((s) => 'Required · ' + s),
         ...(result.allowed ? ['Core confirms the evaluated conditions.'] : []),
         ...(result.outcomes || []).map((x) =>
-          [x.exception ? 'Exception' : x.satisfied ? 'Satisfied' : 'Missing', x.id, x.outcome].join(' · '),
+          [
+            x.exception
+              ? 'Exception'
+              : x.adjudication && x.satisfied
+                ? 'Adjudicated'
+                : x.satisfied
+                  ? 'Satisfied'
+                  : 'Missing',
+            x.id,
+            x.outcome,
+          ].join(' · '),
         ),
       ]
     : [current ? 'No read-only evaluation available.' : 'Outside the current phase.'];
 
   conditions.unshift(guidance[rule] || label);
+  if (id.startsWith('ready-' + to + '-'))
+    conditions[0] = label + '. Clears readiness and returns to the underlying ' + to + ' phase.';
+  if (from === 'Ready PR' && ['accept', 'authorize-merge'].includes(rule))
+    conditions.push('The published review is retained.');
   return { id, from, to, label, rule, status, conditions };
 }
 function conditional(p) {
@@ -102,7 +116,7 @@ export function transitionView(state, events, checks = []) {
     ['revoke-' + p, p, p, 'Revoke standing authority', 'revoke-standing'],
     ['standing-' + p, p, p, 'Grant standing authority', 'authorize-standing'],
   ]);
-  const rows = transitions.concat(branches, conditional('Ready PR'));
+  const rows = transitions.concat(branches, conditional('Ready PR'), readinessRows(state));
   const { path, observed } = observedPath(events, rows);
   return {
     version: CONTRACT,

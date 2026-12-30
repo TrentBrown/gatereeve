@@ -102,8 +102,32 @@ function alreadyShown(checks, q) {
   const hash = q.result?.hash;
   return hash && checks.some((c) => (c.trace === hash || c.parent === hash) && c.name === q.id);
 }
+function adjudicated(q) {
+  return (
+    q.id === 'review' &&
+    q.outcome === 'FAIL' &&
+    q.satisfied === true &&
+    q.adjudication?.event &&
+    q.reviewPair &&
+    q.reviewPair === q.adjudication.pair
+  );
+}
+function adjudicationCheck(q) {
+  return {
+    name: 'review',
+    status: 'Adjudicated',
+    required: q.required,
+    obligation: 'Required',
+    output: 'Core accepted the adjudication of this review pair. Original reviewer findings are retained.',
+    proof: /^sha256:[0-9a-f]{64}$/u.test(q.adjudication.event) ? q.adjudication.event : undefined,
+  };
+}
 function addObligations(checks, qualified, records) {
   for (const q of qualified) {
+    if (adjudicated(q)) {
+      checks.push(adjudicationCheck(q));
+      continue;
+    }
     if (['context', 'packet'].includes(q.id) || (q.id === 'review' && !q.exception)) continue;
     if (alreadyShown(checks, q)) continue;
     const source = q.result?.hash && records.find((r) => r.checks.some((c) => c.trace === q.result.hash));
@@ -119,11 +143,11 @@ function addObligations(checks, qualified, records) {
     });
   }
 }
-export function checksFor(hash, results, qualified, records) {
+export function checksFor(hash, results, qualified, records, evidenceEnd) {
   const checks = [];
   if (!hash) return checks;
   for (const row of results.values()) {
-    if (row.candidate !== hash || row.gate === 'review') continue;
+    if (row.order > evidenceEnd || row.candidate !== hash || row.gate === 'review') continue;
     const prior = checks.some((c) => c.name === row.gate && c.repo === safe(row.repo));
 
     const proof = qualified.find((x) => x.id === row.gate && x.result?.hash === (row.parent || row.trace));

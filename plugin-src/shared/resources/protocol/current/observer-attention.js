@@ -1,3 +1,4 @@
+import { autonomousValue } from './contracts.js';
 import { deliveryBranches } from './authorization.js';
 import { goalStatus, agentDecisions } from './goal.js';
 import { followUpRecords, followUpSummary } from './follow-ups.js';
@@ -113,8 +114,23 @@ export async function withFollowUps(core, s, events, candidate) {
     );
   return { ...s, followUps, releaseTarget: release };
 }
+function completionRequests(s, requests) {
+  const decisions = new Set(s.followUps?.openHigh);
+  if (!autonomousValue(s.dials?.autonomy?.value))
+    for (const id of s.followUps?.undecided || []) decisions.add(id);
+  for (const id of decisions)
+    requests.push({
+      text: 'Follow-up · ' + text(id) + ' · Human decision required before completion',
+      blocking: true,
+    });
+}
 function followUpRequests(s, requests, merged) {
-  if (merged || s.closure || s.phase === 'COMPLETE') return;
+  if (s.closure || s.phase === 'COMPLETE') return;
+  if (s.phase === 'INTEGRATED' && (merged || s.releaseTarget)) {
+    completionRequests(s, requests);
+    return;
+  }
+  if (merged) return;
   for (const id of s.followUps?.openHigh || []) {
     requests.push({
       text: 'High follow-up · ' + text(id) + ' · Human decision required before release',

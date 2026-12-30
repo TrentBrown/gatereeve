@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:ec28a2b54a7bc12c432151c084bd435ba8cf20f192b71d3287e092d4787d7e0c",
+  "protocolHash": "sha256:266da6a14f8f50414eac7382205d57d02ff356c946cc45426984314b8dcca7d5",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -97,8 +97,8 @@
     },
     {
       "path": "current/core.js",
-      "size": 149339,
-      "sha256": "aea60a16c6ae7eb525a45007094b091181382d15a275b0460d9be9c82046c5c7"
+      "size": 149408,
+      "sha256": "76f12c21ee95b193477fe92fd3b301adba4301eac800ce08bfb18d504e51dd1f"
     },
     {
       "path": "current/coverage.js",
@@ -247,8 +247,8 @@
     },
     {
       "path": "current/observer-attention.js",
-      "size": 6579,
-      "sha256": "dd7b176f7f35732395a5e794476eb128062a50edadc57b30431036388299e61b"
+      "size": 7146,
+      "sha256": "8559fcfa05787f290485038631ca3d5d8415f4c2b639fa37b2c6e1ff909633cf"
     },
     {
       "path": "current/observer-history.js",
@@ -257,23 +257,23 @@
     },
     {
       "path": "current/observer-path.js",
-      "size": 3788,
-      "sha256": "22d41b468252e4524622d62a48f163d66e16549fd853a6cdb6050abce2c311fa"
+      "size": 6492,
+      "sha256": "df5a97e401f5669e5d55e0ea78c41c7cec996d2df2d061ab9addad89ba7332fa"
     },
     {
       "path": "current/observer-round.js",
-      "size": 4031,
-      "sha256": "22ccc6acf58631c1a6a996fea98d08ef02bf63009c0cbc2f078ed347695e759b"
+      "size": 5140,
+      "sha256": "8c7edcc3133ff3fed07737bca6810f9650f1c89e2f6a0a82d6affe53e7e1e7bb"
     },
     {
       "path": "current/observer-verdict.js",
-      "size": 1335,
-      "sha256": "c6cbaa8d99713bfac9a654e291a3e184620349f9a7b5f2c2222cb6e8897e7b76"
+      "size": 1518,
+      "sha256": "ce3fc6390d69d10a5be3b40ccf0d2f615e322e5a85d77a17e907f6a21f49315b"
     },
     {
       "path": "current/observer.js",
-      "size": 8517,
-      "sha256": "2b2ca79b546c675329e7e67db692930859ea7eefd60e38069ef15c26fe48dc17"
+      "size": 9020,
+      "sha256": "be352631865ac9388189545b0afef54caebbdb5b11bcbe2c2c75873a26616642"
     },
     {
       "path": "current/one-pair.js",

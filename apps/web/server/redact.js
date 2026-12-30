@@ -48,6 +48,15 @@ function expectsValue(probe) {
     /[:=]\s*(?:[|>][+0-9-]*)?\s*(?:#.*)?$/u.test(probe)
   );
 }
+function headingValue(block, index) {
+  for (let i = index + 1; i < block.probes.length; i++) {
+    if (/^\s*(?:```|~~~)/u.test(block.lines[i])) return true;
+    const text = block.probes[i].trim();
+    if (!text) continue;
+    return !/^#/u.test(text) && (!/\s/u.test(text) || /^\s{4}/u.test(block.probes[i]));
+  }
+  return false;
+}
 function mask(block, line, strict, next, index) {
   const plain = strict ? line : line.replace(/\b(?:sha256:)?[a-f0-9]{64}\b/gi, 'digest');
   const probe = block.probes[index];
@@ -60,7 +69,7 @@ function mask(block, line, strict, next, index) {
     block.indent = null;
     return '[withheld]';
   }
-  const standalone = label.test(probe) && !/^\s*#+\s*authorization\s*#*\s*$/iu.test(probe);
+  const standalone = label.test(probe) && (!/^\s*#+/u.test(probe) || headingValue(block, index));
   if (standalone || block.paired.has(index) || assignment(probe)) {
     block.indent = continued ? Math.min(block.indent, depth) : depth;
     block.waiting = standalone || expectsValue(probe);
@@ -76,7 +85,7 @@ function hide(value, strict) {
     .replace(/-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\n]*PRIVATE KEY-----|$)/g, '[withheld]')
     .split('\n');
   const probes = lines.map(normalize);
-  const block = { indent: null, probes, paired: pairedFields(probes) };
+  const block = { indent: null, lines, probes, paired: pairedFields(probes) };
   return lines.map((line, i) => mask(block, line, strict, lines[i + 1] || '', i)).join('\n');
 }
 export function readable(value) {

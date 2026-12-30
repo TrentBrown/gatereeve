@@ -372,6 +372,21 @@ function everyEdge(events) {
     'authorize-standing': decision('authorize-standing'),
     'revoke-standing': decision('revoke-standing'),
   };
+  Object.assign(triggers, {
+    DECIDED: decision('stay-light'),
+    'authorize-merge': decision('authorize-merge'),
+    accept: decision('accept'),
+    waive: decision('waive'),
+    FOLLOW_UP_RECORDED: event('FOLLOW_UP_RECORDED'),
+    'followup.decide': event('FOLLOW_UP_DECIDED'),
+    'review.select': event('REVIEWERS_SELECTED'),
+    'review.execute': event('REVIEW_ROUND_STARTED'),
+    BOUNDARY_REVIEWED: event('BOUNDARY_REVIEWED'),
+    'review.adjudicate': event('REVIEW_ADJUDICATED'),
+    JOB_FINISHED: event('JOB_FINISHED', { jobId: 'j', results: [] }),
+    'steer.observe': event('STEERS_OBSERVED', { steers: [] }),
+    'steer.assess': event('STEER_ASSESSED'),
+  });
   const graph = transitionView(project(events), events).edges;
   const published = [
     ...implementing,
@@ -408,7 +423,7 @@ function everyEdge(events) {
   phases['Ready PR'] = published;
   for (const { id, from, to, rule } of graph) {
     const log =
-      rule === 'publication.invalidated'
+      rule === 'publication.invalidated' || id.startsWith('ready-' + to + '-')
         ? [...phases[to], event('REVIEW_PUBLISHED', publication), event('GOAL_READY', publication)]
         : [...(phases[from] || phases[to])];
     if (from === 'Paused' || from === 'Parked') log.push(event(from === 'Paused' ? 'PAUSED' : 'PARKED'));
@@ -416,7 +431,9 @@ function everyEdge(events) {
     const trigger =
       rule === 'amend'
         ? decision('amend', id.startsWith('renew-') ? ['authorize-implementation'] : [])
-        : triggers[rule];
+        : rule === 'run.set-dial' && id.startsWith('ready-' + to + '-')
+          ? event('DIAL_SET', { dial: 'autonomy', value: 'supervised', previous: 'goal' })
+          : triggers[rule];
     assert.ok(trigger, id);
     let phase = project(log).phase;
     project(log, undefined, (x) => {
@@ -427,8 +444,21 @@ function everyEdge(events) {
       phase = x;
     });
     assert.equal(phase, to, id);
+    if (from === 'Ready PR') {
+      const before = transitionView(project(log), log);
+      assert.ok(
+        before.edges.some((e) => e.id === id && e.rule === rule && e.to === to),
+        id,
+      );
+    }
     const history = [...log, trigger];
     const actual = transitionView(project(history), history);
+    if (from === 'Ready PR') {
+      const exit = actual.edges.find((e) => e.from === from && e.to === to && e.id.startsWith('observed-'));
+      assert.equal(exit?.rule.split(' · ')[0], trigger.type, id);
+      if (rule === 'authorize-merge') assert.match(exit.rule, /authorize-merge/);
+      assert.equal(exit.status, 'Unknown');
+    }
     for (let i = 1; i < actual.path.length; i++)
       assert.ok(
         actual.edges.some((e) => e.from === actual.path[i - 1] && e.to === actual.path[i]),
@@ -466,6 +496,33 @@ function expectedOperations(graph, active) {
     'revoke-standing': active,
     'run.set-dial': multiple,
   };
+  for (const rule of [
+    'run.set-dial',
+    'candidate.prepare',
+    'authorize-implementation',
+    'spec.validate',
+    'authorize-standing',
+    'revoke-standing',
+    'integration.observe',
+    'merge',
+  ])
+    matrix[rule] = [...matrix[rule], 'Ready PR'];
+  for (const rule of [
+    'DECIDED',
+    'accept',
+    'authorize-merge',
+    'waive',
+    'FOLLOW_UP_RECORDED',
+    'followup.decide',
+    'review.select',
+    'review.execute',
+    'BOUNDARY_REVIEWED',
+    'review.adjudicate',
+    'JOB_FINISHED',
+    'steer.observe',
+    'steer.assess',
+  ])
+    matrix[rule] = ['Ready PR'];
   const expected = Object.entries(matrix).flatMap(([rule, phases]) =>
     phases.map((from) => from + ' ' + rule),
   );

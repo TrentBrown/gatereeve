@@ -120,7 +120,7 @@ export function loop({ round: r, select }) {
     <button
       class="node ${tone(verdict)}"
       style="left:79%"
-      @click=${() => go(verdict === 'Exception' ? 'review' : failed?.name || r.lanes.find((l) => bad(l.status))?.name)}
+      @click=${() => go(['Adjudicated', 'Exception'].includes(verdict) ? 'review' : failed?.name || r.lanes.find((l) => bad(l.status))?.name)}
     >
       ${icon(blocked ? 'warn' : 'logo', 19)}${verdict}
     </button>

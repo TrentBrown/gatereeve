@@ -30,8 +30,10 @@ export function overall(entries) {
   const rows = [...new Map((current.length ? current : entries).map((c) => [c.repo, c])).values()];
   return (
     rows.find((c) => badStatus(c.status)) ||
-    rows.find((c) => !['PASS', 'Reused', 'Inactive', 'Accepted exception'].includes(c.status)) ||
-    rows.find((c) => c.status === 'Accepted exception') ||
+    rows.find(
+      (c) => !['PASS', 'Reused', 'Inactive', 'Accepted exception', 'Adjudicated'].includes(c.status),
+    ) ||
+    rows.find((c) => ['Accepted exception', 'Adjudicated'].includes(c.status)) ||
     rows.at(-1)
   );
 }

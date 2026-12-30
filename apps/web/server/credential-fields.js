@@ -10,11 +10,15 @@ const qualifier =
 const tail =
   /^(?:\s*(?:\([^)]*\)|\[[^\]]*\])|\s+(?:for|of|on|in|to)\s+[\w.-]+(?: [\w.-]+){0,4}|\s+(?:value|key|id|number))?\s*$/iu;
 export function credentialLabel(text) {
-  const hit = key.exec(text);
+  const hit = [...text.matchAll(new RegExp(key.source, 'giu'))].at(-1);
   if (!hit || qualifier.test(text)) return false;
   const prefix = text.slice(0, hit.index);
   // Verbs and sentence fragments in documentation aren't field names.
-  if (/\b(?:protect|protects|seeded|avoid|prevent|redact|withhold|contain|hide|requires?)\b/iu.test(prefix))
+  if (
+    /\b(?:inspection|protect|protects|seeded|avoid|prevent|redact|withhold|contain|hide|requires?)\b/iu.test(
+      prefix,
+    )
+  )
     return false;
   return tail.test(text.slice(hit.index + hit[0].length));
 }
@@ -28,23 +32,25 @@ function nearby(lines, i, step, secret) {
   for (let j = i + step; j >= 0 && j < lines.length; j += step) {
     const line = lines[j];
     if (!line.trim() || /^\s*#/u.test(line)) continue;
-    if (name.test(line) || (step === 1 && /^\s*-\s+/.test(line))) break;
+    if (step === 1 && /^\s*-\s+/.test(line)) break;
     if (value.test(line)) {
       secret.add(j);
       break;
     }
-    if (boundary.test(line) || !/^\s*[\w.-]+\s*[:=]/u.test(line)) break;
+    if (name.test(line) || boundary.test(line) || !/^\s*[\w.-]+\s*[:=]/u.test(line)) break;
   }
 }
 export function pairedFields(lines) {
   const secret = new Set();
   for (const [i, line] of lines.entries()) {
-    const field = name.exec(line);
-    if (!field || !key.test(field[1])) continue;
-    secret.add(i);
-    if (value.test(line)) continue;
-    nearby(lines, i, 1, secret);
-    if (!boundary.test(line)) nearby(lines, i, -1, secret);
+    for (const record of line.split(/[{}]/u)) {
+      if (![...record.matchAll(new RegExp(name.source, 'giu'))].some((field) => key.test(field[1]))) continue;
+      secret.add(i);
+      // Only a value from this record satisfies the corresponding name.
+      if (value.test(record)) continue;
+      nearby(lines, i, 1, secret);
+      if (!boundary.test(line)) nearby(lines, i, -1, secret);
+    }
   }
   return secret;
 }
@@ -56,8 +62,14 @@ const assigned = new RegExp(
 );
 export function proseAssignment(line) {
   return (
-    assigned.test(line) ||
+    (assigned.test(line) &&
+      !/^\s*Authorization is enforced (?:at|by|on|for) [\w .-]+[.!]?\s*$/iu.test(line)) ||
+    /\b(?:log in|login|authenticate|sign in|connect|access)\s+(?:using|with)\s+(?:the\s+)?(?:token|api[ -]?key|credentials?|secret|password|passphrase|passwd)\s+\S+/iu.test(
+      line,
+    ) ||
     /\b(?:password|passwd|passphrase)\s+(?:is|was|equals)\s*$/iu.test(line) ||
-    /^\s*(?:password|passphrase|passwd)\s+\S+\s*$/iu.test(line)
+    /\b(?:password|passphrase|passwd)\s+(?!(?:is|was|equals|policy|requirements?|rotation|rules?|management|handling|validation|expiry|reset|must|should|can)\b)\S+/iu.test(
+      line,
+    )
   );
 }
