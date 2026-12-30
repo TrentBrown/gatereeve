@@ -31,27 +31,35 @@ const eventsToPhase = {
   PARKED: 'Parked',
   GOAL_READY: 'Ready PR',
 };
+
+function decisionPhase(v) {
+  if (v.kind === 'approve-design' || v.kind === 'amend') return 'SPECIFYING';
+  if (v.kind === 'authorize-implementation' || v.actions?.includes('authorize-implementation'))
+    return 'IMPLEMENTING';
+}
+function nextPhase(e, state, path) {
+  const v = e.payload;
+  let next = eventsToPhase[e.type];
+
+  if (e.type === 'DECIDED') return decisionPhase(v);
+  if (e.type === 'MILESTONE') next = { acceptance: 'ACCEPTING', completion: 'COMPLETE' }[v.name];
+  if (e.type === 'CANDIDATE') next = 'IMPLEMENTING';
+  if (
+    e.type === 'DIAL_SET' &&
+    v.dial === 'rigor' &&
+    v.previous === 'light' &&
+    ['IMPLEMENTING', 'ACCEPTING', 'INTEGRATED'].includes(path.at(-1))
+  )
+    next = 'DESIGNING';
+  if (e.type === 'OUTSIDE_MERGE_RECORDED' && state.closure?.event === e.hash) next = 'COMPLETE';
+
+  return next;
+}
 function pathFor(state, events) {
   const path = ['DESIGNING'];
   let beforePause;
   for (const e of events) {
-    const v = e.payload;
-    let next = eventsToPhase[e.type];
-    if (e.type === 'DECIDED') {
-      if (v.kind === 'approve-design' || v.kind === 'amend') next = 'SPECIFYING';
-      if (v.kind === 'authorize-implementation' || v.actions?.includes('authorize-implementation'))
-        next = 'IMPLEMENTING';
-    }
-    if (e.type === 'MILESTONE') next = { acceptance: 'ACCEPTING', completion: 'COMPLETE' }[v.name];
-    if (e.type === 'CANDIDATE') next = 'IMPLEMENTING';
-    if (
-      e.type === 'DIAL_SET' &&
-      v.dial === 'rigor' &&
-      v.previous === 'light' &&
-      ['IMPLEMENTING', 'ACCEPTING', 'INTEGRATED'].includes(path.at(-1))
-    )
-      next = 'DESIGNING';
-    if (e.type === 'OUTSIDE_MERGE_RECORDED' && state.closure?.event === e.hash) next = 'COMPLETE';
+    let next = nextPhase(e, state, path);
     if (e.type === 'PAUSED' || e.type === 'PARKED') beforePause = path.at(-1);
     if (e.type === 'RESUMED') next = beforePause;
     if (next && next !== path.at(-1)) path.push(next);
@@ -66,6 +74,29 @@ function pathFor(state, events) {
   if (path.at(-1) !== current) path.push(current);
   return path;
 }
+
+const guidance = {
+  'approve-design': 'Human or delegated approval of the exact design. Changes can reopen specification.',
+  'approve-spec': 'The validator must cover the approved design and this specification.',
+  'authorize-implementation': 'The approval must bind the current planning documents.',
+  implementation: 'Current commitments, validation and authority must agree. Light runs use a bound brief.',
+  'spec.validate': 'Check specification against the approved design and retain validator evidence.',
+  amend: 'Bind changed commitments, invalidate validation and qualify new authority.',
+  'candidate.prepare': 'Pin a clean revision and its requirements. Recheck carried evidence.',
+  acceptance: 'Requires current verification, review and all enabled obligations.',
+  merge: 'Requires acceptance and current merge authority for the exact target.',
+  'integration.reconcile':
+    'External delivery requires recorded merge evidence for every required repository.',
+  completion: 'Requires recorded final integration and retained closure evidence.',
+  'review.publish': 'Publish qualified independent review evidence for the current final PR.',
+  'revoke-standing': 'Record a revocation against the applicable standing grant.',
+  'run.pause': 'Pause on a recorded instruction. Retain the prior phase.',
+  'run.continue': 'Resume only the recorded suspended phase.',
+  'goal.park': 'Hold for a human decision with recorded blockers.',
+  'run.set-dial': 'Raising rigor retires brief authority and requires full planning.',
+  'integration.local': 'An authorized local slice leaves the final feature open.',
+};
+
 function edge(row, state, checks) {
   const [id, from, to, label, rule] = row;
   const check = checks.find((c) => c.name === rule);
@@ -90,27 +121,7 @@ function edge(row, state, checks) {
         ),
       ]
     : [current ? 'No read-only evaluation available.' : 'Outside the current phase.'];
-  const guidance = {
-    'approve-design': 'Human or delegated approval of the exact design. Changes can reopen specification.',
-    'approve-spec': 'The validator must cover the approved design and this specification.',
-    'authorize-implementation': 'The approval must bind the current planning documents.',
-    implementation: 'Current commitments, validation and authority must agree. Light runs use a bound brief.',
-    'spec.validate': 'Check specification against the approved design and retain validator evidence.',
-    amend: 'Bind changed commitments, invalidate validation and qualify new authority.',
-    'candidate.prepare': 'Pin a clean revision and its requirements. Recheck carried evidence.',
-    acceptance: 'Requires current verification, review and all enabled obligations.',
-    merge: 'Requires acceptance and current merge authority for the exact target.',
-    'integration.reconcile':
-      'External delivery requires recorded merge evidence for every required repository.',
-    completion: 'Requires recorded final integration and retained closure evidence.',
-    'review.publish': 'Publish qualified independent review evidence for the current final PR.',
-    'revoke-standing': 'Record a revocation against the applicable standing grant.',
-    'run.pause': 'Pause on a recorded instruction. Retain the prior phase.',
-    'run.continue': 'Resume only the recorded suspended phase.',
-    'goal.park': 'Hold for a human decision with recorded blockers.',
-    'run.set-dial': 'Raising rigor retires brief authority and requires full planning.',
-    'integration.local': 'An authorized local slice leaves the final feature open.',
-  };
+
   conditions.unshift(guidance[rule] || label);
   return { id, from, to, label, rule, status, conditions };
 }

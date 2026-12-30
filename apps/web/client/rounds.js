@@ -7,20 +7,20 @@ function series(rounds, key) {
     v,
     gap: i > 0 && (rounds[i - 1].scope !== rounds[i].scope || rounds[i - 1].number + 1 !== rounds[i].number),
     x: ((i + 0.5) * 100) / values.length,
-    y: v == null ? null : 100 - (90 * v) / scale,
+    y: !Number.isFinite(v) ? null : 100 - (90 * v) / scale,
     rise:
       key === 'count' &&
       i > 0 &&
       rounds[i - 1].scope === rounds[i].scope &&
       rounds[i - 1].number + 1 === rounds[i].number &&
-      values[i - 1] != null &&
+      Number.isFinite(values[i - 1]) &&
       v > values[i - 1],
   }));
 }
 function lines(points) {
   return points.map(({ x, y, rise }, i) => {
     const prev = points[i - 1];
-    if (points[i].gap || prev?.y == null || y == null) return null;
+    if (points[i].gap || !Number.isFinite(prev?.y) || !Number.isFinite(y)) return null;
     return svg`<line x1=${prev.x} y1=${prev.y} x2=${x} y2=${y} stroke=${rise ? 'var(--rust)' : 'var(--teal)'} stroke-width="2" vector-effect="non-scaling-stroke"/>`;
   });
 }
@@ -33,7 +33,7 @@ export function spark(rounds) {
     preserveAspectRatio="none"
     aria-hidden="true"
   >
-    ${lines(pts)}${pts.map((p) => (p.y != null ? svg`<ellipse cx=${p.x} cy=${p.y} rx="2.6" ry="7" fill=${p.rise ? 'var(--rust)' : 'var(--teal)'}/>` : null))}
+    ${lines(pts)}${pts.map((p) => (Number.isFinite(p.y) ? svg`<ellipse cx=${p.x} cy=${p.y} rx="2.6" ry="7" fill=${p.rise ? 'var(--rust)' : 'var(--teal)'}/>` : null))}
   </svg>`;
 }
 function chart({ data, route, select, round }) {
@@ -57,7 +57,7 @@ function chart({ data, route, select, round }) {
             @click=${() => select({ round: r.id, finding: null })}
           >
             <span class="val" style="top:${(y ?? 40) + 4}px">${rise ? icon('up', 15) : null}${v ?? '—'}</span>
-            ${v == null ? null : html`<span class="dot ${rise ? 'bad' : 'ok'}" style="top:${y + 32 - (chosen ? 7.5 : 6)}px"></span>`}<em
+            ${!Number.isFinite(v) ? null : html`<span class="dot ${rise ? 'bad' : 'ok'}" style="top:${y + 32 - (chosen ? 7.5 : 6)}px"></span>`}<em
               >R${r.number}</em
             >
           </button>`;
@@ -71,7 +71,7 @@ export function bar({ data, round, select, route }) {
     <div class="line">
       <h2>Round ${round.number}</h2>
       <code>${round.rev}</code
-      ><span class="sub">${round.minutes == null ? 'Time unknown' : round.minutes + ' min'}</span>
+      ><span class="sub">${!Number.isFinite(round.minutes) ? 'Time unknown' : round.minutes + ' min'}</span>
     </div>
     <div class="line">
       ${route.round ? null : tag('Following live')}
@@ -90,7 +90,8 @@ function lane(item, k, go) {
     <span>${item?.name || 'Reviewer'}</span><small>${status === 'FAIL' ? 'Fix needed' : status}</small>
   </button>`;
 }
-export function loop({ round: r, select }) {
+
+function verdictFor(r) {
   const latest = [...new Map(r.checks.filter((c) => !c.historical).map((c) => [c.name, c])).values()];
   const failed = latest.find((c) => bad(c.status));
   const blocked = r.count > 0 || failed || r.lanes.some((l) => bad(l.status));
@@ -101,6 +102,11 @@ export function loop({ round: r, select }) {
     !r.invalidated &&
     latest.every((c) => ['PASS', 'Reused', 'Accepted exception', 'Inactive'].includes(c.status));
   const verdict = blocked ? 'Blocked' : cleared ? 'PASS' : 'Unknown';
+
+  return { failed, blocked, cleared, verdict };
+}
+export function loop({ round: r, select }) {
+  const { failed, blocked, cleared, verdict } = verdictFor(r);
   const go = (gate) => select({ view: 'Gates', gate, round: r.id });
   return html`<div class="loop">
     <svg class="wires" preserveAspectRatio="none" viewBox="0 0 500 188" aria-hidden="true">
@@ -177,7 +183,7 @@ export function investigation(ctx, withTrend = true) {
       <div>
         <div class="spread">
           <h2>Findings</h2>
-          ${note(r.count == null ? 'Distinct count unknown' : r.count + ' distinct blockers')}
+          ${note(!Number.isFinite(r.count) ? 'Distinct count unknown' : r.count + ' distinct blockers')}
         </div>
         ${items.map((x) => html`<button class="finding" aria-pressed=${current === x} @click=${() => select({ finding: x.id, round: r.id })}><span class="${tone(x.state)}">${x.state}</span>${x.title}${icon('next', 13)}</button>`)}
         ${!items.length ? note(r.count === 0 ? 'Both reviews cleared.' : 'No findings available.') : null}

@@ -3022,7 +3022,8 @@ test('observer binds the paired boundary to the reviewed revision and its receip
   await candidate(f);
   await reviewAll(f);
   const { state, events } = await f.core.state();
-  const { documents, evidence } = await import('../../apps/web/server/evidence.js');
+  const { documents } = await import('../../apps/web/server/documents.js');
+  const { evidence } = await import('../../apps/web/server/evidence.js');
   const { roundsFor } = await import('../../apps/web/server/rounds.js');
   const files = await documents(f.core, state, true);
   const { results, log } = await evidence(f.core, state, events, true);

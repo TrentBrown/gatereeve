@@ -1,8 +1,4 @@
-import { createHash } from 'node:crypto';
-import { lstat, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
 import { receiptVerdict } from '../../../plugin-src/shared/resources/protocol/current/code-health.js';
-import { readSafe } from '../../../plugin-src/shared/resources/protocol/current/store.js';
 import {
   reviewProgress,
   reconstructReview,
@@ -30,66 +26,7 @@ export async function json(store, ref) {
     return null;
   }
 }
-const hash = (bytes) => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
-export async function documents(core, s, live) {
-  const files = [];
-  const add = (name, label, ref, bytes, decision) => {
-    const id = name + '-' + (label === 'Working' ? 'working' : ref.hash.slice(7));
-    if (files.some((x) => x.id === id)) return;
-    const body =
-      bytes && hash(bytes) === ref.hash && bytes.length <= 1024 * 1024
-        ? safe(bytes.toString('utf8'), 1024 * 1024)
-        : null;
-    files.push({ id, name, label, hash: ref.hash, body, decision });
-  };
-  for (const d of s.decisions.toReversed()) {
-    for (const [name, ref] of Object.entries(d.documents || {})) {
-      if (!ref?.hash || !name.endsWith('.md')) continue;
-      const bytes = await core.store.get(ref).catch(() => null);
-      add(name, d.kind, ref, bytes, safe(d.reason));
-    }
-  }
-  for (const { candidate } of s.boundaryReviewHistory) {
-    const source = await json(core.store, candidate);
-    for (const [name, ref] of Object.entries(source?.requirements || {})) {
-      if (!ref?.hash || !name.endsWith('.md')) continue;
-      const bytes = await core.store.get(ref).catch(() => null);
-      add(name, 'Reviewed', ref, bytes);
-    }
-  }
-  if (live)
-    for (const name of [
-      'brief',
-      'interview',
-      'design',
-      'spec',
-      'plan',
-      'issues',
-      'tracker',
-      'decisions',
-      'scratchpad',
-    ]) {
-      const path = name + '.md';
-      try {
-        const abs = join(core.context.featureHome, path);
-        if ((await realpath(abs)) !== abs || (await lstat(abs)).nlink !== 1) throw Error();
-        const bytes = await readSafe(core.context.featureHome, path);
-        const ref = { hash: hash(bytes) };
-        const last = files.find((x) => x.name === path);
-        add(
-          path,
-          'Working',
-          ref,
-          bytes,
-          last && last.hash !== ref.hash ? 'Changed since ' + last.label : undefined,
-        );
-      } catch (e) {
-        if (e.code !== 'ENOENT' && files.some((x) => x.name === path))
-          add(path, 'Working', { hash: 'unavailable' }, null);
-      }
-    }
-  return files;
-}
+
 export async function progress(core) {
   const p = await reviewProgress(core).catch(() => null);
   return p
@@ -126,6 +63,51 @@ async function trace(store, ref, outcome) {
   }
   return lines.filter(Boolean).join('\n');
 }
+
+async function healthResults(core, row, results, log) {
+  const runner = await json(core.store, row.runner);
+  for (const [index, r] of (runner?.receipts || []).entries()) {
+    if (r.purpose !== 'code-health') continue;
+    const { summary, outcome, record } = await receiptVerdict(core.store, r);
+    const traceId = row.trace + '-' + index;
+    const groups = record?.groups ?? [];
+    const detail = groups.map((g) => safe([g.file, g.smell, g.base + ' → ' + g.head].join(' · '))).join('\n');
+    results.set(traceId, {
+      ...row,
+      gate: 'code-health',
+      summary,
+      outcome,
+      trace: traceId,
+      provider: 'Habit Hooks',
+      findings: [],
+    });
+    if (log)
+      log.push({
+        id: traceId,
+        at: row.at,
+        title: 'Code health · ' + row.attempt,
+        text: safe(summary) + '\n' + detail,
+      });
+  }
+}
+
+async function resultRow(core, state, event, value, ref) {
+  const v = event.payload;
+  const job = state.jobs[v.jobId];
+  const input = await json(core.store, value.input);
+  const candidate = input?.candidate?.hash || job?.candidate?.hash;
+  const row = {
+    ...value,
+    candidate,
+    trace: ref.hash,
+    order: event.sequence,
+    attempt: v.jobId,
+    at: event.recordedAt,
+    provider: input?.configuration?.provider,
+  };
+
+  return row;
+}
 export async function evidence(core, state, events, detail) {
   const log = [],
     results = new Map();
@@ -142,43 +124,11 @@ export async function evidence(core, state, events, detail) {
     for (const ref of v.results || []) {
       const value = await json(core.store, ref);
       if (!value) continue;
-      const job = state.jobs[v.jobId];
-      const input = await json(core.store, value.input);
-      const candidate = input?.candidate?.hash || job?.candidate?.hash;
-      const row = {
-        ...value,
-        candidate,
-        trace: ref.hash,
-        order: event.sequence,
-        attempt: v.jobId,
-        at: event.recordedAt,
-        provider: input?.configuration?.provider,
-      };
+
+      const row = await resultRow(core, state, event, value, ref);
       results.set(ref.hash, row);
-      if (value.gate === 'verification') {
-        const runner = await json(core.store, value.runner);
-        for (const r of runner?.receipts || [])
-          if (r.purpose === 'code-health') {
-            const { summary, outcome } = await receiptVerdict(core.store, r);
-            const traceId = ref.hash + '-' + results.size;
-            results.set(traceId, {
-              ...row,
-              gate: 'code-health',
-              summary,
-              outcome,
-              trace: traceId,
-              provider: 'Habit Hooks',
-              findings: [],
-            });
-            if (detail)
-              log.push({
-                id: traceId,
-                at: event.recordedAt,
-                title: 'Code health · ' + v.jobId,
-                text: safe(summary),
-              });
-          }
-      }
+
+      if (value.gate === 'verification') await healthResults(core, row, results, detail ? log : null);
       if (detail)
         log.push({
           id: ref.hash,

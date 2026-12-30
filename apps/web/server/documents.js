@@ -1,0 +1,70 @@
+import { readSafe } from '../../../plugin-src/shared/resources/protocol/current/store.js';
+import { createHash } from 'node:crypto';
+import { lstat, realpath } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { json, safe } from './evidence.js';
+const hash = (bytes) => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+
+async function workingFiles(core, files, add) {
+  for (const name of [
+    'brief',
+    'interview',
+    'design',
+    'spec',
+    'plan',
+    'issues',
+    'tracker',
+    'decisions',
+    'scratchpad',
+  ]) {
+    const path = name + '.md';
+    try {
+      const abs = join(core.context.featureHome, path);
+      if ((await realpath(abs)) !== abs || (await lstat(abs)).nlink !== 1) throw Error();
+      const bytes = await readSafe(core.context.featureHome, path);
+      const ref = { hash: hash(bytes) };
+      const last = files.find((x) => x.name === path);
+      add(
+        path,
+        'Working',
+        ref,
+        bytes,
+        last && last.hash !== ref.hash ? 'Changed since ' + last.label : undefined,
+      );
+    } catch (e) {
+      if (e.code !== 'ENOENT' && files.some((x) => x.name === path))
+        add(path, 'Working', { hash: 'unavailable' }, null);
+    }
+  }
+}
+export async function documents(core, s, live) {
+  const files = [];
+  const add = (name, label, ref, bytes, decision) => {
+    const id = name + '-' + (label === 'Working' ? 'working' : ref.hash.slice(7));
+    if (files.some((x) => x.id === id)) return;
+    const body =
+      bytes && hash(bytes) === ref.hash && bytes.length <= 1024 * 1024
+        ? safe(bytes.toString('utf8'), 1024 * 1024)
+        : null;
+    files.push({ id, name, label, hash: ref.hash, body, decision });
+  };
+  for (const d of s.decisions.toReversed()) {
+    for (const [name, ref] of Object.entries(d.documents || {})) {
+      if (!ref?.hash || !name.endsWith('.md')) continue;
+      const bytes = await core.store.get(ref).catch(() => null);
+      add(name, d.kind, ref, bytes, safe(d.reason));
+    }
+  }
+  for (const { candidate } of s.boundaryReviewHistory) {
+    const source = await json(core.store, candidate);
+    for (const [name, ref] of Object.entries(source?.requirements || {})) {
+      if (!ref?.hash || !name.endsWith('.md')) continue;
+      const bytes = await core.store.get(ref).catch(() => null);
+      add(name, 'Reviewed', ref, bytes);
+    }
+  }
+
+  if (live) await workingFiles(core, files, add);
+  return files;
+}

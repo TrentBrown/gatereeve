@@ -50,7 +50,7 @@ export function signals(rounds) {
   const [a, b] = rounds.slice(-2);
   if (!b || a.scope !== b.scope || a.number + 1 !== b.number) return [];
   const labels = [];
-  if (a.count != null && b.count != null && b.count > a.count)
+  if (Number.isInteger(a.count) && Number.isInteger(b.count) && b.count > a.count)
     labels.push({ text: `Blockers rose from ${a.count} to ${b.count}` });
   for (const f of b.findings)
     if (f.state === 'Reopened') labels.push({ text: `Reopened · ${f.title}`, finding: f.id });
@@ -82,6 +82,6 @@ export function describe(data) {
     trend,
     advice,
   };
-  const { records, ...rest } = data;
+  const { records: _records, ...rest } = data;
   return { summary, detail: { ...rest, rounds, advice } };
 }

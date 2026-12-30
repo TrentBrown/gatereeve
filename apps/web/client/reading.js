@@ -24,7 +24,8 @@ function diagram(source) {
   }
   return graph;
 }
-function markdown(body) {
+
+function sanitized(body) {
   const clean = DOMPurify.sanitize(marked.parse(body), {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: [
@@ -60,6 +61,11 @@ function markdown(body) {
   for (const el of clean.querySelectorAll('[class]')) {
     if (el.tagName !== 'CODE' || !/^language-[\w-]+$/.test(el.className)) el.removeAttribute('class');
   }
+
+  return clean;
+}
+function markdown(body) {
+  const clean = sanitized(body);
   const headings = [];
   for (const h of clean.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
     h.id = 'part-' + headings.length;
@@ -77,7 +83,8 @@ function markdown(body) {
   return { headings, markup: container.innerHTML };
 }
 function compare(a, b, unified) {
-  if (a.body == null || b.body == null) return note('Comparison unavailable. Missing retained bytes.');
+  if (typeof a.body !== 'string' || typeof b.body !== 'string')
+    return note('Comparison unavailable. Missing retained bytes.');
   const changes = diffLines(a.body, b.body, { timeout: 250, maxEditLength: 3000 });
   if (!changes) return note('Too many changes for an inline comparison.');
   return html`<p>${a.label} · ${excerpt(a.hash)} → ${b.label} · ${excerpt(b.hash)}</p>
@@ -96,13 +103,13 @@ ${changes.map((c) => {
 }
 function reader(ctx, file) {
   const { route, select, data } = ctx;
-  if (file.body == null) return note('Unavailable · ' + file.hash);
+  if (typeof file.body !== 'string') return note('Unavailable · ' + file.hash);
   const { headings, markup } = markdown(file.body);
   const versions = data.files.filter((x) => x.name === file.name && x.id !== file.id);
   const other = versions.find((x) => x.id === route.compare);
   const jump = (j) => document.getElementById('part-' + j)?.scrollIntoView();
   const index = headings.findIndex((x) => x.includes(route.heading));
-  if (route.heading && index >= 0 && document.querySelector('article') == null)
+  if (route.heading && index >= 0 && document.querySelector('article') === null)
     requestAnimationFrame(() => jump(index));
   return html`<div class="spread">
       <h2>${file.name} · ${file.label}</h2>

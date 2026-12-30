@@ -79,6 +79,29 @@ function states({ data, select, route }) {
     }
   </section>`;
 }
+
+function cellDetails(checks, select, round, pick) {
+  return html`
+    ${
+      checks.length
+        ? checks.map(
+            (c) =>
+              html`<article class="panel detail">
+                <div class="spread">
+                  <h2>${c.name}</h2>
+                  ${tag(c.status, tone(c.status))}
+                </div>
+                ${note([c.provider, c.obligation, c.attempt, c.rule, c.order ? 'Event ' + c.order : null, c.proof].filter(Boolean).join(' · '))}
+                <p>${c.output || 'Output unavailable'}</p>
+                ${c.items?.map((x) => html`<p>${x.title} · ${x.text}</p>`)}
+                ${c.source ? link('Source proof', () => pick({ id: c.source }, c.name)) : null}
+                ${c.trace ? link('Inspect attempt', () => select({ view: 'Activity', trace: c.trace, round: round.id })) : null}
+              </article>`,
+          )
+        : note('No evidence for this check in the selected round.')
+    }
+  `;
+}
 function gates(ctx) {
   const { data, route, select, round } = ctx;
   const entries = (r) => [...r.checks, ...r.lanes];
@@ -111,31 +134,11 @@ function gates(ctx) {
         )}
       </div>
     </div>
-    ${bar(ctx)}
-    ${
-      checks.length
-        ? checks.map(
-            (c) =>
-              html`<article class="panel detail">
-                <div class="spread">
-                  <h2>${c.name}</h2>
-                  ${tag(c.status, tone(c.status))}
-                </div>
-                ${note([c.provider, c.obligation, c.attempt, c.rule, c.order ? 'Event ' + c.order : null, c.proof].filter(Boolean).join(' · '))}
-                <p>${c.output || 'Output unavailable'}</p>
-                ${c.items?.map((x) => html`<p>${x.title} · ${x.text}</p>`)}
-                ${c.source ? link('Source proof', () => pick({ id: c.source }, c.name)) : null}
-                ${c.trace ? link('Inspect attempt', () => select({ view: 'Activity', trace: c.trace, round: round.id })) : null}
-              </article>`,
-          )
-        : note('No evidence for this check in the selected round.')
-    }
+    ${bar(ctx)} ${cellDetails(checks, select, round, pick)}
   </section>`;
 }
-export function project(ctx) {
-  const { data: d, route, select } = ctx;
-  const round = route.round ? d.rounds.find((x) => x.id === route.round) : d.rounds.at(-1);
-  const selected = route.view || 'Workflow';
+
+function viewsFor(d) {
   const views = {
     Workflow: workflow,
     ...(d.rounds.length ? { Convergence: investigation } : {}),
@@ -145,6 +148,18 @@ export function project(ctx) {
     Activity: activity,
     Catalog: () => catalog(d.catalog),
   };
+
+  return views;
+}
+function selectedRound(d, route) {
+  return route.round ? d.rounds.find((x) => x.id === route.round) : d.rounds.at(-1);
+}
+export function project(ctx) {
+  const { data: d, route, select } = ctx;
+  const round = selectedRound(d, route);
+  const selected = route.view || 'Workflow';
+
+  const views = viewsFor(d);
   const missing = (route.round && !round) || !Object.hasOwn(views, selected);
   const body = missing
     ? html`<p>Evidence unavailable · ${route.round || selected}</p>
