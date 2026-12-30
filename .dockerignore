@@ -8,3 +8,4 @@ workflow-site/*
 !workflow-site/index.html
 **/__pycache__
 **/*.pyc
+apps/web/node_modules

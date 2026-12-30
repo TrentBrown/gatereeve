@@ -1,0 +1,87 @@
+// A reviewer mention is not a finding identity. Only a retained key can join two mentions.
+export function measure(round) {
+  const groups = new Map();
+  let complete =
+    round.lanes.length === 2 &&
+    round.lanes.every(
+      (l) =>
+        ['PASS', 'FAIL'].includes(l.status) &&
+        l.items &&
+        (l.status !== 'FAIL' || l.items.some((x) => x.blocking)),
+    );
+  for (const lane of round.lanes)
+    for (const issue of lane.items ?? []) {
+      const id = issue.key || 'unidentified-' + groups.size;
+      if (!issue.key && issue.blocking) complete = false;
+      if (!groups.has(id)) groups.set(id, { ...issue, id, reports: [] });
+      const entry = groups.get(id);
+      if (entry.blocking !== issue.blocking) complete = false;
+      entry.reports.push({ name: lane.name, text: issue.text });
+    }
+  const findings = [...groups.values()];
+  return { ...round, findings, count: complete ? findings.filter((x) => x.blocking).length : null };
+}
+export function analyze(records) {
+  const seen = new Map();
+  return records.map(measure).map((r, index) => {
+    for (const finding of r.findings) {
+      const key = finding.key && [r.scope, finding.key].join('/');
+      const prior = key && seen.get(key);
+      const adjacent = prior?.number === r.number - 1;
+      if (!finding.state)
+        finding.state = !finding.blocking
+          ? 'Advisory'
+          : !key
+            ? 'Unknown'
+            : adjacent && prior.state === 'Verified'
+              ? 'Reopened'
+              : adjacent && prior.blocking
+                ? 'Still open'
+                : index
+                  ? 'Observed'
+                  : 'New';
+      if (key) seen.set(key, { ...finding, number: r.number });
+    }
+    return r;
+  });
+}
+const failed = (c) => c.status === 'FAIL';
+export function signals(rounds) {
+  const [a, b] = rounds.slice(-2);
+  if (!b || a.scope !== b.scope || a.number + 1 !== b.number) return [];
+  const labels = [];
+  if (a.count != null && b.count != null && b.count > a.count)
+    labels.push({ text: `Blockers rose from ${a.count} to ${b.count}` });
+  for (const f of b.findings)
+    if (f.state === 'Reopened') labels.push({ text: `Reopened · ${f.title}`, finding: f.id });
+  const final = (r) => [...new Map(r.checks.filter((c) => !c.historical).map((c) => [c.name, c])).values()];
+  for (const check of final(b).filter(failed))
+    if (check.rule && final(a).some((c) => failed(c) && c.rule === check.rule && c.name === check.name))
+      labels.push({ text: `${check.name} failed twice`, gate: check.name });
+  return labels.map((item) => ({ ...item, round: b.id }));
+}
+export function describe(data) {
+  const rounds = analyze(data.records);
+  const advice = signals(rounds);
+  const trend = rounds.map((r) => ({ id: r.id, count: r.count, number: r.number, scope: r.scope }));
+  const { id, run, title, repo, phase, goal, next, requests, merge, time, problem } = data;
+  const summary = {
+    position: data.position,
+    live: data.live,
+    id,
+    run,
+    title,
+    repo,
+    phase,
+    goal,
+    next,
+    requests,
+    merge,
+    time,
+    problem,
+    trend,
+    advice,
+  };
+  const { records, ...rest } = data;
+  return { summary, detail: { ...rest, rounds, advice } };
+}

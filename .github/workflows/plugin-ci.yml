@@ -19,7 +19,7 @@ concurrency:
 jobs:
   source-acceptance-receipt:
     name: Retain complete source acceptance
-    needs: [ci-scope, portable-acceptance, container-acceptance, desktop-contract, desktop-runtime-ubuntu, desktop-runtime-macos, desktop-package-runtime-macos]
+    needs: [ci-scope, portable-acceptance, container-acceptance, web-observer, desktop-contract, desktop-runtime-ubuntu, desktop-runtime-macos, desktop-package-runtime-macos]
     if: github.event_name == 'push' && needs.ci-scope.outputs.scope == 'full'
     runs-on: ubuntu-24.04
     steps:
@@ -91,6 +91,23 @@ jobs:
             python3 plugin-src/shared/resources/scripts/validate_branch_docs.py "$feature_home"
             node ci/validate-local-record.mjs "$feature_home"
           done < "$feature_homes"
+
+  web-observer:
+    name: Web observer
+    needs: ci-scope
+    if: needs.ci-scope.outputs.scope == 'full'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci --prefix apps/web
+      - run: npx playwright install --with-deps chromium --only-shell
+        working-directory: apps/web
+      - run: npm test --prefix apps/web
 
   portable-acceptance:
     name: Ubuntu ${{ matrix.ubuntu }} acceptance

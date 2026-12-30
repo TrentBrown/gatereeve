@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gateview · Three design directions</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0}
+#gv{
+ --ink:var(--foreground,CanvasText);--sheet:var(--background,Canvas);--line:color-mix(in srgb,var(--ink) 13%,var(--sheet));--faint:color-mix(in srgb,var(--ink) 4%,var(--sheet));--mut:color-mix(in srgb,var(--ink) 66%,var(--sheet));--teal:light-dark(#016f69,#60dfc4);--green:light-dark(#187353,#6eddaf);--amber:light-dark(#a44b16,#ffb580);--blue:light-dark(#4058ac,#adc1ff);--quiet:color-mix(in srgb,var(--teal) 8%,var(--sheet));--warn:color-mix(in srgb,var(--amber) 8%,var(--sheet));--radius-g:12px;
+ font:14px/1.48 var(--font-sans, system-ui,sans-serif);color:var(--ink);max-width:1060px;margin:auto;padding-block:3px 12px;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased
+}
+#gv *{box-sizing:border-box} #gv :is(h1,h2,h3,p){margin:0}#gv button,#gv select{font:inherit;line-height:1.3;color:inherit;cursor:pointer;border:0;background:none;padding:0;text-align:left}
+#gv button:focus-visible,#gv select:focus-visible{outline:2px solid var(--blue);outline-offset:3px}#gv button:hover{filter:contrast(1.18);text-decoration:underline;text-underline-offset:3px}
+#gv svg{flex:none;vertical-align:middle}#gv .row,#gv .inline,#gv .controls,#gv .brand,#gv .file,#gv .history{display:flex;align-items:center;gap:9px}
+#gv .row,#gv .controls,#gv .file,#gv .history{justify-content:space-between}#gv .row,#gv .controls,#gv .wrap{flex-wrap:wrap}
+#gv .controls{font-size:12px;color:var(--mut);border-bottom:1px solid var(--line);padding-bottom:12px}
+#gv .switch{display:inline-flex;padding:3px;border-radius:9px;background:var(--faint);gap:2px}
+#gv .switch button{padding:7px 12px;border-radius:7px;font-weight:500}#gv .switch button[aria-pressed=true]{color:var(--sheet);background:var(--ink);font-weight:600}
+#gv .select{position:relative;display:inline-flex;align-items:center;max-width:100%;color:var(--ink)}
+#gv .select svg{position:absolute;right:9px;pointer-events:none}
+#gv select{appearance:none;padding:8px 30px 8px 10px;background:var(--sheet);border:1px solid var(--line);border-radius:8px;font-size:12px;max-width:100%}
+#gv .brand{font-size:14px;letter-spacing:-.3px;font-weight:680;gap:7px}
+#gv .mark{color:var(--teal)}#gv .crumb{font-weight:400;color:var(--mut);font-size:13px}#gv .mast{margin:20px 0 16px}
+#gv .textbtn,#gv .minor{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:550;color:var(--teal);padding:4px 0}
+#gv .minor{color:var(--mut);padding:5px 8px;border-radius:6px}
+#gv .minor[aria-pressed=true],#gv .minor:hover{background:var(--quiet);color:var(--teal)}
+#gv .eyebrow{font-size:10px;letter-spacing:1.4px;font-weight:650;text-transform:uppercase;color:var(--mut)}
+#gv h1{font-weight:650;font-size:clamp(23px,3.9vw,32px);line-height:1.13;letter-spacing:-.95px;text-wrap:balance}
+#gv h2{font-size:21px;line-height:1.24;font-weight:630;letter-spacing:-.54px;text-wrap:balance}#gv h3{font-size:15px;font-weight:630;letter-spacing:-.2px}
+#gv p{font-size:14px;line-height:1.54;max-width:68ch}#gv .sub{font-size:12px;color:var(--mut);line-height:1.45}#gv .meta{font-size:12px;color:var(--mut);margin-top:7px}
+#gv .endlink{display:inline-flex;gap:5px;align-items:center;font-size:12px;font-weight:600;color:var(--teal);margin-left:13px}#gv .meta{display:flex;align-items:center;flex-wrap:wrap;row-gap:6px}#gv .mono,#gv code{font:12px var(--font-mono,ui-monospace,monospace);letter-spacing:-.2px}
+#gv .tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;line-height:1.4;border-radius:30px;background:var(--quiet);color:var(--teal);padding:5px 10px}
+#gv .tag.warn{background:var(--warn);color:var(--amber)}#gv .ok{color:var(--green)}#gv .hot{color:var(--amber)}#gv .teal{color:var(--teal)}
+#gv .workspace{border-top:1px solid var(--line);margin-top:21px;display:grid;grid-template-columns:clamp(174px,25%,228px) minmax(0,1fr)}
+#gv .rail{padding:23px 16px 20px 0;border-right:1px solid var(--line)}
+#gv .chapter{position:relative;padding:0 0 24px 25px}
+#gv .chapter:before{position:absolute;content:"";width:1px;background:var(--line);left:8px;top:20px;bottom:0}
+#gv .chapter:last-child:before{display:none}#gv .chapter:last-child{padding-bottom:0}
+#gv .chapter>.dot{position:absolute;left:0;top:2px}
+#gv .dot{width:17px;height:17px;flex:none;border:1px solid color-mix(in srgb,var(--mut) 50%,transparent);border-radius:50%;display:inline-grid;place-items:center}
+#gv .dot.past{color:var(--sheet);background:var(--teal);border-color:var(--teal)}
+#gv .dot.now{border:2px solid var(--teal)}#gv .dot.now:after{content:"";width:7px;height:7px;border-radius:100%;background:var(--teal)}
+#gv .muted{color:var(--mut)}#gv .chapter .chap{font-weight:650;letter-spacing:-.2px;font-size:14px}#gv .chapter>.sub{margin-top:3px}#gv .history b{text-align:right}#gv .detail .eyebrow{font-size:11px}#gv .branch.hot{color:var(--amber);font-weight:650}
+#gv .child{display:flex;justify-content:space-between;align-items:center;width:calc(100% + 8px);margin:5px 0 0 -6px;padding:8px 6px;border-radius:7px;font-size:12px;gap:4px}
+#gv .child[aria-pressed=true]{background:var(--quiet);color:var(--teal);font-weight:650}
+#gv .child small{font-size:11px}#gv .stage{padding:22px 0 9px clamp(16px,3vw,30px);min-width:0}
+#gv .scenehead{margin-bottom:15px}#gv .mt{margin-top:14px}#gv .tight{margin-top:6px}#gv .separate{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
+#gv .graph{position:relative;isolation:isolate;background-color:var(--faint);background-image:radial-gradient(color-mix(in srgb,var(--mut) 17%,transparent) .75px,transparent .9px);background-size:11px 11px;border-radius:var(--radius-g);padding:15px 14px 10px}
+#gv .circuit{position:relative;height:125px;display:grid;grid-template-columns:18% 19% 26% 17%;justify-content:space-between;align-items:center}
+#gv .wire{position:absolute;inset:0;width:100%;height:125px;z-index:-1;overflow:visible}
+#gv .wire path{fill:none;stroke:var(--mut);stroke-width:1.3;vector-effect:non-scaling-stroke;opacity:.7}
+#gv .wire .ret{stroke:var(--amber);opacity:1;stroke-width:1.6}
+#gv .node{position:relative;background:var(--sheet);border:1px solid var(--line);border-radius:9px;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:620;min-height:62px;padding:7px 1px;box-shadow:0 2px 3px color-mix(in srgb,var(--ink) 4%,transparent)}
+#gv .node.hot{background:color-mix(in srgb,var(--amber) 9%,var(--sheet));border-color:color-mix(in srgb,var(--amber) 38%,var(--sheet));color:var(--amber)}
+#gv .node small{font-size:11px;font-weight:500}#gv .twins{display:grid;gap:9px}
+#gv .twins .node{min-height:49px;gap:3px}#gv .twins .node span{display:flex;align-items:center;gap:4px}#gv .route{width:100%;height:37px;display:flex;position:relative;justify-content:center;align-items:center;gap:5px;color:var(--amber);font-size:12px;font-weight:600}
+#gv .route.teal{color:var(--teal)}#gv .route span{background:var(--faint);padding:2px 8px;display:inline-flex;align-items:center;gap:6px}#gv .route .wire{height:37px}
+#gv .detail{padding-block:18px 0}#gv .detail h2{margin-top:6px;margin-bottom:7px}#gv .detail p{color:var(--mut)}
+#gv .foot{border-top:1px solid var(--line);padding-top:12px;margin-top:18px;font-size:11px;color:var(--mut)}
+#gv .file,#gv .history{width:100%;font-size:13px;padding:12px 0;border-bottom:1px solid var(--line)}
+#gv .file>span:first-child{display:flex;gap:8px;align-items:center}#gv .file>span:last-child{font-size:12px;color:var(--mut);text-align:right}
+#gv .paper{background:var(--faint);padding:20px;border-radius:var(--radius-g);margin:12px 0}
+#gv .paper p{margin-top:10px}#gv .paper ul{padding-inline-start:17px;margin:10px 0 0}#gv .paper li{margin-top:5px}
+#gv .paper h3{font-size:18px}#gv .close{display:flex;align-items:center;gap:6px;color:var(--teal);font-size:12px;font-weight:550;padding:4px 0;margin-bottom:14px}
+#gv .brief{max-width:800px;margin:auto;padding:25px 0 5px}
+#gv .brief h1{font:normal clamp(30px,5.3vw,46px)/1.08 Georgia,"Liberation Serif",serif;letter-spacing:-1.25px;max-width:28ch;margin:12px 0 14px}
+#gv .brief .lead{font-size:16px;line-height:1.58;max-width:58ch;color:var(--mut)}
+#gv .briefgrid{display:grid;grid-template-columns:1.2fr 1fr;gap:32px;border-top:1px solid var(--line);margin-top:24px;padding-top:17px}
+#gv .briefgrid h3{margin:9px 0 7px;font-size:16px}
+#gv .brief .file{padding-block:10px}
+#gv .map{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(0,1fr);gap:24px;margin-top:16px}
+#gv .stops{display:grid;gap:0;align-content:start}
+#gv .stop{display:grid;width:100%;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:10px;position:relative;text-align:left;padding:12px 10px;border-radius:10px}
+#gv .stop:before{content:"";position:absolute;inset:0 auto 0 20px;width:1px;background:var(--line)}
+#gv .stop:first-child:before{top:50%}#gv .stop:last-child:before{bottom:50%}#gv .stop[aria-pressed=true]{background:var(--quiet)}
+#gv .stop .symbol{z-index:1;width:22px;height:22px;border-radius:50%;background:var(--sheet);display:grid;place-items:center;color:var(--mut);box-shadow:0 0 0 1px var(--line)}
+#gv .stop .symbol.yes{background:var(--teal);color:var(--sheet)}
+#gv .stop strong{font-size:13px;display:block}#gv .stop .sub{display:block;font-size:12px;margin-top:4px}#gv .stop[aria-pressed=true] strong{color:var(--teal)}
+#gv .mapinfo{padding:16px;border-radius:var(--radius-g);background:var(--faint);align-self:start}#gv .mapinfo h2{margin:10px 0 6px}
+#gv .mapinfo p{font-size:13px}#gv .branch{display:flex;align-items:center;gap:6px;padding-left:40px;margin:3px 0 7px;color:var(--mut);font-size:12px}
+#gv .compare{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 0;margin-top:16px;border-block:1px solid var(--line)}
+#gv .compare select{font-size:13px}
+#gv .trace{display:grid;grid-template-columns:86px 1fr 60px;align-items:center;gap:8px;font-size:12px;margin:14px 0}#gv .track{background:var(--faint);border-radius:6px}#gv .bar{height:10px;background:var(--teal);border-radius:6px}
+@media(min-width:920px){#gv .node{min-height:74px;font-size:14px}#gv .twins .node{min-height:54px}#gv .stage{padding-inline-end:4px}#gv .detail p{font-size:15px}}
+@media(max-width:640px){
+#gv .workspace{display:block;margin-top:16px}#gv .rail{border-right:0;border-bottom:1px solid var(--line);padding:12px 0;display:flex;flex-wrap:wrap;gap:6px 14px}
+#gv .chapter{display:contents}#gv .chapter:before,#gv .chapter .dot,#gv .chapter>.sub{display:none}#gv .chapter .chap{font-size:12px;padding:5px 0}#gv .chapter .kids{order:4;display:flex;gap:4px;flex-basis:100%;flex-wrap:wrap}
+#gv .kids:empty{display:none}#gv .child{width:auto;gap:6px;padding:6px;margin:0;font-size:12px}
+#gv .stage{padding:16px 0 0}#gv .map,#gv .briefgrid{grid-template-columns:1fr;gap:14px}#gv .brief{padding-top:10px}
+#gv .mast{margin:16px 0 12px}#gv .controls{gap:10px}#gv .switch button{padding-inline:10px}#gv .graph{padding:10px 6px 6px}#gv .node{font-size:11px}#gv .twins .node span{gap:2px}
+}
+@media(max-width:405px){#gv .twins .node svg{display:none}#gv .minor{padding-inline:3px}#gv .brand{font-size:13px}#gv .mast{gap:6px}#gv .crumb{font-size:12px}#gv .inline{gap:6px}#gv .route{font-size:11px}#gv .switch button{padding-inline:8px}#gv .node small{font-size:10.5px}}
+@media(pointer:coarse){#gv button,#gv select{min-height:42px}}
+</style></head>
+<body><main id="gv">
+<div class="controls" aria-label="Compare designs">
+<div class="switch" aria-label="Layout" role="group">
+<button data-layout="0" aria-pressed="true">Workbench</button>
+<button data-layout="1" aria-pressed="false">Brief</button>
+<button data-layout="2" aria-pressed="false">Exit map</button>
+</div>
+<label class="inline wrap">Example <span class="select"><select aria-label="Example moment" id="moment"></select><span id="down"></span></span></label>
+</div>
+<div id="surface"></div>
+</main>
+<script>
+(()=>{
+const root=document.getElementById('gv'), surface=root.querySelector('#surface'), moment=root.querySelector('#moment')
+const paths={
+gate:'M3 21V11a9 9 0 0 1 18 0v10M7 21V11a5 5 0 0 1 10 0v10M11 21V11a1 1 0 0 1 2 0v10',
+check:'m5 12 4.5 4.5L19 7',alert:'M12 7v6m0 4h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
+code:'m8 6-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',shield:'M12 2 3 6v6c0 5 6 9 9 10 3-1 9-5 9-10V6zM8 12l3 3 5-6',
+file:'M5 2h9l5 5v15H5zM14 2v6h5M8 12h8m-8 4h6',files:'M3 5v15h13M7 2h10l4 4v10H7zM16 2v5h5',
+activity:'M2 12h5l3-9 4 18 3-9h5',down:'m6 9 6 6 6-6',arrow:'M4 12h16m-6-6 6 6-6 6',back:'M20 12H4m6-6-6 6 6 6',
+loop:'M4 10a8 8 0 1 1 1 7M4 4v6h6',time:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2',
+pr:'M5 8v8M8 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0M8 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 16V9q0-4-4-4h-3m3-3-3 3 3 3',
+branch:'M6 3v11a5 5 0 0 0 5 5h8m-4-4 4 4-4 4',flag:'M5 22V3m0 1c6-5 9 4 15 0v10c-6 4-10-5-15 0'
+}
+const icon=(name,size=16)=>'<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[name]+'"/></svg>'
+root.querySelector('#down').outerHTML=icon('down',14)
+
+const moments=['Design in progress','Plan approved','Round 2 · Repair','Round 3 · Recheck','PR ready for you','Merged · Work left','Completion recorded','Parked for input','Merged outside GateReeve']
+moment.innerHTML=moments.map((s,i)=>'<option value="'+i+'">'+s+'</option>').join('')
+let scene=2, layout=0, page='', stack=[], round=2, target=1
+const docs=[
+['interview.md','What should happen after a connection drops?','Continue from the last confirmed chunk. If someone has edited the destination in the meantime, preserve their work and tell the uploader.'],
+['design.md','Safe retries','Remember the destination version when an upload begins. Check it again before replacing the file. Reject a stale version and show the user a conflict.'],
+['spec.md','AC3 · Protect newer files','When a file changes while a transfer is paused, resuming must preserve the newer file and tell the uploader about the conflict.'],
+['plan.md','Implementation plan','Persist chunk receipts. Guard the final write with the version captured at the start. Reproduce a conflicting write during a paused upload.'],
+['tracker.md','Coverage of AC3',''],
+['decisions.md','Conflict handling','Keep the newer version. Let the uploader choose whether to start a fresh transfer.']]
+const states=[
+['Design in progress','Agree on the conflict behavior','Should the uploader see a conflict or get a separate copy? The interview favors preserving the newer file.','Design owner','Decide what a user sees when an upload resumes.'],
+['Plan approved','The plan is ready to implement','The design is approved, the specification is validated and the implementation plan is authorized.','Implementer','Start with the upload checkpoint and a test for duplicate chunks.'],
+['Needs repair','A retry can overwrite a newer file','Codex found that a resumed upload skips the version check. Claude passed this revision. One blocking finding remains.','Implementer','Check the version before writing and add a test that changes the file during a pause.'],
+['In review','The fix needs two fresh verdicts','The version check and conflict test are in place. Both reviewers are examining the new revision.','Codex and Claude','Review the new revision independently. The previous pass belongs to an earlier revision.'],
+['Ready for you','PR #42 is ready for human review','Both reviewers passed the latest revision. The review summary is published and the assignment stops here.','PR owner','Review the change and decide whether to authorize this specific merge.'],
+['Merged','One record is still missing','The authorized merge into main was observed. The final retention check has yet to confirm that the evidence can be reopened.','GateReeve','Verify the retained records before recording completion.'],
+['Complete','The change is complete','The merge was observed, follow-ups were decided and the required final checks and retention passed. GateReeve recorded completion.','Record closed','The workflow record is closed. Release status is tracked separately.'],
+['Parked','A decision is needed before work can resume','The owner needs to decide how to handle an unresolved high-priority follow-up. This attempt has stopped.','Owner','Record a decision about conflict recovery, then explicitly continue the run.'],
+['Closed externally','PR #42 merged outside GateReeve','The merge into main was reconciled. This closes the single-repository feature without a governed completion record.','Owner','Inspect the merge record. The system cannot certify that the protected process was followed.']
+]
+const repair1=['Needs repair','Retries can duplicate a chunk','Claude found a duplicate write. Codex found that resuming can overwrite a newer file.','Implementer','Deduplicate confirmed chunks and protect the final write.']
+const reviewed=['Passed','Both reviewers passed the fix','The version check protects the newer file. A new regression test verifies that the uploader sees a conflict.','Review complete','See the delivery record for the next decision.']
+const part=()=>scene<2?0:scene<4||scene===7?1:2
+const count=()=>scene<2?0:scene===2?2:3
+const rev=()=>['','7e916af','a31e7bc','c41d82e'][round]
+const verified=()=>round===3&&scene!==3
+const facts=()=>round===1?repair1:round===2?states[2]:verified()?reviewed:states[3]
+const warn=()=>[2,7,8].includes(scene)
+const meta=()=>scene<2?'Feature 128':('PR #42   /   '+(scene===2?'a31e7bc':'c41d82e'))
+const tag=(s,w=false)=>'<span class="tag '+(w?'warn':'')+'">'+icon(w?'alert':s==='Complete'||s==='Passed'?'check':'flag',14)+s+'</span>'
+const action=(key,text,ic='arrow')=>'<button class="textbtn" data-go="'+key+'">'+text+icon(ic,14)+'</button>'
+const label=t=>'<div class="eyebrow">'+t+'</div>'
+const row=(a,b)=>'<div class="row">'+a+b+'</div>'
+const item=(id,title,hint='',ic='file')=>'<button class="file" data-go="'+id+'"><span>'+icon(ic,15)+title+'</span><span>'+hint+' '+icon('arrow',13)+'</span></button>'
+const line=(k,v)=>'<div class="history"><span>'+k+'</span><b>'+v+'</b></div>'
+const available=()=>scene===0?[0,1]:scene===1?[0,1,2,3,5]:[0,1,2,3,4,5]
+const file=n=>item('doc'+n,docs[n][0],n===2?'AC3':n===1&&!scene?'Draft':'')
+function header(){
+return '<div class="row mast"><div class="brand"><span class="mark">'+icon('gate',23)+'</span>Gateview <span class="crumb"> / &nbsp;Atlas</span></div><div class="inline"><button class="minor" data-go="files" aria-pressed="'+(page==='files')+'">'+icon('files')+'Files</button><button class="minor" data-go="activity" aria-pressed="'+(page==='activity')+'">'+icon('activity')+'Activity</button></div></div>'
+}
+const title=()=>row('<h1>Recover interrupted uploads</h1>',tag(states[scene][0],warn()))+'<div class="meta">'+meta()+' &nbsp; · &nbsp; Full rigor &nbsp; · &nbsp; '+([5,6].includes(scene)?'After owner authorization':scene===8?'External merge':'Goal autonomy')+(layout===0?'<button class="endlink" data-layout="2">'+icon('flag',13)+' '+(scene===8?'Outside merge':scene===7?'Parked':scene>=4?'PR goal reached':'Stop at ready PR')+icon('arrow',12)+'</button>':'')+'</div>'
+const dot=c=>'<span class="dot '+c+'">'+(c==='past'?icon('check',13):'')+'</span>'
+function rail(){
+ const chapter=(i,k,t,desc,children='')=>{
+ let c=part()>i||i===0&&scene===1||scene===6?'past':part()===i?'now':''
+ let name=part()<i?'<span class="chap muted">'+t+'</span>':'<button class="chap '+(c==='now'?'teal':'')+'" data-go="'+k+'">'+t+'</button>'
+ return '<div class="chapter">'+dot(c)+name+'<div class="sub">'+desc+'</div><div class="kids">'+children+'</div></div>'}
+ let kids=''
+ for(let i=1;i<=count();i++){
+ let message=i===1?'2 findings':i===2?'1 finding':scene===3?'Running':'Passed'
+ kids+='<button class="child" data-go="round'+i+'" aria-pressed="'+(round===i&&(page==='round'||!page&&[2,3].includes(scene)))+'">Round '+i+'<small>'+message+'</small></button>'
+ }
+ return '<aside class="rail">'+chapter(0,'definition','Definition',scene?'Plan approved':'Drafting the design')+
+ chapter(1,'implementation','Implementation',scene<2?'Code and verify':scene===7?'Waiting for owner':scene===2?'Repair needed':scene===3?'Review in progress':'Reviews passed',kids)+
+ chapter(2,'handoff','Handoff',scene<2?'Human review':part()<2?'Draft PR #42':['Ready for you','Merged into main','Complete','','Closed externally'][scene-4])+'</aside>'
+}
+function graph(){
+ const pass=verified(),wait=round===3&&!pass
+ const base=(ic,t)=>'<button class="node" data-go="'+(ic==='code'?'change':'checks')+'"><span class="ok">'+icon(ic,19)+'</span>'+t+'</button>'
+ const judge=(t,ok)=>'<button class="node '+(ok||wait?'':'hot')+'" data-go="'+t+'"><span>'+icon(wait?'time':ok?'check':'alert',13)+t+'</span><small class="'+(ok?'ok':'')+'">'+(wait?'Reviewing':ok?'Passed':'Fix needed')+'</small></button>'
+ return '<div class="graph"><div class="circuit"><svg class="wire" viewBox="0 0 100 125" preserveAspectRatio="none"><path d="M15 62.5H45Q47 62.5 47 52V43Q47 33 49 33H78Q79.7 33 79.7 43V51Q79.7 62.5 82 62.5H92 M45 62.5Q47 62.5 47 73V82Q47 92 49 92H78Q79.7 92 79.7 82V73Q79.7 62.5 82 62.5"/></svg>'+base('code','Code')+base('shield','Checks')+'<div class="twins">'+judge('Codex',pass)+judge('Claude',pass||round===2)+'</div><button class="node '+(wait||pass?'':'hot')+'" data-go="gate">'+icon('gate',19)+(wait?'Waiting':pass?'Passed':'Blocked')+'</button></div>'+
+ (pass||wait?'<button class="route teal" data-go="gate"><span>'+icon(wait?'time':'check',14)+(wait?'Waiting for both reviews':'Review gate passed')+'</span></button>':'<button class="route" data-go="gate"><svg class="wire" viewBox="0 0 100 37" preserveAspectRatio="none"><path class="ret" d="M91.5 -31V8Q91.5 18 89 18H12Q9 18 9 8V-24 M7.8 -18L9 -25L10.2 -18"/></svg><span>'+icon('loop',14)+'Repair and recheck</span></button>')+'</div>'
+}
+const detail=(s,eyebrow)=>'<div class="detail">'+label(eyebrow)+'<h2>'+s[1]+'</h2><p>'+s[2]+'</p></div>'
+function review(){
+ const s=facts()
+ return '<div class="scenehead">'+row('<h2>Round '+round+(round<count()?' · Earlier revision':'')+'</h2>','<span class="sub"><code>'+rev()+'</code> &nbsp; / &nbsp; '+(round===3&&scene===3?'In progress':['','11m 06s','9m 30s','8m 12s'][round])+'</span>')+'</div>'+graph()+detail(s,round<3?'Blocking finding · '+(round===1?'AC2':'AC3'):verified()?'Review outcome':'New revision')+
+ '<div class="inline wrap tight">'+action(round===1?'change':'doc2',round===1?'See the change':'Read AC3')+action('gate','Inspect gate')+action('activity','Trace round')+'</div>'+
+ '<div class="separate">'+label(s[3])+'<p class="tight">'+s[4]+'</p></div>'
+}
+function definition(){
+ let s=states[scene?1:0]
+ return '<h2>Definition</h2><p class="sub tight">From the initial interview to an authorized plan</p>'+file(0)+file(1)+(scene?file(2)+file(3):'')+
+ (scene?item('designReview','Design assessment','Passed','shield'):'')+detail(s,scene?'Implementation gate passed':'Open question')+action('planning','See the decision rules')
+}
+function handoff(){
+ let s=states[scene]
+ return label('Handoff')+'<h2 class="tight">'+s[1]+'</h2><p class="tight">'+s[2]+'</p>'+ 
+ '<div class="mt">'+line('Original assignment','Ready PR delivered')+line('Acceptance evidence','Qualified at handoff')+line('Acceptance decision',scene===8?'Unverified':scene===4?'Pending':'Recorded')+line('Merge authorization',scene===8?'Unverified':scene===4?'Awaiting owner':'Recorded')+line('Integration',scene===4?'Unmerged':scene===8?'External merge':'Observed on main')+
+ line('Feature completion',scene===6?'Recorded':scene===8?'Uncertified':scene===5?'Retention pending':'Pending')+'</div>'+action('handoffRule','Inspect requirements')
+}
+function home(){
+ if(scene<2)return definition()
+ if(scene===7)return '<h2>Waiting for input</h2>'+detail(states[7],'Parked · Attempt ended')+item('park','How should we handle recovery?','Open','alert')+action('doc5','Read decisions')
+ return scene<4?review():handoff()
+}
+function brief(){
+ let s=states[scene], early=scene<2
+ return '<article class="brief">'+row(label('Recover interrupted uploads'),tag(s[0],warn()))+'<h1>'+s[1]+'</h1><p class="lead">'+s[2]+'</p>'+
+ '<div class="briefgrid"><div>'+label('Next · '+s[3])+'<h3>'+s[4]+'</h3>'+action(early?'planning':scene===7?'park':scene<4?'gate':'handoffRule','What is required')+
+ '<div class="mt">'+label(early?'Working documents':'Requirements')+(early?file(0)+file(1)+(scene?file(2)+file(3):''):file(2)+file(4))+'</div></div><div>'+label(early?'Decisions':scene<4?'Review history':'Evidence')+
+ (early?line('Interview','Recorded')+line('Design',scene?'Approved':'In progress')+(scene?item('designReview','Design review','Passed','check')+line('Implementation','Authorized'):''):scene<4?Array.from({length:count()},(_,i)=>item('round'+(i+1),'Round '+(i+1),['2 findings','1 finding','In progress'][i],'loop')).reverse().join(''):item('round3','Round 3','Passed','check')+(scene===7?item('park','Owner question','Open','alert'):item('handoff','PR #42',scene===4?'Ready':'Merged','pr')))+
+ '</div></div></article>'
+}
+const stops=['Approved plan','Ready PR','Verified merge','Governed completion']
+function mapView(){
+ const achieved=[scene>=1,[4,5,6,8].includes(scene),[5,6,8].includes(scene),scene===6]
+ let summary=['Stop when the owner approves the plan. Starting implementation would need separate authority.','Stop when the final revision qualifies, follow-ups are decided and the current review summary is published on the ready PR. Leave it unmerged.','Verify the exact change reached the intended branch in every repository in scope. An observed merge does not prove authorization.','The whole feature needs accepted evidence, verified integration, decided follow-ups and all applicable final checks, including retention.'][target]
+ const result=scene===8&&target===3?'Closed without certification':achieved[target]?'Target reached':scene===7?'Parked for a decision':'Target still open'
+ const left=['Design and approval','Code, checks and rework','Owner decision and merge','Final checks and records']
+ const describe=['Plan authorized','PR #42 ready','Merged into main','Completion recorded']
+ let list=''
+ for(let i=0;i<4;i++){
+ const tick=achieved[i]
+ list+='<button class="stop" data-stop="'+i+'" aria-pressed="'+(i===target)+'"><span class="symbol '+(tick?'yes':'')+'">'+icon(tick?'check':['file','loop','pr','flag'][i],14)+'</span><span><strong>'+stops[i]+'</strong><span class="sub">'+(i===3&&scene===8?'Closed externally':tick?describe[i]:left[i])+'</span></span>'+(target===i?icon('flag',16):'')+'</button>'
+ if(i===0)list+='<button class="branch" data-go="cycle">'+icon('loop',14)+'Implement, verify, review</button>'
+ if(i===0)list+='<button class="branch '+(scene===7?'hot':'')+'" data-go="park">'+icon('branch',14)+(scene===7?'Parked · Needs owner':'Or park for a decision')+'</button>'
+ if(i===2)list+='<button class="branch '+(scene===8?'hot':'')+'" data-go="external">'+icon('branch',14)+(scene===8?'Closed by outside merge':'Or close by outside merge')+'</button>'
+ }
+ const actual=scene===7?'Parked. A decision and an explicit continuation can reopen work.':scene===8?'The original assignment delivered a ready PR. Later, an outside merge closed the run without governed completion.':scene>=4?'The PR handoff ended the original assignment.'+(scene>=5?' The owner authorized the merge separately.':' The PR is still open.'):'The assignment is working toward a ready PR.'
+ return title()+'<div class="compare">'+label('What if the assignment ends at')+'<span class="select"><select id="target" aria-label="Hypothetical stopping point">'+stops.map((t,i)=>'<option value="'+i+'" '+(i===target?'selected':'')+'>'+t+'</option>').join('')+'</select>'+icon('down',15)+'</span></div><div class="map"><div class="stops">'+list+'</div><div class="mapinfo">'+label(target===1?'Current goal endpoint':'Proposed endpoint')+'<h2>'+result+'</h2><p>'+summary+'</p>'+(scene===8&&target===2?'<p class="tight">Integration was observed outside GateReeve. No controlled merge is attested.</p>':'')+'<div class="separate">'+label('Actual assignment')+'<p class="tight">'+actual+'</p></div></div></div><p class="sub mt">Exploring a stopping point changes no permissions. Every protected action still requires its own authority.</p>'
+}
+function activity(){
+ if(!count())return '<h2>Activity</h2>'+line('09:00','Interview recorded')+line('09:18','Design drafted')+(scene?line('09:26','Design approved')+line('09:42','Specification validated')+line('10:05','Plan authorized'):'')
+ const waiting=scene===3&&round===3
+ let bars=[['Implement',0,27],['Verify',27,16],['Codex',43,waiting?15:50],['Claude',43,waiting?15:43]]
+ const duration=[0,666,570,waiting?294:492][round]
+ const stamp=n=>Math.floor(n/60)+'m '+String(n%60).padStart(2,'0')+'s'
+ return '<h2>Round '+round+' · Activity</h2><p class="sub tight">'+rev()+' · '+stamp(duration)+(waiting?' elapsed':' total')+'</p><div class="paper">'+bars.map(([k,a,b])=>'<div class="trace"><span>'+k+'</span><div class="track"><div class="bar" style="margin-left:'+a+'%;width:'+b+'%"></div></div><span>'+(waiting&&a===43?'Running':stamp(Math.round(duration*b/(waiting?58:100))))+'</span></div>').join('')+'<p class="sub">The two reviews overlap. Elapsed time counts that interval once.</p></div>'+line('Warren · W-'+(round+15),'Worker removed')+line('GateReeve',facts()[0])+line('Harvester','Usage incomplete')+action('round'+round,'Inspect round')
+}
+function info(){
+ if(page==='files')return '<h2>Working documents</h2><div class="tight sub">Only files available at this point</div>'+available().map(file).join('')
+ if(page.startsWith('doc')){
+ const i=Number(page.slice(3)),d=docs[i]
+ return '<h2>'+d[0]+'</h2><div class="sub tight">Markdown preview · Example excerpt</div><article class="paper"><h3>'+d[1]+'</h3><p>'+(i===4?(scene===2?'Open. Codex reproduced a stale write.':scene===3?'The new test passed. Two reviews are in progress.':'The regression test and both reviews passed.'):d[2])+'</p></article>'+action('files','All documents')
+ }
+ if(page==='activity')return activity()
+ if(page==='definition')return definition()
+ if(page==='round')return review()
+ if(page==='handoff')return handoff()
+ if(page==='implementation')return '<h2>Implementation</h2>'+Array.from({length:count()},(_,i)=>item('round'+(i+1),'Round '+(i+1),['2 findings','1 finding',scene===3?'In review':'Passed'][i],'loop')).join('')+action('cycle','How the loop works')
+ let wait=round===3&&scene===3
+ if(page==='gate')return '<h2>Review gate · Round '+round+'</h2><p class="sub tight">Applies to '+rev()+'</p>'+line('Verification','Passed')+
+ item('Codex','Codex',wait?'Running':verified()?'Passed':'Changes · AC3','shield')+item('Claude','Claude',wait?'Running':round===1?'Changes · AC2':'Passed','shield')+'<div class="paper"><h3>'+(wait?'Waiting for both verdicts':verified()?'Review gate passed':'Repair required')+'</h3><p>Both reviewers independently assess this revision. A new revision needs fresh evidence. The example has no exceptions.</p></div>'+action('handoffRule','From reviews to a PR')
+ const detailCopy={
+ change:['Code · '+rev(),['','The first attempt resumes an interrupted transfer, but can repeat chunks and overwrite a file.','The worker deduplicated chunk receipts. The final write still uses an unconditional replace.','The final write now checks the original destination version. The test simulates a competing edit.'][round]],
+ checks:['Verification passed','The build and tests passed on '+rev()+'. '+(round<3?'No test simulated another writer. A passing test suite left AC3 unproven.':'The new test covers changes made while an upload is paused.')],
+ Codex:['Codex · '+rev(),wait?'Review in progress. No verdict recorded.':verified()?'Passed. The conditional write leaves a newer destination untouched.':'Changes requested. A second user can edit the destination between pause and resume. The unconditional write violates AC3.'],
+ Claude:['Claude · '+rev(),wait?'Review in progress. The pass on a31e7bc does not apply here.':round===1?'Changes requested. A repeated chunk can create a duplicate.':'Passed. Confirmed that acknowledged chunks are skipped when the transfer resumes.'],
+ cycle:['Why another round?','Each new revision needs its own checks and two independent assessments. Repairing a finding produces a new revision. Earlier reports remain available as history.'],
+ planning:['When can coding begin?','The interview informs the design. This example needs design approval, a validated specification and permission to implement the current plan. A planning assessment stays with the document it examined.'],
+ designReview:['Design assessment · Passed','The specified conflict behavior protects the newer file and gives the uploader a way to retry. This assessment applies to the design document.'],
+ handoffRule:['Three separate decisions','First, evidence must qualify for the revision. Acceptance of that revision and authority to merge a specific PR are distinct decisions. A ready PR can wait for both. After the merge, final checks determine whether the feature can be closed.'],
+ external:['Closed outside GateReeve','Once every target repository in this feature has a reconciled merge, an outside merge can close the run. The final state alone cannot prove governed completion.'],
+ park:['Parked for input','A high-priority follow-up has no default answer. The active attempt ends here. The owner can decide how to handle conflict recovery and explicitly continue the work.']
+ }
+ let [h,b]=detailCopy[page]
+ return '<h2>'+h+'</h2><div class="paper"><p>'+b+'</p></div>'+(page==='Codex'||page==='change'?action('doc2','Read AC3'):'')+(page==='cycle'&&count()?action('round'+count(),'See latest round'):'')
+}
+function render(){
+ moment.value=scene
+ root.querySelectorAll('.switch [data-layout]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.layout)===layout))
+ let view
+ if(page||layout===0){
+ let active=page?'<button class="close" data-go="back">'+icon('back',15)+'Back</button>'+info():home()
+ view=title()+'<div class="workspace">'+(layout===0?rail():'')+'<section class="stage">'+active+'</section></div>'
+ if(layout!==0)view=title()+'<div class="separate">'+active+'</div>'
+ }else view=layout===1?brief():mapView()
+ surface.innerHTML=header()+view+'<div class="foot row"><span>Design study &nbsp; / &nbsp; Fictional records</span><span>Read only</span></div>'
+}
+function reset(){page='';stack=[];round=count()||1}
+root.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return
+ const d=b.dataset
+ if(d.layout!==undefined){if(b.classList.contains('endlink'))target=1;layout=+d.layout;reset()}
+ else if(d.stop!==undefined){target=+d.stop}
+ else if(d.go==='back'){const prev=stack.pop();page=prev?.page||'';round=prev?.round||count()||1}
+ else if(d.go){stack.push({page,round});page=d.go;if(page.startsWith('round')){round=Number(page.slice(5));page='round'}
+ if(page==='activity'&&stack.at(-1).page!=='round'&&stack.at(-1).page!=='gate')round=count()||1}
+ render()
+ if(d.stop!==undefined)root.querySelector('[data-stop="'+target+'"]').focus({preventScroll:true})
+ else if(d.go){const dest=surface.querySelector('.close')||surface.querySelector('.minor');dest?.focus({preventScroll:true});if(dest&&dest.getBoundingClientRect().top<0)dest.scrollIntoView({block:'nearest'})}
+})
+root.addEventListener('change',e=>{
+ if(e.target===moment){scene=+moment.value;reset();render()}
+ if(e.target.id==='target'){target=+e.target.value;render();surface.querySelector('#target').focus({preventScroll:true})}
+})
+render()
+if(globalThis.Tweak){const prefs={radius:12};const tweak=new Tweak({container:root,onChange:()=>root.style.setProperty('--radius-g',prefs.radius+'px')});tweak.addSlider(prefs,'radius',{label:'Corner radius',min:0,max:20,unit:'px'})}
+})()
+</script>
+</body></html>

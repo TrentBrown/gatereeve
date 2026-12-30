@@ -1,0 +1,78 @@
+# Branch Tracker - tb-gatereeve-desktop-redesign
+
+[Specification](spec.md) · [Plan](plan.md) · [Local work breakdown](issues.md)
+
+**Created:** 2026-12-30
+
+## Feature
+
+Replace GateReeve Desktop with an independent, read-only web observer for projects. Keep the visual studies and use them to evaluate the new design.
+
+Delivery branch `tb-gatereeve-desktop-redesign` targets `main`. Full rigor with goal autonomy for implementation.
+
+- [x] [Interview](interview.md) completed by Trent.
+- [x] [Design](design.md) approved by Trent on 2026-12-30.
+- [x] [Specification](spec.md) drafted and validated on 2026-12-30.
+- [x] Trent approved the validated specification on 2026-12-30. Core recorded the decision at event 6.
+- [x] Plan and local work breakdown drafted for review.
+- [x] Trent authorized P1–P11. Full rigor with goal autonomy recorded at events 8 and 9.
+
+## Rubric Status
+
+Each row lists its planned work. I-11 verifies the integrated feature against the first 22 rows. Deployment and retirement have separate decisions and evidence.
+
+| # | Criterion (short) | Status | Review | Notes |
+|---|-------------------|--------|--------|-------|
+| R1 | AC1 Private access | IN PROGRESS | - | P4 / I-4 |
+| R2 | AC1 Passive operation | IN PROGRESS | - | P3 / I-3, P4 / I-4 |
+| R3 | AC1 Content safety | IN PROGRESS | - | P4 / I-4, P10 / I-10 |
+| R4 | AC2 Identity | IN PROGRESS | - | P5 / I-5 |
+| R5 | AC2 Organization | IN PROGRESS | - | P7 / I-7 |
+| R6 | AC2 Closure | IN PROGRESS | - | P5 / I-5, P7 / I-7 |
+| R7 | AC3 Attention | IN PROGRESS | - | P1 / I-1, P3 / I-3, P6 / I-6 |
+| R8 | AC3 Advice | IN PROGRESS | - | P1 / I-1, P6 / I-6 |
+| R9 | AC3 Freshness | IN PROGRESS | - | P5 / I-5, P6 / I-6 |
+| R10 | AC4 Chapters | IN PROGRESS | - | P1 / I-1, P3 / I-3, P6 / I-6, P8 / I-8 |
+| R11 | AC4 State machine | IN PROGRESS | - | P3 / I-3, P8 / I-8 |
+| R12 | AC5 Explain R5 | IN PROGRESS | - | P1 / I-1, P2 / I-2, P3 / I-3, P6 / I-6 |
+| R13 | AC5 Incomplete history | IN PROGRESS | - | P1 / I-1, P3 / I-3, P6 / I-6 |
+| R14 | AC5 Then and now | IN PROGRESS | - | P2 / I-2, P6 / I-6, P7 / I-7 |
+| R15 | AC6 Execution | IN PROGRESS | - | P1 / I-1, P3 / I-3, P9 / I-9 |
+| R16 | AC6 Catalog | IN PROGRESS | - | P3 / I-3, P9 / I-9 |
+| R17 | AC7 Reading | IN PROGRESS | - | P1 / I-1, P3 / I-3, P10 / I-10 |
+| R18 | AC7 Activity | IN PROGRESS | - | P1 / I-1, P3 / I-3, P10 / I-10 |
+| R19 | AC8 Continuity | IN PROGRESS | - | P7 / I-7, P10 / I-10 |
+| R20 | AC8 Visual hierarchy | IN PROGRESS | - | P2 / I-2, P9 / I-9 |
+| R21 | AC8 Responsive use | IN PROGRESS | - | P2 / I-2, P8 / I-8, P9 / I-9, P10 / I-10 |
+| R22 | AC8 Accessible investigation | IN PROGRESS | - | P2 / I-2, P8 / I-8, P9 / I-9, P10 / I-10 |
+| R23 | After merge: AC1 private deployment | NOT YET | - | P12 / I-12 |
+| R24 | After merge: AC2 and AC8 desktop retirement | NOT YET | - | P13 / I-13 |
+
+## Review Log
+
+Local checks and [visual comparison](visuals/implementation/README.md) cover the implementation. Independent assessment pending. R23 and R24 remain separate post-merge decisions.
+
+## Spec Validation Report
+
+**Spec file** · [spec.md](spec.md)
+**Status** · PASS for specification validation. Product behavior remains untested.
+
+### Failure Model and Bounded Criteria
+
+PASS · The draft covers the configured local sources, denied identity, unsafe evidence, stale and incomplete records, missing integrations and refusal outside scope.
+
+### Acceptance Criteria
+
+PASS · Eight criteria cover observer access, projects, attention, workflow, convergence, checks, reading and cross-device investigation. The seven-round example has changed-input cases.
+
+### Rubric
+
+PASS · Each of the 22 feature rows and two deployment or retirement rows names a pass condition, failure and evidence. Live proof is confined to the last two rows.
+
+### Cross-Layer Consistency
+
+PASS · The approved design and interview support the criteria. Each criterion has feature-level coverage. R20–R22 assess visual hierarchy, responsive use and accessible investigation. Proposed details are identified under Review choices.
+
+### Verdict
+
+READY FOR PLANNING. Trent subsequently approved the validated specification. Core recorded SPEC_VALIDATED at event 4 for SHA-256 `93403b91f1062ad01682381ddc7fb0b31ca556d6af34aebc9a7cff7fee29d100`.

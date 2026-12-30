@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GateReeve · Projects</title>
+<style>
+:root{color-scheme:light dark}body{margin:0}
+#gr{--ink:var(--foreground,CanvasText);--sheet:var(--background,Canvas);--soft:color-mix(in srgb,var(--ink) 4%,var(--sheet));--line:color-mix(in srgb,var(--ink) 13%,var(--sheet));--dim:color-mix(in srgb,var(--ink) 67%,var(--sheet));--green:light-dark(#016b65,#63dfc5);--orange:light-dark(#a44712,#ffb785);--blue:light-dark(#4159aa,#adbeff);--foam:color-mix(in srgb,var(--green) 9%,var(--sheet));--sand:color-mix(in srgb,var(--orange) 8%,var(--sheet));font:14px/1.45 var(--font-sans,system-ui,sans-serif);color:var(--ink);margin:0 auto;max-width:1090px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#gr *{box-sizing:border-box}#gr [hidden]{display:none!important}#gr :is(h1,h2,h3,p){margin:0}
+#gr svg{vertical-align:middle;flex:none}#gr button{background:none;cursor:pointer;color:inherit;padding:0;border:0;font:inherit;text-align:left}#gr button:focus-visible,#gr summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+#gr button:hover:not([disabled]){color:var(--green);background:var(--foam)}#gr .line,#gr .spread{display:flex;align-items:center;gap:8px}#gr .spread{justify-content:space-between;flex-wrap:wrap}
+#gr .brand{font-size:17px;letter-spacing:-.6px;font-weight:680}#gr header{padding:15px 0;border-bottom:1px solid var(--line)}
+#gr .sub,#gr footer{font-size:12px;color:var(--dim)}#gr .okay{color:var(--green)}#gr .warn{color:var(--orange)}#gr .tiny{font-size:10.5px;letter-spacing:1.3px;text-transform:uppercase;font-weight:630;color:var(--dim)}
+#gr .shell{display:grid;grid-template-columns:clamp(193px,28%,255px) minmax(0,1fr);column-gap:clamp(18px,3vw,38px)}
+#gr .shell.wide{grid-template-columns:1fr}
+#gr aside{border-right:1px solid var(--line);padding:17px 14px 17px 0}
+#gr .sidehead{padding:0 0 9px 9px}#gr .action{font-size:12px;font-weight:570;color:var(--green);border-radius:6px;display:inline-flex;gap:6px;align-items:center;padding:6px}
+#gr #toggle{padding:5px;font-size:12px;border-radius:6px}
+#gr .row{width:100%;padding:11px 10px;display:block;margin:3px 0;border-radius:9px;position:relative}
+#gr .row[aria-current=true]{background:var(--foam);box-shadow:inset 3px 0 var(--green)}
+#gr .row[aria-current=true] b{color:var(--green)}
+#gr .row b{font-size:14px;font-weight:630}#gr .row .task{display:block;font-size:12px;margin-top:3px;line-height:1.45}#gr .row .sub{margin-top:6px;font-size:11px;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#gr .row .spread{gap:3px}#gr .age{font-size:11px;color:var(--dim)}
+#gr .organize{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line);padding:0 0 7px 7px}
+#gr button:disabled{opacity:.35;cursor:default}#gr .organize button:last-child{margin-left:auto}
+#gr .work{padding:24px 0 22px}#gr h1{font-size:clamp(23px,3.55vw,30px);font-weight:645;line-height:1.18;letter-spacing:-.85px;text-wrap:balance;margin:8px 0}
+#gr .meta{flex-wrap:wrap;color:var(--dim);font-size:12px}
+#gr .trail{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:21px 0 22px;font-size:12px;color:var(--dim)}
+#gr .trail i{height:1px;flex:1;min-width:8px;max-width:42px;background:var(--line)}
+#gr .trail b{color:var(--ink);font-weight:620}#gr .trail span,#gr .trail b{display:flex;gap:4px;align-items:center}
+#gr nav{border-bottom:1px solid var(--line);display:flex;gap:20px;font-size:13px;color:var(--dim);margin-bottom:16px}
+#gr nav button{border-bottom:2px solid transparent;margin-bottom:-1px;padding:9px 0}
+#gr nav button[aria-pressed=true]{border-color:var(--green);color:var(--green);font-weight:630}
+#gr h2{font-size:17px;font-weight:630;letter-spacing:-.35px}
+#gr .rounds{margin:12px 0 16px;display:flex;gap:5px}
+#gr .rounds button{flex:1;background:var(--soft);padding:8px 0;text-align:center;border-radius:7px;font-weight:550;font-size:12px}
+#gr .rounds button[aria-pressed=true]{color:var(--green);box-shadow:inset 0 0 0 1.5px var(--green);background:var(--foam);font-weight:680}
+#gr .rounds small{display:block;color:var(--dim);font-size:11px;font-weight:400;margin-top:2px}
+#gr .quiet{padding:16px;background:var(--soft);border-radius:var(--radius,12px);margin-top:11px;font-size:13px}
+#gr .quiet p{margin-top:5px}#gr .quiet strong{font-size:14px}#gr .quiet.warnbox{background:var(--sand)}
+#gr .list{margin-top:9px}#gr .list .spread,#gr summary{padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}#gr .list .spread:first-child{border-top:1px solid var(--line)}#gr summary{cursor:pointer;color:var(--green);font-weight:550}#gr details p{font-size:13px;padding:10px 0}
+#gr .follow{margin:7px 0 0 -5px}#gr .folder{margin-top:18px;font-size:12px}#gr .folder summary{font-size:12px;color:var(--dim);border:0}
+#gr footer{border-top:1px solid var(--line);padding:12px 0}
+#gr #available{margin-top:7px;border-top:1px solid var(--line);padding:8px}
+@media(max-width:580px){#gr .shell{display:block}#gr aside{border:0;border-bottom:1px solid var(--line);padding:12px 0}#gr #rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}#gr .row{height:100%;margin:0;padding:9px 8px}#gr .row .task{font-size:11px}#gr .row b{font-size:13px}#gr .sidehead{padding:0 3px 6px}#gr .row .sub{margin-top:2px}#gr .work{padding:16px 0}#gr .trail{gap:5px;font-size:11px}#gr .trail svg{display:none}#gr .trail b{text-decoration:underline;text-underline-offset:4px}#gr .trail i{min-width:4px}#gr .rounds{gap:3px}#gr .rounds small{font-size:10px}#gr .rounds button{min-width:0}#gr #rows.editing{display:block}}
+@media(pointer:coarse){#gr button,#gr summary{min-height:44px}}
+</style></head><body>
+<main id="gr"><header class="spread"><div class="line brand"><span class="okay"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 21V11a9 9 0 0 1 18 0v10M7 21V11a5 5 0 0 1 10 0v10M11 21V11a1 1 0 0 1 2 0v10"/></svg></span>GateReeve</div>
+<button id="toggle" aria-expanded="true" aria-controls="side" class="line"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="2.5" width="17" height="15" rx="2"/><path d="M8 3v14"/></svg><span>Hide projects</span></button></header>
+<div class="shell" id="shell"><aside id="side" aria-label="Projects">
+<div class="spread sidehead"><span class="tiny">Projects</span><button id="edit" class="action">Edit</button></div>
+<div id="rows"></div><button id="add" class="action" aria-expanded="false" aria-controls="available">+ Add project</button><div id="available" hidden></div>
+</aside><section class="work" id="focus" aria-live="polite"></section></div>
+<footer class="spread"><span>Design study · Sample projects only</span><span>Changes last for this preview</span></footer></main>
+<script>
+(()=>{
+const el=document.getElementById('gr'),$=id=>el.querySelector('#'+id)
+const projects=[
+ ['Atlas','Upload recovery','Ready for review','2m','Recover interrupted uploads','atlas / upload-retry','PR #42',2,['spec.md','plan.md','reviews.md'],['After a lost acknowledgement, store each chunk exactly once.','Use a stable chunk identity and verify competing writes.','Both reviewers cleared revision 0cc4b6a after seven rounds.']],
+ ['Warren','Worker handback','In review','6m','Return changes to the controller','warren / handback','PR #91',1,['spec.md','plan.md'],['A rejected handback preserves the original checkout.','Compare the recorded base with the current tip before applying changes.']],
+ ['Atlas','Shared links','Needs a decision','14m','Choose when shared links expire','atlas / share-links','Issue #46',0,['interview.md','design.md'],['Should existing links inherit a new expiry policy?','Apply expiry to new links only. Existing links retain their original lifetime.']],
+ ['Harvester','Trace import','Folder missing','1h','Project folder unavailable','harvester / import','Saved reference',-1,[],[]],
+ ['Thresher','Run comparison','Planning','18m','Compare comparable review runs','thresher / cohorts','Issue #23',0,['spec.md','plan.md'],['Compare runs only within a single policy version.','Group by repository, rigor and policy before sampling runs.']]
+]
+const first=()=>({view:0,r:5,file:0})
+let order=[0,1,2,3],active=0,editing=false,open=true,adding=false,states=projects.map(first)
+const age=['2m','6m','14m','1h','18m']
+const icon=(kind)=>'<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" aria-hidden="true"><path d="'+({yes:'M3 10l4 4 10-10',now:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M12 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0',ask:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M10 6v5m0 3h.01',later:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0',arrow:'M3 10h14m-5-5 5 5-5 5'}[kind])+'"/></svg>'
+const tag=(t,c='')=>'<span class="'+c+'">'+t+'</span>'
+const action=(k,i,t,label,off=false)=>'<button class="action" data-'+k+'="'+i+'" aria-label="'+label+'" '+(off?'disabled':'')+'>'+t+'</button>'
+const note=(a,b,hot=false)=>'<div class="quiet '+(hot?'warnbox':'')+'"><strong class="'+(hot?'warn':'okay')+'">'+a+'</strong><p>'+b+'</p></div>'
+const pairs=items=>'<div class="list">'+items.map(([k,v,c])=>'<div class="spread"><span>'+k+'</span>'+tag(v,c)+'</div>').join('')+'</div>'
+function sidebar(){
+ $('shell').classList.toggle('wide',!open);$('side').hidden=!open;$('toggle').setAttribute('aria-expanded',String(open));$('toggle').querySelector('span').textContent=open?'Hide projects':'Show projects'
+ $('edit').textContent=editing?'Done':'Edit';$('rows').classList.toggle('editing',editing)
+ $('rows').innerHTML=order.map((i,j)=>{
+ const [name,task,status]=projects[i],full=name+' · '+task
+ return '<div><button class="row" aria-current="'+(active===i)+'" data-project="'+i+'"><span class="spread"><b>'+name+'</b><span class="age">'+(active===i?(i===3?'Unavailable':'Watching'):'<span aria-label="Last checked '+age[i]+' ago">'+(age[i]==='0m'?'Just now':age[i]+' ago')+'</span>')+'</span></span><span class="task">'+task+'</span><span class="sub">'+tag(icon(i===0?'yes':i===2||i===3?'ask':'now')+' '+status,i===0?'okay':i===2||i===3?'warn':'')+'</span></button>'+
+ (editing?'<div class="organize">'+action('up',i,'↑','Move '+full+' up',!j)+action('down',i,'↓','Move '+full+' down',j===order.length-1)+action('remove',i,'Forget','Forget '+full+' in this demo')+'</div>':'')+'</div>'
+ }).join('')
+ $('available').hidden=!adding;$('add').setAttribute('aria-expanded',String(adding))
+ $('available').innerHTML='<div class="sub">Sample folders</div>'+projects.map(([name,task],i)=>order.includes(i)?'':action('include',i,name+' · '+task,'Add '+name+' '+task)).join('')
+ $('add').hidden=order.length===projects.length
+}
+const findings=[['New','DEMO-14 · atlas-stream 1.8.0','A fresh scan found an unbounded retry allocation.'],['Reused','DEMO-14 · atlas-stream 1.8.0','The original scan still applies. The same blocker remains.'],['Fixed','DEMO-14 · atlas-stream 1.8.2','The new scan verified the upgrade.'],['Reused','Scan from round 3','The same dependency inputs still qualify.'],['New','DEMO-37 · atlas-archive 2.4.0','The scan found a new archive entry validation issue after paired review.'],['Fixed','DEMO-37 · atlas-archive 2.4.3','A fresh scan confirmed that the upgrade cleared the finding.'],['Reused','Scan from round 6','The earlier scan still applies to these inputs.']]
+const revs=['7e916af','a31e7bc','c41d82e','6a1b089','81b3a75','af09e87','0cc4b6a']
+const counts=[6,4,2,2,3,1,0]
+function pane(){
+ if(active<0){$('focus').innerHTML='<h2>No saved projects</h2><p>Use Add project to choose a sample folder.</p>';return}
+ const [name,task,status,age,title,path,key,stage,files,docs]=projects[active],s=states[active],r=s.r-1
+ let h='<div class="tiny">'+name+' &nbsp; / &nbsp; '+key+'</div><h1>'+title+'</h1><div class="line meta">'+path+' &nbsp; · &nbsp; '+status+'</div>'
+ if(stage===-1){$('focus').innerHTML=h+note('Saved folder is missing','The saved reference is still here. No current workflow or gate result can be verified. Check the mount or use Edit to forget the reference.',true);return}
+ h+='<div class="trail">'+['Definition','Implementation','Handoff'].map((x,j)=>{const k=j===stage?'b':'span';return '<'+k+' class="'+(j<stage?'okay':'')+'">'+icon(j<stage?'yes':j===stage?'now':'later')+x+'</'+k+'>'}).join('<i></i>')+'</div>'
+ const options=active===0?['Gates','Convergence','Files']:['Overview','Files']
+ h+='<nav aria-label="Project views">'+options.map((x,i)=>'<button data-view="'+i+'" aria-pressed="'+(s.view===i)+'">'+x+'</button>').join('')+'</nav>'
+ if(options[s.view]==='Files'){
+ h+='<h2>Project documents</h2>'+files.map((f,i)=>'<details data-file="'+i+'" '+(s.file===i?'open':'')+'><summary>'+f+'</summary><p>'+docs[i]+'</p></details>').join('')
+ }else if(active===0){
+ const g=!s.view,f=findings[r],bad=[0,1,4].includes(r)
+ h+='<div class="spread"><h2>'+(g?'Dependencies':'Review blockers')+'</h2><span class="sub">Round '+s.r+' of 7</span></div><div class="rounds">'+findings.map(([v],j)=>'<button data-round="'+j+'" aria-pressed="'+(r===j)+'">R'+(j+1)+'<small>'+(g?v:counts[j])+'</small></button>').join('')+'</div>'
+ h+='<div class="spread sub"><span>'+(r===6?'Reviewed revision':'History · Round '+s.r)+' · '+revs[r]+'</span>'+tag(g?bad?'Blocking':'Passed':counts[r]+' open',(g?bad:counts[r])?'warn':'okay')+'</div>'
+ if(g)h+=note(f[1],f[2],bad)+pairs([['Code health',r===4?'2 fixed before review':r===0?'1 fixed before review':'Passed','okay'],['Paired review',counts[r]?counts[r]+' open':'Passed',counts[r]?'warn':'okay']])
+ else h+=note(counts[r]?'Changes requested':'Review pair passed',['Six distinct blockers appeared across both reports.','Two fixes held. Four issues remain.','The retry and competing write cases still fail.','A stale checkpoint replaced the duplicate chunk as a blocker.','Duplicate chunks returned and a cancellation bug surfaced.','Only the competing write case remains.','Both reviewers cleared the same revision.'][r],!!counts[r])+pairs([['Codex',[4,3,1,2,2,1,0][r]+' open'],['Claude',[4,2,1,1,2,0,0][r]+' open']])
+ if(r!==6)h+='<div class="follow">'+action('round',6,'Latest round '+icon('arrow'),'Go to round 7')+'</div>'
+ }else if(active===1)h+=note('Waiting for Claude','Codex has passed the candidate. The second independent review is still in progress.')+pairs([['Verification','Passed','okay'],['Codex','Passed','okay'],['Claude','Reviewing','']])
+ else if(active===2)h+=note('Decision needed','Should existing shared links expire under the new policy? The design proposes keeping their original lifetime.',true)+pairs([['Interview','Captured','okay'],['Design approval','Waiting for owner','warn']])
+ else h+=note('Plan in progress','The specification is ready. Sampling criteria remain open.')
+ $('focus').innerHTML=h
+}
+function draw(){sidebar();pane()}
+el.addEventListener('click',e=>{
+ let b=e.target.closest('button')
+ if(!b){let t=e.target.closest('summary');if(t){e.preventDefault();const n=+t.parentElement.dataset.file;states[active].file=states[active].file===n?-1:n;pane();$('focus').querySelector('[data-file="'+n+'"] summary').focus({preventScroll:true})}return}
+ let a=b.dataset,focus=b.id?'#'+b.id:null
+ const choose=i=>{if(active>=0&&active!==i&&active!==3)age[active]='0m';active=i}
+ if(b.id==='toggle'){open=!open;sidebar();return}
+ else if(b.id==='edit'){editing=!editing;adding=false;sidebar();return}
+ else if(b.id==='add'){adding=!adding;sidebar();return}
+ else if(a.project!==undefined){choose(+a.project);focus='[data-project="'+active+'"]'}
+ else if(a.view!==undefined){states[active].view=+a.view;focus='[data-view="'+a.view+'"]'}
+ else if(a.round!==undefined){states[active].r=+a.round+1;focus='[data-round="'+a.round+'"]'}
+ else if(a.include!==undefined){order.push(+a.include);choose(+a.include);adding=false;editing=false;focus='[data-project="'+active+'"]'}
+ else if(a.remove!==undefined){
+ const i=+a.remove,j=order.indexOf(i);order.splice(j,1);states[i]=first();if(i===active)choose(order[Math.min(order.length-1,j)]??-1);focus='#edit'
+ }else if(a.up!==undefined||a.down!==undefined){
+ const i=+(a.up??a.down),j=order.indexOf(i),k=j+(a.up===undefined?1:-1);[order[j],order[k]]=[order[k],order[j]];focus='[data-project="'+i+'"]'
+ }
+ draw();el.querySelector(focus)?.focus({preventScroll:true})
+})
+draw()
+})()
+</script></body></html>

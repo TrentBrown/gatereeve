@@ -1,0 +1,174 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, mkdir, writeFile, readFile, readdir, symlink, rename } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { resolveWorkflowContext } from '../../plugin-src/shared/resources/protocol/context.js';
+import { CurrentCore } from '../../plugin-src/shared/resources/protocol/current/core.js';
+import { observer, requestsFor } from '../../apps/web/server/observe.js';
+import {
+  finalMerge,
+  catalogFor,
+  transitionView,
+} from '../../plugin-src/shared/resources/protocol/current/observer.js';
+import { CONTRACT } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
+
+test('observer reads a local Core store, preserves approved bytes and follows retained history', async (t) => {
+  const temp = await mkdtemp(join(tmpdir(), 'observer-core-'));
+  const prev = process.env.GATEREEVE_RUN_STORE_ROOT;
+  process.env.GATEREEVE_RUN_STORE_ROOT = join(temp, 'stores');
+  t.after(async () => {
+    if (prev) process.env.GATEREEVE_RUN_STORE_ROOT = prev;
+    else delete process.env.GATEREEVE_RUN_STORE_ROOT;
+    await rm(temp, { recursive: true, force: true });
+  });
+  const repo = join(temp, 'repo'),
+    home = join(repo, 'docs/issues/observer');
+  await mkdir(home, { recursive: true });
+  const git = (...args) => execFileSync('git', args, { cwd: repo });
+  git('init', '-q', '-b', 'observer');
+  git(
+    '-c',
+    'commit.gpgsign=false',
+    '-c',
+    'user.name=Joe',
+    '-c',
+    'user.email=test@example.com',
+    'commit',
+    '--allow-empty',
+    '-qm',
+    'base',
+  );
+  const context = await resolveWorkflowContext({ cwd: repo });
+  const core = await CurrentCore.at(context);
+  const call = (operation, input, operationId) => core.execute({ operation, input, operationId });
+  await call('run.start', { runId: 'unit', implementers: ['local'], optionalGates: [] }, 'unit-start');
+  await writeFile(join(home, 'design.md'), '# Original');
+  await writeFile(join(home, 'interview.md'), '# Interview');
+  const d = await core.store.capture('design.md');
+  await call(
+    'human.decide',
+    {
+      kind: 'approve-design',
+      authority: { kind: 'human-confirmed', instruction: 'yes', context: 'fixture' },
+      subject: d.hash,
+      reason: 'ok',
+      consequences: 'spec',
+    },
+    'unit-design',
+  );
+  await writeFile(join(home, 'design.md'), '# Changed');
+  await symlink(join(home, 'design.md'), join(home, 'issues.md'));
+  const observe = observer([repo]);
+  const before = await core.state();
+  const names = await readdir(core.store.area);
+  const first = await observe();
+  assert.deepEqual(first.problems, []);
+  assert.equal(first.projects.length, 1);
+  const id = first.projects[0].id;
+  assert.equal(first.projects[0].files, undefined);
+  const { detail } = await observe(id);
+  assert.ok(detail);
+  assert.equal(detail.phase, 'SPECIFYING');
+  assert.equal(detail.files.find((f) => f.label === 'approve-design').body, '# Original');
+  assert.equal(detail.files.find((f) => f.label === 'Working' && f.name === 'design.md').body, '# Changed');
+  assert.ok(!detail.files.some((f) => f.name === 'issues.md' && f.body));
+  assert.equal(detail.model.version, CONTRACT);
+  assert.deepEqual(detail.model.path, ['DESIGNING', 'SPECIFYING']);
+  assert.deepEqual((await core.state()).events, before.events);
+  assert.deepEqual(await readdir(core.store.area), names);
+  assert.equal(await readFile(join(home, 'design.md'), 'utf8'), '# Changed');
+  await rename(repo, join(temp, 'removed'));
+  const archived = await observe(id);
+  assert.ok(archived.detail?.files.some((f) => f.body === '# Original'));
+  assert.ok(!archived.detail.files.some((f) => f.label === 'Working'));
+});
+test('current final delivery only, partial and superseded merges cannot close an effort', () => {
+  const state = { candidate: { hash: 'c' }, integrations: { a: { candidate: { hash: 'c' } } } };
+  const candidate = { scope: 'FEATURE', repositories: [{ alias: 'a' }, { alias: 'b' }] };
+  assert.equal(finalMerge(state, candidate), null);
+  state.integrations.b = { candidate: { hash: 'old' } };
+  assert.equal(finalMerge(state, candidate), null);
+  state.integrations.b.candidate.hash = 'c';
+  assert.equal(finalMerge(state, candidate), 'c');
+  assert.equal(finalMerge(state, { ...candidate, scope: 'SLICE' }), null);
+});
+test('a pending operation differs from an asked question and a superseded decision', () => {
+  const state = {
+    pendingDecisions: [],
+    decisions: [],
+    optionalGates: [],
+    introducedGates: [],
+    contract: CONTRACT,
+    phase: 'IMPLEMENTING',
+    dials: { rigor: { value: 'full' } },
+  };
+  assert.deepEqual(requestsFor(state), []);
+  const decision = { kind: 'approve-spec', subject: 'A' };
+  state.pendingDecisions.push({ decision });
+  assert.equal(requestsFor(state).length, 1);
+  state.decisions.push(decision);
+  assert.deepEqual(requestsFor(state), []);
+  const model = transitionView(
+    state,
+    [],
+    [{ name: 'acceptance', allowed: false, missing: ['Verification'] }],
+  );
+  assert.equal(model.edges.find((e) => e.id === 'acceptance').status, 'Blocked');
+  assert.equal(model.edges.find((e) => e.id === 'merge').status, 'Unknown');
+  assert.ok(catalogFor(state).length);
+});
+
+test('one effort across two repositories, a second effort and overlapping roots', async (t) => {
+  const base = await mkdtemp(join(tmpdir(), 'gr-multi-'));
+  const prev = process.env.GATEREEVE_RUN_STORE_ROOT;
+  process.env.GATEREEVE_RUN_STORE_ROOT = join(base, 'stores');
+  t.after(async () => {
+    if (prev) process.env.GATEREEVE_RUN_STORE_ROOT = prev;
+    else delete process.env.GATEREEVE_RUN_STORE_ROOT;
+    await rm(base, { recursive: true, force: true });
+  });
+  for (const featureId of ['delivery', 'bugfix']) {
+    const root = join(base, featureId);
+    await mkdir(join(root, 'docs/issues', featureId), { recursive: true });
+    const repositories = {};
+    for (const alias of featureId === 'delivery' ? ['atlas', 'relay'] : ['atlas']) {
+      const dir = join(root, alias);
+      await mkdir(dir);
+      execFileSync('git', ['init', '-q', '-b', featureId], { cwd: dir });
+      execFileSync(
+        'git',
+        [
+          '-c',
+          'commit.gpgsign=false',
+          '-c',
+          'user.name=Observer',
+          '-c',
+          'user.email=test@example.com',
+          'commit',
+          '--allow-empty',
+          '-qm',
+          'base',
+        ],
+        { cwd: dir },
+      );
+      repositories[alias] = { path: alias, integrationBranch: 'main' };
+    }
+    await writeFile(
+      join(root, '.agentic-workflow.json'),
+      JSON.stringify({ schemaVersion: 1, featureId, repositories }),
+    );
+    const context = await resolveWorkflowContext({ cwd: root, repository: 'atlas' });
+    const core = await CurrentCore.at(context);
+    await core.execute({
+      operation: 'run.start',
+      input: { runId: featureId, implementers: ['observer-test'], optionalGates: [] },
+      operationId: 'test-' + featureId,
+    });
+  }
+  const { projects, problems } = await observer([base, join(base, 'delivery')])();
+  assert.deepEqual(problems, []);
+  assert.deepEqual(projects.map((p) => p.repo).sort(), ['atlas', 'atlas · relay']);
+  assert.equal(new Set(projects.map((p) => p.id)).size, 2);
+});

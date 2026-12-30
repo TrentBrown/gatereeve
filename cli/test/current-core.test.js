@@ -3015,3 +3015,20 @@ test('a resumption with observed approvals grandfathers its unchanged spec', asy
   await assert.rejects(h.request('run.resume-current', { runId: 'fresh-start', implementers: ['implementer-one'], planning: {
     design: { ...base, subject: fresh.docs['design.md'].hash }, implementation: { ...base, subject: fresh.subject } } }, 'resume-fresh'), /validation failed/);
 });
+
+test('observer binds the paired boundary to the reviewed revision and its receipts', async t => {
+  const f = await fixture(t);
+  await authorize(f);
+  await candidate(f);
+  await reviewAll(f);
+  const { state, events } = await f.core.state();
+  const { documents, evidence } = await import('../../apps/web/server/evidence.js');
+  const { roundsFor } = await import('../../apps/web/server/rounds.js');
+  const files = await documents(f.core, state, true);
+  const { results, log } = await evidence(f.core, state, events, true);
+  const records = await roundsFor(f.core, state, results, files, events);
+  assert.equal(records.length, 1);
+  assert.deepEqual(records[0].lanes.map(x => x.status), ['PASS', 'PASS']);
+  for (const lane of records[0].lanes) assert.ok(log.some(row => row.id === lane.trace));
+  assert.ok(records[0].checks.some(row => row.name === 'verification'));
+});
