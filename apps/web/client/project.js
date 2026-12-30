@@ -103,6 +103,18 @@ function cellDetails(checks, select, round, pick) {
     }
   `;
 }
+export function overall(entries) {
+  const rows = [...new Map(entries.map((c) => [c.repo, c])).values()];
+  return (
+    rows.find((c) => badStatus(c.status)) ||
+    rows.find((c) => !['PASS', 'Reused', 'Inactive', 'Accepted exception'].includes(c.status)) ||
+    rows.find((c) => c.status === 'Accepted exception') ||
+    rows.at(-1)
+  );
+}
+function badStatus(status) {
+  return ['FAIL', 'Blocked'].includes(status);
+}
 function gates(ctx) {
   const { data, route, select, round } = ctx;
   const entries = (r) => [...r.checks, ...r.lanes];
@@ -122,7 +134,7 @@ function gates(ctx) {
         ${names.map(
           (n) =>
             html`<b class="label">${n}</b>${data.rounds.map((r) => {
-                const cell = entries(r).findLast((c) => c.name === n);
+                const cell = overall(entries(r).filter((c) => c.name === n));
                 return html`<button
                   class="cell ${tone(cell?.status)}"
                   aria-label=${n + ' R' + r.number + ' ' + (cell?.status || 'Unknown')}
@@ -167,11 +179,10 @@ export function project(ctx) {
         ${link('Return to live', () => ctx.open({ id: d.id }))}`
     : views[selected]({ ...ctx, round });
   if (ctx.focus && selected === 'Files') return body;
-  return html`${title(d.title, d.repo + ' · ' + d.phase, html`<div class="line">${tag(d.goal, 'advice', 'flag')}<b>${d.next}</b></div>`)}
+  return html`${d.problem ? html`<p role="status" class="advice">${d.problem}</p>` : null}${title(d.title, d.repo + ' · ' + d.phase, html`<div class="line">${tag(d.goal, 'advice', 'flag')}<b>${d.next}</b></div>`)}
     <div class="links">${d.links.map(external)}</div>
-    ${d.problem ? html`<p class="bad">${d.problem}</p>` : null}
     ${d.requests.map((a) => html`<div class="panel spread"><b>${a.text}</b>${a.url ? external({ ...a, text: 'Respond' }) : note('Respond in the originating workflow')}</div>`)}
-    ${route.round ? html`<div class="spread current" aria-live="polite"><span>Inspecting R${round?.number || '?'} · ${round?.rev}　 Latest R${d.rounds.at(-1)?.number} · ${d.rounds.at(-1)?.rev} · ${d.next}</span>${link('Return to live', () => select({ round: null, finding: null, chapter: null, trace: null }))}</div>` : null}
+    ${comparison(d, route, round, select)}
     ${tabs(
       Object.keys(views).filter((v) => v !== 'Catalog'),
       selected,
@@ -179,4 +190,20 @@ export function project(ctx) {
       'Project views',
     )}
     ${body}`;
+}
+
+function comparison(d, route, round, select) {
+  return route.round
+    ? html`<div class="spread current" aria-live="polite">
+        <span
+          >Inspecting R${round?.number || '?'} · ${round?.rev}　 Latest R${d.rounds.at(-1)?.number} ·
+          ${d.rounds.at(-1)?.rev} ·
+          ${d.rounds
+            .at(-1)
+            ?.lanes.map((l) => l.name + ' ' + l.status)
+            .join(' · ')}
+          · ${d.next}</span
+        >${link('Return to live', () => select({ round: null, finding: null, chapter: null, trace: null }))}
+      </div>`
+    : null;
 }

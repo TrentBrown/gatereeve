@@ -164,10 +164,13 @@ export function files(ctx) {
   </div>`;
 }
 export function activity({ data, route, select }) {
-  const chosen = route.trace ? data.log.find((l) => l.id === route.trace) : data.log.at(-1);
+  const matches = (l) => !route.round || route.round === l.round;
+  const chosen = route.trace
+    ? data.log.find((l) => l.id === route.trace && matches(l))
+    : data.log.findLast(matches);
   return html`<div class="block">
     <h2>Activity · current run</h2>
-    ${data.progress?.map((p) => html`<div class="panel">${p}</div>`)}
+    ${route.round ? note('Inspecting retained activity for this round') : data.progress?.map((p) => html`<div class="panel">${p}</div>`)}
     ${
       chosen
         ? html`<div class="panel detail block">

@@ -1,5 +1,5 @@
 import { realpath, lstat, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { service } from './http.js';
 import { preferences } from './prefs.js';
 import { observer } from './observe.js';
@@ -7,7 +7,7 @@ import { observer } from './observe.js';
 process.env.GATEREEVE_METRICS = 'off';
 process.env.GIT_OPTIONAL_LOCKS = '0';
 const { GATEREEVE_WEB_HOME: home, GATEREEVE_WEB_USER: identity, GATEREEVE_WEB_ORIGIN: origin } = process.env;
-const roots = await Promise.all(process.argv.slice(2).map((p) => realpath(p)));
+const roots = process.argv.slice(2).map((p) => resolve(p));
 if (!home || !roots.length || roots.includes('/'))
   throw Error('Set a private state directory and supply development roots');
 const stat = await lstat(home);

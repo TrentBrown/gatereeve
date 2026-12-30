@@ -101,8 +101,10 @@ async function pending(core, state, results, records) {
   const scope = slot.scope + '-' + slot.epoch;
   const charged = records.find((r) => r.scope === scope && r.number === slot.round);
   if (charged) {
-    if (!charged.lanes.length)
-      Object.assign(charged, { lanes, pending: true, id: start.event, start: start.event });
+    for (const old of charged.lanes)
+      charged.checks.push({ ...old, name: old.name + ' · earlier attempt', historical: true });
+    if (!charged.lanes.length) charged.id = start.event;
+    Object.assign(charged, { lanes, pending: true, start: start.event, minutes: null });
     return;
   }
   const candidate = await json(core.store, start.candidate);

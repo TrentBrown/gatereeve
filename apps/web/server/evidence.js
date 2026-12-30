@@ -16,7 +16,7 @@ export function readable(value) {
     .split('\n')
     .map((line) => {
       const probe = line.replace(/\b(?:sha256:)?[a-f0-9]{64}\b/gi, 'digest');
-      return /(?:password|token|secret|api[_-]?key|cookie|authorization)\s*[:=]\s*\S|bearer\s+\S|(?:gh[pousr]_|github_pat_|sk-|op:\/\/|AKIA)[\w-]+|[a-z][\w+.-]*:\/\/\S+[:?@]\S+|[\w+/-]{45,}={0,2}/iu.test(
+      return /(?:password|passwd|token|secret|api[_-]?key|cookie|authorization|credential)["']?\s*[:=]\s*\S|bearer\s+\S|(?:gh[pousr]_|github_pat_|sk-|op:\/\/|AKIA)[\w-]+|[a-z][\w+.-]*:\/\/\S+[:?@]\S+|[\w+-]{45,}={0,2}/iu.test(
         probe,
       )
         ? '[withheld]'
@@ -43,14 +43,16 @@ export async function json(store, ref) {
   }
 }
 
-export async function progress(core) {
+export async function progress(core, state) {
   const p = await reviewProgress(core).catch(() => null);
   return p
-    ? p.attempts.map((a) =>
-        safe(
-          `${a.provider} · ${a.model || 'unknown model'} · ${a.state} · ${Math.round(a.elapsedMs / 1000)}s · ${a.filesRead} ${a.filesReadBasis} · Job ${a.job.slice(0, 12)} · ${a.tokens ? a.tokens.input + ' in / ' + a.tokens.output + ' out' : 'Usage unavailable'}`,
-        ),
-      )
+    ? p.attempts
+        .filter((a) => Object.hasOwn(state.jobs, a.job))
+        .map((a) =>
+          safe(
+            `${a.provider} · ${a.model || 'unknown model'} · ${a.state} · ${Math.round(a.elapsedMs / 1000)}s · ${a.filesRead} ${a.filesReadBasis} · Job ${a.job.slice(0, 12)} · ${a.tokens ? a.tokens.input + ' in / ' + a.tokens.output + ' out' : 'Usage unavailable'}`,
+          ),
+        )
     : ['Progress unavailable'];
 }
 async function trace(store, ref, outcome) {
@@ -156,7 +158,9 @@ export async function evidence(core, state, events, detail) {
         log.push({
           id: ref.hash,
           at: event.recordedAt,
-          title: safe([value.gate, row.provider, value.outcome, v.jobId].filter(Boolean).join(' · ')),
+          title: safe(
+            [value.gate, row.provider, value.outcome, v.jobId?.slice(0, 12)].filter(Boolean).join(' · '),
+          ),
           text: await trace(core.store, ref, value),
         });
     }

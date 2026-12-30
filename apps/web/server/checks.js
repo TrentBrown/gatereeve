@@ -4,6 +4,9 @@ function scanDetails(scan) {
   if (!scan) return [];
   const lines = [
     scan.scanner?.name,
+    scan.scanner?.version,
+    scan.tool?.name,
+    scan.tool?.version,
     scan.scannedAt,
     scan.reusedFrom ? 'Reused from ' + scan.reusedFrom.scannedAt : null,
   ];
@@ -31,16 +34,27 @@ function sourceFor(row, records) {
   const reuse = row.dependencyScan?.reusedFrom?.result?.hash;
   return { reuse, source: reuse && records.find((r) => r.checks.some((c) => c.trace === reuse))?.id };
 }
+function provider(row) {
+  const audit = row.dependencyScan;
+  if (!audit) return safe(row.provider);
+  const scanner = audit.scanner;
+  return safe(
+    [scanner?.name, scanner?.version, audit.python?.scanner, audit.python?.version]
+      .filter(Boolean)
+      .join(' ') || row.provider,
+  );
+}
 function recordedCheck(row, prior, records, proof) {
   const { reuse, source } = sourceFor(row, records);
 
   return {
     name: row.gate,
     rule: comparisonRule(row),
+    rules: (row.tests || []).filter((t) => t.outcome === 'FAIL' && t.rule).map((t) => identity(t.rule)),
     repo: safe(row.repo),
     trace: row.trace,
     parent: row.parent,
-    provider: safe(row.provider || row.dependencyScan?.scanner?.name),
+    provider: provider(row),
     attempt: (prior ? 'Retry · ' : '') + row.attempt,
     status: proof?.exception
       ? 'Accepted exception'
@@ -83,7 +97,7 @@ export function checksFor(hash, results, qualified, records) {
   if (!hash) return checks;
   for (const row of results.values()) {
     if (row.candidate !== hash || row.gate === 'review') continue;
-    const prior = checks.some((c) => c.name === row.gate);
+    const prior = checks.some((c) => c.name === row.gate && c.repo === safe(row.repo));
 
     const proof = qualified.find((x) => x.id === row.gate && x.result?.hash === (row.parent || row.trace));
 

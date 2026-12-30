@@ -35,7 +35,7 @@ export function change(prefs, projects, input) {
           !fields.includes(k) ||
           (choices[k] && !choices[k].includes(value[k])) ||
           typeof value[k] !== 'string' ||
-          !/^[\w .:@-]{1,150}$/.test(value[k]),
+          !/^[\w .:@·-]{1,150}$/.test(value[k]),
       )
     )
       throw Error();

@@ -31,3 +31,48 @@ test('Core-shaped records lead from a reopened blocker to the exact table cell a
   await page.getByRole('alert').waitFor({ timeout: 9000 });
   assert.equal(await page.locator('article td[id]').last().textContent(), 'R12');
 });
+
+test('a delayed reply cannot restore an old inspection after the project gets a new run', async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const first = Promise.withResolvers(),
+    release = Promise.withResolvers();
+  let turn = 0;
+  await page.route('**/*', async (request) => {
+    const url = new URL(request.request().url());
+    if (url.pathname === '/preferences') return request.fulfill({ json: {} });
+    if (url.pathname !== '/observe')
+      return request.fulfill({
+        path: 'public/' + (url.pathname === '/' ? 'index.html' : url.pathname.slice(1)),
+      });
+    const stale = ++turn === 1;
+    const { summary, detail } = await retained(stale ? 5 : 7);
+    if (stale) {
+      first.resolve();
+      await release.promise;
+    } else {
+      for (const row of [summary, detail]) {
+        row.run = 'newrun';
+        row.title = 'New effort';
+      }
+    }
+    return request.fulfill({
+      json: { projects: [summary], detail, problems: [], prefs: {}, time: summary.time },
+    });
+  });
+  await page.goto('https://observer.test/#id=atlas&run=alternate&view=Activity&round=boundary4&trace=retry');
+  await first.promise;
+  await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')));
+  await page.getByText(/different run/).waitFor();
+  const late = page.waitForResponse((r) => r.url().includes('/observe'));
+  release.resolve();
+  await (await late).finished();
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  assert.match(page.url(), /run=newrun&view=Workflow/);
+  assert.doesNotMatch(page.url(), /trace|round=/);
+  assert.match(await page.locator('main').innerText(), /New effort/);
+});

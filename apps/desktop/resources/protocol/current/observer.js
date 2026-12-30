@@ -1,11 +1,13 @@
 // Read model only. A displayed edge cannot authorize or dispatch an operation.
 import { CONTRACT, GATES, PHASES } from './contracts.js';
 import { outsideMerged } from './outside-merge.js';
-import { requiredGate, project } from './core.js';
+import { requiredGate, project, specificationPhase, decisionDestination } from './core.js';
 
 const transitions = [
   ['design', 'DESIGNING', 'SPECIFYING', 'Approve design', 'approve-design'],
-  ['spec', 'SPECIFYING', 'PLANNING', 'Validate specification', 'spec.validate'],
+  ['observe-pinned', 'IMPLEMENTING', 'INTEGRATED', 'Verify pinned integration', 'integration.observe'],
+  ['observe-more', 'INTEGRATED', 'INTEGRATED', 'Verify next integration', 'integration.observe'],
+  ['renew-after-handback', 'ACCEPTING', 'IMPLEMENTING', 'Renew after handback', 'authorize-implementation'],
   ['approval', 'PLANNING', 'PLANNING', 'Approve specification', 'approve-spec'],
   ['implementation', 'PLANNING', 'IMPLEMENTING', 'Authorize implementation', 'implementation'],
   ['light', 'DESIGNING', 'IMPLEMENTING', 'Authorize brief', 'implementation'],
@@ -63,12 +65,12 @@ function edge(row, state, checks) {
     (id !== 'light' || state.dials.rigor.value === 'light') &&
     !state.paused &&
     !state.park;
-  const result = current ? check : null;
+  const result = rule === 'run.continue' ? resumeEdge(row, state) : current ? check : null;
   const status = !result ? 'Unknown' : result.allowed ? 'Permitted' : 'Blocked';
   const conditions = result
     ? [
         ...(result.missing || []).map((s) => 'Required · ' + s),
-        ...(result.allowed ? ['Core confirms the current milestone.'] : []),
+        ...(result.allowed ? ['Core confirms the evaluated conditions.'] : []),
         ...(result.outcomes || []).map(
           (x) =>
             (x.exception ? 'Exception' : x.satisfied ? 'Satisfied' : 'Missing') +
@@ -83,6 +85,38 @@ function edge(row, state, checks) {
   conditions.unshift(guidance[rule] || label);
   return { id, from, to, label, rule, status, conditions };
 }
+function conditional(p) {
+  if (p === 'DESIGNING') return [];
+  const rows = [
+    [
+      p === 'SPECIFYING' ? 'spec' : 'spec-' + p,
+      p,
+      specificationPhase(p),
+      'Validate specification',
+      'spec.validate',
+    ],
+  ];
+  for (const resume of [false, true]) {
+    const to = decisionDestination(p, { kind: 'amend', actions: resume ? ['authorize-implementation'] : [] });
+    rows.push([
+      (resume ? 'renew-amend-' : 'amend-') + p,
+      p,
+      to,
+      resume ? 'Amend and authorize implementation' : 'Amend requirements',
+      'amend',
+    ]);
+  }
+  return rows;
+}
+function resumeEdge(row, state) {
+  const [, from, to] = row;
+  const here = state.park ? 'Parked' : state.paused ? 'Paused' : state.phase;
+  if (from !== here) return null;
+  return {
+    allowed: to === state.phase,
+    missing: to === state.phase ? [] : ['Resume returns to ' + state.phase],
+  };
+}
 export function transitionView(state, events, checks = []) {
   if (state.contract !== CONTRACT) return { path: [], edges: [], version: 'Unsupported model' };
   const branches = PHASES.filter((p) => p !== 'COMPLETE').flatMap((p) => [
@@ -93,7 +127,7 @@ export function transitionView(state, events, checks = []) {
     ...(['IMPLEMENTING', 'ACCEPTING', 'INTEGRATED'].includes(p)
       ? [['full-' + p, p, 'DESIGNING', 'Raise rigor', 'run.set-dial']]
       : []),
-    ['amend-' + p, p, 'SPECIFYING', 'Amend requirements · recheck authority', 'amend'],
+    ...conditional(p),
     ...(['IMPLEMENTING', 'ACCEPTING', 'INTEGRATED'].includes(p)
       ? [['outside-' + p, p, 'COMPLETE', 'Confirmed outside delivery', 'integration.reconcile']]
       : []),
@@ -113,6 +147,7 @@ export function catalogFor(state) {
     const required = state && requiredGate(state, g);
     return {
       name: g.id,
+      at: g.at,
       provider: 'Built in · ' + (g.role || 'supplemental'),
       config:
         g.id === 'review'

@@ -4,6 +4,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { requireThat } from './contracts.js';
 
+export const PASSIVE_READER = Symbol('gatereeve.passiveReader');
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 export const ENVIRONMENT_POLICY = 'controlled-environment/2-managed-scratch';
 
@@ -43,6 +44,7 @@ export async function comparisonKey(context) {
     await lstat(path);
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
+    requireThat(!context[PASSIVE_READER], 'No comparison key for passive observation');
     const pending = join(directory, `runner-key-${randomBytes(16).toString('hex')}.pending`);
     const file = await open(pending, 'wx', 0o600);
     try {

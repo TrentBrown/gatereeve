@@ -67,7 +67,7 @@ function row(p, open, attention) {
         ></span
       >${icon('next')}
     </button>
-    ${p.requests.map((r, i) => html`<div class="line">${tag(r.blocking ? 'Blocking' : 'Action', 'bad')}${i ? r.text : ''} ${r.url ? html`<a href=${r.url} rel="noreferrer" target="_blank">Respond on GitHub</a>` : note('Respond in the originating workflow')}</div>`)}
+    ${p.requests.map((r, i) => html`<div class="line">${tag(r.blocking ? 'Blocking' : 'Action', 'bad')}${i || p.problem ? r.text : ''} ${r.url ? html`<a href=${r.url} rel="noreferrer" target="_blank">Respond on GitHub</a>` : note('Respond in the originating workflow')}</div>`)}
     ${p.advice.map((a) => html`<div class="line">${tag('Advisory', 'advice', 'pulse')}${link(a.text, () => open({ id: p.id, view: a.gate ? 'Gates' : 'Convergence', ...a }))}</div>`)}
     ${
       p.trend.length
@@ -81,7 +81,9 @@ function row(p, open, attention) {
   </div>`;
 }
 export function overview({ projects, open, problems }) {
-  const needs = projects.filter((p) => p.requests.length && !p.problem);
+  const needs = projects.filter(
+    (p) => p.requests.length && (!p.problem || p.requests.some((r) => r.uncertain)),
+  );
   const rest = projects.filter((p) => !needs.includes(p) && (!p.archived || p.problem));
   const groups = [
     needs,

@@ -2,6 +2,7 @@
 import { evidence } from '../server/evidence.js';
 import { roundsFor } from '../server/rounds.js';
 import { describe } from '../server/history.js';
+import { bind } from '../server/binding.js';
 const issues = [
   'Duplicate chunk',
   'Cancel ignored',
@@ -18,6 +19,7 @@ function report(i, n) {
   const match = (k) => k === 0 || k % 2 === n;
   const findings = active[i].filter(match).map((k) => ({
     id: 'shared-' + k,
+    classId: 'family-' + k,
     criterion: 'R12',
     blocking: true,
     severity: 'high',
@@ -27,7 +29,19 @@ function report(i, n) {
   const dispositions = (active[i - 1] || [])
     .filter((k) => match(k) && !active[i].includes(k))
     .map((k) => ({ id: 'shared-' + k, status: 'resolved', evidence: 'Repair verified' }));
-  return { gate: 'review', outcome: findings.length ? 'FAIL' : 'PASS', findings, dispositions };
+  if (i === 1 && n === 1) {
+    findings.splice(
+      findings.findIndex((f) => f.id === 'shared-0'),
+      1,
+    );
+    dispositions.push({ id: 'shared-0', status: 'present', evidence: 'Confirmed again' });
+  }
+  return {
+    gate: 'review',
+    outcome: findings.length || dispositions.some((d) => d.status === 'present') ? 'FAIL' : 'PASS',
+    findings,
+    dispositions,
+  };
 }
 function scan(i) {
   return {
@@ -35,7 +49,17 @@ function scan(i) {
     outcome: i === 4 ? 'FAIL' : 'PASS',
     summary: i === 5 ? 'Upgrade to 2.4.3 verified' : 'Dependency evidence',
     dependencyScan: {
-      scanner: { name: 'example' },
+      scanner: { name: 'example', version: '1.3.2' },
+      scannedAt: new Date(i * 3600000).toISOString(),
+      preExisting: [
+        {
+          vulnId: 'BASE-1',
+          severity: 'Low',
+          package: 'archive',
+          versions: [i > 4 ? '2.4.3' : '2.4.0'],
+          status: 'baseline',
+        },
+      ],
       introduced:
         i === 4
           ? [{ vulnId: 'DEMO-37', severity: 'High', package: 'archive', versions: ['2.4.0'], status: 'new' }]
@@ -71,6 +95,8 @@ export async function retained(count, options = {}) {
       const ref = put(jobId, { ...result, input });
       if (jobs[jobId].finished)
         events.push({
+          hash: 'event' + jobId,
+          recordedAt: new Date(i * 3600000 + events.length).toISOString(),
           type: 'JOB_FINISHED',
           sequence: events.length + 1,
           payload: { jobId, results: [ref] },
@@ -78,6 +104,21 @@ export async function retained(count, options = {}) {
       return ref;
     }
     job('audit' + i, 'runner', scan(i));
+    const receipts = ['Atlas', 'Relay'].map((repository) => {
+      const outcome = repository === 'Atlas' && i === 4 ? 'FAIL' : 'PASS';
+      const stdout = put('health' + repository + i, {
+        policy: 'habit/1',
+        verdict: outcome,
+        groups: outcome === 'FAIL' ? [{ file: 'client.js', smell: 'Complexity', base: 9, head: 21 }] : [],
+      });
+      return { purpose: 'code-health', outcome, repository, stdout };
+    });
+    job('verify' + i, 'runner', {
+      gate: 'verification',
+      outcome: receipts[0].outcome,
+      runner: put('receipt' + i, { receipts }),
+      summary: 'Authorization: hidden-trace',
+    });
     const outcomes = ['first', 'second'].map((provider, n) => ({
       provider,
       results: [job(provider + i, provider, report(i, n))],
@@ -93,11 +134,13 @@ export async function retained(count, options = {}) {
         roundPolicy: slot,
         candidate,
         outcomes,
-        at: new Date(i * 3600000 + 60000).toISOString(),
+        at: new Date(i * 3600000 + [12, 16, 14, 19, 18, 15, 13][i] * 60000).toISOString(),
       });
   }
   objects.delete(options.missing);
   const state = {
+    optionalGates: ['code-health'],
+    introducedGates: ['dependency-scan'],
     jobs,
     reviewRounds,
     boundaryReviewHistory,
@@ -105,7 +148,12 @@ export async function retained(count, options = {}) {
     reviewScopes: { a: { scope: 'feature-final', revisions: charges } },
     candidate: charges.at(-1).candidate,
   };
-  const core = { store: { json: async (ref) => objects.get(ref.hash) } };
+  const core = {
+    store: {
+      get: async (ref) => Buffer.from(JSON.stringify(objects.get(ref.hash))),
+      json: async (ref) => objects.get(ref.hash),
+    },
+  };
   const files = [
     {
       name: 'spec.md',
@@ -117,6 +165,7 @@ export async function retained(count, options = {}) {
   ];
   const { results, log } = await evidence(core, state, events, true);
   const records = await roundsFor(core, state, results, files, events);
+  bind(state, log, records);
   return describe({
     id: 'atlas',
     run: 'alternate',

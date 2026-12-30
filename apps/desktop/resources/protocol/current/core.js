@@ -36,6 +36,7 @@ import { projectPlanningRequest, planningRequests, noteAmendment, projectContinu
 import { matchesPairRevision } from './one-pair.js';
 import { bindRoundDecision, reviewBudget } from './round-status.js';
 import { adjudicateReview, currentAdjudication, allowedRunOutcome } from './autonomous.js';
+import { PASSIVE_READER } from './runner-profile.js';
 import { parkGoal, readyRecord, everyRepositoryPublished, goalStatus, captureInterview, interviewDrift, agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { evaluateTripwires, describeHits, hitKey } from './tripwires.js';
 import { dependencyScope, qualifyDependencyScan, compactDependencyResult, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
@@ -103,6 +104,17 @@ export function workflowObservation(input) {
 async function projectRetained(store, events) {
   return project(events, await retainedRounds(store, events));
 }
+// The observer and journal reducer share the destinations for conditional events.
+export function specificationPhase(phase) {
+  return ['SPECIFYING', 'PLANNING'].includes(phase) ? 'PLANNING' : phase;
+}
+export function decisionDestination(phase, decision) {
+  if (decisionHas(decision, 'authorize-implementation')) return 'IMPLEMENTING';
+  return ['approve-design', 'amend'].includes(decision.kind) ? 'SPECIFYING' : phase;
+}
+export function specificationAuthorized(state, subject) {
+  return ['SPECIFYING', 'PLANNING'].includes(state.phase) || (state.phase !== 'COMPLETE' && Boolean(findDecision(state, 'authorize-implementation', subject)));
+}
 export function project(events, retained = planningRequests(events), observePhase = null) {
   requireThat(events[0]?.type === 'STARTED', 'Current run is not initialized');
   const first = events[0].payload;
@@ -142,13 +154,11 @@ export function project(events, retained = planningRequests(events), observePhas
         if (value.interview?.hash && ['approve-design', 'amend'].includes(value.kind)) state.interviewPin = value.interview;
         // A hand-back stops for the human until a human decision is observed.
         if (value.authority?.kind === 'human-confirmed') state.handBack = null;
-        if (value.kind === 'approve-design') state.phase = 'SPECIFYING';
-        if (value.kind === 'authorize-implementation') state.phase = 'IMPLEMENTING';
-        if (value.kind === 'amend') { state.phase = 'SPECIFYING'; state.specValidation = null; state.ready = false; }
+        state.phase = decisionDestination(state.phase, value);
+        if (value.kind === 'amend') { state.specValidation = null; state.ready = false; }
         if (value.specValidation) state.specValidation = value.specValidation;
-        if (decisionHas(value, 'authorize-implementation')) state.phase = 'IMPLEMENTING';
         break;
-      case 'SPEC_VALIDATED': state.specValidation = value; if (['SPECIFYING', 'PLANNING'].includes(state.phase)) state.phase = 'PLANNING'; break;
+      case 'SPEC_VALIDATED': state.specValidation = value; state.phase = specificationPhase(state.phase); break;
       case 'REVIEWERS_SELECTED': state.reviewerSelection = { ...value, event: event.hash, at: event.recordedAt }; break;
       case 'REVIEW_ROUND_STARTED': state.reviewRounds.push({ ...value, event: event.hash, at: event.recordedAt }); break;
       case 'BOUNDARY_REVIEWED': state.boundaryReviewHistory.push({ ...value, event: event.hash, at: event.recordedAt });
@@ -772,7 +782,7 @@ export class CurrentCore {
   async validateSpec(operation) {
     const { state } = await this.state();
     const current = ['SPECIFYING', 'PLANNING'].includes(state.phase) ? null : await this.commitments({ state });
-    requireThat(['SPECIFYING', 'PLANNING'].includes(state.phase) || (state.phase !== 'COMPLETE' && findDecision(state, 'authorize-implementation', current.subject)), 'Specification validation is not available without current planning or implementation authority');
+    requireThat(specificationAuthorized(state, current?.subject), 'Specification validation is not available without current planning or implementation authority');
     const docs = await requirements(this.store);
     const approval = currentDesignApproval(state, docs['design.md'].hash);
     requireThat(approval, 'Current design approval is required');
@@ -1048,7 +1058,7 @@ export class CurrentCore {
     // before a new agent entry no longer qualifies.
     if (result.gate === 'review' && isGoal(state)) {
       const decisionsKey = `agent-decisions:${this.context.featureHome}:${state.eventCount}`;
-      if (!memo.has(decisionsKey)) memo.set(decisionsKey, agentDecisions(this.context.featureHome, state));
+      if (!memo.has(decisionsKey)) memo.set(decisionsKey, agentDecisions(this.context.featureHome, state, this.context[PASSIVE_READER]));
       requireThat(identity(inputs.agentDecisions ?? null) === identity({ rule: AGENT_DECISION_RULE, entries: await memo.get(decisionsKey) }),
         'Boundary review did not assess the current agent decision entries; run the paired review again');
     }
@@ -1665,7 +1675,7 @@ export class CurrentCore {
       codeHealth: codeHealthStatus(state),
       rounds: await reviewBudget(this, state, events, { light: lightRun(state), goal: isGoal(state) }), historyGaps: await this.historyGaps(state, memo), obligations: GATES.filter(item => requiredGate(state, item)),
       enforcement: ENFORCEMENT, ...await (async () => { const milestones = await Promise.all(MILESTONES.map(name => this.check(name, null, memo)));
-        return { milestones, goal: goalStatus(state, milestones, isGoal(state) ? await agentDecisions(this.context.featureHome, state) : [], followUps) }; })() };
+        return { milestones, goal: goalStatus(state, milestones, isGoal(state) ? await agentDecisions(this.context.featureHome, state, this.context[PASSIVE_READER]) : [], followUps) }; })() };
   }
   async coverageStatus() {
     const { state } = await this.state();

@@ -14,19 +14,21 @@ function finding(x, file) {
   };
 }
 
-function dispositions(items, report, known, file) {
-  for (const d of report?.dispositions || []) {
+function dispositions(items, entries, known, file) {
+  for (const d of entries) {
     const key = identity(d.id);
     if (items.some((x) => x.key === key)) continue;
     const prior = known.get(key);
-    if (d.status === 'resolved' || d.status === 'present')
+    const present = d.status === 'present';
+    if (d.status === 'resolved' || present)
       items.push({
         key,
+        classId: prior?.classId,
         title: prior?.title || safe(d.id),
         text: safe(d.evidence),
         state: d.status === 'resolved' ? 'Verified' : undefined,
-        blocking: d.status === 'present' ? prior?.blocking : false,
-        uncertain: d.status === 'present' && !prior,
+        blocking: present ? prior?.blocking : false,
+        uncertain: present && !prior,
         file: file?.id,
         heading: prior?.heading,
       });
@@ -36,7 +38,7 @@ export function lane(row, results, file, known) {
   const report = results.get(row.results?.[0]?.hash);
   const items = report?.findings?.map((f) => finding(f, file));
 
-  if (items) dispositions(items, report, known, file);
+  if (items) dispositions(items, report.dispositions || [], known, file);
   return {
     name: safe(row.provider),
     status: report?.outcome || 'Unknown',

@@ -1,9 +1,10 @@
+import { bind } from './binding.js';
+import { specificationAuthorized } from '../../../plugin-src/shared/resources/protocol/current/core.js';
 import { installed } from './catalog.js';
 import { documents } from './documents.js';
 import { basename } from 'node:path';
 import { inventory } from './inventory.js';
 import {
-  catalogFor,
   transitionView,
   finalMerge,
 } from '../../../plugin-src/shared/resources/protocol/current/observer.js';
@@ -51,6 +52,15 @@ async function modelFor(core, s, events, live) {
   const checks = live
     ? await Promise.all([...names].map((name) => core.check(name, s, memo).catch(() => null)))
     : [];
+  if (live && s.phase !== 'COMPLETE') {
+    const current = await core.commitments({ capture: false, state: s }).catch(() => null);
+    if (!specificationAuthorized(s, current?.subject))
+      checks.push({
+        name: 'spec.validate',
+        allowed: false,
+        missing: ['Current implementation authority or planning phase'],
+      });
+  }
   const model = transitionView(s, events, checks.filter(Boolean));
   model.edges.forEach((e) => {
     e.conditions = e.conditions.map((c) => safe(c));
@@ -80,6 +90,7 @@ function summaryFor(entry, s, { merge, records, position, ready }) {
     next: requests[0]?.text || actions[s.phase],
     time: new Date().toISOString(),
     requests,
+    problem: requests.some((r) => r.uncertain) ? 'Published PR · current qualification unknown' : undefined,
     merge,
     records,
   };
@@ -104,7 +115,7 @@ async function project(entry, detail, links) {
   if (!detail) return describe(common);
 
   const model = await modelFor(core, s, events, live);
-  const handoff = await handoffFor(core, s, candidate, { merge, ready, live });
+  const handoff = await handoffFor(core, s, candidate, { merge, ready, live, results });
   const decisions = s.decisions.map((d) => safe(d.kind + ' · ' + d.reason));
 
   const result = describe({
@@ -116,10 +127,12 @@ async function project(entry, detail, links) {
     handoff,
     catalog: installed(s, records),
     links: linksFor(links, id, s.runId),
-    progress: live ? await progress(core) : [],
+    progress: live ? await progress(core, s) : [],
   });
-  if ((await core.state()).events.at(-1).hash !== position)
-    result.summary.problem = 'Changed while reading · refresh pending';
+  if ((await core.state()).events.at(-1).hash !== position) {
+    result.detail.progress = [];
+    result.detail.problem = result.summary.problem = 'Changed while reading · refresh pending';
+  }
   return result;
 }
 export function observer(roots, links = []) {
@@ -159,19 +172,4 @@ export function observer(roots, links = []) {
       time: new Date().toISOString(),
     };
   };
-}
-
-function bind(s, log, records) {
-  const required = catalogFor(s)
-    .filter(
-      (g) => ['verification', 'dependency-scan', 'code-health'].includes(g.name) && g.status === 'Required',
-    )
-    .map((g) => g.name);
-  for (const r of records) {
-    r.required = required;
-    for (const item of [...r.lanes, ...r.checks]) {
-      const entry = log.find((l) => l.id === item.trace);
-      if (entry) entry.round = r.id;
-    }
-  }
 }

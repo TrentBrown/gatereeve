@@ -54,6 +54,15 @@ export function analyze(records) {
   });
 }
 const failed = (c) => c.status === 'FAIL';
+function repeat(c, check) {
+  const reasons = new Set([check.rule, ...(check.rules || [])].filter(Boolean));
+  return (
+    failed(c) &&
+    c.name === check.name &&
+    c.repo === check.repo &&
+    [c.rule, ...(c.rules || [])].some((rule) => reasons.has(rule))
+  );
+}
 export function signals(rounds) {
   const [a, b] = adjacent(rounds);
   if (!b) return [];
@@ -62,10 +71,15 @@ export function signals(rounds) {
     labels.push({ text: `Blockers rose from ${a.count} to ${b.count}` });
   for (const f of b.findings)
     if (f.state === 'Reopened') labels.push({ text: `Reopened · ${f.title}`, finding: f.id });
-  const final = (r) => [...new Map(r.checks.filter((c) => !c.historical).map((c) => [c.name, c])).values()];
+  const final = (r) => [
+    ...new Map(r.checks.filter((c) => !c.historical).map((c) => [[c.name, c.repo].join('@'), c])).values(),
+  ];
   for (const check of final(b).filter(failed))
-    if (check.rule && final(a).some((c) => failed(c) && c.rule === check.rule && c.name === check.name))
-      labels.push({ text: `${check.name} failed twice`, gate: check.name });
+    if (final(a).some((c) => repeat(c, check)))
+      labels.push({
+        text: `${check.name}${check.repo ? ' · ' + check.repo : ''} failed twice`,
+        gate: check.name,
+      });
   return labels.map((item) => ({ ...item, round: b.id }));
 }
 export function describe(data) {

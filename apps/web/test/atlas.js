@@ -96,6 +96,7 @@ export function atlas(count = 7) {
     ],
     log: records.map((r, i) => ({
       id: 'job' + i,
+      round: r.id,
       title: 'Review ' + r.rev,
       text: 'Read evidence',
       at: '10:0' + i,

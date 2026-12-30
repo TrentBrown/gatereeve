@@ -6,7 +6,16 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { resolveWorkflowContext } from '../../plugin-src/shared/resources/protocol/context.js';
-import { CurrentCore } from '../../plugin-src/shared/resources/protocol/current/core.js';
+import {
+  comparisonKey,
+  PASSIVE_READER,
+} from '../../plugin-src/shared/resources/protocol/current/runner-profile.js';
+import { agentDecisions } from '../../plugin-src/shared/resources/protocol/current/goal.js';
+import {
+  CurrentCore,
+  project,
+  specificationAuthorized,
+} from '../../plugin-src/shared/resources/protocol/current/core.js';
 import { observer, requestsFor } from '../../apps/web/server/observe.js';
 import {
   finalMerge,
@@ -64,6 +73,11 @@ test('observer reads a local Core store, preserves approved bytes and follows re
   const observe = observer([repo]);
   const before = await core.state();
   const names = await readdir(core.store.area);
+  const passive = await CurrentCore.at({ ...context, [PASSIVE_READER]: true }, {}, { mode: 'read' });
+  await assert.rejects(comparisonKey(passive.context), /passive observation/);
+  await symlink(join(home, 'design.md'), join(home, 'scratchpad.md'));
+  await assert.rejects(agentDecisions(home, before.state, true), /unavailable/);
+  replay(before.events);
   const first = await observe();
   assert.deepEqual(first.problems, []);
   assert.equal(first.projects.length, 1);
@@ -226,3 +240,38 @@ test('a second checkout never supplies working documents for a retained branch w
   assert.equal(after.detail.live, false);
   assert.equal(after.detail.run, 'alias');
 });
+
+function replay(events) {
+  const event = (type, payload = {}) => ({ type, payload });
+  let log = [...events];
+  function compare(rule, next) {
+    const state = project(log);
+    const target = project([...log, next]).phase;
+    const from = state.paused ? 'Paused' : state.phase;
+    assert.ok(
+      transitionView(state, log).edges.some((e) => e.rule === rule && e.from === from && e.to === target),
+      from + ' ' + rule + ' ' + target,
+    );
+    log.push(next);
+  }
+  compare('spec.validate', event('SPEC_VALIDATED'));
+  compare('implementation', event('DECIDED', { kind: 'authorize-implementation', subject: 'p' }));
+  assert.ok(specificationAuthorized(project(log), 'p'));
+  assert.equal(specificationAuthorized(project(log), 'stale'), false);
+  compare('spec.validate', event('SPEC_VALIDATED'));
+  const impl = log.slice();
+  compare('amend', event('DECIDED', { kind: 'amend' }));
+  assert.equal(project(log).phase, 'SPECIFYING');
+  log = impl;
+  compare('amend', event('DECIDED', { kind: 'amend', actions: ['authorize-implementation'] }));
+  assert.equal(project(log).phase, 'IMPLEMENTING');
+  const paused = [...log, event('PAUSED')];
+  const options = transitionView(project(paused), paused).edges.filter(
+    (e) => e.rule === 'run.continue' && e.status === 'Permitted',
+  );
+  assert.deepEqual(
+    options.map((e) => e.to),
+    ['IMPLEMENTING'],
+  );
+  compare('integration.observe', event('INTEGRATED', { repository: 'a' }));
+}

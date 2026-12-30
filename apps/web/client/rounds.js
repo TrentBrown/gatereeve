@@ -91,7 +91,7 @@ function lane(item, k, go) {
   </button>`;
 }
 
-function verdictFor(r) {
+export function verdictFor(r) {
   const latest = [
     ...new Map(r.checks.filter((c) => !c.historical).map((c) => [c.name + '@' + (c.repo || ''), c])).values(),
   ];
@@ -181,13 +181,13 @@ export function investigation(ctx, withTrend = true) {
       <div>
         ${loop(ctx)}
         <div class="spread">
-          ${r.lanes.map((l) => note(l.name + ' · ' + (l.items?.filter((x) => x.blocking).length ?? 'unknown') + ' blockers'))}
+          ${r.lanes.map((l) => note(l.name + ' · ' + (l.items?.filter((x) => x.blocking).length ?? 'unknown') + (l.items?.filter((x) => x.blocking).length === 1 ? ' blocker' : ' blockers')))}
         </div>
       </div>
       <div>
         <div class="spread">
           <h2>Findings</h2>
-          ${note(!Number.isFinite(r.count) ? 'Distinct count unknown' : r.count + ' distinct blockers')}
+          ${note(!Number.isFinite(r.count) ? 'Distinct count unknown' : r.count + (r.count === 1 ? ' distinct blocker' : ' distinct blockers'))}
         </div>
         ${items.map((x) => html`<button class="finding" aria-pressed=${current === x} @click=${() => select({ finding: x.id, round: r.id })}><span class="${tone(x.state)}">${x.state}</span>${x.title}${icon('next', 13)}</button>`)}
         ${!items.length ? note(r.count === 0 ? 'Both reviews cleared.' : 'No findings available.') : null}

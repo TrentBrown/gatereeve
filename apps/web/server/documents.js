@@ -57,6 +57,7 @@ export async function documents(core, s, live) {
     }
   }
 
+  await reviewDocuments(core, s, add);
   if (live) await workingFiles(core, files, add);
   return files;
 }
@@ -81,4 +82,18 @@ function collector(files) {
     return row;
   };
   return add;
+}
+
+async function reviewDocuments(core, s, add) {
+  const supported = new Set(['plan.md', 'issues.md', 'tracker.md', 'scratchpad.md', 'decisions.md']);
+  for (const job of Object.values(s.jobs)) {
+    if (!job.gates.includes('review')) continue;
+    const input = await json(core.store, job.input);
+    for (const ref of input?.support || []) {
+      if (!supported.has(ref.path)) continue;
+      const bytes = await core.store.get(ref).catch(() => null);
+      const file = add(ref.path, 'Review input', ref, bytes);
+      if (!file.rounds.includes(input.reviewRound)) file.rounds.push(input.reviewRound);
+    }
+  }
 }
