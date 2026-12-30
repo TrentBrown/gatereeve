@@ -1,19 +1,8 @@
-import { catalogFor } from '../../../plugin-src/shared/resources/protocol/current/observer.js';
+import { bindObligations } from '../../../plugin-src/shared/resources/protocol/current/observer-round.js';
 export function bind(s, log, records) {
-  const gates = catalogFor(s);
   linkJobs(s, log, records);
-  const required = gates
-    .filter(
-      (g) =>
-        g.at === 'acceptance' && !['context', 'packet', 'review'].includes(g.name) && g.status === 'Required',
-    )
-    .map((g) => g.name);
   for (const r of records) {
-    if (r === records.at(-1) && !r.invalidated) applyCurrent(r, gates, required);
-    else {
-      const confirmed = r.checks.filter((c) => c.obligation === 'Required').map((c) => c.name);
-      r.required = confirmed.length ? [...new Set(confirmed)] : required;
-    }
+    bindObligations(r, s, r === records.at(-1) && !r.closed && !r.invalidated);
     for (const item of [...r.lanes, ...r.checks]) {
       const entry = log.find((l) => l.id === item.trace);
       if (entry && !entry.round) entry.round = r.id;
@@ -44,20 +33,5 @@ function linkChecks(r, records) {
     if (item.recheck && !item.recheck.round) item.recheck.round = r.id;
     else if (item.retested)
       item.retested.round = records.find((x) => x.checks.some((c) => c.trace === item.retested.trace))?.id;
-  }
-}
-
-function applyCurrent(r, gates, required) {
-  r.required = required;
-  for (const g of gates.filter((x) => x.at === 'acceptance' && x.status === 'Inactive')) {
-    if (!r.checks.some((c) => c.name === g.name))
-      r.checks.push({ name: g.name, status: 'Inactive', output: g.reason });
-  }
-  for (const item of r.checks) {
-    const gate = gates.find((g) => g.name === item.name);
-    if (gate && gate.status !== 'Required') {
-      item.required = false;
-      item.obligation = gate.status;
-    }
   }
 }

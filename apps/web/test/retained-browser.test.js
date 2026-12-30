@@ -25,6 +25,8 @@ test('Core-shaped records lead from a reopened blocker to the exact table cell a
   await page.getByRole('button', { name: /Reopened.*Duplicate chunk/ }).click();
   await page.getByRole('button', { name: 'Read R12', exact: true }).click();
   await page.locator('article td[id]').last().waitFor();
+  await page.getByRole('button', { name: 'Focus reading' }).click();
+  await page.getByText(/Inspecting R5/).waitFor();
   const offset = await page.evaluate(async () => {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     window.scrollTo(0, 840);
@@ -88,4 +90,26 @@ test('a delayed reply cannot restore an old inspection after the project gets a 
   assert.match(page.url(), /run=newrun&view=Workflow/);
   assert.doesNotMatch(page.url(), /trace|round=/);
   assert.match(await page.locator('main').innerText(), /New effort/);
+});
+
+test('missing follow-up evidence prevents an all-clear even with zero known requests', async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  const { summary, detail } = await retained(5);
+  for (const item of [summary, detail])
+    Object.assign(item, { requests: [], incomplete: 'Follow-up records unavailable' });
+  await page.route('**/*', (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/observe')
+      return route.fulfill({
+        json: { projects: [summary], detail: null, prefs: {}, problems: [], time: summary.time },
+      });
+    return route.fulfill({ path: 'public/' + (pathname === '/' ? 'index.html' : pathname.slice(1)) });
+  });
+  await page.goto('https://observer.test/');
+  await page.getByText('Partial coverage').waitFor();
+  assert.doesNotMatch(await page.locator('main').innerText(), /No pending requests/);
+  await page.getByText('Follow-up records unavailable').first().waitFor();
 });

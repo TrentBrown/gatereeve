@@ -144,7 +144,7 @@ function report({ data, round, select }, item) {
           : null;
       })}
     </div>
-    ${item.reports.map((m) => html`<p><b>${m.name}</b> · ${m.text}</p>`)}
+    ${item.reports.map((m) => html`<p><b>${m.name}</b>${item.state === 'Disputed' ? ' · ' + m.disposition : ''} · ${m.text}</p>`)}
     <div class="links">
       ${item.file ? link('Read ' + (item.heading || 'evidence'), () => select({ view: 'Files', file: item.file, heading: item.heading, round: round.id, finding: item.id })) : null}
       ${link('Inspect checks', () => select({ view: 'Gates', round: round.id, finding: item.id }))}

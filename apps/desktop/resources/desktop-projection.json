@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:9865f7d21b62b4915e2c9b8f94f7bb6a8c5631ac3770251d69f800c7c9a724ce",
+  "protocolHash": "sha256:ec28a2b54a7bc12c432151c084bd435ba8cf20f192b71d3287e092d4787d7e0c",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -246,9 +246,34 @@
       "sha256": "a4858ffe4eb93754e4280ff1c4b50ab55503a47f6c2885daacc84af1602aa68a"
     },
     {
+      "path": "current/observer-attention.js",
+      "size": 6579,
+      "sha256": "dd7b176f7f35732395a5e794476eb128062a50edadc57b30431036388299e61b"
+    },
+    {
+      "path": "current/observer-history.js",
+      "size": 4248,
+      "sha256": "57c37a31550dc97712f2f12c074e3507a7740924e23e3852cef2a1f33c5ff3f3"
+    },
+    {
+      "path": "current/observer-path.js",
+      "size": 3788,
+      "sha256": "22d41b468252e4524622d62a48f163d66e16549fd853a6cdb6050abce2c311fa"
+    },
+    {
+      "path": "current/observer-round.js",
+      "size": 4031,
+      "sha256": "22ccc6acf58631c1a6a996fea98d08ef02bf63009c0cbc2f078ed347695e759b"
+    },
+    {
+      "path": "current/observer-verdict.js",
+      "size": 1335,
+      "sha256": "c6cbaa8d99713bfac9a654e291a3e184620349f9a7b5f2c2222cb6e8897e7b76"
+    },
+    {
       "path": "current/observer.js",
-      "size": 10215,
-      "sha256": "b456c0b0eddfe677e14e4f4028a534ae4aca3ef6e2336d0bdc8476a4d3f36777"
+      "size": 8517,
+      "sha256": "2b2ca79b546c675329e7e67db692930859ea7eefd60e38069ef15c26fe48dc17"
     },
     {
       "path": "current/one-pair.js",

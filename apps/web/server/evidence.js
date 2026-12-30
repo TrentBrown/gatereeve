@@ -1,6 +1,7 @@
 import { consumedCodeHealth } from '../../../plugin-src/shared/resources/protocol/current/code-health.js';
 import { reconstructReview } from '../../../plugin-src/shared/resources/protocol/current/review-activity.js';
 
+import { policyTimeline } from '../../../plugin-src/shared/resources/protocol/current/observer-round.js';
 import { pendingChecks } from './attempts.js';
 import { safe } from './redact.js';
 export { safe, readable } from './redact.js';
@@ -113,7 +114,7 @@ async function resultRow(core, state, event, value, { ref, pin }) {
     selection: input?.configuration?.reviewerSelection,
     missingInput: !input,
     outcome: !input && value.outcome === 'PASS' ? 'Unknown' : value.outcome,
-    healthRequired: state.optionalGates.includes('code-health'),
+
     candidate: bound?.hash,
     trace: ref.hash,
     order: event.sequence,
@@ -126,6 +127,7 @@ async function resultRow(core, state, event, value, { ref, pin }) {
 }
 export async function evidence(core, state, events, detail) {
   const starts = pins(events);
+  const policies = policyTimeline(events);
   const log = [],
     results = new Map();
   for (const event of events) {
@@ -143,6 +145,7 @@ export async function evidence(core, state, events, detail) {
       results.set(ref.hash, row);
 
       if (value.gate === 'verification') {
+        row.healthRequired = (policies.get(event.hash) || state).optionalGates.includes('code-health');
         row.tests = await testDetails(core, row);
         await healthResults(core, row, results, detail ? log : null);
       }

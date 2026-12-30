@@ -65,3 +65,22 @@ Join assessment history by scope, epoch, charged round and revision. Keep retain
 
 **Alternatives considered:**
 Match by event timestamp, latest working copy or finding title.
+
+## [4] Separate historical evidence, current qualification and browser disclosure
+
+[x] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Rebuild the observer and staged protocol from a prior revision. No changes to authority, journal format, hosting or stored workflow facts.
+
+**Blast Radius:** Core read projections and the private Web observer
+
+Core projects attention, transitions, gate obligations and convergence. A live check qualifies the current candidate. Historical rounds retain their own gate policy and observed exceptions. Disputed evidence cannot prove a repair. Web selects fields and classifies complete document records before rendering or clipping excerpts. Sensitive headers govern whole tables, while a credential in a single ordinary row affects only that row. Keep all output private.
+
+**Triggered by:** Round 9 found conflicting dispositions, later policy changing historical obligations and credential values detached from field names.
+
+**Alternatives considered:**
+Per-view permission checks, assuming the newest slice is active, and independent per-line masking.

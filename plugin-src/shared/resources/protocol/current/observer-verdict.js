@@ -1,0 +1,24 @@
+// This module is shared by the observer and browser and has no I/O dependencies.
+const bad = (status) => ['FAIL', 'Blocked', 'Blocking', 'Reopened'].includes(status);
+function passingPair(r) {
+  return r.count === 0 && r.lanes.length === 2 && r.lanes.every((l) => l.status === 'PASS');
+}
+function qualifiedChecks(r, latest) {
+  return (
+    latest.length > 0 &&
+    (r.required || []).every((name) => latest.some((c) => c.name === name)) &&
+    latest.every((c) => ['PASS', 'Reused', 'Accepted exception', 'Inactive'].includes(c.status))
+  );
+}
+
+export function verdictFor(r) {
+  const required = r.checks.filter((c) => !c.historical && c.required !== false);
+  const latest = [...new Map(required.map((c) => [c.name + '@' + (c.repo || ''), c])).values()];
+  const failed = latest.find((c) => bad(c.status));
+  const current = r.qualified !== false && !r.pending && !r.invalidated;
+  const exception = current && latest.some((c) => c.name === 'review' && c.status === 'Accepted exception');
+  const blocked = Boolean(failed || (!exception && (r.count > 0 || r.lanes.some((l) => bad(l.status)))));
+  const cleared = current && (exception || passingPair(r)) && qualifiedChecks(r, latest);
+  const verdict = blocked ? 'Blocked' : !cleared ? 'Unknown' : exception ? 'Exception' : 'PASS';
+  return { failed, blocked, cleared, verdict };
+}

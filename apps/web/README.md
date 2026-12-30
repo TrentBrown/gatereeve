@@ -33,3 +33,9 @@ The root always opens Overview. Use Edit for archived and hidden projects. Selec
 Stop ingress first on failure. Send SIGTERM to the process. Verify it exited before moving a stale socket aside. Keep the private preference file for rollback, or move it aside with the observer stopped to reset viewing preferences. Restore the previous build and verify denied access before enabling ingress. No run-store migration is required. Never modify workflow records to fix an observer error.
 
 Before retiring Desktop, reconcile its project paths against the inventory, resolve ambiguous origins, migrate meaningful preferences, check surviving documents and traces project by project, and get separate cutover approval.
+
+### Interpreting an observation
+
+Core orders current blockers before future requests. Partial coverage means records could not be read, even if there are no known requests. A closed slice keeps the policy and reviewer selection at closure. A current check can qualify an exception while a failing review remains visible. Conflicting reviewer dispositions leave a disputed finding and an unknown distinct count. A later report cannot establish a reopening across that gap.
+
+The server filters structured evidence before serialization. For private documents it examines credential labels, paired name and value fields, continuation blocks, prose assignments and Markdown tables before display. Trace excerpts use stricter filtering before clipping. Free-form text can still contain unrecognized sensitive material. Keep credentials out of source documents and restrict access to the operator.

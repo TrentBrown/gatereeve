@@ -67,6 +67,7 @@ function row(p, open, attention) {
         ></span
       >${icon('next')}
     </button>
+    ${p.incomplete ? html`<div class="line advice">${p.incomplete}</div>` : null}
     ${p.requests.map((r, i) => html`<div class="line">${tag(r.blocking ? 'Blocking' : 'Action', 'bad')}${i || p.problem ? r.text : ''} ${r.url ? html`<a href=${r.url} rel="noreferrer" target="_blank">Respond on GitHub</a>` : note('Respond in the originating workflow')}</div>`)}
     ${p.advice.map((a) => html`<div class="line">${tag('Advisory', 'advice', 'pulse')}${link(a.text, () => open({ id: p.id, view: a.gate ? 'Gates' : 'Convergence', ...a }))}</div>`)}
     ${
@@ -84,13 +85,13 @@ export function overview({ projects, open, problems }) {
   const needs = projects.filter(
     (p) => p.requests.length && (!p.problem || p.requests.some((r) => r.uncertain)),
   );
-  const rest = projects.filter((p) => !needs.includes(p) && (!p.archived || p.problem));
+  const rest = projects.filter((p) => !needs.includes(p) && (!p.archived || p.problem || p.incomplete));
   const groups = [
     needs,
     rest.filter((p) => p.advice.length && !p.problem),
     rest.filter((p) => !p.advice.length || p.problem),
   ];
-  const partial = problems.length || projects.some((p) => p.problem);
+  const partial = problems.length || projects.some((p) => p.problem || p.incomplete);
   return html`${title(needs.length === 1 ? 'One project needs you' : needs.length ? needs.length + ' projects need you' : partial ? 'Partial coverage' : 'No pending requests', 'Overview · ' + projects.length + ' projects', note('Decisions and reviews first. Follow the evidence to respond.'))}
   ${partial ? html`<p class="bad">Incomplete observation · ${problems.join(' · ') || 'Some records are unavailable'}</p>` : null}
   ${groups.map((items, j) =>

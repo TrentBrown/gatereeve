@@ -19,6 +19,16 @@ test('investigate R5 while R7 arrives, then inspect checks and proof', async (t)
     if (url.pathname === '/preferences') return request.fulfill({ json: {} });
     if (url.pathname === '/observe') {
       const { summary, detail } = atlas(count);
+      if (chapter === 'amended') {
+        detail.rounds.at(-1).invalidated = true;
+        for (const item of [summary, detail])
+          Object.assign(item, {
+            phase: 'IMPLEMENTING',
+            ready: false,
+            requests: [],
+            next: 'Requirements amended · recheck current revision',
+          });
+      }
       if (chapter === 'early') {
         for (const item of [detail, summary])
           Object.assign(item, {
@@ -75,6 +85,10 @@ test('investigate R5 while R7 arrives, then inspect checks and proof', async (t)
   await page.reload();
   await page.getByText('Final merge unconfirmed').waitFor();
   await shot('handoff');
+  chapter = 'amended';
+  await page.reload();
+  await page.getByText('Superseded proof').first().waitFor();
+  await shot('amended');
   count = 5;
   chapter = null;
   await page.reload();

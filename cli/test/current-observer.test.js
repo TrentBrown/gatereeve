@@ -427,6 +427,13 @@ function everyEdge(events) {
       phase = x;
     });
     assert.equal(phase, to, id);
+    const history = [...log, trigger];
+    const actual = transitionView(project(history), history);
+    for (let i = 1; i < actual.path.length; i++)
+      assert.ok(
+        actual.edges.some((e) => e.from === actual.path[i - 1] && e.to === actual.path[i]),
+        id,
+      );
   }
 }
 
@@ -442,7 +449,7 @@ function expectedOperations(graph, active) {
     implementation: ['DESIGNING', 'PLANNING'],
     'authorize-implementation': delivery,
     'spec.validate': [...planning, ...multiple],
-    amend: [...planning, ...multiple],
+    amend: [...planning, ...multiple, 'Ready PR'],
     'candidate.prepare': multiple,
     acceptance: delivery,
     merge: multiple,
@@ -463,7 +470,7 @@ function expectedOperations(graph, active) {
     phases.map((from) => from + ' ' + rule),
   );
   assert.deepEqual([...new Set(graph.map((e) => e.from + ' ' + e.rule))].sort(), expected.sort());
-  for (const from of [...planning, ...multiple]) {
+  for (const from of [...planning, ...multiple, 'Ready PR']) {
     const edges = graph.filter((e) => e.from === from && e.rule === 'amend');
     assert.deepEqual(new Set(edges.map((e) => e.to)), new Set(['SPECIFYING', 'IMPLEMENTING']));
   }

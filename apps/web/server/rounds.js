@@ -1,3 +1,7 @@
+import {
+  policyTimeline,
+  roundAuthority,
+} from '../../../plugin-src/shared/resources/protocol/current/observer-round.js';
 import { markGaps, perspectives, includeSolo, recoveries } from './perspectives.js';
 import { checksFor } from './checks.js';
 import { json, safe } from './evidence.js';
@@ -28,15 +32,6 @@ function earlierAttempts(attempts, lanes, checks, context) {
       });
     }
 }
-function checked(events, ref) {
-  const qualified =
-    events.findLast(
-      (e) =>
-        e.type === 'MILESTONE' && e.payload.name === 'acceptance' && e.payload.candidate?.hash === ref?.hash,
-    )?.payload.outcomes || [];
-
-  return qualified;
-}
 function reviewers(last, candidate, ctx, known) {
   const { files, results } = ctx;
   const name = candidate?.requirements?.['brief.md'] ? 'brief.md' : 'spec.md';
@@ -53,7 +48,7 @@ function invalidated(state, entry, rev, ref) {
   return !entry.closed && (state.candidate?.hash !== ref?.hash || entry.amendedAt === rev.round);
 }
 async function roundFor(ctx, entry, rev, epoch, known) {
-  const { state, core, events, results, records } = ctx;
+  const { state, core, results, records } = ctx;
   const attempts = completed(state, entry, rev, epoch);
   const last = attempts.at(-1);
   const ref = last?.candidate || rev.candidate;
@@ -70,16 +65,19 @@ async function roundFor(ctx, entry, rev, epoch, known) {
     known,
   );
   remember(lanes, known);
+  const { closed, policy, outcomes, qualified } = roundAuthority(ctx, entry, rev, ref);
   const stale = lanes.some((l) => {
     const selection = results.get(l.trace)?.selection || last?.selection;
-    return selection && selection !== state.reviewerSelection?.event;
+    return selection && selection !== (policy ? policy.selection : state.reviewerSelection?.event);
   });
-  const qualified = checked(events, ref);
-  const checks = checksFor(ref?.hash, results, qualified, records);
+  const checks = checksFor(ref?.hash, results, outcomes, records);
 
   checks.push(...prior);
   earlierAttempts(attempts, lanes, checks, { results, file, known });
   return {
+    closed,
+    policy,
+    qualified,
     id: attempts[0]?.round || rev.event,
     start: last?.round,
     number: rev.round,
@@ -101,7 +99,9 @@ function authorityChange({ type, payload }) {
       payload.value === 'full')
   );
 }
-export async function roundsFor(core, state, results, files, events = []) {
+export async function roundsFor(core, state, results, files, source = []) {
+  const { events = [], liveCheck } = Array.isArray(source) ? { events: source } : source;
+  const policies = policyTimeline(events);
   const solo = await perspectives({ core, state, results, events });
   const records = [],
     epochs = new Map();
@@ -115,14 +115,21 @@ export async function roundsFor(core, state, results, files, events = []) {
     history.set(entry.scope + '-' + epoch, known);
     for (const rev of entry.revisions) {
       records.push(
-        await roundFor({ core, state, events, results, records, files, solo }, entry, rev, epoch, known),
+        await roundFor(
+          { core, state, events, results, records, files, solo, policies, liveCheck },
+          entry,
+          rev,
+          epoch,
+          known,
+        ),
       );
     }
   }
   await pending(core, state, results, records, history);
   recoveries(state, records);
   const change = events.findLast(authorityChange);
-  if (change && change.type !== 'CANDIDATE' && records.length) records.at(-1).invalidated = true;
+  if (change && change.type !== 'CANDIDATE' && records.length && !records.at(-1).closed)
+    records.at(-1).invalidated = true;
   markGaps(state, results, records);
   return records;
 }

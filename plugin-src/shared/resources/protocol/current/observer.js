@@ -1,51 +1,9 @@
 // Read model only. A displayed edge cannot authorize or dispatch an operation.
 import { CONTRACT, GATES, PHASES } from './contracts.js';
 import { outsideMerges } from './outside-merge.js';
-import { requiredGate, project, specificationPhase, decisionDestination } from './core.js';
+import { specificationAuthorized, requiredGate, specificationPhase, decisionDestination } from './core.js';
 
-const transitions = [
-  ['published-exit', 'Ready PR', 'COMPLETE', 'Confirmed outside delivery', 'integration.reconcile'],
-  ['withdraw', 'Ready PR', 'IMPLEMENTING', 'Publication withdrawn', 'publication.invalidated'],
-  ['withdraw-accepted', 'Ready PR', 'ACCEPTING', 'Return to acceptance', 'publication.invalidated'],
-  ['ready-pause', 'Ready PR', 'Paused', 'Pause published work', 'run.pause'],
-  ['ready-park', 'Ready PR', 'Parked', 'Park published work', 'goal.park'],
-  ['ready-resume', 'Paused', 'Ready PR', 'Return to published work', 'run.continue'],
-  ['ready-resume-park', 'Parked', 'Ready PR', 'Resume published work', 'run.continue'],
-  ['design', 'DESIGNING', 'SPECIFYING', 'Approve design', 'approve-design'],
-  ['observe-pinned', 'IMPLEMENTING', 'INTEGRATED', 'Verify pinned integration', 'integration.observe'],
-  ['observe-more', 'INTEGRATED', 'INTEGRATED', 'Verify next integration', 'integration.observe'],
-  ['renew-after-handback', 'ACCEPTING', 'IMPLEMENTING', 'Renew after handback', 'authorize-implementation'],
-  ['approval', 'PLANNING', 'PLANNING', 'Approve specification', 'approve-spec'],
-  ['implementation', 'PLANNING', 'IMPLEMENTING', 'Authorize implementation', 'implementation'],
-  ['light', 'DESIGNING', 'IMPLEMENTING', 'Authorize brief', 'implementation'],
-  ['repair', 'IMPLEMENTING', 'IMPLEMENTING', 'Repair and review', 'candidate.prepare'],
-  ['acceptance', 'IMPLEMENTING', 'ACCEPTING', 'Qualify for acceptance', 'acceptance'],
-  ['requalify', 'ACCEPTING', 'ACCEPTING', 'Requalify acceptance', 'acceptance'],
-  ['direct-merge', 'IMPLEMENTING', 'INTEGRATED', 'Integrate qualified revision', 'merge'],
-  ['direct-local', 'IMPLEMENTING', 'INTEGRATED', 'Checkpoint qualified local slice', 'slice.integrate'],
-  ['merge', 'ACCEPTING', 'INTEGRATED', 'Integrate approved revision', 'merge'],
-  ['completion', 'INTEGRATED', 'COMPLETE', 'Record completion', 'completion'],
-  ['slice', 'INTEGRATED', 'IMPLEMENTING', 'Next delivery slice', 'candidate.prepare'],
-  ['rework', 'ACCEPTING', 'IMPLEMENTING', 'Replace candidate', 'candidate.prepare'],
-  ['direct-handoff', 'IMPLEMENTING', 'Ready PR', 'Publish qualified review', 'review.publish'],
-  ['handoff', 'ACCEPTING', 'Ready PR', 'Hand off to operator', 'review.publish'],
-
-  ['recheck', 'SPECIFYING', 'SPECIFYING', 'Change design approval', 'approve-design'],
-  ['replan', 'PLANNING', 'SPECIFYING', 'Revise the design', 'approve-design'],
-  ['renew', 'IMPLEMENTING', 'IMPLEMENTING', 'Renew implementation authority', 'authorize-implementation'],
-  ['next-merge', 'INTEGRATED', 'INTEGRATED', 'Integrate another repository', 'merge'],
-  ['observe', 'ACCEPTING', 'INTEGRATED', 'Verify integrated content', 'integration.observe'],
-  ['local', 'ACCEPTING', 'INTEGRATED', 'Record local slice', 'slice.integrate'],
-];
-function pathFor(state, events) {
-  const path = ['DESIGNING'];
-  if (events.length)
-    project(events, undefined, (phase) => {
-      if (phase !== path.at(-1)) path.push(phase);
-    });
-  return path;
-}
-
+import { transitions, observedPath } from './observer-path.js';
 const guidance = {
   'approve-design': 'Human or delegated approval of the exact design. Changes can reopen specification.',
   'approve-spec': 'The validator must cover the approved design and this specification.',
@@ -95,19 +53,22 @@ function edge(row, state, checks) {
 }
 function conditional(p) {
   if (p === 'DESIGNING') return [];
-  const rows = [
-    [
-      p === 'SPECIFYING' ? 'spec' : 'spec-' + p,
-      p,
-      specificationPhase(p),
-      'Validate specification',
-      'spec.validate',
-    ],
-  ];
+  const rows =
+    p === 'Ready PR'
+      ? []
+      : [
+          [
+            p === 'SPECIFYING' ? 'spec' : 'spec-' + p,
+            p,
+            specificationPhase(p),
+            'Validate specification',
+            'spec.validate',
+          ],
+        ];
   for (const resume of [false, true]) {
     const to = decisionDestination(p, { kind: 'amend', actions: resume ? ['authorize-implementation'] : [] });
     rows.push([
-      (resume ? 'renew-amend-' : 'amend-') + p,
+      (resume ? 'renew-amend-' : 'amend-') + (p === 'Ready PR' ? 'ready' : p),
       p,
       to,
       resume ? 'Amend and authorize implementation' : 'Amend requirements',
@@ -141,13 +102,15 @@ export function transitionView(state, events, checks = []) {
     ['revoke-' + p, p, p, 'Revoke standing authority', 'revoke-standing'],
     ['standing-' + p, p, p, 'Grant standing authority', 'authorize-standing'],
   ]);
+  const rows = transitions.concat(branches, conditional('Ready PR'));
+  const { path, observed } = observedPath(events, rows);
   return {
     version: CONTRACT,
     authority: state.decisions
       .filter((x) => ['amend', 'waive', 'authorize-standing', 'revoke-standing'].includes(x.kind))
       .map((x) => x.kind),
-    path: pathFor(state, events),
-    edges: transitions.concat(branches).map((row) => edge(row, state, checks)),
+    path,
+    edges: rows.map((row) => edge(row, state, checks)).concat(observed),
   };
 }
 export function catalogFor(state) {
@@ -196,4 +159,26 @@ export function finalMerge(state, candidate) {
   )
     return null;
   return state.candidate.hash;
+}
+
+export async function observerModel(core, s, events, live, ready) {
+  const memo = new Map();
+  const milestone =
+    { IMPLEMENTING: 'acceptance', ACCEPTING: 'merge', INTEGRATED: 'completion' }[s.phase] || 'implementation';
+  const names = new Set([milestone, ...(s.candidate ? ['acceptance', 'merge'] : [])]);
+  const checks = live
+    ? await Promise.all([...names].map((name) => core.check(name, s, memo).catch(() => null)))
+    : [];
+  if (live && s.phase !== 'COMPLETE') {
+    const current = await core.commitments({ capture: false, state: s }).catch(() => null);
+    if (!specificationAuthorized(s, current?.subject))
+      checks.push({
+        name: 'spec.validate',
+        allowed: false,
+        missing: ['Current implementation authority or planning phase'],
+      });
+  }
+  if (ready) checks.push({ name: 'review.publish', allowed: true });
+  const model = transitionView(s, events, checks.filter(Boolean));
+  return { model, acceptance: checks.find((c) => c?.name === 'acceptance') };
 }

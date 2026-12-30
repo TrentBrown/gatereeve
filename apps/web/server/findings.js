@@ -17,17 +17,29 @@ function finding(x, file) {
 function dispositions(items, entries, known, file) {
   for (const d of entries) {
     const key = identity(d.id);
-    if (items.some((x) => x.key === key)) continue;
+    // Keep contradictory evidence even within one report.
+    if (
+      items.some(
+        (x) => x.key === key && (d.status === 'present' || (d.status === 'present-low' && !x.blocking)),
+      )
+    )
+      continue;
     const prior = known.get(key);
     const present = d.status === 'present';
-    if (d.status === 'resolved' || present)
+    if (['resolved', 'present', 'present-low', 'unsupported', 'unaffected'].includes(d.status))
       items.push({
         key,
         fromDisposition: true,
         classId: prior?.classId,
         title: prior?.title || safe(d.id),
         text: safe(d.evidence),
-        state: d.status === 'resolved' ? 'Verified' : undefined,
+        disposition: d.status,
+        state: {
+          resolved: 'Verified',
+          'present-low': 'Still present · low',
+          unsupported: 'Unsupported',
+          unaffected: 'Unaffected',
+        }[d.status],
         blocking: present ? prior?.blocking : false,
         uncertain: present && typeof prior?.blocking !== 'boolean',
         file: file?.id,

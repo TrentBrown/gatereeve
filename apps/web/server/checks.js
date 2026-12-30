@@ -98,12 +98,15 @@ function recordedCheck(row, prior, records, proof) {
     proof: reuse || row.trace,
   };
 }
+function alreadyShown(checks, q) {
+  const hash = q.result?.hash;
+  return hash && checks.some((c) => (c.trace === hash || c.parent === hash) && c.name === q.id);
+}
 function addObligations(checks, qualified, records) {
   for (const q of qualified) {
-    if (q.id === 'review' && !q.exception) continue;
-    if (checks.some((c) => (c.trace === q.result?.hash || c.parent === q.result?.hash) && c.name === q.id))
-      continue;
-    const source = records.find((r) => r.checks.some((c) => c.trace === q.result?.hash));
+    if (['context', 'packet'].includes(q.id) || (q.id === 'review' && !q.exception)) continue;
+    if (alreadyShown(checks, q)) continue;
+    const source = q.result?.hash && records.find((r) => r.checks.some((c) => c.trace === q.result.hash));
     checks.push({
       name: q.id,
       status: q.exception ? 'Accepted exception' : source ? 'Reused' : q.outcome,
