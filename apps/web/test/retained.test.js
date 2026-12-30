@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { retained } from './retained.js';
 import { analyze, signals } from '../server/history.js';
-import { installed, requestsFor } from '../server/observe.js';
+import { installed } from '../server/catalog.js';
+import { requestsFor } from '../server/observe.js';
 import { readable } from '../server/evidence.js';
 test('review jobs, retry, paired proof, repair, pending lane and missing report', async () => {
   const { rounds } = (await retained(7)).detail;
