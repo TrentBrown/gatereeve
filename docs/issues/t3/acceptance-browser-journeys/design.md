@@ -1,0 +1,9 @@
+# Design — test the packaged observer (#329)
+
+[Issue 329](https://github.com/TrentBrown/gatereeve/issues/329) isolates the missing Web client import identified at event 276 of the parked redesign. Start at 2d3906fa42320168d3f53843cf76ec8acf3bb9a0. Preserve the [approved design](../../tb-gatereeve-desktop-redesign/design.md), its defining Atlas journey, studies and passive observer. Do not restart the old review. This scope changes tests and acceptance packaging only.
+
+Use the Core verdict export in the CLI adjudication test. The client already forwards it. Check the CLI test import graph in a clean staged tree including literal dynamic imports and execute the actual suite inside each supported Ubuntu image to exercise computed imports. Test without a mounted checkout. Build one variant at a time from tracked inputs, check free space and remove only owned temporary resources. Include CLI, plugin and staged Desktop contract checks.
+
+Run Chromium through the actual Web HTTP handler on a temporary Unix socket. Supply synthetic evidence and operator preferences and simulate identity at the trusted boundary. Check denial and loss of access without contacting live ingress. Replay the Atlas rise, reopened finding, requirement and return to live, dependency evidence, human attention and state history. Check both themes, responsive widths, keyboard focus, touch, reduced motion and readable cues against the retained studies. Do not change projection semantics or safety policy.
+
+Report exact commits, commands, results, failures and skips. Before release repeat on one combined revision containing independently verified #327 and #328, under coordinator control. This issue's isolated evidence cannot clear that condition. No merge, deployment, release, real credentials, service changes or Desktop retirement.
