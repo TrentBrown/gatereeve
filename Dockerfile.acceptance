@@ -35,6 +35,9 @@ COPY README.md DEVELOPMENT.md INSTALL.md RELEASING.md APPLE-RELEASE-SETUP.md USE
 COPY cli ./cli
 RUN --mount=type=cache,target=/root/.npm,sharing=locked npm ci --prefix cli
 COPY apps/desktop/scripts ./apps/desktop/scripts
+# Local imports reachable through the Desktop packaging test doubles.
+COPY apps/desktop/main/module-providers.js ./apps/desktop/main/module-providers.js
+COPY apps/desktop/resources/protocol/module-runtime.js apps/desktop/resources/protocol/errors.js ./apps/desktop/resources/protocol/
 COPY apps/web/server ./apps/web/server
 COPY .github/workflows/release-conductor.yml ./.github/workflows/release-conductor.yml
 COPY .github/actions/release-conductor-record/action.yml ./.github/actions/release-conductor-record/action.yml
@@ -49,10 +52,12 @@ COPY .github/workflows/homebrew-cask-smoke.yml ./.github/workflows/homebrew-cask
 COPY .github/workflows/plugin-ci.yml ./.github/workflows/plugin-ci.yml
 COPY .github/workflows/ci-dmg-retention.yml ./.github/workflows/ci-dmg-retention.yml
 COPY plugin-src ./plugin-src
-COPY docs ./docs
+COPY docs/PLUGIN-SMOKE-TEST.md ./docs/PLUGIN-SMOKE-TEST.md
+COPY docs/issues/workflow-state-machine-cli ./docs/issues/workflow-state-machine-cli
+COPY docs/issues/tb-gatereeve-desktop-dogfood-fixes/evidence/v0.1.0-rc.2/release-record.json ./docs/issues/tb-gatereeve-desktop-dogfood-fixes/evidence/v0.1.0-rc.2/release-record.json
 COPY ci ./ci
 COPY workflow-site/index.html ./workflow-site/index.html
-RUN chown -R workflow:workflow /workspace
+RUN test ! -e apps/web/client && chown -R workflow:workflow /workspace
 
 USER workflow
 CMD ["bash", "ci/portable-acceptance.sh"]
