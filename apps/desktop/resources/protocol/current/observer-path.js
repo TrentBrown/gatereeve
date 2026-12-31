@@ -45,13 +45,6 @@ export function readinessRows(state) {
   return origins.flatMap(returnRows);
 }
 export const transitions = [
-  ...['Ready PR', 'IMPLEMENTING', 'ACCEPTING', 'INTEGRATED'].map((phase) => [
-    'mixed-delivery-' + phase,
-    phase,
-    'COMPLETE',
-    'Merge the last release after an outside merge',
-    'merge',
-  ]),
   ['ready-rigor', 'Ready PR', 'DESIGNING', 'Raise rigor and replan', 'run.set-dial'],
   ['ready-renew', 'Ready PR', 'IMPLEMENTING', 'Renew implementation authority', 'authorize-implementation'],
   ['ready-merge', 'Ready PR', 'INTEGRATED', 'Integrate approved revision', 'merge'],
@@ -87,6 +80,15 @@ export const transitions = [
   ['next-merge', 'INTEGRATED', 'INTEGRATED', 'Integrate another repository', 'merge'],
   ['observe', 'ACCEPTING', 'INTEGRATED', 'Verify integrated content', 'integration.observe'],
   ['local', 'ACCEPTING', 'INTEGRATED', 'Record local slice', 'slice.integrate'],
+  // Present the standard merge first. Only the last merge following
+  // an external delivery can also be a completion transition.
+  ...['Ready PR', 'IMPLEMENTING', 'ACCEPTING', 'INTEGRATED'].map((phase) => [
+    'mixed-delivery-' + phase,
+    phase,
+    'COMPLETE',
+    'Merge the last release after an outside merge',
+    'merge',
+  ]),
 ];
 
 // Journal changes which lack a prospective rule are still inspectable.

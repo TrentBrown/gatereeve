@@ -34,7 +34,10 @@ function activeEdge(id, from, state) {
 }
 function edge(row, state, checks) {
   const [id, from, to, label, rule] = row;
-  const check = id.startsWith('mixed-delivery-') ? null : checks.find((c) => c.name === rule);
+  const evaluation = checks.find((c) => c.name === rule);
+  // A failed prerequisite blocks either route. A successful merge check
+  // alone does not establish that all release branches will be delivered.
+  const check = id.startsWith('mixed-delivery-') && evaluation?.allowed ? null : evaluation;
   const current = activeEdge(id, from, state);
   const result = rule === 'run.continue' ? resumeEdge(row, state) : current ? check : null;
   const status = !result ? 'Unknown' : result.allowed ? 'Permitted' : 'Blocked';

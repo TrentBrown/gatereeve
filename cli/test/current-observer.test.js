@@ -562,6 +562,21 @@ function partialMerge(event, candidate) {
 function checkDeliveryPaths(phases, publication) {
   const event = (type, payload = {}) => ({ type, payload });
   const publish = [event('REVIEW_PUBLISHED', publication), event('GOAL_READY', publication)];
+  for (const allowed of [true, false]) {
+    const log = [...phases.IMPLEMENTING, ...publish];
+    const model = transitionView(project(log), log, [
+      { name: 'merge', allowed, missing: allowed ? [] : ['acceptance'] },
+    ]);
+    const routes = model.edges.filter((e) => e.from === 'Ready PR' && e.rule === 'merge');
+    assert.deepEqual(
+      routes.map((e) => [e.to, e.status]),
+      [
+        ['INTEGRATED', allowed ? 'Permitted' : 'Blocked'],
+        ['COMPLETE', allowed ? 'Unknown' : 'Blocked'],
+      ],
+    );
+    if (!allowed) assert.ok(routes.every((e) => e.conditions.includes('Required · acceptance')));
+  }
   const candidate = { hash: 'candidate' };
   const delivery = {
     scope: 'FEATURE',
