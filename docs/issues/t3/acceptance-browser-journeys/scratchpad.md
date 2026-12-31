@@ -18,4 +18,3 @@ Stage the three additional local Desktop sources and exclude generated CLI resou
 
 **Alternatives considered:**
 Copy the full Desktop package or exclude lazy packaging helpers from the graph.
-
