@@ -3,7 +3,7 @@ import { CONTRACT, GATES, PHASES } from './contracts.js';
 import { outsideMerges } from './outside-merge.js';
 import { specificationAuthorized, requiredGate, specificationPhase, decisionDestination } from './core.js';
 
-import { transitions, observedPath, readinessRows } from './observer-path.js';
+import { describeEdge, transitions, observedPath, readinessRows } from './observer-path.js';
 const guidance = {
   'approve-design': 'Human or delegated approval of the exact design. Changes can reopen specification.',
   'approve-spec': 'The validator must cover the approved design and this specification.',
@@ -34,7 +34,7 @@ function activeEdge(id, from, state) {
 }
 function edge(row, state, checks) {
   const [id, from, to, label, rule] = row;
-  const check = checks.find((c) => c.name === rule);
+  const check = id.startsWith('mixed-delivery-') ? null : checks.find((c) => c.name === rule);
   const current = activeEdge(id, from, state);
   const result = rule === 'run.continue' ? resumeEdge(row, state) : current ? check : null;
   const status = !result ? 'Unknown' : result.allowed ? 'Permitted' : 'Blocked';
@@ -58,11 +58,7 @@ function edge(row, state, checks) {
       ]
     : [current ? 'No read-only evaluation available.' : 'Outside the current phase.'];
 
-  conditions.unshift(guidance[rule] || label);
-  if (id.startsWith('ready-' + to + '-'))
-    conditions[0] = label + '. Clears readiness and returns to the underlying ' + to + ' phase.';
-  if (from === 'Ready PR' && ['accept', 'authorize-merge'].includes(rule))
-    conditions.push('The published review is retained.');
+  describeEdge(row, conditions, guidance);
   return { id, from, to, label, rule, status, conditions };
 }
 function conditional(p) {
@@ -108,6 +104,7 @@ export function transitionView(state, events, checks = []) {
     ['resume-' + p, 'Paused', p, 'Resume prior phase', 'run.continue'],
     ['park-' + p, p, 'Parked', 'Hand back blocked work', 'goal.park'],
     ['resume-park-' + p, 'Parked', p, 'Resume parked effort', 'run.continue'],
+    ['dial-park-' + p, 'Parked', p, 'Leave goal autonomy and return to ' + p, 'run.set-dial'],
     ...(['IMPLEMENTING', 'ACCEPTING', 'INTEGRATED'].includes(p)
       ? [['full-' + p, p, 'DESIGNING', 'Raise rigor', 'run.set-dial']]
       : []),

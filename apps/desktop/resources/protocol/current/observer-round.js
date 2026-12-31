@@ -1,4 +1,4 @@
-import { decisionHas } from './contracts.js';
+import { autonomousValue, decisionHas, identity } from './contracts.js';
 import { projectCodeHealth } from './code-health.js';
 import { catalogFor } from './observer.js';
 
@@ -17,7 +17,10 @@ export function policyTimeline(events) {
   for (const { type, payload, hash } of events) {
     if (type === 'DECIDED') projectCodeHealth(policy, payload, hash);
     if (type === 'REVIEWERS_SELECTED') policy.selection = hash;
+    if (type === 'STARTED') policy.grant = grantFor(first.payload.dials?.autonomy, hash);
+    if (type === 'DIAL_SET' && payload.dial === 'autonomy') policy.grant = grantFor(payload, hash);
     snapshots.set(hash, {
+      grant: policy.grant,
       optionalGates: policy.optionalGates,
       introducedGates,
       selection: policy.selection,
@@ -26,6 +29,9 @@ export function policyTimeline(events) {
   return snapshots;
 }
 
+function grantFor(dial, event) {
+  return autonomousValue(dial?.value) && dial.mandate ? { event, mandate: identity(dial.mandate) } : null;
+}
 function waiverFacts(d) {
   return (d.gates || [])
     .filter((id) => d.observed?.[id]?.waived === true)
@@ -93,7 +99,44 @@ function revisionWindow(events, entry, rev, hash) {
   }
   return events.slice(start, end);
 }
-export function roundAuthority(ctx, entry, rev, ref) {
+function pairMatches(d, lanes) {
+  const results = d.reviews?.map((r) => r?.hash);
+  if (results?.length !== 2 || new Set(results).size !== 2 || !results.every(Boolean)) return false;
+  if (
+    lanes.length !== 2 ||
+    !results.every((h) => lanes.some((l) => l.trace === h && ['PASS', 'FAIL'].includes(l.status)))
+  )
+    return false;
+  return d.pair === identity({ selection: d.selection, results });
+}
+// A direct publication need not have an acceptance milestone. Reconstruct
+// only the narrow review decision. Never expose its free text or grant.
+function recordedJudgment(events, hash, lanes, policy) {
+  const decision = events.findLast((e) => e.type === 'REVIEW_ADJUDICATED');
+  const d = decision?.payload;
+  if (!decision?.hash || d.candidate?.hash !== hash || !policy?.grant || !policy.selection) return null;
+  if (
+    d.selection !== policy.selection ||
+    d.grant !== policy.grant.event ||
+    d.mandate !== policy.grant.mandate
+  )
+    return null;
+  if (!pairMatches(d, lanes)) return null;
+  return {
+    id: 'review',
+    required: true,
+    satisfied: true,
+    outcome: 'FAIL',
+    reviewPair: d.pair,
+    adjudication: { event: decision.hash, pair: d.pair },
+  };
+}
+function retainedOutcomes(window, hash, lanes, policies, fallback) {
+  const outcomes = recordedAcceptance(window.length ? window : fallback, hash);
+  const judgment = recordedJudgment(window, hash, lanes, policies.get(window.at(-1)?.hash));
+  return judgment && !outcomes.some((q) => q.id === 'review') ? [...outcomes, judgment] : outcomes;
+}
+export function roundAuthority(ctx, entry, rev, ref, lanes = []) {
   const { state, events, policies, liveCheck } = ctx;
   const hash = ref?.hash;
   const closed = Boolean(entry.closed);
@@ -103,11 +146,12 @@ export function roundAuthority(ctx, entry, rev, ref) {
     return { closed, policy, ...liveOutcomes(liveCheck, hash) };
   }
   const window = revisionWindow(events, entry, rev, hash);
+  const outcomes = retainedOutcomes(window, hash, lanes, policies, current ? events : []);
   return {
     closed,
     policy,
     evidenceEnd: current ? undefined : window.at(-1)?.sequence,
-    outcomes: recordedAcceptance(current && !window.length ? events : window, hash),
+    outcomes,
   };
 }
 export function bindObligations(r, state, current) {
@@ -118,11 +162,12 @@ export function bindObligations(r, state, current) {
   const confirmed = r.checks.filter((c) => c.obligation === 'Required').map((c) => c.name);
   const snapshot = Boolean(r.policy);
   delete r.policy;
-  if (!current && !snapshot) {
-    r.required = confirmed.length ? [...new Set(confirmed)] : required;
-    return;
+  const fallback = !current && !snapshot;
+  r.required = fallback && confirmed.length ? [...new Set(confirmed)] : required;
+  for (const check of r.checks) {
+    if (r.required.includes(check.name) && check.required !== false) check.obligation = 'Required';
   }
-  r.required = required;
+  if (fallback) return;
   for (const gate of gates.filter((g) => g.status !== 'Required')) {
     const items = r.checks.filter((c) => c.name === gate.name);
     if (!items.length && gate.status === 'Inactive')

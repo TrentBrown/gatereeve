@@ -42,6 +42,17 @@ test('Core-shaped records lead from a reopened blocker to the exact table cell a
   assert.equal(await page.evaluate(() => window.scrollY), offset);
   assert.equal(await page.locator('article td[id]').last().textContent(), 'R12');
   assert.equal(await page.getByText(/Linked paragraph unavailable/).count(), 0);
+  await page.getByRole('button', { name: 'Return to live', exact: true }).click();
+  await page.getByText('Round 7', { exact: true }).waitFor();
+  assert.match(await page.locator('main').innerText(), /Review PR #42/);
+  assert.equal(await page.locator('article td[id]').count(), 0);
+  assert.doesNotMatch(page.url(), /round=|file=|heading=|finding=|compare=/);
+  await page.goBack();
+  await page
+    .getByText(/Inspecting R5/)
+    .first()
+    .waitFor();
+  await page.locator('article td[id]').last().waitFor();
   count = 0;
   await page.getByRole('alert').waitFor({ timeout: 9000 });
   assert.equal(await page.locator('article td[id]').last().textContent(), 'R12');

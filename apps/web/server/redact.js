@@ -48,16 +48,72 @@ function expectsValue(probe) {
     /[:=]\s*(?:[|>][+0-9-]*)?\s*(?:#.*)?$/u.test(probe)
   );
 }
-function headingValue(block, index) {
-  for (let i = index + 1; i < block.probes.length; i++) {
-    if (/^\s*(?:```|~~~)/u.test(block.lines[i])) return true;
-    const text = block.probes[i].trim();
-    if (!text) continue;
-    return !/^#/u.test(text) && (!/\s/u.test(text) || /^\s{4}/u.test(block.probes[i]));
+// A Markdown field can contain a list, a fenced example or several paragraphs.
+// Never infer that a value is safe from its length or number of words.
+function headingAt(lines, i) {
+  const line = lines[i].replace(/^\s*(?:>\s*)*/u, '');
+  const hash = /^(#{1,6})\s+(.+)$/u.exec(line);
+  if (hash) return { depth: hash[1].length, title: hash[2].trim().replace(/#+$/u, '').trim() };
+  const underline = lines[i + 1]?.trim();
+  if (line && !line.includes('|') && /^(?:=+|-+)$/u.test(underline))
+    return { depth: underline.startsWith('=') ? 1 : 2, title: line.trim(), underline: true };
+  return null;
+}
+function explicitHeading(lines, i) {
+  const heading = headingAt(lines, i);
+  return Boolean(heading && !heading.underline);
+}
+// Only a standalone policy note or a note followed by a Markdown table
+// can exempt an ambiguous heading. A preamble never clears a later value.
+function endsNote(lines, i) {
+  while (i < lines.length && !lines[i].trim()) i++;
+  if (i === lines.length || explicitHeading(lines, i)) return true;
+  if (!lines[i].includes('|') || !/^[\s:|-]*\|[\s:|-]*$/u.test(lines[i + 1])) return false;
+  while (i < lines.length && lines[i].includes('|')) i++;
+  while (i < lines.length && !lines[i].trim()) i++;
+  return i === lines.length || explicitHeading(lines, i);
+}
+function policyIntroduction(title, lines, i) {
+  if (!/^(?:credentials|authorization)$/iu.test(title)) return false;
+  while (i < lines.length && !lines[i].trim()) i++;
+  if (i === lines.length || !endsNote(lines, i + 1)) return false;
+  const text = lines[i].trim();
+  return /^(?:see the [\w -]+ (?:flow|policy|guide)|rotate (?:them|credentials) (?:every|at least) [\w -]+\.|authorization is enforced (?:at|by|on|for) [\w .-]+\.)$/iu.test(
+    text,
+  );
+}
+function sectionDepth(h, probes, i) {
+  const title = h.title.replace(/[:：]\s*$/u, '').trim();
+  if (!credentialLabel(title)) return 0;
+  return policyIntroduction(title, probes, i + (h.underline ? 2 : 1)) ? 0 : h.depth;
+}
+function protectedSections(lines, probes) {
+  const mask = new Set();
+  let depth = 0,
+    fence;
+  for (const [i, line] of lines.entries()) {
+    const marker = /^\s*(?:>\s*)*(`{3,}|~{3,})/u.exec(line)?.[1];
+    if (depth && (marker || fence)) {
+      if (!fence) fence = marker;
+      else if (marker?.startsWith(fence)) fence = null;
+      mask.add(i);
+      continue;
+    }
+    const h = headingAt(probes, i);
+    // A rule below a value can look like a setext heading. Only an
+    // explicit heading can end a sensitive section unambiguously.
+    if (h && (!depth || (!h.underline && h.depth <= depth))) depth = sectionDepth(h, probes, i);
+    if (depth) mask.add(i);
   }
-  return false;
+  return mask;
 }
 function mask(block, line, strict, next, index) {
+  if (block.sections.has(index)) {
+    block.indent = null;
+    block.table = false;
+    block.fence = null;
+    return '[withheld]';
+  }
   const plain = strict ? line : line.replace(/\b(?:sha256:)?[a-f0-9]{64}\b/gi, 'digest');
   const probe = block.probes[index];
   const depth = line.search(/\S/u);
@@ -69,7 +125,7 @@ function mask(block, line, strict, next, index) {
     block.indent = null;
     return '[withheld]';
   }
-  const standalone = label.test(probe) && (!/^\s*#+/u.test(probe) || headingValue(block, index));
+  const standalone = label.test(probe) && !headingAt(block.probes, index);
   if (standalone || block.paired.has(index) || assignment(probe)) {
     block.indent = continued ? Math.min(block.indent, depth) : depth;
     block.waiting = standalone || expectsValue(probe);
@@ -85,7 +141,12 @@ function hide(value, strict) {
     .replace(/-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\n]*PRIVATE KEY-----|$)/g, '[withheld]')
     .split('\n');
   const probes = lines.map(normalize);
-  const block = { indent: null, lines, probes, paired: pairedFields(probes) };
+  const block = {
+    indent: null,
+    sections: protectedSections(lines, probes),
+    probes,
+    paired: pairedFields(probes),
+  };
   return lines.map((line, i) => mask(block, line, strict, lines[i + 1] || '', i)).join('\n');
 }
 export function readable(value) {

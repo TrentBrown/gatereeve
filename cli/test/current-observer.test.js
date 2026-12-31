@@ -419,6 +419,7 @@ function everyEdge(events) {
       ),
     );
   }
+  checkDeliveryPaths(phases, publication);
   expectedOperations(graph, Object.keys(phases));
   phases['Ready PR'] = published;
   for (const { id, from, to, rule } of graph) {
@@ -428,12 +429,25 @@ function everyEdge(events) {
         : [...(phases[from] || phases[to])];
     if (from === 'Paused' || from === 'Parked') log.push(event(from === 'Paused' ? 'PAUSED' : 'PARKED'));
     if (rule === 'review.publish') log.push(event('REVIEW_PUBLISHED', publication));
-    const trigger =
+    let trigger =
       rule === 'amend'
         ? decision('amend', id.startsWith('renew-') ? ['authorize-implementation'] : [])
         : rule === 'run.set-dial' && id.startsWith('ready-' + to + '-')
           ? event('DIAL_SET', { dial: 'autonomy', value: 'supervised', previous: 'goal' })
           : triggers[rule];
+    if (from === 'Parked' && rule === 'run.set-dial')
+      trigger = event('DIAL_SET', { dial: 'autonomy', previous: 'goal', value: 'supervised' });
+    if (rule === 'integration.reconcile' && to !== 'COMPLETE') trigger = partialMerge(event);
+    if (id.startsWith('mixed-delivery-')) {
+      const candidate = { hash: 'candidate' };
+      const start = [...implementing, event('CANDIDATE', candidate), partialMerge(event, candidate)];
+      if (from === 'ACCEPTING') start.push(accepting.at(-1));
+      if (from === 'INTEGRATED') start.push(integration);
+      if (from === 'Ready PR')
+        start.push(event('REVIEW_PUBLISHED', publication), event('GOAL_READY', publication));
+      log.splice(0, log.length, ...start);
+      trigger = event('INTEGRATED', { candidate, repository: 'b', branch: 'main', hostedChecks: true });
+    }
     assert.ok(trigger, id);
     let phase = project(log).phase;
     project(log, undefined, (x) => {
@@ -494,7 +508,7 @@ function expectedOperations(graph, active) {
     'run.continue': ['Paused', 'Parked'],
     'authorize-standing': active,
     'revoke-standing': active,
-    'run.set-dial': multiple,
+    'run.set-dial': [...multiple, 'Parked'],
   };
   for (const rule of [
     'run.set-dial',
@@ -536,4 +550,51 @@ function expectedOperations(graph, active) {
       new Set(graph.filter((e) => e.from === from).map((e) => e.to)),
       new Set([...active, 'Ready PR']),
     );
+}
+
+function partialMerge(event, candidate) {
+  const delivery = {
+    scope: 'FEATURE',
+    repositories: ['a', 'b'].map((alias) => ({ alias, releaseBranch: 'main' })),
+  };
+  return event('OUTSIDE_MERGE_RECORDED', { candidate, delivery, repository: 'a', baseBranch: 'main' });
+}
+function checkDeliveryPaths(phases, publication) {
+  const event = (type, payload = {}) => ({ type, payload });
+  const publish = [event('REVIEW_PUBLISHED', publication), event('GOAL_READY', publication)];
+  const candidate = { hash: 'candidate' };
+  const delivery = {
+    scope: 'FEATURE',
+    repositories: ['a', 'b'].map((alias) => ({ alias, releaseBranch: 'main' })),
+  };
+  const outside = (repository) =>
+    event('OUTSIDE_MERGE_RECORDED', { candidate, delivery, repository, baseBranch: 'main' });
+  const integration = event('INTEGRATED', { candidate, repository: 'b', hostedChecks: true, branch: 'main' });
+  const dial = event('DIAL_SET', { dial: 'autonomy', previous: 'goal', value: 'supervised' });
+  function check(log, trigger, rule, to) {
+    const before = transitionView(project(log), log);
+    const from = before.path.at(-1);
+    const after = [...log, trigger];
+    const model = transitionView(project(after), after);
+    assert.equal(model.path.at(-1), to);
+    assert.ok(
+      before.edges.some((e) => e.from === from && e.to === to && e.rule === rule),
+      [from, rule, to].join(' '),
+    );
+    assert.ok(
+      model.edges.some(
+        (e) => e.from === from && e.to === to && e.rule === trigger.type && e.status === 'Unknown',
+      ),
+    );
+  }
+  for (const phase of ['IMPLEMENTING', 'ACCEPTING']) {
+    const base = [...phases.IMPLEMENTING, event('CANDIDATE', candidate)];
+    if (phase === 'ACCEPTING') base.push(event('MILESTONE', { name: 'acceptance' }));
+    check([...base, ...publish], outside('a'), 'integration.reconcile', phase);
+    check([...base, ...publish, event('PARKED')], dial, 'run.set-dial', phase);
+    check([...base, outside('a'), ...publish], integration, 'merge', 'COMPLETE');
+    check([...base, outside('a'), ...publish], outside('b'), 'integration.reconcile', 'COMPLETE');
+  }
+  for (const [phase, log] of Object.entries(phases))
+    check([...log, event('PARKED')], dial, 'run.set-dial', phase);
 }

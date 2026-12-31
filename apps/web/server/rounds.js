@@ -6,7 +6,7 @@ import {
 import { markGaps, perspectives, includeSolo, recoveries } from './perspectives.js';
 import { checksFor } from './checks.js';
 import { json, safe } from './evidence.js';
-import { lane } from './findings.js';
+import { lane, remember } from './findings.js';
 // ROUND_COUNTED can precede BOUNDARY_REVIEWED. Join by the budget epoch,
 // charged revision and round, never by title or the event that reserved it.
 function revisionName(candidate, rev) {
@@ -42,9 +42,6 @@ function reviewers(last, candidate, ctx, known) {
 
   return { lanes, file };
 }
-function remember(lanes, known) {
-  for (const l of lanes) for (const x of l.items || []) if (x.key && !x.fromDisposition) known.set(x.key, x);
-}
 function invalidated(state, entry, rev, ref) {
   return !entry.closed && (state.candidate?.hash !== ref?.hash || entry.amendedAt === rev.round);
 }
@@ -66,7 +63,7 @@ async function roundFor(ctx, entry, rev, epoch, known) {
     known,
   );
   remember(lanes, known);
-  const { closed, policy, outcomes, qualified, evidenceEnd } = roundAuthority(ctx, entry, rev, ref);
+  const { closed, policy, outcomes, qualified, evidenceEnd } = roundAuthority(ctx, entry, rev, ref, lanes);
   const stale = lanes.some((l) => {
     const selection = results.get(l.trace)?.selection || last?.selection;
     return selection && selection !== (policy ? policy.selection : state.reviewerSelection?.event);

@@ -103,3 +103,22 @@ Inspect every credential-bearing record before clipping. Preserve explanatory te
 
 **Alternatives considered:**
 Use the scope closing policy for every round, collapse all transitions by endpoint, or assume every merged feature is complete.
+
+## [6] Preserve context across document sections and workflow histories
+
+[x] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Rebuild the observer and its staged protocol at the previous revision. No changes to journal format, access, delivery rules or stored evidence.
+
+**Blast Radius:** GateReeve Web server, Core read projections and browser navigation
+
+Treat Markdown credential labels as section boundaries before excerpting documents or findings. Preserve ordinary rubric text. Use class and path evidence to distinguish reused finding IDs. Bind retained adjudication to the actual review results, selection and grant. Show historical obligations on each attempt, represent partial delivery and changes in authority, and leave focused reading for the latest investigation when the operator returns to live.
+
+**Triggered by:** Round 11 found a seeded multiword passphrase in both response paths and conflicting historical displays.
+
+**Alternatives considered:**
+Mask one token at a time, use local IDs alone, or infer completed delivery from a single merge.

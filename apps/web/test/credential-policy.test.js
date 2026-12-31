@@ -6,6 +6,10 @@ import { documents } from '../server/documents.js';
 import { lane } from '../server/findings.js';
 
 function* cases() {
+  yield '## Credentials\nRotate them every month.\n\na multiword demo123\n---';
+  yield '## Credentials\nRotate them every month.\n\na multiword demo123';
+  yield '## Authorization\nSee the login flow\n- demo123';
+  yield '## Passphrase\nfirst demo123\n---\nnext demo456';
   for (const label of [
     'DB_PASSWORD',
     'SERVICE_TOKEN',
@@ -71,6 +75,27 @@ function* cases() {
   yield 'Sign in with token demo123';
   yield 'Connect using API key demo123';
   yield '## Credentials\n\n```\ndemo123\ndemo456\n```';
+  for (const heading of [
+    '## Passphrase',
+    '# Password ##',
+    '### **API Key**',
+    '## Staging admin password',
+    'Passphrase\n===========',
+    '## Authorization token',
+    '## Credentials',
+  ]) {
+    for (const body of [
+      'one demo123 two three',
+      '- demo123\n- demo456',
+      '1. demo123\n2. demo456',
+      '> a multi word demo123',
+      'demo123\n\nsecond line demo456',
+      '```txt\n# opaque\ndemo123\n```',
+      '* first demo123\n* next demo456',
+    ]) {
+      yield heading + '\n\n' + body + '\n\n# Next section\nPublic text';
+    }
+  }
   yield 'Log in with password demo123';
   yield 'Use password demo123 for sign-in.';
   yield 'The staging password is demo123';
@@ -143,4 +168,20 @@ test('policy headings and explanatory table cells stay readable without exposing
     assert.doesNotMatch(readable('## ' + label + '\n\ndemo123'), /demo123/);
     assert.doesNotMatch(readable('## ' + label + '\n\npassword: demo123'), /demo123/);
   }
+});
+
+test('credential sections stop at the next heading and leave the rubric navigable', async () => {
+  const rubric =
+    '## Password storage\n\n| Row | Rule |\n|---|---|\n| R12 | Verify password hashing and password storage. |';
+  const source = '## Passphrase\n\nfirst demo123\n\n- next demo456\n\n' + rubric;
+  const bytes = Buffer.from(source);
+  const hash = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+  const [file] = await documents(
+    { store: { get: async () => bytes } },
+    { decisions: [{ documents: { 'spec.md': { hash } } }], boundaryReviewHistory: [], jobs: {} },
+    false,
+  );
+  assert.ok(file.body.endsWith(rubric));
+  assert.doesNotMatch(file.body, /demo\d/);
+  assert.equal(readable(rubric), rubric);
 });

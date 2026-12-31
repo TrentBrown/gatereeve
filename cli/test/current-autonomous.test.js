@@ -91,6 +91,14 @@ test('autonomous adjudication accepts eligible dissent, retains FAIL and records
   assert.match(visible,/The objection remains documented for the final human review/);
   assert.ok(publication.handoff?.path.endsWith('-packet.json'));
   assert.equal(publication.handoff.receipt.head, f.base);
+  // Inspect retained evidence only, as after the worktree has been removed.
+  const { evidence: readEvidence } = await import('../../apps/web/server/evidence.js');
+  const { roundsFor } = await import('../../apps/web/server/rounds.js');
+  const { verdictFor } = await import('../../apps/web/client/verdict.js');
+  const { state: retained, events } = await f.core.state();
+  const { results } = await readEvidence(f.core, retained, events, false);
+  const rounds = await roundsFor(f.core, retained, results, [], { events });
+  assert.equal(verdictFor(rounds.at(-1)).verdict, 'Adjudicated');
   await f.request('run.set-dial', { dial: 'autonomy', value: 'supervised', actor: 'agent', reason: 'Return judgment' }, 'supervised');
   assert.equal((await f.request('milestone.check', { name: 'acceptance' })).outcomes.find(row => row.id === 'review').satisfied, false);
 });

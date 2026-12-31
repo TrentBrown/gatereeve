@@ -6,7 +6,7 @@ export const key =
 // Compare labels on a markup-free copy only. Values are never reconstructed.
 export const normalize = (text) => text.normalize('NFKC').replace(/[*_`~"'\\\u200b-\u200f\ufeff]/gu, '');
 const qualifier =
-  /\s+(?:status|policy|handling|requirements?|lifetime|rotation|expiry|expiration|management|rules?|flow|model|type|format|validation)\s*$/iu;
+  /\s+(?:status|policy|storage|hashing|handling|requirements?|lifetime|rotation|expiry|expiration|management|rules?|flow|model|type|format|validation)\s*$/iu;
 const tail =
   /^(?:\s*(?:\([^)]*\)|\[[^\]]*\])|\s+(?:for|of|on|in|to)\s+[\w.-]+(?: [\w.-]+){0,4}|\s+(?:value|key|id|number))?\s*$/iu;
 export function credentialLabel(text) {
@@ -68,7 +68,7 @@ export function proseAssignment(line) {
       line,
     ) ||
     /\b(?:password|passwd|passphrase)\s+(?:is|was|equals)\s*$/iu.test(line) ||
-    /\b(?:password|passphrase|passwd)\s+(?!(?:is|was|equals|policy|requirements?|rotation|rules?|management|handling|validation|expiry|reset|must|should|can)\b)\S+/iu.test(
+    /\b(?:password|passphrase|passwd)\s+(?!(?:is|was|equals|policy|hashing|storage|protection|security|encryption|strength|complexity|policies|authentication|verification|recovery|requirements?|rotation|rules?|management|handling|validation|expiry|reset|must|should|can)\b)\S+/iu.test(
       line,
     )
   );

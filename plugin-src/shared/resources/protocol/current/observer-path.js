@@ -31,6 +31,7 @@ function returnRows(phase) {
   const rows = readinessEvents
     .filter((type) => !changes[type])
     .map((type) => returns[type] || ['Updated evidence', type]);
+  rows.push(['Record partial outside delivery', 'integration.reconcile']);
   return [...rows, ...decisions].map(([label, rule]) => [
     'ready-' + phase + '-' + rule,
     'Ready PR',
@@ -44,6 +45,13 @@ export function readinessRows(state) {
   return origins.flatMap(returnRows);
 }
 export const transitions = [
+  ...['Ready PR', 'IMPLEMENTING', 'ACCEPTING', 'INTEGRATED'].map((phase) => [
+    'mixed-delivery-' + phase,
+    phase,
+    'COMPLETE',
+    'Merge the last release after an outside merge',
+    'merge',
+  ]),
   ['ready-rigor', 'Ready PR', 'DESIGNING', 'Raise rigor and replan', 'run.set-dial'],
   ['ready-renew', 'Ready PR', 'IMPLEMENTING', 'Renew implementation authority', 'authorize-implementation'],
   ['ready-merge', 'Ready PR', 'INTEGRATED', 'Integrate approved revision', 'merge'],
@@ -95,15 +103,19 @@ export function observedPath(events, rows) {
       if (from === phase) return;
       path.push(phase);
       const pair = from + '>' + phase;
-      const published = from === 'Ready PR';
-      if (!published && seen.has(pair)) return;
+      const keepCause =
+        from === 'Ready PR' ||
+        from === 'Parked' ||
+        event.type === 'OUTSIDE_MERGE_RECORDED' ||
+        (event.type === 'INTEGRATED' && phase === 'COMPLETE');
+      if (!keepCause && seen.has(pair)) return;
       seen.add(pair);
       observed.push({
         id: 'observed-' + index,
         from,
         to: phase,
-        label: published ? 'Recorded exit · ' + recordedCause(event) : 'Recorded transition',
-        rule: published ? recordedCause(event) : event.type,
+        label: keepCause ? 'Recorded exit · ' + recordedCause(event) : 'Recorded transition',
+        rule: keepCause ? recordedCause(event) : event.type,
         status: 'Unknown',
         conditions: ['Observed at event ' + (event.sequence ?? index + 1) + ' · no current evaluation'],
       });
@@ -122,4 +134,16 @@ function recordedCause({ type, payload }) {
     'review-rounds',
   ];
   return kinds.includes(payload.kind) ? 'DECIDED · ' + payload.kind : 'DECIDED';
+}
+
+export function describeEdge([id, from, to, label, rule], conditions, guidance) {
+  conditions.unshift(from === 'Parked' && rule === 'run.set-dial' ? label : guidance[rule] || label);
+  if (id.startsWith('mixed-delivery-'))
+    conditions[0] =
+      label +
+      '. All repositories must have merged into their release branches. This closes the run as outside delivery.';
+  if (id.startsWith('ready-' + to + '-'))
+    conditions[0] = label + '. Clears readiness and returns to the underlying ' + to + ' phase.';
+  if (from === 'Ready PR' && ['accept', 'authorize-merge'].includes(rule))
+    conditions.push('The published review is retained.');
 }

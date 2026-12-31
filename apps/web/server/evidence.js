@@ -107,11 +107,12 @@ async function resultRow(core, state, event, value, { ref, pin }) {
   const job = state.jobs[v.jobId];
   const input = await json(core.store, value.input || job?.input);
   const bound = input?.candidate || job?.candidate || pin;
-  const row = {
+  return {
     ...value,
     ref,
     pin: bound,
     selection: input?.configuration?.reviewerSelection,
+    priorReports: input?.history,
     missingInput: !input,
     outcome: !input && value.outcome === 'PASS' ? 'Unknown' : value.outcome,
 
@@ -122,8 +123,6 @@ async function resultRow(core, state, event, value, { ref, pin }) {
     at: event.recordedAt,
     provider: input?.configuration?.provider,
   };
-
-  return row;
 }
 export async function evidence(core, state, events, detail) {
   const starts = pins(events);

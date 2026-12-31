@@ -127,6 +127,14 @@ export function project(ctx) {
 }
 
 function comparison(d, route, round, select) {
+  const live = {
+    view: route.view === 'Files' && d.rounds.length ? 'Convergence' : route.view,
+    round: null,
+    finding: null,
+    chapter: null,
+    edge: null,
+    diff: null,
+  };
   return route.round
     ? html`<div class="spread current" aria-live="polite">
         <span
@@ -137,7 +145,7 @@ function comparison(d, route, round, select) {
             ?.lanes.map((l) => l.name + ' ' + l.status)
             .join(' · ')}
           · ${d.next}</span
-        >${link('Return to live', () => select({ round: null, finding: null, chapter: null, trace: null }))}
+        >${link('Return to live', () => select(live))}
       </div>`
     : null;
 }

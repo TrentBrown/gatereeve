@@ -147,3 +147,132 @@ test('completion keeps human decisions visible through archive, without duplicat
       assert.deepEqual(attention({ ...state, ...change }, options).requests, []);
   }
 });
+
+import { retained } from './retained.js';
+import { lane, remember } from '../server/findings.js';
+import { analyze, signals } from '../../../plugin-src/shared/resources/protocol/current/observer-history.js';
+import { identity } from '../../../plugin-src/shared/resources/protocol/current/contracts.js';
+
+test('historical obligations apply to every recorded attempt, including failed and superseded checks', async () => {
+  const { detail } = await retained(7);
+  const round = detail.rounds[4];
+  const attempts = round.checks.filter((c) => round.required.includes(c.name));
+  assert.ok(attempts.length >= 7);
+  for (const c of attempts) assert.equal(c.obligation, 'Required', c.name);
+  assert.ok(attempts.some((c) => c.status === 'FAIL'));
+});
+
+test('a recycled finding ID cannot reopen a different class or path', () => {
+  const original = {
+    id: 'x',
+    classId: 'upload',
+    path: 'upload.js',
+    blocking: true,
+    severity: 'high',
+    classStatement: 'Upload',
+  };
+  for (const patch of [
+    { path: 'download.js' },
+    { classId: 'download' },
+    { classId: 'download', path: 'download.js' },
+    {},
+  ]) {
+    const known = new Map();
+    function next(number, x) {
+      const report = {
+        outcome: x ? 'FAIL' : 'PASS',
+        findings: x ? [x] : [],
+        dispositions: x ? [] : [{ id: 'x', status: 'resolved' }],
+      };
+      const l = lane(
+        { provider: 'first', results: [{ hash: 'result' }] },
+        new Map([['result', report]]),
+        null,
+        known,
+      );
+      remember([l], known);
+      return { scope: 'slice', number, lanes: [l, { status: 'PASS', items: [] }], checks: [] };
+    }
+    const rounds = analyze([next(1, original), next(2, null), next(3, { ...original, ...patch })]);
+    const [a, b, c] = rounds.map((r) => r.findings[0]);
+    assert.equal(a.key, b.key);
+    const same = !Object.keys(patch).length;
+    assert.equal(a.key === c.key, same);
+    assert.equal(c.state === 'Reopened', same);
+    assert.equal(
+      signals(rounds).some((x) => x.text.includes('Reopened')),
+      same,
+    );
+  }
+});
+
+test('publication without a milestone preserves only adjudication bound to this pair and grant', () => {
+  const reviews = [{ hash: 'first-result' }, { hash: 'second-result' }];
+  const lanes = reviews.map(({ hash }, i) => ({ trace: hash, status: i ? 'PASS' : 'FAIL' }));
+  const mandate = { goal: 'task', constraints: [] };
+  const grant = event('grant', 'DIAL_SET', { dial: 'autonomy', value: 'goal', mandate });
+  const selection = 'first';
+  const pair = identity({ selection, results: reviews.map((r) => r.hash) });
+  const decision = {
+    pair,
+    reviews,
+    selection,
+    grant: grant.hash,
+    mandate: identity(mandate),
+    candidate: first.candidate,
+    reason: 'private explanation',
+  };
+  function replay(change = {}, extra = [], liveCheck) {
+    const events = [
+      start,
+      grant,
+      ...old.slice(1),
+      event('judge', 'REVIEW_ADJUDICATED', { ...decision, ...change }),
+      event('publish', 'REVIEW_PUBLISHED', { candidate: 'a' }),
+      ...extra,
+    ];
+    const ctx = {
+      state: { candidate: first.candidate },
+      policies: policyTimeline(events),
+      events,
+      liveCheck,
+    };
+    const proof = roundAuthority(ctx, { revisions: [first] }, first, first.candidate, lanes);
+    const checks = checksFor('a', new Map(), proof.outcomes, []);
+    assert.doesNotMatch(JSON.stringify(checks), /private explanation/);
+    return verdictFor({ checks, lanes, count: 1, qualified: proof.qualified }).verdict;
+  }
+  assert.equal(replay(), 'Adjudicated');
+  for (const patch of [
+    { grant: 'other' },
+    { selection: 'other' },
+    { candidate: { hash: 'b' } },
+    { pair: 'other' },
+    { mandate: 'other' },
+    { reviews: [reviews[0], { hash: 'replacement' }] },
+  ])
+    assert.equal(replay(patch), 'Blocked');
+  assert.equal(replay({}, [event('loss', 'DIAL_SET', { dial: 'autonomy', value: 'supervised' })]), 'Blocked');
+  assert.equal(replay({}, [event('changed', 'REVIEWERS_SELECTED')]), 'Blocked');
+  assert.equal(replay({}, [], null), 'Blocked');
+});
+
+test('a disposition uses the most recent matching report in its own retained history', () => {
+  const known = new Map();
+  function record(trace, priorReports) {
+    const report = {
+      trace,
+      priorReports,
+      findings: priorReports ? [] : [{ id: 'shared', path: trace }],
+      dispositions: priorReports ? [{ id: 'shared', status: 'resolved' }] : [],
+    };
+    const l = lane({ results: [{ hash: trace }] }, new Map([[trace, report]]), null, known);
+    remember([l], known);
+    return l.items[0].key;
+  }
+  const a = record('upload'),
+    b = record('download');
+  assert.equal(record('first', [{ hash: 'upload' }]), a);
+  assert.equal(record('second', [{ hash: 'upload' }, { hash: 'download' }]), b);
+  assert.notEqual(record('unknown', []), b);
+});
