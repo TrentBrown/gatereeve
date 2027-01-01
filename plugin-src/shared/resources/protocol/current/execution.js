@@ -39,7 +39,9 @@ import { qualifyCi, isCiVerification, plannedCiCoverage } from './ci-qualificati
 import { sha256Digest, validateAgentWorkflowStageResult, AGENT_WORKFLOW_PROTOCOL_VERSION, HIGH_CAPABILITY_PROFILE, validateEvaluatorCapability } from '../agent-workflow.js';
 import { validateJsonSchema } from '../json-schema.js';
 import { executeDependencyScan, DEPENDENCY_SCAN_CONFIGURATION, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
-import { ContractError, ProtocolError } from '../errors.js';
+import { consumedProof } from './review-proof.js';
+export { consumedProof, VerificationRequiredError, VERIFICATION_ORDER } from './review-proof.js';
+import { ContractError } from '../errors.js';
 import { CODE_HEALTH, codeHealthCheck, codeHealthSettled } from './code-health.js';
 
 const OUTCOMES = ['PASS', 'FAIL', 'UNAVAILABLE'];
@@ -986,16 +988,6 @@ async function ciSupersedes(core, state, candidate, before, after, memo, equival
   return true;
 }
 
-// The order a missing verification names (issue #140). Assessments consume an
-// actual passing verification of the candidate; a run without one is refused
-// before any reviewer starts, never recorded as a reviewer outage.
-export const VERIFICATION_ORDER = 'candidate.prepare -> gate.execute ["verification"] -> review.execute';
-export class VerificationRequiredError extends ProtocolError {
-  constructor(message) { super('VERIFICATION_REQUIRED', message); this.name = 'VerificationRequiredError'; }
-}
-// Resolve the typed consumed proof for an execution and check the assessment
-// preconditions on it. Shared by each reviewer's execution and by
-// review.execute, which checks it once before the round starts.
 // A provider failure records its category (AC4). The local adapters give one
 // for exit failures; a timeout or an unclassified failure after the reviewer
 // launched is named here so every provider-failed result carries a category.
@@ -1007,60 +999,6 @@ function providerFailureCategory(error, launched) {
   if (reason === 'other' && launched) return { providerFailure: { category: 'unclassified' } };
   return {};
 }
-export async function consumedProof(core, state, candidate, input, memo = new Map()) {
-  requireThat(input.consumed === undefined || Array.isArray(input.consumed), 'Consumed proof must be an array');
-  const consumed = [...(input.consumed ?? [])];
-  const assessed = input.gates.some(id => ['review', 'spec', 'judge'].includes(id));
-  if (input.consumed === undefined && assessed) {
-    // Required evidence is a typed input, not a sequencing graph or a transport
-    // file the orchestrator must assemble. Never reach behind a current FAIL.
-    for (const ref of [...state.results].reverse()) {
-      let report; try { report = await core.store.json(ref); } catch { continue; }
-      if (report.gate !== 'verification') continue;
-      try { await core.currentResult(ref, candidate, state, new Set(), memo); consumed.push(ref); break; }
-      catch { /* Earlier proof may apply to the selected unchanged content. */ }
-    }
-  }
-  for (const ref of consumed) {
-    let proof;
-    try { proof = await core.currentResult(ref, candidate, state, new Set(), memo); }
-    catch (error) {
-      // Verification from another candidate or inputs is the same
-      // precondition as none: name it, with the order to follow.
-      let report = null; try { report = await core.store.json(ref); } catch { /* unreadable: keep the original error */ }
-      if (assessed && report?.gate === 'verification') throw new VerificationRequiredError(
-        `This assessment requires actual applicable verification evidence: the supplied verification ${ref.hash} does not apply to this candidate (${error.message}). Run ${VERIFICATION_ORDER}`);
-      throw error;
-    }
-    if (input.gates[0] === 'packet' || proof.outcome === 'PASS') continue;
-    // A failed or unavailable verification is the same precondition as none.
-    if (assessed && proof.gate === 'verification') throw new VerificationRequiredError(
-      `This assessment requires actual applicable verification evidence: the current verification result is ${proof.outcome}, not passing. Fix it, then run ${VERIFICATION_ORDER}`);
-    requireThat(false, 'Consumed proof is not passing/current');
-  }
-  if (assessed && input.consumed !== undefined) {
-    // Explicit proof cannot reach behind the latest current verification.
-    for (const ref of [...state.results].reverse()) {
-      let report; try { report = await core.store.json(ref); } catch { continue; }
-      if (report.gate !== 'verification') continue;
-      let latest; try { latest = await core.currentResult(ref, candidate, state, new Set(), memo); } catch { continue; }
-      if (latest.outcome !== 'PASS') throw new VerificationRequiredError(
-        `This assessment requires actual applicable verification evidence: the latest current verification result is ${latest.outcome}, not passing, so earlier passing proof cannot be consumed. Fix it, then run ${VERIFICATION_ORDER}`);
-      break;
-    }
-  }
-  if (assessed) {
-    const proof = await Promise.all(consumed.map(ref => core.store.json(ref)));
-    if (!proof.some(item => item.gate === 'verification' && item.outcome === 'PASS')) throw new VerificationRequiredError(
-      `This assessment requires actual applicable verification evidence: no current passing verification result for this candidate. Run ${VERIFICATION_ORDER}`);
-    if (input.gates.includes('review')) {
-      const scopes = await Promise.all(proof.filter(item => item.gate === 'verification').map(async item => (await core.store.json(item.runner)).validation));
-      requireThat(scopes.some(scope => ['ci', 'alternative'].includes(scope?.kind)), 'Acceptance needs observed CI scope or an explicit local alternative for independent assessment');
-    }
-  }
-  return consumed;
-}
-
 export function requireWarrenFeatureCiPlan(configuration,candidate){
   if(candidate.scope!=='FEATURE'||!candidate.repositories.some(repo=>repo.files.some(file=>file.path.startsWith('.github/workflows/'))))return;
   const plan=configuration.validation?.ciRequiredChecks;
@@ -1143,6 +1081,8 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   if (dependencyScan) requireThat(input.configuration === undefined || input.configuration !== null && typeof input.configuration === 'object'
     && !Array.isArray(input.configuration) && Object.keys(input.configuration).length === 0,
   'The dependency-scan gate uses its fixed built-in configuration; do not supply checks or a configuration');
+  requireThat(input.forceVerification === undefined || input.gates[0] === 'verification' && typeof input.forceVerification === 'boolean',
+    'forceVerification is a boolean for verification only');
   const configuration = dependencyScan ? DEPENDENCY_SCAN_CONFIGURATION : input.configuration ?? {};
   if(core.runtime.warrenCheckpoint&&input.gates.length===1&&input.gates[0]==='verification')requireWarrenFeatureCiPlan(configuration,candidate);
   const supplied = await coverageClaims(core, state, candidate, input.coverageClaims ?? []);
@@ -1347,7 +1287,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   // Reuse all requested verdicts only when each latest applicable result is
   // passing under these exact declared inputs. Never reach behind a later FAIL.
   // The dependency scan decides its own 24-hour reuse from its inputs and tool versions.
-  if (!input.prior && !input.repair && !dependencyScan && !reviewBaseline?.onePair) {
+  if (!input.prior && !input.repair && !dependencyScan && !input.forceVerification && !reviewBaseline?.onePair) {
     const reusable = new Map(), ciQualified = new Set();
     const examined = new Set();
     const reusableResults = roundPolicy ? openEvidence(state, roundPolicy.scope, 'results') : [...state.results];
@@ -1442,7 +1382,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
         requireThat(!outstandingPair(starting, boundaryScope(candidate)), 'One pair outstanding. No extra reviewer jobs are permitted.');
       }
       const grant = roundPolicy && pairGrant(starting, roundPolicy);
-      const launch = grant && reviewBaseline ? { ...reviewBaseline, decisions: identity(agentDecisionInput.agentDecisions?.entries ?? null) } : reviewBaseline;
+      const launch = grant && reviewBaseline ? { ...reviewBaseline, consumed, decisions: identity(agentDecisionInput.agentDecisions?.entries ?? null) } : reviewBaseline;
       if (roundPolicy) await checkAdmission(core, live, roundPolicy, launch);
       // Persist once, after reuse, reconnection and admission checks.
       prepared ??= await core.store.putJson(value);

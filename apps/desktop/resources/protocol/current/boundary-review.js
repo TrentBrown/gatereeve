@@ -10,7 +10,7 @@ import { isGoal } from './delegation.js';
 import { assessmentRevisions, openEvidence } from './round-replay.js';
 import { checkAdmission } from './round-admission.js';
 import { evaluateContinuation } from './round-continuation.js';
-import { codeHealthRequired, codeHealthWaiver, consumedCodeHealth } from './code-health.js';
+import { codeHealthQualification, consumedReceipts } from './review-proof.js';
 import { checkClaims, scopeSweepRecords, sweptClassRegression } from './sweep-records.js';
 
 // The schedule for the current revision of its scope (spec AC6). Regressions
@@ -53,21 +53,6 @@ async function roundSchedule(core, state, candidate) {
       regression: sweptClassRegression(sweeps, finding, round)
         || (prior ? Boolean(origin && byCandidate.get(origin)?.has(finding.path)) : regressionPaths.has(finding.path)) }) };
 }
-// Spec AC9: the Verification a round consumes needs at least one runner receipt
-// executed on the candidate tree. Consumed proof is already qualified as current
-// for this candidate's content, so its receipts ran on this tree.
-async function consumedReceipts(core, inputs) {
-  let count = 0;
-  for (const ref of inputs.consumed ?? []) {
-    try {
-      const report = await core.store.json(ref);
-      if (report.gate !== 'verification' || !report.runner) continue;
-      count += ((await core.store.json(report.runner)).receipts ?? []).filter(item => item.outcome === 'PASS').length;
-    } catch { /* Unreadable proof contributes no receipt. */ }
-  }
-  return count;
-}
-
 async function initialPeerReport(core, ref, selected, candidate) {
   const report = await core.store.json(ref);
   if (report.gate !== 'review') return false;
@@ -149,15 +134,6 @@ export async function selectReviewers(core, input, operation) {
   return core.append(state, 'REVIEWERS_SELECTED', { selection }, operation);
 }
 
-// Spec AC3: under code-health/1 a round qualifies only with a PASS code-health
-// receipt in its consumed Verification, or a scoped waiver. Returns the reason
-// the round does not qualify, or null.
-async function codeHealthQualification(core, state, candidate, inputs) {
-  if (!codeHealthRequired(state)) return null;
-  const health = await consumedCodeHealth(core.store, inputs.consumed, candidate.repositories.map(repo => repo.alias));
-  return health.outcome !== 'PASS' && !await codeHealthWaiver(core, state, candidate, health.outcome) ? health.summary : null;
-}
-
 // Each perspective is an ordinary independently qualified result. A pair is
 // derived from both perspectives, never from an implementer-authored PASS.
 export async function boundaryReviews(core, state, candidate, memo = new Map(), { allowIncomplete = false } = {}) {
@@ -215,7 +191,7 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
         if (schedule.handBack) qualification ??= schedule.handBack;
         const changes = result.mode === 'delta' ? changedPaths(await core.store.json(result.priorCandidate), candidate) : null;
         const incompleteDelta = Boolean(changes && (!changes.every(path => result.coverage.paths.includes(path)) || !result.coverage.interactions.length));
-        found = { ref, result, receipt, reviewer, qualification, ...obligations, incompleteDelta, outcome, demotedFindings: [...new Set(demoted)] };
+        found = { ref, result, receipt, reviewer, consumed: inputs.consumed, qualification, ...obligations, incompleteDelta, outcome, demotedFindings: [...new Set(demoted)] };
         break;
       } catch (error) {
         // Matching exact candidate results that fail qualification are a proof
@@ -367,13 +343,20 @@ export async function executeBoundaryReviews(core, input, operation) {
   // existing jobs even at the ceiling. New jobs still need live admission.
   const grant = pairGrant(state, roundPolicy);
   const reconnect = Boolean(round?.payload.pairGrant);
-  if (!round) await checkAdmission(core, currentView, roundPolicy, { begin: true });
+  let proof;
+  if (!round) proof = await checkAdmission(core, currentView, roundPolicy, { begin: true });
   else requireThat(round.payload.pairGrant === grant?.event, 'Interrupted review belongs to another authorization.');
   // Fail fast (issue #140): the verification precondition applies to every
   // reviewer equally, so check it once before the round starts. A refusal
   // appends nothing and charges no round.
-  await consumedProof(core, state, await checkCandidate(core.store, core.context, state.candidate, { live: state.phase !== 'INTEGRATED' }),
+  const consumed = await consumedProof(core, state, await checkCandidate(core.store, core.context, state.candidate, { live: state.phase !== 'INTEGRATED' }),
     { gates: ['review'], consumed: input.consumed });
+  if (proof) {
+    const reports = await Promise.all(consumed.map(ref => core.store.json(ref)));
+    const verifications = consumed.filter((_, i) => reports[i].gate === 'verification');
+    requireThat(verifications.length === 1 && verifications[0].hash === proof.verification.hash,
+      'Use the current approved verification for this pair. Omit stale explicit consumed proof.');
+  }
   const initialEstablished = Boolean(await initialRound(core, state, selected, new Map(), roundPolicy.scope));
   // Check both before reserving the pair. On reconnect, let each job
   // reconcile its retained outcome before probing for any new launch.
@@ -410,8 +393,12 @@ export async function executeBoundaryReviews(core, input, operation) {
     // Context can contain historical losses. Retain its exact bytes without
     // promoting every old reference into a new mandatory proof dependency.
     const baseline = await core.store.put(JSON.stringify({ kind: 'boundary-review-baseline', state: historyState }));
+    // Discovery and sizing may outlive a receipt or a local decision edit.
+    // Recheck the entire grant against the same journal tip the append uses.
+    if (proof) requireThat(identity(await checkAdmission(core, currentView, roundPolicy, { begin: true })) === identity(proof),
+      'Verification changed while preparing the pair. Check the current approval.');
     round = (await core.append(state, 'REVIEW_ROUND_STARTED', { baseline, withheld,
-      ...(grant ? { pairGrant: grant.event, request: operation.id } : {}), candidate: state.candidate, selection: selected.event }, begin)).event;
+      ...(grant ? { pairGrant: grant.event, request: operation.id } : {}), ...(proof?.refresh ? { refresh: proof.refresh } : {}), candidate: state.candidate, selection: selected.event }, begin)).event;
   }
   requireThat(round.operation.hash === begin.hash && round.payload.candidate.hash === state.candidate?.hash
     && round.payload.selection === selected.event, 'The interrupted review round belongs to different inputs; select a new operation');

@@ -251,6 +251,56 @@ preserve the findings and stop before repairs. Decide whether to stop,
 split or redesign. Restarting or editing requirements preserves the budget.
 Only start a new scope for genuinely different work approved by the human.
 
+### Recover an unused review approval
+
+If a new shell invalidates verification, keep the run, candidate and round.
+GateReeve now removes temporary Codex arg0 directories from the default
+runner PATH. Real PATH changes still matter because a check can invoke
+other tools. For a changing shell setup, [pin the runner PATH](plugin-src/shared/resources/DELIVERY-EXECUTION.md#runner-profiles)
+before verifying. A pin controls where checks look for tools. It cannot
+detect changes inside an installed executable. Use a pin for custom Codex
+homes outside the standard `.codex` layout.
+
+**Before granting or replacing a pair**, update all clients of this
+feature. Explain that approval [permanently upgrades the store](plugin-src/shared/resources/RUN-STORES.md#store)
+to exclude clients that could select an earlier verification. Reading
+status and re-verifying leave compatibility unchanged.
+
+1. Inspect `gatereeve status --json` and the affected scope in `rounds`.
+   Finish outstanding jobs and settle any open planning review. Restore
+   the intended toolchain, check the
+   candidate and run `gatereeve evaluate verification --configuration checks.json`.
+   To force a fresh execution despite a cached pass, add `--force-verification`
+   with a new operation ID. Confirm a current PASS with local receipts and
+   the required code-health evidence before seeking approval.
+2. Read the scope again. If it shows `verificationRefresh`, the original
+   question covered this equivalent rerun. If still parked, obtain human
+   clearance through `run.continue` before dispatch. Clearing the same
+   park preserves the approval in either order. A new park invalidates it.
+   The candidate, checks, environment and receipt contents must match,
+   including log bytes. Times can differ. A failure followed by a PASS,
+   a new spec validation or planning review, missing original proof or even
+   a new duration printed in a log requires a fresh decision.
+3. If `prompt.pair.replaces` appears, show the operator the old decision,
+   new verification and question. Obtain explicit consent to withdraw and
+   replace the unused pair. Record one `human.decide` of kind `review-rounds`
+   with the current `reviewScope`, `choice: "continue"`, new `prompt.subject`,
+   actual human instruction and context, reason and consequences. This works
+   for a pre-update version 2 approval after re-verification. Both decisions
+   remain recorded. The round and attempt counts stay unchanged.
+4. Submit `review.execute` with a stable operation ID and omit an old
+   `consumed` list so both reviewers receive the selected proof. A later
+   park, changed candidate, selection, authority or agent decision requires
+   the scope's stop guidance. Do not create a new run to clear it.
+
+**After reservation, stop.** Even zero visible jobs can mean a crash during
+dispatch. The start record spends both slots. Reconnect the same request
+and ID only to publish retained results. A missing report cannot be
+reconstructed by launching the pair again. A published unavailable result
+may separately offer one human-approved provider recovery.
+
+### Review preparation
+
 Before reserving a new pair, GateReeve checks that both review prompts fit.
 On long reviews, it can group repeated locations or direct reviewers to
 `history/repairs.json` in their read-only workspace. Every repair and required

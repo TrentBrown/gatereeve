@@ -726,13 +726,47 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
 - When a goal boundary has stopped on a proposed revision, a scope prompt
   with `pair` offers one attempt by each selected reviewer. Refresh the
   subject after parking. Before answering, ensure all clients of this store
-  support the [store upgrade](RUN-STORES.md#store). A continue binds the
-  candidate, reviewer selection, goal authority, latest park, evidence and
-  agent-authored decisions. A later park or change to those inputs invalidates
-  unused permission. An older client’s unused
-  approval without those bindings requires a fresh answer. A stale current
-  approval cannot be reused or replaced. Stop, split or redesign.
-  Supply a stable operation ID to `review.execute`. The start record spends
+  support the [store upgrade](RUN-STORES.md#store). Explain that the first
+  such approval permanently excludes clients without `pair-verification/1`.
+  A continue binds the candidate, reviewer selection, goal authority, latest
+  park, evidence and agent-authored decisions. Except for the equivalent
+  refresh below, changes invalidate
+  unused permission. A pre-policy version 2 approval stays bound to its
+  original evidence until replaced. Before approval,
+  the live checkout, current implementation approval, passing verification,
+  local receipts, code-health requirement and outstanding jobs are checked.
+  The latest planning start in an open scope needs a matching publication.
+  An initial failed attempt may still be under repair. Wait for the result
+  or resolve that planning scope within its budget. Once the pair is
+  reserved, new planning reviews wait for its publication.
+  Resolve missing evidence first. See [runner profiles](DELIVERY-EXECUTION.md#runner-profiles).
+  To request new receipts despite a reusable PASS, supply top-level
+  `forceVerification: true` with `gate.execute ["verification"]` and a new
+  operation ID (CLI `evaluate verification --force-verification`). Replaying
+  the original ID still reconnects.
+- A new `prompt.pair` names the selected `verification` and discloses
+  `refreshPolicy: equivalent-local-verification/1`. Before reservation, a
+  sequence of equivalent local passes can retain that permission. Each
+  appended result must be a current verification PASS with the identical
+  retained input on the exact candidate, local alternative scope and equivalent
+  receipts including output bytes. Timestamps and execution IDs may differ.
+  Between passes, allow verification jobs, routine action, report and
+  transition bookkeeping, and human clearance of the same park. Clearance
+  may come before or after the rerun. Launch still requires an active goal. A new spec validation, planning assessment, other evidence,
+  failure or abandoned job requires fresh consent. After reviewer preparation,
+  admission checks the full sequence and agent decisions again before spending
+  the pair. Status shows `verificationRefresh` and the
+  reservation records `refresh` with the previous and selected proof and
+  current evidence digest. Both reviewers must consume the selected proof.
+- For changed verification, including a pre-policy version 2 grant, inspect
+  `status.rounds.scopes[].prompt.pair.replaces`. It names the unused decision
+  that a fresh human `review-rounds` continue will withdraw and replace in
+  one `DECIDED` event. Use the new subject and record the actual instruction.
+  This requires unchanged scope, candidate, round, revision, selection, goal
+  authority, latest park and agent decisions. Retain the old event and counts.
+  A changed non-evidence binding or a spent pair cannot use this procedure.
+  If there is no replacement proposal, follow the current hold guidance.
+- Supply a stable operation ID to `review.execute`. The start record spends
   both positions before either launch, even if no result is counted. No
   individual launch, automatic retry, format repair or reused report can
   fill a position. If publication was interrupted, reconnect with the same

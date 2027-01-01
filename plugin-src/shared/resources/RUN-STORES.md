@@ -73,6 +73,14 @@ Names under `stores/` that start with `.` are never stores.
   creation transaction. The same guard covers supervised work with human
   planning approvals, delegated and goal work, and Warren. The file name,
   table layout and export contract remain unchanged.
+- The first human approval or replacement that names a verification and
+  permits equivalent reruns sets `metadata.review-admission` to
+  `{"admission":"pair-verification/1"}`. Explain this permanent change
+  and update all clients of the feature before confirming. Previous clients
+  could select earlier proof, so even clients that support `review-cutoff/1`
+  cannot reopen the upgraded store. The grant and marker share one SQLite
+  transaction. A failed decision rolls both back. Reading status, running
+  verification and resuming a protected store leave the marker alone.
 - Earlier current/8 stores (version 1, `one-pair/1` and `one-pair/2`) can be
   inspected. Before switching, finish or abandon outstanding jobs using the
   original client, stop the old writers and confirm all clients for the

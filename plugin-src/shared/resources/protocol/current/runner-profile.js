@@ -1,11 +1,21 @@
 import { open, readFile, lstat, link, rm } from 'node:fs/promises';
 import { RUN_STORE_DIRECTORY } from './run-store.js';
 import { createHmac, randomBytes } from 'node:crypto';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { requireThat } from './contracts.js';
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 export const ENVIRONMENT_POLICY = 'controlled-environment/2-managed-scratch';
+
+// Codex creates a new arg0 shim directory for each shell. Remove it from
+// the actual search path, never just from the fingerprint. Explicit inherit
+// and publicValues below retain their literal semantics.
+function defaultPath(path) {
+  const entries = path.split(delimiter).filter(entry =>
+    !/^\/(?:.*\/)?\.codex\/tmp\/arg0(?:-linux)?\/codex-arg0[A-Za-z0-9_-]+\/?$/u.test(entry));
+  requireThat(entries.length, 'Only transient Codex helpers on PATH. Declare an explicit runner PATH.');
+  return entries.join(delimiter);
+}
 
 // Resolve once for launch. Observations resolve the same declaration against
 // current host inputs; arbitrary agent/session variables never enter the child.
@@ -19,6 +29,8 @@ export function runnerEnvironment(configuration = {}, inherited = process.env) {
   }
   for (const key of ['inherit', 'required']) requireThat(Array.isArray(profile[key] ?? [])
     && (profile[key] ?? []).every(name => typeof name === 'string' && NAME.test(name)), `Environment ${key} must name variables`);
+  if (!profile.inherit?.includes('PATH') && !Object.hasOwn(profile.publicValues ?? {}, 'PATH'))
+    environment.PATH = defaultPath(environment.PATH);
   for (const name of profile.inherit ?? []) if (inherited[name] !== undefined) environment[name] = inherited[name];
   const values = profile.publicValues ?? {};
   requireThat(values && typeof values === 'object' && !Array.isArray(values), 'Environment values must be an object');
