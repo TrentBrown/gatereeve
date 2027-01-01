@@ -7,7 +7,6 @@ import { planningFacts, planningReferences } from './planning.js';
 import { observeProjects, releaseDeadlines } from './release-observation.js';
 import { executionEnvironment, assertEnvironmentCurrent, environmentChanges } from './environment.js';
 import { configuredRepository } from './ci-jobs.js';
-import { nativeSpawnFailure } from '../local-agent-adapters.js';
 import { localSession } from './job-abandon.js';
 import { MANAGED_ROOT, runnerConfiguration, runnerEnvironment as resolveRunnerEnvironment } from './runner-profile.js';
 import { runnerDiagnostics } from './diagnostics.js';
@@ -21,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { CONTRACT, canonical, identity, requireThat, gate, text, autonomousValue } from './contracts.js';
 import { agentDecisions, AGENT_DECISION_RULE } from './goal.js';
 import { newView } from './source-views.js';
-import { promptCharacters, MAX_PROMPT_CHARACTERS_LIMIT } from '../local-agent-adapters.js';
+import { nativeSpawnFailure, promptCharacters, MAX_PROMPT_CHARACTERS_LIMIT } from '../local-agent-adapters.js';
 import { prepareRisk, riskPacket, captureVisuals, freshOutputs } from './risk-input.js';
 import { incorporatedDocuments, afterMergeCriteria } from './review-packet.js';
 import { localPath, retainedJson } from './store.js';
@@ -438,6 +437,15 @@ export function selfValidationContext(context) {
 // stdout chunk; the caller retains it as the attempt's activity.
 // Canonical review packet from retained preparation and the pinned baseline.
 // Both local execution and the D20 host rebuild the same packet.
+async function attachClassifications(core, packet) {
+  for (const [index, proof] of packet.consumed.entries()) {
+    if (proof.gate !== 'verification' || !proof.runner) continue;
+    const policy = (await core.store.json(proof.runner)).validation?.ciClassifications;
+    if (policy) (packet.ciClassifications ??= []).push({ verification: packet.consumedReferences[index].hash, jobs: policy,
+      instruction: 'Assess each proposed exception and rationale against the approved scope. Do not credit these jobs as required coverage.' });
+  }
+}
+
 export async function boundaryReviewPacket(core,state,candidate,value,history,changes) {
   const brief=briefBased(candidate), mandate=value.mandate, claims=value.claims,
     replacements=value.coverageClaims, consumed=value.consumed, roundPolicy=value.roundPolicy,
@@ -448,13 +456,7 @@ export async function boundaryReviewPacket(core,state,candidate,value,history,ch
     history: [], historyIndex: null, mandate, ...(mandate ? { mandateAuthority: state.dials.autonomy.authority } : {}), ...(value.agentDecisions ? { agentDecisions: value.agentDecisions } : {}), coverageClaims: replacements, repair: value.repair, historyGaps: value.historyGaps, reconsiderClosures: value.reconsiderClosures, claims, changedPaths: changes, consumedReferences: consumed, consumed: await Promise.all(consumed.map(ref => core.store.json(ref))) };
   const risk = await riskPacket(core.store,candidate,value);
   if (risk) packet.risk = risk;
-  for (const ref of consumed) {
-    const proof = await core.store.json(ref);
-    if (proof.gate !== 'verification' || !proof.runner) continue;
-    const policy = (await core.store.json(proof.runner)).validation?.ciClassifications;
-    if (policy) (packet.ciClassifications ??= []).push({ verification: ref.hash, jobs: policy,
-      instruction: 'Assess each proposed exception and rationale against the approved scope. Do not credit these jobs as required coverage.' });
-  }
+  await attachClassifications(core, packet);
   packet.consumedReferences = [...new Map([...packet.consumedReferences, ...replacements.flatMap(claim => claim.kind === 'check-replacement' ? [claim.verification] : [...claim.supersedes, ...claim.replacements])].map(ref => [ref.hash, ref])).values()];
   if(value.warrenContinuationEvidence)packet.warrenContinuationEvidence={
     assurance:'Independently observed and verified by the trusted Warren host ledger, not an implementer assertion. It proves the prior exact hosted failure and this continuation association only; it is not current CI or acceptance.',
@@ -655,13 +657,17 @@ function verificationArtifacts(receipt) {
   return [receipt.stdout,receipt.stderr,...media];
 }
 
-async function commands(core, state, candidate, configuration, completion, environment, executionInput) {
+function validateChecks(configuration) {
   // A final ci Verification may carry no local checks (spec AC9); it then has no
   // receipt on the candidate tree and cannot be a review round's evidence.
   requireThat(Array.isArray(configuration.checks) && (configuration.checks.length > 0 || configuration.validation?.kind === 'ci'), 'Runner requires explicit checks');
   for (const check of configuration.checks)
     requireThat(check.timing === undefined || (check.timing === 'node-tap/1' && check.purpose !== CODE_HEALTH), 'Unsupported verification timing format');
-  const replaced = configuration.checks.map(checkReplacements); // Validate every declaration before running any check.
+  return configuration.checks.map(checkReplacements); // Validate every declaration before running any check.
+}
+
+async function commands(core, state, candidate, configuration, completion, environment, executionInput) {
+  const replaced = validateChecks(configuration);
   const receipts = [];
   try {
     for (const [index, declared] of configuration.checks.entries()) {

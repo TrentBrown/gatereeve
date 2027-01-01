@@ -50,6 +50,13 @@ const query = `query($owner:String!, $repo:String!, $number:Int!, $check:ID!) {
   node(id:$check) { ... on CheckRun { id name status conclusion isRequired(pullRequestNumber:$number) } }
 }`;
 
+function checkIdentity(check, id, run, job) {
+  requireThat(check.node_id && String(check.id) === id && check.head_sha === run.head && check.name === job.name
+    && check.status === 'completed' && check.conclusion === job.conclusion, 'CI check identity changed');
+}
+
+const completedFailure = (run, job) => run.bound && job.status === 'completed' && job.conclusion === 'failure';
+
 // Ask the host for the exact check's status on the actual delivery PR.
 // No inference from absence in an agent-supplied list of required checks.
 export async function observeOptional(core, candidate, run, job) {
@@ -61,8 +68,7 @@ export async function observeOptional(core, candidate, run, job) {
   const id = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/check-runs\/(\d+)$/iu.exec(job.checkUrl);
   requireThat(id && id[1].toLowerCase() === ownerRepo && ownerRepo === run.repository.toLowerCase(), 'CI repository mismatch');
   const check = JSON.parse(await execute(repo.path, ['api', 'repos/' + ownerRepo + '/check-runs/' + id[2]]));
-  requireThat(check.node_id && String(check.id) === id[2] && check.head_sha === run.head && check.name === job.name
-    && check.status === 'completed' && check.conclusion === job.conclusion, 'CI check identity changed');
+  checkIdentity(check, id[2], run, job);
   const reply = JSON.parse(await execute(repo.path, ['api', 'graphql', '-f', 'query=' + query, '-f', 'owner=' + owner,
     '-f', 'repo=' + name, '-F', 'number=' + number, '-f', 'check=' + check.node_id]));
   const pr = reply.data.repository.pullRequest, status = reply.data.node;
@@ -88,7 +94,7 @@ export async function classifyFailures(core, candidate, runs, plans, planned) {
     if (entries.length && (claimed || entries.length !== 1 || !unique(entries[0].job)))
       failed.push(run.alias + ': conflicting CI classification for ' + job.name);
     if (job.status === 'completed' && ['success', 'skipped'].includes(job.conclusion)) continue;
-    if (entries.length === 1 && !claimed && unique(entries[0].job) && run.bound && job.status === 'completed' && job.conclusion === 'failure') {
+    if (entries.length === 1 && !claimed && unique(entries[0].job) && completedFailure(run, job)) {
       try {
         const policy = await observeOptional(core, candidate, run, job);
         exceptions.push({ ...entries[0], run: run.run, attempt: run.attempt, id: job.id, name: job.name, conclusion: job.conclusion, policy });

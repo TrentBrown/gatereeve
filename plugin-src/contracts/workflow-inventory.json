@@ -326,6 +326,7 @@
       "current/review-packet.js",
       "current/review-prompt.js",
       "current/reconnect.js",
+      "current/refresh-receipt.js",
       "current/review-proof.js",
       "current/risk-fields.js",
       "current/risk-gates.js",

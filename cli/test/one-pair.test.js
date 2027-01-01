@@ -1066,7 +1066,7 @@ test('only declared structured timing may change during equivalent refresh, and 
   const output = async ref => (await f.core.store.json((await f.core.store.json(ref)).runner)).receipts[0].stdout;
   assert.notEqual((await output(before)).hash, (await output(after)).hash);
   assert.ok((await budget(f)).verificationRefresh);
-  const { tapTiming } = await import('../../plugin-src/shared/resources/protocol/current/review-proof.js');
+  const { tapTiming } = await import('../../plugin-src/shared/resources/protocol/current/refresh-receipt.js');
   assert.notDeepEqual(tapTiming('duration_ms: 123'), tapTiming('duration_ms: 125'));
   assert.notDeepEqual(tapTiming('TAP version 13\n# tests 1\n# pass 0'), tapTiming('TAP version 13\n# tests 1\n# pass 1'));
 });

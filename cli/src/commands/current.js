@@ -88,6 +88,10 @@ function reviewPromptLine({ exhausted, handBack, prompt, scope }) {
   const question = exhausted || prompt.question === handBack ? '' : prompt.question + ' ';
   return `  ${question}--review-scope ${scope} --subject ${prompt.subject}`;
 }
+function* startupLines(row) {
+  for (const option of row.prompt?.startupOptions ?? [])
+    yield `  Optional: ${option.question} --review-scope ${row.scope} --subject ${option.subject}`;
+}
 export function* reviewLines({ rounds, delivery }) {
   for (const row of rounds?.scopes ?? []) {
     yield `Review ${row.scope} — ${row.round} of ${rounds.limit} rounds used, ${row.remaining} remaining`;
@@ -99,8 +103,7 @@ export function* reviewLines({ rounds, delivery }) {
     if (row.verificationRefresh) yield `  Equivalent local verification — using ${row.verificationRefresh.verification.hash} under the unused approval`;
     yield* recoveryLines(row.providerRecovery);
     if (row.prompt) yield reviewPromptLine(row);
-    for (const option of row.prompt?.startupOptions ?? [])
-      yield `  Optional: ${option.question} --review-scope ${row.scope} --subject ${option.subject}`;
+    yield* startupLines(row);
   }
   if (delivery?.next) yield `Next — ${delivery.next.label}`;
 }

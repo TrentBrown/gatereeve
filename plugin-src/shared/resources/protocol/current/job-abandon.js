@@ -33,14 +33,17 @@ export async function localSession() {
   return null;
 }
 
+function pendingVerification(job) {
+  return job.gates.length === 1 && job.gates[0] === 'verification' && !job.finished && !job.abandoned && !job.ready;
+}
+
 export async function settleDeadVerifications(core) {
   let { state } = await core.state();
   if (state.warren) return;
   const session = await localSession();
   if (!session) return;
   for (const job of Object.values(state.jobs)) {
-    if (job.gates.length !== 1 || job.gates[0] !== 'verification' || job.finished || job.abandoned || job.ready
-      || job.owner?.session !== session || !job.owner.processStartedAt) continue;
+    if (!pendingVerification(job) || job.owner?.session !== session || !job.owner.processStartedAt) continue;
     try {
       // Even a reused live PID is left to explicit reconciliation.
       process.kill(job.owner.processId, 0);

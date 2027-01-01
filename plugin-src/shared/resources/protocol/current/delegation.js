@@ -9,7 +9,7 @@ import { deliveryBranches, configuredGit } from './authorization.js';
 import { checkCandidate } from './evidence.js';
 import { newView } from './source-views.js';
 import { localPath } from './store.js';
-import { runPlanningAttempts, retainFailedPlanningAttempt } from './planning-attempt.js';
+import { runPlanningAttempts, finishFailedPlanning, retainFailedPlanningAttempt } from './planning-attempt.js';
 import { HIGH_CAPABILITY_PROFILE, AGENT_WORKFLOW_PROTOCOL_VERSION, validateEvaluatorCapability } from '../agent-workflow.js';
 import { prepareReviewer } from './reviewer-runtime.js';
 import { allowedRunOutcome } from './autonomous.js';
@@ -323,18 +323,7 @@ export async function reviewPlanning(core, input, operation) {
       await retainFailedPlanningAttempt(core, { state, start: start.event.hash, artifact: input.artifact, subject, configuration, operation }, run, error)
         .catch(async cause => { error.activityRetention = cause.message; await run.capture.finish({ outcome: 'UNAVAILABLE' }).catch(() => {}); });
     }
-    // An initial failed attempt may still be repaired. Only this outer
-    // catch knows no publication can follow from this invocation.
-    if (start) {
-      const live = (await core.state()).state;
-      const hash = start.event.hash;
-      if (!live.planningReviews.some(row => row.start === hash)) {
-        const failed = { start: hash, slot: start.event.payload.slot, outcome: 'UNAVAILABLE',
-          activity: error.retainedActivity ?? null };
-        await core.append(live, 'PLANNING_REVIEW_FAILED', failed,
-          { id: 'planning_failure_' + hash.slice(7), hash: identity(failed) });
-      }
-    }
+    if (start) await finishFailedPlanning(core, start, error);
     throw error;
   }
   finally { await view.close(); }

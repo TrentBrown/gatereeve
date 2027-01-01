@@ -21,20 +21,7 @@ export async function paginatedItems(run, path, key) {
 export async function validationScope(configuration, candidate, fetchRun = fetchValidationRun, treeOf = async () => null, repositoryOf = null) {
   const scope = configuration.validation;
   if (!scope) return { kind: 'unknown', limitation: 'No broad CI scope or independently assessed local alternative is recorded.' };
-  if (scope.kind === 'alternative') {
-    text(scope.reason, 'Alternative coverage reason'); text(scope.scope, 'Alternative coverage scope');
-    // The hosted CI jobs planned for after convergence (spec AC9): reviewers
-    // assess this scope during the rounds; CI qualification requires it.
-    // A list applies to every selected repository; an object names jobs per alias.
-    const planned = scope.ciRequiredChecks;
-    const names = list => Array.isArray(list) && list.every(name => typeof name === 'string' && name.trim());
-    requireThat(planned === undefined || names(planned) || planned && typeof planned === 'object'
-      && Object.entries(planned).every(([alias, list]) => candidate.repositories.some(repo => repo.alias === alias) && names(list)), 'ciRequiredChecks must name CI jobs, as a list or per selected repository alias');
-    const normalizedPlan = planned === undefined ? undefined : Array.isArray(planned) ? [...new Set(planned)] : Object.fromEntries(Object.entries(planned).map(([alias, list]) => [alias, [...new Set(list)]]));
-    return { kind: 'alternative', ...classificationPlan(scope, candidate), reason: scope.reason, scope: scope.scope, ...(normalizedPlan ? { ciRequiredChecks: normalizedPlan } : {}),
-      assurance: `Proposed by implementer; actual local receipts and sufficiency require independent assessment.${normalizedPlan
-        ? ' CI qualification after convergence enforces the plan: ciCoverage names each receipt a planned hosted job covers, each one whose ciCheck names an unplanned job (covered only if the final run requires and passes that job, or by a rerun) and each one the final ci Verification must rerun on the identical tree.' : ''}` };
-  }
+  if (scope.kind === 'alternative') return alternativeScope(scope, candidate);
   requireThat(scope.kind === 'ci' && Array.isArray(scope.runs) && scope.runs.length > 0, 'Validation scope needs CI runs or an explicit alternative');
   requireThat(scope.ciClassifications === undefined, 'Classifications belong to the reviewed local plan');
   const runs = [];
@@ -71,4 +58,19 @@ export async function validationScope(configuration, candidate, fetchRun = fetch
   }
   requireThat(candidate.repositories.every(repo => runs.some(run => run.alias === repo.alias)), 'CI backstop must cover selected repositories or use an assessed alternative');
   return { kind: 'ci', runs, assurance: 'Observed jobs; required scope is declared and independently assessed, not inferred from a green badge.' };
+}
+
+function alternativeScope(scope, candidate) {
+  text(scope.reason, 'Alternative coverage reason'); text(scope.scope, 'Alternative coverage scope');
+  // The hosted CI jobs planned for after convergence (spec AC9): reviewers
+  // assess this scope during the rounds; CI qualification requires it.
+  // A list applies to every selected repository; an object names jobs per alias.
+  const planned = scope.ciRequiredChecks;
+  const names = list => Array.isArray(list) && list.every(name => typeof name === 'string' && name.trim());
+  requireThat(planned === undefined || names(planned) || planned && typeof planned === 'object'
+    && Object.entries(planned).every(([alias, list]) => candidate.repositories.some(repo => repo.alias === alias) && names(list)), 'ciRequiredChecks must name CI jobs, as a list or per selected repository alias');
+  const normalizedPlan = planned === undefined ? undefined : Array.isArray(planned) ? [...new Set(planned)] : Object.fromEntries(Object.entries(planned).map(([alias, list]) => [alias, [...new Set(list)]]));
+  return { kind: 'alternative', ...classificationPlan(scope, candidate), reason: scope.reason, scope: scope.scope, ...(normalizedPlan ? { ciRequiredChecks: normalizedPlan } : {}),
+    assurance: `Proposed by implementer; actual local receipts and sufficiency require independent assessment.${normalizedPlan
+      ? ' CI qualification after convergence enforces the plan: ciCoverage names each receipt a planned hosted job covers, each one whose ciCheck names an unplanned job (covered only if the final run requires and passes that job, or by a rerun) and each one the final ci Verification must rerun on the identical tree.' : ''}` };
 }

@@ -130,3 +130,15 @@ export async function runPlanningAttempts(core, ctx) {
     }
   }
 }
+
+// Only the outer catch knows no publication can follow the last repair.
+export async function finishFailedPlanning(core, start, error) {
+  const live = (await core.state()).state;
+  const hash = start.event.hash;
+  if (!live.planningReviews.some(row => row.start === hash)) {
+    const failed = { start: hash, slot: start.event.payload.slot, outcome: 'UNAVAILABLE',
+      activity: error.retainedActivity ?? null };
+    await core.append(live, 'PLANNING_REVIEW_FAILED', failed,
+      { id: 'planning_failure_' + hash.slice(7), hash: identity(failed) });
+  }
+}
