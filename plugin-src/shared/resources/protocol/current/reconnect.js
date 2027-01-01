@@ -3,6 +3,11 @@ import { VerificationRequiredError } from './review-proof.js';
 import { outstandingPair } from './one-pair.js';
 import { executeBoundaryReviews } from './boundary-review.js';
 
+function unpublished(state, start) {
+  return start && state.candidate?.hash === start.candidate.hash && state.reviewerSelection?.event === start.selection
+    && !state.boundaryReviewHistory.some(pair => pair.round === start.event);
+}
+
 // Resumption can publish two retained jobs. There is no launch path here,
 // even if a concurrent resume or scope change wins the race.
 export async function reconnectPairs(core) {
@@ -10,8 +15,7 @@ export async function reconnectPairs(core) {
   if (state.paused || state.park || state.warren) return;
   for (const scope of Object.keys(state.reviewScopes)) {
     const { start, grant } = outstandingPair(state, scope) ?? {};
-    if (!start || state.boundaryReviewHistory.some(pair => pair.round === start.event)
-      || state.candidate?.hash !== start.candidate.hash || state.reviewerSelection?.event !== start.selection) continue;
+    if (!unpublished(state, start)) continue;
     const jobs = Object.values(state.jobs).filter(job => job.pairGrant === grant.event);
     if (jobs.length !== 2 || !jobs.every(job => job.finished && !job.abandoned && job.results?.length === 1)) continue;
     const { originalInput } = await core.store.json(start.baseline);

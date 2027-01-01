@@ -11,6 +11,10 @@ function duration(lines, index, label) {
   return true;
 }
 
+function validResult(result, prefix, name) {
+  return result?.startsWith(prefix) && result.length > prefix.length && (name === null || result === prefix + name);
+}
+
 // Recognize complete flat, successful Node test records only. A mismatch
 // anywhere restores the whole stream, including previously parsed numbers.
 function normalize(lines) {
@@ -20,7 +24,7 @@ function normalize(lines) {
     const name = lines[index].startsWith('# Subtest: ') ? lines[index++].slice(11) : null;
     const prefix = 'ok ' + (++count) + ' - ';
     const result = lines[index++];
-    if (!result?.startsWith(prefix) || !result.slice(prefix.length) || (name !== null && result !== prefix + name)) return false;
+    if (!validResult(result, prefix, name)) return false;
     if (lines[index++] !== '  ---' || !duration(lines, index++, '  duration_ms: ')) return false;
     if (lines[index] === "  type: 'test'") index++;
     if (lines[index++] !== '  ...') return false;

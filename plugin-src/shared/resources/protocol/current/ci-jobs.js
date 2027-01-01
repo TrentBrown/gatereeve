@@ -56,6 +56,8 @@ function checkIdentity(check, id, run, job) {
 }
 
 const succeededOrSkipped = job => job.status === 'completed' && ['success', 'skipped'].includes(job.conclusion);
+const classificationConflict = (entries, claimed, unique) =>
+  entries.length && (claimed || entries.length !== 1 || !unique(entries[0].job));
 const completedFailure = (run, job) => run.bound && job.status === 'completed' && job.conclusion === 'failure';
 
 // Ask the host for the exact check's status on the actual delivery PR.
@@ -94,7 +96,7 @@ export async function classifyFailures(core, candidate, runs, plans, planned) {
     const unique = name => rows.filter(row => row.run.alias === run.alias && matchesJob(row.run.workflow, row.job, name)).length === 1;
     if (!run.requiredChecks.length && !entries.length)
       failed.push(run.alias + ': supplemental CI job missing reviewed classification for ' + job.name);
-    if (entries.length && (claimed || entries.length !== 1 || !unique(entries[0].job)))
+    if (classificationConflict(entries, claimed, unique))
       failed.push(run.alias + ': conflicting CI classification for ' + job.name);
     if (succeededOrSkipped(job)) continue;
     if (entries.length === 1 && !claimed && unique(entries[0].job) && completedFailure(run, job)) {
