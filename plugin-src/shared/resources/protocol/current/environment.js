@@ -1,7 +1,7 @@
 import { access, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { delimiter, isAbsolute, resolve } from 'node:path';
-import { runnerEnvironment, environmentIdentity } from './runner-profile.js';
+import { runnerConfiguration, runnerEnvironment, environmentIdentity } from './runner-profile.js';
 import { identity, requireThat } from './contracts.js';
 
 export const EXECUTION_CONTEXT_POLICY = 'recorded-execution/1';
@@ -13,7 +13,7 @@ export async function executionEnvironment(context, candidate, configuration, ru
   return {
     policy: EXECUTION_CONTEXT_POLICY,
     assurance: 'declared-context-only; installed dependencies and remote services are not snapshotted',
-    configuration: identity(configuration),
+    configuration: identity(runnerConfiguration(configuration)),
     effectiveEnvironment: await environmentIdentity(context, runnerEnvironment(configuration, inherited)),
     runtime: { node: process.version, platform: process.platform, architecture: process.arch },
   };

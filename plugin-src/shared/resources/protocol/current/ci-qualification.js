@@ -1,3 +1,4 @@
+import { classifyFailures, passingJob, stableJob, matchesJob } from './ci-jobs.js';
 import { requireThat } from './contracts.js';
 import { checkIdentity } from './coverage.js';
 import { CODE_HEALTH, codeHealthRequired, codeHealthWaiver, receiptVerdict } from './code-health.js';
@@ -59,7 +60,7 @@ export async function isCiVerification(core, ref) {
 // Returns { policy, outcome, ci, consumed, trees, covered, uncovered, reason }.
 // The CI Verification must already be current for the candidate (its head is
 // the exact candidate head); this checks the facts the reviews relied on.
-export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, memo = new Map()) {
+export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, memo = new Map(), reviewers = []) {
   const ci = await core.currentResult(ciRef, candidate, state, new Set(), memo, false);
   requireThat(ci.gate === 'verification' && ci.outcome === 'PASS', 'CI qualification needs a passing ci Verification');
   const runner = await core.store.json(ci.runner);
@@ -74,6 +75,7 @@ export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, mem
   // Planned jobs per repository alias; a plain list applies to every selected
   // repository, so one repository's passing job never satisfies another's plan.
   const planned = new Map(candidate.repositories.map(repo => [repo.alias, new Set()]));
+  const classifications = [];
   const plan = value => addPlanned(planned, value);
   for (const ref of consumedRefs) {
     if (ref.hash === ciRef.hash) continue;
@@ -82,19 +84,23 @@ export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, mem
       if (report.gate !== 'verification' || !report.runner) continue;
       // The plan is bound in the Verification's input; runners recorded by an
       // earlier version may not repeat it (spec AC11).
-      plan((await core.store.json(report.runner)).validation?.ciRequiredChecks);
+      const validation = (await core.store.json(report.runner)).validation;
+      plan(validation?.ciRequiredChecks);
+      if (validation?.kind === 'alternative' && reviewers.length === 2 && reviewers.every(member =>
+        !member.qualification && member.result?.outcome === 'PASS' && member.consumed?.some(item => item.hash === ref.hash)))
+        classifications.push(...validation.ciClassifications ?? []);
       plan((await core.store.json(report.input)).configuration?.validation?.ciRequiredChecks);
     } catch { /* unreadable consumed proof is reported below as uncovered */ }
   }
   const unplanned = [...planned].filter(([, names]) => !names.size).map(([alias]) => `the converged reviews assessed no planned CI scope for ${alias} (validation.ciRequiredChecks on the consumed Verification)`);
   const missingPlanned = [...planned].flatMap(([alias, names]) => [...names].filter(name => !runner.validation.runs.some(run => run.alias === alias && run.requiredChecks.includes(name)
-    && run.jobs.some(job => job.name === name && job.status === 'completed' && job.conclusion === 'success'))).map(name => `${alias}: ${name}`));
+    && passingJob(run, name))).map(name => `${alias}: ${name}`));
   const failedRequired = runner.validation.runs.flatMap(run => run.requiredChecks.filter(name =>
-    !run.jobs.some(job => job.name === name && job.status === 'completed' && job.conclusion === 'success')).map(name => `${run.alias}: ${name}`));
+    !passingJob(run, name)).map(name => `${run.alias}: ${name}`));
   const passing = new Map();
   for(const run of runner.validation.runs){
     if(!passing.has(run.alias))passing.set(run.alias,new Set());
-    for(const name of run.requiredChecks)if(run.jobs.some(job => job.name===name&&job.status==='completed'&&job.conclusion==='success'))passing.get(run.alias).add(name);
+    for(const name of run.requiredChecks)if(passingJob(run, name))passing.get(run.alias).add(name);
   }
   const sameTree = new Set((runner.receipts ?? []).filter(item => item.outcome === 'PASS').map(checkIdentity));
   // A consumed code-health receipt is covered by a passing code-health
@@ -125,14 +131,19 @@ export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, mem
     }
   }
   // No reviewer assesses the post-convergence CI scope, so the agent-declared
-  // required list is not trusted alone: every job of the observed run must
-  // succeed or be skipped (spec AC9 "every required check passed").
-  const failedJobs = runner.validation.runs.flatMap(run => run.jobs.filter(job => !(job.status === 'completed' && ['success', 'skipped'].includes(job.conclusion)))
-    .map(job => `${run.alias}: ${job.name} (${job.status}/${job.conclusion ?? 'none'})`));
+  // required list is insufficient. Only a reviewed exception with a live
+  // host observation can excuse a failed optional job.
+  const { failed: failedJobs, exceptions } = await classifyFailures(core, candidate, runner.validation.runs, classifications, planned);
+  for (const [alias, names] of planned) for (const name of names) {
+    if (!stableJob(name)) continue;
+    const matches = runner.validation.runs.filter(run => run.alias === alias).flatMap(run =>
+      run.jobs.filter(job => matchesJob(run.workflow, job, name)));
+    if (matches.length !== 1) failedJobs.push(alias + ': ambiguous or absent stable check ' + name);
+  }
   const reasons = [...wrongHead, ...unplanned, ...missingPlanned.map(name => `planned CI check ${name} is not a passing required check of the run`),
     ...failedRequired.map(name => `required CI check ${name} did not pass`),
     ...failedJobs.map(name => `CI job ${name} did not succeed`),
     ...uncovered.map(row => `consumed local receipt ${row.receipt} from Verification ${row.verification} is not covered by a passing required CI check or a same-tree receipt in the final Verification`)];
   return { policy: CI_QUALIFICATION, outcome: reasons.length ? 'FAIL' : 'PASS', ci: ciRef.hash, consumed: consumedRefs.map(ref => ref.hash),
-    trees, covered, uncovered, reason: reasons.length ? `CI qualification failed: ${reasons.join('; ')}` : 'CI qualified the converged reviews without a model call' };
+    trees, covered, uncovered, ...(exceptions.length ? { exceptions } : {}), reason: reasons.length ? `CI qualification failed: ${reasons.join('; ')}` : 'CI qualified the converged reviews without a model call' };
 }

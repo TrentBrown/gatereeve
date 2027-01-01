@@ -232,3 +232,80 @@ test('multiple distinct exact-head workflows in one repository cover the indepen
   assert.equal(gate.ciQualification.outcome,'PASS',gate.ciQualification.reason);
   assert.equal(gate.ciQualification.covered.length,2);assert.equal(launches(),before);
 });
+
+const workflow = '.github/workflows/core.yml';
+const required = workflow + '#suite';
+const advisory = { alias: 'app', job: workflow + '#perf', classification: 'advisory', reason: 'Report-only performance history' };
+function observedRun(head, conclusion = 'failure') {
+  const names = ['[gr:suite] Renamed checks', '[gr:perf] Measurements'];
+  return { head_sha: head, id: 7, run_attempt: 1, repository: { full_name: 'fixture/project' }, path: workflow, status: 'completed',
+    jobs: names.map((name, i) => ({ ...job(name, i ? conclusion : 'success'), id: 21 + i, head_sha: head, run_id: 7, run_attempt: 1,
+      check_run_url: 'https://api.github.com/repos/fixture/project/check-runs/' + (21 + i) })) };
+}
+
+test('a reviewed advisory job needs exact live PR protection and cannot mask required or unrelated failures', async t => {
+  const f = await fixture(t, { rigor: 'light', integration: 'main' });
+  const checks = [focusedCheck('Suite', { ciCheck: required })];
+  const head = await revise(f, { 'app.js': 'export const answer = 42;\n' }, 'stable', checks);
+  const validation = { kind: 'alternative', scope: 'All unit tests', reason: 'Local until convergence',
+    ciRequiredChecks: [required], ciClassifications: [advisory] };
+  await f.request('gate.execute', { gates: ['verification'], configuration: { validation, checks } }, 'planned');
+  await f.request('review.select', selection(), 'select');
+  const calls = reviewers(f);
+  await f.request('review.execute', {}, 'two-reviewers');
+  const observed = observedRun(head);
+  const name = observed.jobs[1].name;
+  let requiredByHost = false;
+  f.core.runtime.fetchValidationRun = async () => observed;
+  const prior = f.core.runtime.gh;
+  f.core.runtime.gh = async (root, args) => {
+    if (args[1] === 'list') return JSON.stringify([{ number: 17, headRefName: 'topic', isCrossRepository: false }]);
+    if (args[1] === 'repos/fixture/project/check-runs/22')
+      return JSON.stringify({ id: 22, node_id: 'check-22', name, head_sha: head, status: 'completed', conclusion: 'failure' });
+    if (args[1] === 'graphql') {
+      if (requiredByHost === null) throw new Error('unreadable policy');
+      return JSON.stringify({ data: { repository: { pullRequest: { headRefOid: head, baseRefName: 'main', headRefName: 'topic',
+        state: 'OPEN', isCrossRepository: false } }, node: { id: 'check-22', name, status: 'COMPLETED', conclusion: 'FAILURE', isRequired: requiredByHost } } });
+    }
+    return prior(root, args);
+  };
+  const run = { alias: 'app', repository: 'fixture/project', run: 7, attempt: 1, requiredChecks: [required] };
+  const verify = id => f.request('gate.execute', { gates: ['verification'], forceVerification: true, configuration: {
+    validation: { kind: 'ci', runs: [run] }, checks: [] } }, id);
+  const qualification = async () => (await acceptance(f)).outcomes.find(row => row.id === 'verification').ciQualification;
+  await verify('hosted');
+  const first = await qualification();
+  assert.equal(first?.outcome, 'PASS', JSON.stringify(first));
+  assert.equal(first.exceptions[0].policy.check, 'check-22');
+  await f.request('review.execute', {}, 'reuse-classified');
+  assert.equal(calls(), 2);
+  requiredByHost = true;
+  assert.equal((await qualification()).outcome, 'FAIL');
+  requiredByHost = null;
+  assert.equal((await qualification()).outcome, 'FAIL');
+  observed.jobs[1].conclusion = 'success';
+  await verify('strict-success');
+  assert.equal((await qualification()).outcome, 'PASS');
+  observed.jobs.push({ ...observed.jobs[1], id: 23, name: 'unknown', conclusion: 'failure' });
+  await verify('unexpected');
+  assert.equal((await qualification()).outcome, 'FAIL');
+  assert.equal(calls(), 2);
+});
+
+test('stable selectors reject ambiguous jobs, wrong repository, attempt, workflow and late classifications', async () => {
+  const { validationScope } = await import('../../plugin-src/shared/resources/protocol/current/validation-scope.js');
+  const candidate = { repositories: [{ alias: 'app', head: 'abc' }] };
+  const run = { alias: 'app', repository: 'fixture/project', run: 7, attempt: 1, requiredChecks: [required] };
+  const scope = { kind: 'ci', runs: [run] };
+  const observed = observedRun('abc');
+  const validate = (patch, validation = scope) => validationScope({ validation }, candidate, async () => ({ ...observed, ...patch }),
+    async () => null, async () => run.repository);
+  for (const patch of [{ path: 'elsewhere' }, { run_attempt: 2 }, { repository: { full_name: 'other/project' } },
+    { jobs: [...observed.jobs, { ...observed.jobs[0], id: 42 }] }]) await assert.rejects(validate(patch));
+  await assert.rejects(validate({}, { ...scope, ciClassifications: [advisory] }));
+  const local = { kind: 'alternative', scope: 'suite', reason: 'local checks', ciRequiredChecks: [required] };
+  const plan = row => validate({}, { ...local, ciClassifications: [row] });
+  await assert.rejects(plan({ ...advisory, job: required }));
+  await assert.rejects(plan({ ...advisory, reason: '' }));
+  assert.equal((await plan({ ...advisory, classification: 'out-of-scope' })).ciClassifications.length, 1);
+});

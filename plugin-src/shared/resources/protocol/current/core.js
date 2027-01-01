@@ -1,3 +1,4 @@
+import { reconnectPairs } from './reconnect.js';
 import { recoverReview } from './recover-review.js';
 import { projectRecovery } from './pair-recovery.js';
 import { RUN_STORE_DIRECTORY } from './run-store.js';
@@ -24,7 +25,7 @@ import { reviewContract, coreEvidence, retainedContractQualifies } from './execu
 import { executeWithRepair } from './gate-repair.js';
 import { calibration } from './risk-observation.js';
 import { prepareMerge, merge, observeIntegration, gh } from './actions.js';
-import { abandonJob as abandonPendingJob } from './job-abandon.js';
+import { abandonJob as abandonPendingJob, settleDeadVerifications } from './job-abandon.js';
 import { OUTSIDE_MERGE, reconcileOutsideMerge, recordOutsideMerge, closeOnOutsideMerge, closureText, deliveryMerged } from './outside-merge.js';
 import { captureStanding, applyStanding, standingValidity, standingReleaseRefusal, qualifyingDecisions, requireUnexpired, deliveryBranches } from './authorization.js';
 import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } from './follow-ups.js';
@@ -192,12 +193,17 @@ export function project(events, retained = planningRequests(events)) {
       case 'TRANSITION_RECORDED': state.transition = value; break;
       case 'ACTION_CLAIMED': state.actions[value.id] = { ...value, running: true }; break;
       case 'ACTION_RELEASED': if (state.actions[value.id]?.owner === value.owner) state.actions[value.id].running = false; break;
+      case 'PLANNING_REVIEW_FAILED':
+        (state.planningFailures ??= []).push({ ...value, event: event.hash });
+        break;
       case 'PLANNING_REVIEW_STARTED':
         recordAttempt(state, value.slot, retained.get(event.hash ?? event)?.rejection);
         (state.planningStarts ??= {})[value.slot.scope] = event.hash;
         break;
       case 'JOB_STARTED': projectStart(state, event, retained.get(event.hash)); break;
-      case 'JOB_ABANDONED': state.jobs[value.jobId] = { ...state.jobs[value.jobId], abandoned: { reason: value.reason, sequence: event.sequence } }; break;
+      case 'JOB_ABANDONED':
+        if (value.basis === 'local-verification-owner-gone') state.verificationBarrier = event.sequence;
+        state.jobs[value.jobId] = { ...state.jobs[value.jobId], abandoned: { reason: value.reason, sequence: event.sequence } }; break;
       case 'JOB_OUTCOME_READY': state.jobs[value.jobId] = { ...state.jobs[value.jobId], ready: value }; break;
       case 'JOB_FINISHED':
         projectRecovery(state, state.jobs[value.jobId], value, event.recordedAt);
@@ -474,6 +480,8 @@ export class CurrentCore {
         requireThat(false, `The active run is already ${dial} ${state.dials[dial].value}; change it with run.set-dial`);
       }
       await this.reconcileCompletedJobs();
+      await settleDeadVerifications(this);
+      await reconnectPairs(this);
     }
     // Supplied approvals are observations of actual instructions, never inferred
     // from old journal semantics. Each durable step reconciles independently.
@@ -980,6 +988,8 @@ export class CurrentCore {
     const { result, receipt } = await this.recordedResult(ref, state);
     if (!historicalAncestry && result.outcome === 'PASS') {
       const started = state.jobs[receipt.jobId].sequence;
+      requireThat(result.gate !== 'verification' || !(started <= state.verificationBarrier),
+        'A dead verification owner was reconciled. Run fresh verification.');
       for (const pending of Object.values(state.jobs)) if (!pending.finished && !pending.abandoned && pending.gates?.includes(result.gate)) {
         const known = await this.store.job(pending.jobId);
         requireThat(!known && !pending.ready && pending.sequence < started, 'Pending execution requires retained-outcome reconciliation or fresh proof after unknown work');
@@ -1415,7 +1425,7 @@ export class CurrentCore {
           return false;
         }))).every(Boolean);
         if (!assessed && await isCiVerification(this, verified.result)) {
-          verified.ciQualification = await qualifyCi(this, state, candidate, verified.result, consumed, memo);
+          verified.ciQualification = await qualifyCi(this, state, candidate, verified.result, consumed, memo, reviewPair.members);
           if (verified.ciQualification.outcome !== 'PASS') verificationMissing(`verification: ${verified.ciQualification.reason}`);
         } else if (!assessed) verificationMissing('verification: the latest Verification is local evidence the converged reviews did not assess; record a ci Verification for the exact candidate head or review the new evidence');
       } catch (error) { verificationMissing(`verification: ${error.message}`); }
@@ -1485,7 +1495,7 @@ export class CurrentCore {
           if (exactHeads) {
             const consumed = [...new Map((await Promise.all(reviewPair.members.map(async member => (await this.store.json(member.result.input)).consumed ?? [])))
               .flat().map(ref => [ref.hash, ref])).values()];
-            const qualification = verified.ciQualification ?? await qualifyCi(this, state, candidate, verified.result, consumed, memo);
+            const qualification = verified.ciQualification ?? await qualifyCi(this, state, candidate, verified.result, consumed, memo, reviewPair.members);
             supersede = qualification.outcome === 'PASS';
           }
         } catch { supersede = false; }

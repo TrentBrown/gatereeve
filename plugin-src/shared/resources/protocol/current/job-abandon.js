@@ -10,8 +10,49 @@
 //   abandoned only with an observed human instruction (human-confirmed
 //   authority) and only once its JOB_STARTED record is at least 24 hours old,
 //   longer than any local verification runs.
-import { authority as humanAuthority, gate, requireThat } from './contracts.js';
+import { readFile, readlink } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { authority as humanAuthority, gate, requireThat, identity } from './contracts.js';
 import { processIdentity } from '../../storage/scratch.js';
+
+// Do not infer process death from a PID on another machine, boot or
+// namespace. Fail closed when the host cannot supply the original witness.
+export async function localSession() {
+  try {
+    if (process.platform === 'linux') {
+      const boot = (await readFile('/proc/sys/kernel/random/boot_id', 'utf8')).trim();
+      const namespace = await readlink('/proc/self/ns/pid');
+      if (boot && namespace) return identity({ boot, namespace });
+    }
+    if (process.platform === 'darwin') {
+      const { stdout } = await promisify(execFile)('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid']);
+      if (stdout.trim()) return identity({ boot: stdout.trim() });
+    }
+  } catch { /* Require manual reconciliation. */ }
+  return null;
+}
+
+export async function settleDeadVerifications(core) {
+  let { state } = await core.state();
+  if (state.warren) return;
+  const session = await localSession();
+  if (!session) return;
+  for (const job of Object.values(state.jobs)) {
+    if (job.gates.length !== 1 || job.gates[0] !== 'verification' || job.finished || job.abandoned || job.ready
+      || job.owner?.session !== session || !job.owner.processStartedAt) continue;
+    try {
+      // Even a reused live PID is left to explicit reconciliation.
+      process.kill(job.owner.processId, 0);
+      continue;
+    } catch (error) { if (error.code !== 'ESRCH') continue; }
+    if (await processIdentity(job.owner.processId).catch(() => 'unknown') !== null || await core.store.job(job.jobId)) continue;
+    const payload = { jobId: job.jobId, owner: job.owner, reason: 'Verification process exited without a retained outcome. Run verification again.',
+      basis: 'local-verification-owner-gone', observedAt: new Date().toISOString() };
+    ({ state } = await core.append(state, 'JOB_ABANDONED', payload,
+      { id: 'dead_verification_' + job.jobId, hash: identity({ job: job.jobId, owner: job.owner }) }));
+  }
+}
 
 export const OWNERLESS_MIN_AGE_MS = 24 * 60 * 60 * 1000;
 const FIELDS = ['jobId', 'reason', 'authority'];

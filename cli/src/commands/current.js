@@ -82,7 +82,11 @@ async function dispatch(request, options, operation, input = {}, detail = {}) {
 const revisionLabel = revision => revision ? ` on revision ${revision}` : '';
 function* recoveryLines(options = []) {
   for (const option of options)
-    yield `  review.recover — ${option.provider} round ${option.round} only, with fresh human approval — subject ${option.subject}`;
+    yield `  review.recover — ${option.provider} round ${option.round} only, ${option.preauthorized ? 'preauthorized startup recovery' : 'with fresh human approval'} — subject ${option.subject}`;
+}
+function reviewPromptLine({ exhausted, handBack, prompt, scope }) {
+  const question = exhausted || prompt.question === handBack ? '' : prompt.question + ' ';
+  return `  ${question}--review-scope ${scope} --subject ${prompt.subject}`;
 }
 export function* reviewLines({ rounds, delivery }) {
   for (const row of rounds?.scopes ?? []) {
@@ -92,8 +96,11 @@ export function* reviewLines({ rounds, delivery }) {
     const details = row.exhausted ? [row.handBack] : [row.risk, row.handBack];
     for (const detail of details.filter(Boolean)) yield `  ${detail}`;
     if (row.pending) yield `  Authorized for round ${row.pending.nextRound} only` + revisionLabel(row.pending.nextRevision);
+    if (row.verificationRefresh) yield `  Equivalent local verification — using ${row.verificationRefresh.verification.hash} under the unused approval`;
     yield* recoveryLines(row.providerRecovery);
-    if (row.prompt) yield `  ${row.exhausted ? '' : row.prompt.question} --review-scope ${row.scope} --subject ${row.prompt.subject}`;
+    if (row.prompt) yield reviewPromptLine(row);
+    for (const option of row.prompt?.startupOptions ?? [])
+      yield `  Optional: ${option.question} --review-scope ${row.scope} --subject ${option.subject}`;
   }
   if (delivery?.next) yield `Next — ${delivery.next.label}`;
 }
@@ -262,6 +269,7 @@ export function currentCommands(request = executeProtocolRequest) {
     .option('--prior <file>', 'Retained earlier result for a delta assessment')
     .option('--coverage-claims <file>', 'Replacement coverage for assessment within this review')
     .option('--repair <file>', 'Original unvalidated result for independent format correction')
+    .option('--force-verification', 'verification only: run checks even when identical passing receipts could be reused')
     .option('--force-rescan', 'dependency-scan only: scan again instead of reusing a scan under 24 hours old');
   gate.action(async (gates, options) => run(options, 'gate.execute', { gates,
     configuration: options.configuration ? await readJsonFile(options.configuration) : options.provider ? { provider: options.provider, model: options.model, reasoningEffort: options.reasoning } : {},
@@ -271,6 +279,7 @@ export function currentCommands(request = executeProtocolRequest) {
     ...(options.coverageClaims ? { coverageClaims: await readJsonFile(options.coverageClaims) } : {}),
     ...(options.repair ? { repair: await readJsonFile(options.repair) } : {}),
     ...(options.prior ? { prior: await readJsonFile(options.prior) } : {}),
+    ...(options.forceVerification ? { forceVerification: true } : {}),
     ...(options.forceRescan ? { forceRescan: true } : {}) }));
   const decide = command('decide', 'Record one concrete observed human instruction')
     .argument('<kind>', 'approve-design, approve-spec, authorize-implementation, accept, waive, amend, policy-amend, authorize-merge, authorize-standing, revoke-standing, stay-light, review-rounds, approve-code-health-config, opt-out-code-health')

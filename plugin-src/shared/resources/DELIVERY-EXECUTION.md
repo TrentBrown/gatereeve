@@ -28,6 +28,39 @@ attempt; the same effective environment launches every declared check.
 }
 ```
 
+For reproducible tool selection, set a nonsecret absolute search path such as
+`"environment": {"publicValues": {"PATH": "/opt/project/bin:/usr/bin:/bin"}}`
+that includes the required package managers and helpers. Use the same profile
+when repeating checks. The implicit PATH drops absolute Codex temporary
+`.codex/tmp/arg0/codex-arg0…` and `.codex/tmp/arg0-linux/codex-arg0…`
+directories before both comparison and execution. For a custom `CODEX_HOME`
+outside this layout, use the explicit stable PATH above. This keeps similarly
+named directories in ordinary projects in scope. Other entries, duplicates
+and order remain significant. To require the exact shell PATH, add `PATH` to
+`inherit`. A public literal takes precedence. Neither explicit choice is filtered.
+An implicit path containing only excluded helpers is refused.
+
+A script may invoke tools beyond its first executable, so comparing only
+that executable could hide a real change. This checks the declared environment
+and runtime, without inspecting installed program contents. Pin the tool
+installation separately and request fresh verification when it changes.
+
+The supervised runner pins its scratch root and gives each check a private
+temporary directory. Implicit TMPDIR, TEMP and TMP values overwritten there
+can vary when the actual root stays the same. Explicitly required, inherited
+or declared variables remain bound. The order of variable names in
+`required` and `inherit` and CI check names in a set is immaterial. Arguments,
+commands and PATH stay ordered. Reverify on upgrade to the new runner policy.
+
+For an unused approval that discloses timing equivalence, add
+`"timing": "node-tap/1"` to an individual Node check using the TAP reporter.
+Only numeric duration_ms fields immediately following a TAP diagnostic
+delimiter and the final duration summary are compared as timing. Use this
+only for trusted TAP producers whose durations are informational. Keep
+performance assertions in separate, strict output. The original redacted
+logs remain available. stderr and other stdout text remain exact. The
+code-health wrapper and earlier decisions cannot opt in retroactively.
+
 Keep secrets out of literal `publicValues` and arguments; inherit named settings instead.
 Required missing values fail before launch. Environment identities use a private
 local comparison key; key loss requires refreshed proof. Logs redact named inherited
@@ -42,6 +75,43 @@ symlinks. A generated input uses `fromCheck` for an earlier preparation in this
 attempt or `fromResult` for an applicable retained runner result. Its output must
 still match the preparation receipt. A stale output hash alone is insufficient.
 Reviewers assess whether these declarations cover the real execution.
+
+## Reviewed CI jobs
+
+Existing literal check names continue to work. For a stable job, prefix its
+Actions display name with a unique token such as `[gr:unit]` followed by a
+space and a readable title. Use `.github/workflows/core.yml#unit` in both
+the focused receipt's `ciCheck` and the required lists before and after
+review. The workflow path and token stay fixed when the title changes.
+
+An example local `validation` declaration follows.
+
+```json
+{
+  "kind": "alternative",
+  "reason": "Local tests before push",
+  "scope": "Core unit tests",
+  "ciRequiredChecks": { "app": [".github/workflows/core.yml#unit"] },
+  "ciClassifications": [
+    { "alias": "app", "job": ".github/workflows/core.yml#perf",
+      "classification": "advisory", "reason": "Trend report with no enforced threshold" },
+    { "alias": "app", "job": ".github/workflows/core.yml#sample",
+      "classification": "out-of-scope", "reason": "Unrelated example package" }
+  ]
+}
+```
+
+Both reviewers must pass on the shared local verification. After push, use
+ordinary ci runs with requiredChecks and the exact repository, run and
+attempt. Do not repeat classifications at that step. Exceptions cover only
+completed failures with a unique matching label and a host-confirmed
+optional check on the sole open same-repository PR for this branch, target
+and head. Review `ciQualification.exceptions` for the reason and check ID.
+Neither classification covers a local receipt. Required checks, uncovered
+receipts, ambiguous labels and unexpected failures still block. Missing
+protection data denies exceptions. Strict success needs no exception.
+This mechanism applies to hosted Actions qualification. It does not change
+remote checks, branch protection or merge requirements.
 
 ## Reviews and evidence
 

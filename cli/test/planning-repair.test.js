@@ -116,3 +116,19 @@ test('R3/R5: a provider timeout gets no repair and charges no round; a valid ans
   await review(f, 'valid');
   assert.equal(await round(f), 1);
 });
+
+test('a failed initial attempt is pending during repair, then terminal without approval or another attempt', async t => {
+  const f = await fixture(t, { rigor: 'full' });
+  const requests = planner(f, async (call, request, output) => {
+    if (call === 2) assert.equal((await f.core.state()).state.planningFailures, undefined);
+    return { ...output, findings: [finding({ evidence: '' })] };
+  });
+  await assert.rejects(review(f, 'terminal-failure'));
+  assert.equal(requests.length, 2);
+  const { state, events } = await f.core.state();
+  assert.equal(state.planningFailures.length, 1);
+  assert.equal(state.planningFailures[0].start, state.planningStarts['planning:spec']);
+  assert.equal(state.planningFailures[0].outcome, 'UNAVAILABLE');
+  assert.equal(events.filter(event => event.type === 'PLANNING_REVIEW_STARTED').length, 1);
+  assert.equal(state.planningReviews.length, 0);
+});

@@ -112,6 +112,11 @@ function killIfSame({ pid, started }) {
 // `diagnosticOutput` chooses which part of stdout a failed run's category is
 // read from: an event-stream provider passes its error and result events
 // only, never the transcript of what the reviewer read (issue #147).
+// Only child_process can supply this witness. No diagnostic text, provider
+// verdict, exit status or missing callback establishes a failed spawn.
+const spawnFailures = new WeakSet();
+export const nativeSpawnFailure = error => spawnFailures.has(error);
+
 export async function runAgentProcess(executable, args, { cwd, input, env = process.env, timeoutSeconds, idleLock = null, inhibitor = systemIdleInhibitor, onSpawn = null, onOutput = null, diagnosticOutput = text => text, signal = null }) {
   signal?.throwIfAborted();
   const launch = await idleInhibitedLaunch(executable, args, idleLock, inhibitor);
@@ -211,7 +216,12 @@ export async function runAgentProcess(executable, args, { cwd, input, env = proc
       if (kept) stderr.push(kept);
       if (marker && !marked && Buffer.concat(stderr).toString('utf8').includes(marker)) marked = true;
     });
-    child.on('error', error=>{signal?.removeEventListener('abort',abort);reject(error)});
+    child.on('error', error => {
+      if (!child.pid && !reported && !cancelled && !timedOut && error.syscall === 'spawn ' + launch.executable
+        && ['ENOENT', 'EACCES', 'EAGAIN', 'EMFILE', 'ENFILE', 'ENOMEM'].includes(error.code)) spawnFailures.add(error);
+      signal?.removeEventListener('abort', abort);
+      reject(error);
+    });
     child.on('close', (code, exitSignal) => {
       if (marked && code !== 126 && code !== 127) report();
       clearTimeout(timer);

@@ -20,17 +20,18 @@ export async function checkAdmission(core, { state, events }, slot, launch = nul
   assertPairSlot(state, slot, launch);
   assertRoundOpen(state, scope, revision, state.dials.autonomy.value === 'goal');
   if (launch?.recovery) await checkRecovery(core, { state, events }, scope, launch.recovery);
-  await admitPair(core, { state, events }, slot, launch);
+  const proof = await admitPair(core, { state, events }, slot, launch);
   await checkConvergence(core, { state, events }, slot);
   const pending = Object.values(state.jobs).filter(job => job.slot?.scope === scope && job.slot.epoch === slot.epoch
     && !job.finished && !job.abandoned);
   requireThat(pending.every(job => job.slot.revision === revision && job.slot.round === round),
     'Another revision is under review. Finish or abandon its pending jobs first.');
-  if (round !== ROUND_LIMIT || !currentRevision(state, scope, revision)) return;
+  if (round !== ROUND_LIMIT || !currentRevision(state, scope, revision)) return proof;
   // At the ceiling a same-revision rerun is recovery only. A completed
   // negative assessment is just as final as a clean one.
   const latest = (await scopeRounds(core, state, events, scope)).at(-1);
   requireThat(!terminalReview(state, scope, latest), cutoff(scope, round));
+  return proof;
 }
 
 // A lost result can make evidence incomplete. It cannot reopen a completed

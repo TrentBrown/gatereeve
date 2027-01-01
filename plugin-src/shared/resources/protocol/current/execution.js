@@ -6,7 +6,10 @@ import { coverageClaims, checkReplacementClaims, checkReplacements, validateCove
 import { planningFacts, planningReferences } from './planning.js';
 import { observeProjects, releaseDeadlines } from './release-observation.js';
 import { executionEnvironment, assertEnvironmentCurrent, environmentChanges } from './environment.js';
-import { runnerEnvironment as resolveRunnerEnvironment } from './runner-profile.js';
+import { configuredRepository } from './ci-jobs.js';
+import { nativeSpawnFailure } from '../local-agent-adapters.js';
+import { localSession } from './job-abandon.js';
+import { MANAGED_ROOT, runnerConfiguration, runnerEnvironment as resolveRunnerEnvironment } from './runner-profile.js';
 import { runnerDiagnostics } from './diagnostics.js';
 import { qualifyGeneratedInputs, outputIdentity } from './generated-inputs.js';
 import { patternInputs } from './pattern-inputs.js';
@@ -39,7 +42,9 @@ import { qualifyCi, isCiVerification, plannedCiCoverage } from './ci-qualificati
 import { sha256Digest, validateAgentWorkflowStageResult, AGENT_WORKFLOW_PROTOCOL_VERSION, HIGH_CAPABILITY_PROFILE, validateEvaluatorCapability } from '../agent-workflow.js';
 import { validateJsonSchema } from '../json-schema.js';
 import { executeDependencyScan, DEPENDENCY_SCAN_CONFIGURATION, DEPENDENCY_SCAN_GATE } from './dependency-scan.js';
-import { ContractError, ProtocolError } from '../errors.js';
+import { consumedProof } from './review-proof.js';
+export { consumedProof, VerificationRequiredError, VERIFICATION_ORDER } from './review-proof.js';
+import { ContractError } from '../errors.js';
 import { CODE_HEALTH, codeHealthCheck, codeHealthSettled } from './code-health.js';
 
 const OUTCOMES = ['PASS', 'FAIL', 'UNAVAILABLE'];
@@ -443,6 +448,13 @@ export async function boundaryReviewPacket(core,state,candidate,value,history,ch
     history: [], historyIndex: null, mandate, ...(mandate ? { mandateAuthority: state.dials.autonomy.authority } : {}), ...(value.agentDecisions ? { agentDecisions: value.agentDecisions } : {}), coverageClaims: replacements, repair: value.repair, historyGaps: value.historyGaps, reconsiderClosures: value.reconsiderClosures, claims, changedPaths: changes, consumedReferences: consumed, consumed: await Promise.all(consumed.map(ref => core.store.json(ref))) };
   const risk = await riskPacket(core.store,candidate,value);
   if (risk) packet.risk = risk;
+  for (const ref of consumed) {
+    const proof = await core.store.json(ref);
+    if (proof.gate !== 'verification' || !proof.runner) continue;
+    const policy = (await core.store.json(proof.runner)).validation?.ciClassifications;
+    if (policy) (packet.ciClassifications ??= []).push({ verification: ref.hash, jobs: policy,
+      instruction: 'Assess each proposed exception and rationale against the approved scope. Do not credit these jobs as required coverage.' });
+  }
   packet.consumedReferences = [...new Map([...packet.consumedReferences, ...replacements.flatMap(claim => claim.kind === 'check-replacement' ? [claim.verification] : [...claim.supersedes, ...claim.replacements])].map(ref => [ref.hash, ref])).values()];
   if(value.warrenContinuationEvidence)packet.warrenContinuationEvidence={
     assurance:'Independently observed and verified by the trusted Warren host ledger, not an implementer assertion. It proves the prior exact hosted failure and this continuation association only; it is not current CI or acceptance.',
@@ -601,7 +613,7 @@ export async function runCheckProcess(check, configuration, cwd, environment, { 
     'Check timeoutMs must be an integer from 0 through 2147483647; zero disables the timeout');
   try {
     const result = await runScratchCommand(check.command, check.args, {
-      purpose: 'validation-check', cwd, env: environment, capture: true, timeoutMs,
+      purpose: 'validation-check', root: environment[MANAGED_ROOT], cwd, env: environment, capture: true, timeoutMs,
       ...(input !== undefined ? { input } : {}),
     });
     return { outcome: 'PASS', exitCode: 0, timeoutMs, termination: null, stdout: result.stdout, stderr: result.stderr };
@@ -647,6 +659,8 @@ async function commands(core, state, candidate, configuration, completion, envir
   // A final ci Verification may carry no local checks (spec AC9); it then has no
   // receipt on the candidate tree and cannot be a review round's evidence.
   requireThat(Array.isArray(configuration.checks) && (configuration.checks.length > 0 || configuration.validation?.kind === 'ci'), 'Runner requires explicit checks');
+  for (const check of configuration.checks)
+    requireThat(check.timing === undefined || (check.timing === 'node-tap/1' && check.purpose !== CODE_HEALTH), 'Unsupported verification timing format');
   const replaced = configuration.checks.map(checkReplacements); // Validate every declaration before running any check.
   const receipts = [];
   try {
@@ -982,20 +996,20 @@ async function ciSupersedes(core, state, candidate, before, after, memo, equival
     ci.push(ref);
   }
   if (!ci.length) return false;
-  for (const ref of ci) if ((await qualifyCi(core, state, candidate, ref, before, memo)).outcome !== 'PASS') return false;
+  let reviewers = [];
+  for (const ref of before) {
+    const result = await core.store.json(ref);
+    if (!result.runner || !(await core.store.json(result.runner)).validation?.ciClassifications) continue;
+    const { boundaryReviews } = await import('./boundary-review.js');
+    const pair = await boundaryReviews(core, state, candidate, memo);
+    if (pair.outcome !== 'PASS') return false;
+    reviewers = pair.members;
+    break;
+  }
+  for (const ref of ci) if ((await qualifyCi(core, state, candidate, ref, before, memo, reviewers)).outcome !== 'PASS') return false;
   return true;
 }
 
-// The order a missing verification names (issue #140). Assessments consume an
-// actual passing verification of the candidate; a run without one is refused
-// before any reviewer starts, never recorded as a reviewer outage.
-export const VERIFICATION_ORDER = 'candidate.prepare -> gate.execute ["verification"] -> review.execute';
-export class VerificationRequiredError extends ProtocolError {
-  constructor(message) { super('VERIFICATION_REQUIRED', message); this.name = 'VerificationRequiredError'; }
-}
-// Resolve the typed consumed proof for an execution and check the assessment
-// preconditions on it. Shared by each reviewer's execution and by
-// review.execute, which checks it once before the round starts.
 // A provider failure records its category (AC4). The local adapters give one
 // for exit failures; a timeout or an unclassified failure after the reviewer
 // launched is named here so every provider-failed result carries a category.
@@ -1007,60 +1021,6 @@ function providerFailureCategory(error, launched) {
   if (reason === 'other' && launched) return { providerFailure: { category: 'unclassified' } };
   return {};
 }
-export async function consumedProof(core, state, candidate, input, memo = new Map()) {
-  requireThat(input.consumed === undefined || Array.isArray(input.consumed), 'Consumed proof must be an array');
-  const consumed = [...(input.consumed ?? [])];
-  const assessed = input.gates.some(id => ['review', 'spec', 'judge'].includes(id));
-  if (input.consumed === undefined && assessed) {
-    // Required evidence is a typed input, not a sequencing graph or a transport
-    // file the orchestrator must assemble. Never reach behind a current FAIL.
-    for (const ref of [...state.results].reverse()) {
-      let report; try { report = await core.store.json(ref); } catch { continue; }
-      if (report.gate !== 'verification') continue;
-      try { await core.currentResult(ref, candidate, state, new Set(), memo); consumed.push(ref); break; }
-      catch { /* Earlier proof may apply to the selected unchanged content. */ }
-    }
-  }
-  for (const ref of consumed) {
-    let proof;
-    try { proof = await core.currentResult(ref, candidate, state, new Set(), memo); }
-    catch (error) {
-      // Verification from another candidate or inputs is the same
-      // precondition as none: name it, with the order to follow.
-      let report = null; try { report = await core.store.json(ref); } catch { /* unreadable: keep the original error */ }
-      if (assessed && report?.gate === 'verification') throw new VerificationRequiredError(
-        `This assessment requires actual applicable verification evidence: the supplied verification ${ref.hash} does not apply to this candidate (${error.message}). Run ${VERIFICATION_ORDER}`);
-      throw error;
-    }
-    if (input.gates[0] === 'packet' || proof.outcome === 'PASS') continue;
-    // A failed or unavailable verification is the same precondition as none.
-    if (assessed && proof.gate === 'verification') throw new VerificationRequiredError(
-      `This assessment requires actual applicable verification evidence: the current verification result is ${proof.outcome}, not passing. Fix it, then run ${VERIFICATION_ORDER}`);
-    requireThat(false, 'Consumed proof is not passing/current');
-  }
-  if (assessed && input.consumed !== undefined) {
-    // Explicit proof cannot reach behind the latest current verification.
-    for (const ref of [...state.results].reverse()) {
-      let report; try { report = await core.store.json(ref); } catch { continue; }
-      if (report.gate !== 'verification') continue;
-      let latest; try { latest = await core.currentResult(ref, candidate, state, new Set(), memo); } catch { continue; }
-      if (latest.outcome !== 'PASS') throw new VerificationRequiredError(
-        `This assessment requires actual applicable verification evidence: the latest current verification result is ${latest.outcome}, not passing, so earlier passing proof cannot be consumed. Fix it, then run ${VERIFICATION_ORDER}`);
-      break;
-    }
-  }
-  if (assessed) {
-    const proof = await Promise.all(consumed.map(ref => core.store.json(ref)));
-    if (!proof.some(item => item.gate === 'verification' && item.outcome === 'PASS')) throw new VerificationRequiredError(
-      `This assessment requires actual applicable verification evidence: no current passing verification result for this candidate. Run ${VERIFICATION_ORDER}`);
-    if (input.gates.includes('review')) {
-      const scopes = await Promise.all(proof.filter(item => item.gate === 'verification').map(async item => (await core.store.json(item.runner)).validation));
-      requireThat(scopes.some(scope => ['ci', 'alternative'].includes(scope?.kind)), 'Acceptance needs observed CI scope or an explicit local alternative for independent assessment');
-    }
-  }
-  return consumed;
-}
-
 export function requireWarrenFeatureCiPlan(configuration,candidate){
   if(candidate.scope!=='FEATURE'||!candidate.repositories.some(repo=>repo.files.some(file=>file.path.startsWith('.github/workflows/'))))return;
   const plan=configuration.validation?.ciRequiredChecks;
@@ -1143,7 +1103,9 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   if (dependencyScan) requireThat(input.configuration === undefined || input.configuration !== null && typeof input.configuration === 'object'
     && !Array.isArray(input.configuration) && Object.keys(input.configuration).length === 0,
   'The dependency-scan gate uses its fixed built-in configuration; do not supply checks or a configuration');
-  const configuration = dependencyScan ? DEPENDENCY_SCAN_CONFIGURATION : input.configuration ?? {};
+  requireThat(input.forceVerification === undefined || input.gates[0] === 'verification' && typeof input.forceVerification === 'boolean',
+    'forceVerification is a boolean for verification only');
+  const configuration = dependencyScan ? DEPENDENCY_SCAN_CONFIGURATION : role === 'runner' ? runnerConfiguration(input.configuration ?? {}) : input.configuration ?? {};
   if(core.runtime.warrenCheckpoint&&input.gates.length===1&&input.gates[0]==='verification')requireWarrenFeatureCiPlan(configuration,candidate);
   const supplied = await coverageClaims(core, state, candidate, input.coverageClaims ?? []);
   requireThat(!supplied.length || input.gates.some(id => ['review', 'spec', 'judge'].includes(id)), 'Coverage replacement needs an existing spec or Judge assessment');
@@ -1347,7 +1309,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   // Reuse all requested verdicts only when each latest applicable result is
   // passing under these exact declared inputs. Never reach behind a later FAIL.
   // The dependency scan decides its own 24-hour reuse from its inputs and tool versions.
-  if (!input.prior && !input.repair && !dependencyScan && !reviewBaseline?.onePair) {
+  if (!input.prior && !input.repair && !dependencyScan && !input.forceVerification && !reviewBaseline?.onePair) {
     const reusable = new Map(), ciQualified = new Set();
     const examined = new Set();
     const reusableResults = roundPolicy ? openEvidence(state, roundPolicy.scope, 'results') : [...state.results];
@@ -1438,11 +1400,12 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     try {
       // The owning process identity lets job.abandon verify the job can never finish (spec AC13).
       const owner = { processId: process.pid, processStartedAt: await processIdentity(process.pid) };
+      if (input.gates[0] === 'verification' && !starting.warren) owner.session = await localSession();
       if (!reviewBaseline && (role === 'independent' || role === 'assessment')) {
         requireThat(!outstandingPair(starting, boundaryScope(candidate)), 'One pair outstanding. No extra reviewer jobs are permitted.');
       }
       const grant = roundPolicy && pairGrant(starting, roundPolicy);
-      const launch = grant && reviewBaseline ? { ...reviewBaseline, decisions: identity(agentDecisionInput.agentDecisions?.entries ?? null) } : reviewBaseline;
+      const launch = grant && reviewBaseline ? { ...reviewBaseline, consumed, decisions: identity(agentDecisionInput.agentDecisions?.entries ?? null) } : reviewBaseline;
       if (roundPolicy) await checkAdmission(core, live, roundPolicy, launch);
       // Persist once, after reuse, reconnection and admission checks.
       prepared ??= await core.store.putJson(value);
@@ -1496,7 +1459,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
         catch { return null; }
       };
       try {
-        ran.validation = await validationScope(configuration, candidate, core.runtime.fetchValidationRun, treeOf);
+        ran.validation = await validationScope(configuration, candidate, core.runtime.fetchValidationRun, treeOf, alias => configuredRepository(core, alias));
         if (ran.validation.ciRequiredChecks) ran.validation.ciCoverage = plannedCiCoverage(ran.receipts, ran.validation.ciRequiredChecks, candidate.repositories.map(repo => repo.alias));
       }
       catch (error) {
@@ -1552,6 +1515,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
       summary: error.message, findings: [], dispositions: [],
       ...(error.invalidVerdictContract || error.providerFailure?.category === 'malformed-output' ? { invalidVerdictContract: true } : {}),
       ...providerFailureCategory(error, launched),
+      ...(!launched && id === 'review' && nativeSpawnFailure(error) ? { spawnFailure: error.code } : {}),
       ...(error.provenance ? { provenance: error.provenance } : {}) }));
   }
   for (const verdict of verdicts) {

@@ -1,0 +1,23 @@
+import { identity, requireThat } from './contracts.js';
+import { outstandingPair } from './one-pair.js';
+import { executeBoundaryReviews } from './boundary-review.js';
+
+// Resumption can publish two retained jobs. There is no launch path here,
+// even if a concurrent resume or scope change wins the race.
+export async function reconnectPairs(core) {
+  const { state, events } = await core.state();
+  if (state.paused || state.park || state.warren) return;
+  for (const scope of Object.keys(state.reviewScopes)) {
+    const { start, grant } = outstandingPair(state, scope) ?? {};
+    if (!start || state.boundaryReviewHistory.some(pair => pair.round === start.event)
+      || state.candidate?.hash !== start.candidate.hash || state.reviewerSelection?.event !== start.selection) continue;
+    const jobs = Object.values(state.jobs).filter(job => job.pairGrant === grant.event);
+    if (jobs.length !== 2 || !jobs.every(job => job.finished && !job.abandoned && job.results?.length === 1)) continue;
+    const { originalInput } = await core.store.json(start.baseline);
+    if (!originalInput) continue; // Legacy reservations need an explicit reconnect.
+    const operation = { id: start.request, hash: identity({ operation: 'review.execute', input: originalInput }) };
+    requireThat(events.find(row => row.hash === start.event).operation.hash === identity({ operation }),
+      'Retained review request differs from the reservation.');
+    await executeBoundaryReviews(core, originalInput, operation, true);
+  }
+}

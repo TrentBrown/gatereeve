@@ -22,6 +22,12 @@ test('runner CLI executes focused checks without requiring a dependency-tree dec
   assert.equal(result.ok, true);
   const recorded = await f.core.store.json(result.data.event.payload.results[0]);
   assert.equal(recorded.outcome, 'PASS');
+  const repeat = async (...args) => JSON.parse((await invoke('--configuration', configuration, ...args)).stdout).data;
+  assert.equal((await repeat()).reused, true);
+  const forced = await repeat('--force-verification', '--operation-id', 'fresh-check');
+  assert.notEqual(forced.results[0].hash, result.data.results[0].hash);
+  assert.deepEqual((await f.core.store.json(forced.results[0])).input, recorded.input);
+  assert.deepEqual((await repeat('--force-verification', '--operation-id', 'fresh-check')).results, forced.results);
   for (const args of [['--checks', 'unused.json'], ['--configuration', configuration, '--checks', 'unused.json'], ['--checks', 'unused.json', '--configuration', configuration]]) {
     await assert.rejects(invoke(...args), error => {
       assert.equal(error.code, 1);

@@ -104,6 +104,9 @@ async function publish(root, path, bytes) {
 // (issue #173): run-area paths spelled `.gatereeve-current/<rest>` resolve to
 // `<area>/<rest>` wherever the store lives.
 function guardReviewWrite(db, type, payload, spend, recovery) {
+  if (type === 'JOB_ABANDONED' && payload.basis === 'local-verification-owner-gone')
+    requireThat(!db.prepare('SELECT body FROM jobs WHERE id=?').get(payload.jobId)?.body,
+      'Retained outcome arrived during verification reconciliation. Resume again.');
   if (spend || recovery || (type === 'DECIDED' && payload.pair)) {
     requireThat(!outstandingClaim(db),
       'One pair requires settlement of all outstanding job claims.');
