@@ -276,8 +276,8 @@ status and re-verifying leave compatibility unchanged.
    question covered this equivalent rerun. Proceed with the unused pair.
    The candidate, checks, environment and receipt contents must match,
    including log bytes. Times can differ. A failure followed by a PASS,
-   an intervening planning review, missing original proof or even a new
-   duration printed in a log requires a fresh decision.
+   a new spec validation or planning review, missing original proof or even
+   a new duration printed in a log requires a fresh decision.
 3. If `prompt.pair.replaces` appears, show the operator the old decision,
    new verification and question. Obtain explicit consent to withdraw and
    replace the unused pair. Record one `human.decide` of kind `review-rounds`

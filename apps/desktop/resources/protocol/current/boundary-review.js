@@ -10,7 +10,7 @@ import { isGoal } from './delegation.js';
 import { assessmentRevisions, openEvidence } from './round-replay.js';
 import { checkAdmission } from './round-admission.js';
 import { evaluateContinuation } from './round-continuation.js';
-import { checkReservationProof, codeHealthQualification, consumedReceipts } from './review-proof.js';
+import { codeHealthQualification, consumedReceipts } from './review-proof.js';
 import { checkClaims, scopeSweepRecords, sweptClassRegression } from './sweep-records.js';
 
 // The schedule for the current revision of its scope (spec AC6). Regressions
@@ -393,7 +393,10 @@ export async function executeBoundaryReviews(core, input, operation) {
     // Context can contain historical losses. Retain its exact bytes without
     // promoting every old reference into a new mandatory proof dependency.
     const baseline = await core.store.put(JSON.stringify({ kind: 'boundary-review-baseline', state: historyState }));
-    if (proof) await checkReservationProof(core, state, proof);
+    // Discovery and sizing may outlive a receipt or a local decision edit.
+    // Recheck the entire grant against the same journal tip the append uses.
+    if (proof) requireThat(identity(await checkAdmission(core, currentView, roundPolicy, { begin: true })) === identity(proof),
+      'Verification changed while preparing the pair. Check the current approval.');
     round = (await core.append(state, 'REVIEW_ROUND_STARTED', { baseline, withheld,
       ...(grant ? { pairGrant: grant.event, request: operation.id } : {}), ...(proof?.refresh ? { refresh: proof.refresh } : {}), candidate: state.candidate, selection: selected.event }, begin)).event;
   }

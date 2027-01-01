@@ -134,15 +134,24 @@ function afterDecision(events, grant) {
   return later;
 }
 
-// Planning assessments live outside state.results. Include starts as well
-// as publications so an interrupted assessment cannot disappear on replay.
-export const planningChange = event => ['PLANNING_REVIEW_STARTED', 'PLANNING_REVIEWED'].includes(event.type)
+// These assessments live outside state.results. A new validation is
+// evidence even when its input documents are byte-for-byte unchanged.
+const assessments = new Set(['PLANNING_REVIEW_STARTED', 'PLANNING_REVIEWED', 'SPEC_VALIDATED',
+  'VALIDATION_FAILED', 'REVIEW_ADJUDICATED', 'TRIPWIRES_EVALUATED']);
+export const planningChange = event => assessments.has(event.type)
   || event.type === 'WARREN_REVIEW_INTENT' && event.payload.kind === 'planning-review';
 export const planningTip = events => events.findLast(planningChange)?.hash ?? null;
 
+// Positive list for automatic carry. The results of every completed job
+// are checked below. A new kind of evidence defaults to fresh consent.
+function verificationStep({ type, payload }) {
+  if (type === 'JOB_STARTED') return payload.gates.length === 1 && payload.gates[0] === 'verification';
+  return ['JOB_OUTCOME_READY', 'JOB_FINISHED', 'ACTION_CLAIMED', 'ACTION_RELEASED', 'REPORTED', 'TRANSITION_RECORDED'].includes(type);
+}
+
 function refreshEligible(pins, added, verification, later) {
   return pins.refreshPolicy === REFRESH_POLICY && pins.verification && verification.hash === added.at(-1).hash
-    && !later.some(event => event.type === 'JOB_ABANDONED' || planningChange(event));
+    && later.every(verificationStep);
 }
 
 // Legacy v2 grants pin only the result list. They may be replaced with
@@ -168,11 +177,4 @@ export async function pairEvidence(core, { state, events }, grant) {
       return { verification, refresh: { policy: REFRESH_POLICY, previous: pins.verification, verification, evidence } };
   } catch { /* Lost or inapplicable prior proof cannot authorize an automatic refresh. */ }
   return replace;
-}
-
-// Re-observe live checkout and runner inputs after potentially slow provider
-// discovery and sizing. The journal append itself compares event counts.
-export async function checkReservationProof(core, state, proof) {
-  const current = await pairVerification(core, state);
-  requireThat(current.verification.hash === proof.verification.hash, 'Verification changed while preparing the pair.');
 }
