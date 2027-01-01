@@ -1,4 +1,4 @@
-import { refreshReceipt } from './refresh-receipt.js';
+import { equivalentPasses } from './refresh-receipt.js';
 import { ProtocolError } from '../errors.js';
 import { requireThat, identity, latestImplementation } from './contracts.js';
 import { scopeEpoch } from './round-policy.js';
@@ -121,23 +121,6 @@ export async function pairVerification(core, state, events) {
 }
 
 export const REFRESH_POLICY = 'equivalent-local-verification/2';
-
-// Verify the complete suffix, including intermediate failures. A newer PASS
-// alone says nothing about what happened between the two executions.
-async function equivalentPasses(core, state, candidate, refs) {
-  const memo = new Map();
-  let expected;
-  for (const ref of refs) {
-    const report = await core.currentResult(ref, candidate, state, new Set(), memo);
-    if (report.gate !== 'verification' || report.outcome !== 'PASS') return false;
-    const input = await core.store.json(report.input);
-    if (input.candidate.hash !== state.candidate.hash || input.configuration.validation?.kind !== 'alternative') return false;
-    const fingerprint = identity({ input: report.input.hash, receipts: await refreshReceipt(core, await core.store.json(report.runner), input) });
-    expected ??= fingerprint;
-    if (fingerprint !== expected) return false;
-  }
-  return true;
-}
 
 function afterDecision(events, grant) {
   const index = events.findIndex(event => event.hash === grant.event);

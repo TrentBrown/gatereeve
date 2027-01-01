@@ -48,7 +48,7 @@ export function tapTiming(text) {
   return normalize(lines) ? lines : [text];
 }
 
-export async function refreshReceipt(core, runner, input) {
+async function refreshReceipt(core, runner, input) {
   const receipts = [];
   for (const [index, receipt] of runner.receipts.entries()) {
     const { startedAt: _start, completedAt: _end, ...row } = receipt;
@@ -61,4 +61,21 @@ export async function refreshReceipt(core, runner, input) {
     receipts.push(row);
   }
   return identity({ receipts, retainedCodeHealth: runner.retainedCodeHealth ?? null });
+}
+
+// Verify the complete suffix, including intermediate failures. A newer PASS
+// alone says nothing about what happened between the two executions.
+export async function equivalentPasses(core, state, candidate, refs) {
+  const memo = new Map();
+  let expected;
+  for (const ref of refs) {
+    const report = await core.currentResult(ref, candidate, state, new Set(), memo);
+    if (report.gate !== 'verification' || report.outcome !== 'PASS') return false;
+    const input = await core.store.json(report.input);
+    if (input.candidate.hash !== state.candidate.hash || input.configuration.validation?.kind !== 'alternative') return false;
+    const fingerprint = identity({ input: report.input.hash, receipts: await refreshReceipt(core, await core.store.json(report.runner), input) });
+    expected ??= fingerprint;
+    if (fingerprint !== expected) return false;
+  }
+  return true;
 }
