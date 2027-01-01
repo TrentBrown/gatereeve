@@ -24,3 +24,24 @@ Add forceVerification and --force-verification for the verification gate only. A
 Keep cache-only behavior or change the configuration merely to force execution, which defeats equivalence.
 
 **Promoted:** 2027-01-01.
+
+---
+
+## Fence older writers when granting verification-bound consent
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Permanent once the operator grants the pair. All subsequent clients must understand the marker.
+
+**Blast Radius:** Clients sharing a workflow store after the first new one-pair decision
+
+Advance the review admission marker atomically with the first verification-bound approval. Disclose this in the question and check both consumed results at qualification.
+
+**Triggered by:** Independent review identified that a prior client can select an older still-applicable result.
+
+**Alternatives considered:**
+A blanket upgrade at startup would disrupt unrelated runs. A new payload field alone cannot constrain older clients.
+
+**Promoted:** 2027-01-01.

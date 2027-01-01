@@ -258,7 +258,13 @@ GateReeve now removes temporary Codex arg0 directories from the default
 runner PATH. Real PATH changes still matter because a check can invoke
 other tools. For a changing shell setup, [pin the runner PATH](plugin-src/shared/resources/DELIVERY-EXECUTION.md#runner-profiles)
 before verifying. A pin controls where checks look for tools. It cannot
-detect changes inside an installed executable.
+detect changes inside an installed executable. Use a pin for custom Codex
+homes outside the standard `.codex` layout.
+
+**Before granting or replacing a pair**, update all clients of this
+feature. Explain that approval [permanently upgrades the store](plugin-src/shared/resources/RUN-STORES.md#store)
+to exclude clients that could select an earlier verification. Reading
+status and re-verifying leave compatibility unchanged.
 
 1. Inspect `gatereeve status --json` and the affected scope in `rounds`.
    Finish outstanding jobs. Restore the intended toolchain, check the
@@ -270,7 +276,8 @@ detect changes inside an installed executable.
    question covered this equivalent rerun. Proceed with the unused pair.
    The candidate, checks, environment and receipt contents must match,
    including log bytes. Times can differ. A failure followed by a PASS,
-   or even a new duration printed in a log, requires a fresh decision.
+   an intervening planning review, missing original proof or even a new
+   duration printed in a log requires a fresh decision.
 3. If `prompt.pair.replaces` appears, show the operator the old decision,
    new verification and question. Obtain explicit consent to withdraw and
    replace the unused pair. Record one `human.decide` of kind `review-rounds`

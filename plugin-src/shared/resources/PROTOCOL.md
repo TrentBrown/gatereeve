@@ -726,12 +726,14 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
 - When a goal boundary has stopped on a proposed revision, a scope prompt
   with `pair` offers one attempt by each selected reviewer. Refresh the
   subject after parking. Before answering, ensure all clients of this store
-  support the [store upgrade](RUN-STORES.md#store). A continue binds the
+  support the [store upgrade](RUN-STORES.md#store). Explain that the first
+  such approval permanently excludes clients without `pair-verification/1`.
+  A continue binds the
   candidate, reviewer selection, goal authority, latest park, evidence and
   agent-authored decisions. Except for the equivalent refresh below, changes invalidate
-  unused permission. An older client’s unused
-  approval without those bindings requires a fresh answer. Before approval,
-  the live checkout, current passing review verification,
+  unused permission. A pre-policy version 2 approval stays bound to its
+  original evidence until replaced. Before approval,
+  the live checkout, current implementation approval, passing verification,
   local receipts, code-health requirement and outstanding jobs are checked.
   Resolve missing evidence first. See [runner profiles](DELIVERY-EXECUTION.md#runner-profiles).
   To request new receipts despite a reusable PASS, supply top-level
@@ -744,7 +746,8 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
   appended result must be a current verification PASS with the identical
   retained input on the exact candidate, local alternative scope and equivalent
   receipts including output bytes. Timestamps and execution IDs may differ.
-  An intervening failure, changed input, unrelated result or abandoned job
+  An intervening failure, changed input, unrelated result, planning review
+  or abandoned job
   prevents automatic refresh. Status shows `verificationRefresh` and the
   reservation records `refresh` with the previous and selected proof and
   current evidence digest. Both reviewers must consume the selected proof.

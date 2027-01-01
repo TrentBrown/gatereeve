@@ -12,12 +12,12 @@ function proposed(state, entry, latest = entry.continuations?.at(-1)) {
   if (entry.round === ROUND_LIMIT - 1 && state.reviewReservations?.[entry.scope]) return state.reviewReservations[entry.scope];
   return latest?.round === entry.round + 1 && latest.outcome === 'hand-back' ? latest.revision ?? null : null;
 }
-function promptTarget(state, entry, row) {
+function promptTarget(state, entry, row, replaces) {
   const { scope, round } = entry;
   const nextRevision = proposed(state, entry, row.continuation ? entry.continuations.at(-1) : null);
   const reserved = round === ROUND_LIMIT - 1 && state.reviewReservations?.[scope];
   const canContinue = !row.repairPause && !row.pending && (round >= HANDBACK_AT || nextRevision);
-  const recovery = reserved && humanRoundDecision(state, scope, ROUND_LIMIT, reserved) && !attemptsSpent(state, scope, ROUND_LIMIT);
+  const recovery = !replaces && reserved && humanRoundDecision(state, scope, ROUND_LIMIT, reserved) && !attemptsSpent(state, scope, ROUND_LIMIT);
   const nextRound = canContinue && !recovery && round < ROUND_LIMIT && !attemptsSpent(state, scope, round + 1) ? round + 1 : null;
   return { nextRevision, nextRound, recovery, reserved, repairPause: row.repairPause };
 }
@@ -30,10 +30,10 @@ function stalePlanning(row, nextRevision) {
   return row.scope.startsWith('planning:') && (!row.planningSubject || nextRevision && nextRevision !== row.planningSubject);
 }
 
-function roundPrompt(state, entry, row, decisions) {
+function roundPrompt(state, entry, row, decisions, replaces) {
   const { scope, round } = entry;
   const revision = entry.revisions.at(-1)?.revision ?? null;
-  const target = promptTarget(state, entry, row);
+  const target = promptTarget(state, entry, row, replaces);
   const { nextRevision, nextRound } = target;
   const needsRevision = nextRound && !nextRevision && needsBoundedGrant(state, scope);
   const pair = pairPins(state, scope, nextRevision, nextRound, decisions);
@@ -86,7 +86,7 @@ function requestedPrompt(state, entry, row, options, decisions) {
   const { goal, replaces } = options;
   const waiting = row.continuation?.round === row.round + 1 && row.continuation.outcome === 'hand-back';
   const needsDecision = row.handBack || row.repairPause || row.round >= (goal ? GOAL_ROUND_CAP : HANDBACK_AT) || waiting;
-  return replaces || row.exhausted || (!row.pending && needsDecision) || state.reviewReservations?.[entry.scope] ? roundPrompt(state, entry, row, decisions) : null;
+  return replaces || row.exhausted || (!row.pending && needsDecision) || state.reviewReservations?.[entry.scope] ? roundPrompt(state, entry, row, decisions, replaces) : null;
 }
 
 function scopeStatus(state, entry, goal) {
@@ -186,9 +186,9 @@ export async function reviewBudget(core, state, events, options = {}) {
     row.recovery = recoveryRevision(state, row, latest);
     const entry = budgetScope(state, row.scope);
     const prompt = requestedPrompt(state, entry, row, { goal: options.goal, replaces }, decisions);
-    row.prompt = await currentPairPrompt(core, state, row, prompt, replaces);
+    row.prompt = await currentPairPrompt(core, { state, events }, row, prompt, replaces);
     explainStop(state, row, latest);
-    if (hold) describePairHold(row, state, decisions, hold, events.at(-1).hash);
+    if (hold) describePairHold(row, state, decisions, hold, events);
   }
   status.advice = status.scopes.flatMap(row => budgetAdvice(row, options));
   return status;

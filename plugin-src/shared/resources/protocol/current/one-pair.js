@@ -3,7 +3,7 @@
 import { identity, requireThat } from './contracts.js';
 import { contentIdentity } from './evidence.js';
 import { boundaryScope, ROUND_CHOICES } from './round-policy.js';
-import { pairVerification, pairEvidence, REFRESH_POLICY } from './review-proof.js';
+import { pairVerification, pairEvidence, planningTip, planningChange, REFRESH_POLICY } from './review-proof.js';
 import { agentDecisions } from './goal.js';
 import { needsBoundedGrant, PAIR_VERSION } from './goal-continuation-rule.js';
 
@@ -27,8 +27,9 @@ function withhold(row, prompt, reason) {
     choices: ROUND_CHOICES.slice(1), question: reason };
 }
 
-export async function currentPairPrompt(core, state, row, prompt, replaces) {
+export async function currentPairPrompt(core, view, row, prompt, replaces) {
   if (!prompt?.pair) return prompt;
+  const { state, events } = view;
   try {
     const candidate = await core.store.json(state.candidate);
     if (!matchesPairRevision(candidate, row.scope, prompt.nextRevision))
@@ -36,9 +37,11 @@ export async function currentPairPrompt(core, state, row, prompt, replaces) {
         : 'Request a fresh proposal for the current revision with review.execute before granting a pair, or split or redesign.');
     requireThat(state.reviewerSelection, 'Select reviewers before requesting a pair.');
     const { verification } = await pairVerification(core, state);
-    const pair = { ...prompt.pair, verification, refreshPolicy: REFRESH_POLICY, ...(replaces ? { replaces } : {}) };
+    // Pin the digest, not an additional mandatory closure edge from every
+    // future implementation check to this historical runner object.
+    const pair = { ...prompt.pair, verification: { hash: verification.hash }, planning: planningTip(events), refreshPolicy: REFRESH_POLICY, ...(replaces ? { replaces } : {}) };
     const action = replaces ? 'Withdraw the unused approval and replace it with one pair' : 'Authorize one pair';
-    const question = action + ' for ' + row.scope + ' round ' + prompt.nextRound + ' without retries? Equivalent clean local verification reruns retain this approval. Older clients cannot use this store.';
+    const question = action + ' for ' + row.scope + ' round ' + prompt.nextRound + ' without retries? Equivalent clean local verification reruns retain this approval. This permanently upgrades the store. Older clients cannot use it.';
     if (replaces) row.handBack = question;
     return { ...prompt, pair, question, subject: identity({ proposal: prompt.subject, pair }) };
   } catch (error) {
@@ -93,7 +96,7 @@ export async function pairStatus(core, view, scope, decisions) {
   if (!pending || pending.hold) return { hold: pending?.hold };
   const { grant } = pending;
   const live = pairPins(state, scope, grant.nextRevision, grant.nextRound, decisions);
-  const { verification: _proof, refreshPolicy: _policy, replaces: _prior, ...original } = grant.pair;
+  const { verification: _proof, planning: _planning, refreshPolicy: _policy, replaces: _prior, ...original } = grant.pair;
   if (!live || identity({ ...live, evidence: original.evidence }) !== identity(original))
     return { hold: 'The approved candidate or authority changed. Stop, split or redesign.' };
   try {
@@ -121,7 +124,7 @@ function checkInputs(state, events, grant, start, launch) {
   const verification = start.refresh?.verification ?? grant.pair.verification;
   requireThat(!verification || launch.consumed.some(ref => ref.hash === verification.hash), 'Reserved verification changed before launch.');
   const index = events.findIndex(row => row.hash === start.event);
-  requireThat(index >= 0 && !events.slice(index + 1).some(row => row.type === 'JOB_FINISHED'
+  requireThat(index >= 0 && !events.slice(index + 1).some(row => planningChange(row) || row.type === 'JOB_FINISHED'
     && state.jobs[row.payload.jobId]?.pairGrant !== grant.event), 'Verification or review evidence changed after reservation.');
   requireThat(grant.pair.decisions === launch.decisions, 'The prepared reviewer inputs contain different agent decisions.');
 }
@@ -149,6 +152,20 @@ export function spentRevision(state, row) {
   return null;
 }
 
+function approvedMember(pair, verification, { reviewer, ref, consumed }) {
+  return (!verification || consumed?.some(item => item.hash === verification.hash))
+    && pair.outcomes.some(row => row.provider === reviewer.provider && row.results[0].hash === ref?.hash);
+}
+
+function matchesPublication(state, schedule, grant, members) {
+  const start = pairStart(state, grant);
+  const pair = publication(state, start);
+  const verification = start?.refresh?.verification ?? grant.pair.verification;
+  return complete(pair) && schedule.revision === grant.nextRevision && pair.selection === grant.pair.selection
+    && pair.candidate.hash === grant.pair.candidate && pair.roundPolicy.revision === grant.nextRevision
+    && members.every(member => approvedMember(pair, verification, member));
+}
+
 export function checkPairEvidence(state, schedule, members) {
   const pending = outstandingPair(state, schedule.scope);
   if (pending?.hold) {
@@ -156,10 +173,6 @@ export function checkPairEvidence(state, schedule, members) {
     return;
   }
   const grant = pairGrant(state, schedule);
-  if (!grant) return;
-  const pair = publication(state, pairStart(state, grant));
-  const matches = complete(pair) && schedule.revision === grant.nextRevision && pair.selection === grant.pair.selection
-    && pair.candidate.hash === grant.pair.candidate && pair.roundPolicy.revision === grant.nextRevision
-    && members.every(({ reviewer, ref }) => pair.outcomes.some(row => row.provider === reviewer.provider && row.results[0].hash === ref?.hash));
-  if (!matches) for (const member of members) member.qualification ??= 'Missing complete results from the authorized pair.';
+  if (!grant || matchesPublication(state, schedule, grant, members)) return;
+  for (const member of members) member.qualification ??= 'Missing complete results from the authorized pair.';
 }

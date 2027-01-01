@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "canonicalSource": "plugin-src/shared/resources/protocol",
-  "protocolHash": "sha256:fc53e2db68edc18e0fc19301617b6452ca9dde5413950a790c80359b33d06c18",
+  "protocolHash": "sha256:1bc745c7222c0118e19133635ba13ce80d6017973a0a566cc0dea03789a3f577",
   "contract": "gatereeve/current/8",
   "contractSha256": "2fc56e55920e1e70792ec587f0f1f15bd2feb80995d2e2e189575f844c248c17",
   "files": [
@@ -42,8 +42,8 @@
     },
     {
       "path": "current/boundary-review.js",
-      "size": 33310,
-      "sha256": "46eae6390b99f10fa117297cdecf2b36011d0e1c465489b973487db48ba8a2ca"
+      "size": 33337,
+      "sha256": "4168510f793a916992a124a9639b41b1d4d98e4f53ead53150281bc881b26438"
     },
     {
       "path": "current/bun-graph.js",
@@ -247,8 +247,8 @@
     },
     {
       "path": "current/one-pair.js",
-      "size": 9386,
-      "sha256": "8c9d3e70996f15699fdd4862a935bf43487c9dd651752bb286c5558beb5c3b88"
+      "size": 10126,
+      "sha256": "4f95e5989d166ab26fae502d25b5b723037ce7c8bc5922e9586d66e1681f0ceb"
     },
     {
       "path": "current/outside-merge.js",
@@ -257,8 +257,8 @@
     },
     {
       "path": "current/pair-recovery.js",
-      "size": 5101,
-      "sha256": "1e5db48ad363921fcc6c4d40bf34d0b9c187bd64d5d905ea37fdbb0b338725a0"
+      "size": 5361,
+      "sha256": "cfb8a361f969a4f2bb563d5b2b8a74fe193d62ed28240772c5ea4f5583c24d65"
     },
     {
       "path": "current/pattern-inputs.js",
@@ -372,8 +372,8 @@
     },
     {
       "path": "current/review-proof.js",
-      "size": 9801,
-      "sha256": "b81c08ba2190495bc797a3a0ef99fcc0f297dc679a0266b01b865173c785dd85"
+      "size": 10992,
+      "sha256": "5d8324f481ed23a1a42d5bd87530daa9e322517362ef7e535645748047131566"
     },
     {
       "path": "current/review-repair.js",
@@ -467,8 +467,8 @@
     },
     {
       "path": "current/round-status.js",
-      "size": 12271,
-      "sha256": "489bb8a5ced5b56bdf34ad4e8384c78bd65f70a59a64e03f5528e2deb2bf1fc6"
+      "size": 12324,
+      "sha256": "e85dfeef66d523096677754d8e688987d928812f26fbf889525e4c775d825105"
     },
     {
       "path": "current/rubric-lifecycle.js",
@@ -732,8 +732,8 @@
     },
     {
       "path": "current/workflow-database.js",
-      "size": 11158,
-      "sha256": "ba2e1ea4fdd44370dd53d748f297a734ed9d9c9cae0a92c7cb50b387d1dac0cb"
+      "size": 11591,
+      "sha256": "0ce3df12a2924ee26fd894042402dfd7dd513d814d705197ba447e997ac4bb36"
     },
     {
       "path": "current/workspace.js",

@@ -3,10 +3,11 @@ import { isolatedTests } from './helpers/isolated-tests.js';
 const test = isolatedTests(import.meta.url);
 import assert from 'node:assert/strict';
 import { delimiter, join } from 'node:path';
-import { writeFile } from 'node:fs/promises';
+import { writeFile, rm } from 'node:fs/promises';
 import { git } from '../../plugin-src/shared/resources/protocol/current/evidence.js';
 import { identity } from '../../plugin-src/shared/resources/protocol/current/contracts.js';
-import { humanRoundDecision, recordRoundDecision } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
+import { reviewBudget } from '../../plugin-src/shared/resources/protocol/current/round-status.js';
+import { humanRoundDecision, recordAttempt, recordRoundDecision } from '../../plugin-src/shared/resources/protocol/current/round-policy.js';
 import { DatabaseSync } from 'node:sqlite';
 import { DATABASE_NAME } from '../../plugin-src/shared/resources/protocol/current/workflow-database.js';
 import { BASE_CONFIG, fakeTools } from './helpers/code-health-fixture.js';
@@ -175,15 +176,16 @@ test('competing identical and distinct requests cannot spend a pair twice', asyn
   assert.equal(state.reviewScopes[scope].round, 7);
 });
 
-test('approval preserves the protected store and a legacy contract cannot be mistaken for a fresh activation', async t => {
+test('approval upgrades the protected store atomically and a legacy contract cannot be mistaken for a fresh activation', async t => {
   const f = await held(t);
   const store = f.core.store;
   const before = await store.events('run-one');
   const path = join(store.area, DATABASE_NAME);
   const fault = new DatabaseSync(path);
   try {
-    fault.exec("CREATE TRIGGER fault BEFORE INSERT ON events WHEN json_extract(NEW.body, '$.type') = 'DECIDED' BEGIN SELECT RAISE(ABORT,'simulated loss'); END;");
+    fault.exec("CREATE TRIGGER fault AFTER UPDATE ON metadata WHEN NEW.key = 'review-admission' BEGIN SELECT RAISE(ABORT,'simulated loss'); END;");
     await assert.rejects(f.answer(), /simulated loss/);
+    assert.equal(JSON.parse(fault.prepare("SELECT value FROM metadata WHERE key='review-admission'").get().value).admission, 'review-cutoff/1');
     assert.deepEqual(await store.events('run-one'), before);
     fault.exec('DROP TRIGGER fault');
   } finally { fault.close(); }
@@ -194,7 +196,7 @@ test('approval preserves the protected store and a legacy contract cannot be mis
   const db = new DatabaseSync(path);
   try {
     assert.equal(db.prepare("SELECT value FROM metadata WHERE key='contract'").get().value, 'gatereeve/current/8');
-    assert.equal(JSON.parse(db.prepare("SELECT value FROM metadata WHERE key='review-admission'").get().value).admission, 'review-cutoff/1');
+    assert.equal(JSON.parse(db.prepare("SELECT value FROM metadata WHERE key='review-admission'").get().value).admission, 'pair-verification/1');
     db.exec('PRAGMA user_version = 1');
   } finally { db.close(); }
   await assert.rejects(store.activationHead(), /Unsupported workflow database contract/);
@@ -217,6 +219,10 @@ test('changed verification needs a single fresh human replacement and preserves 
   const { prompt, attempts } = await budget(f);
   assert.equal(prompt.pair.replaces, first.event.hash);
   assert.match(prompt.question, /withdraw.*replace/i);
+  const { reviewLines } = await import('../src/commands/current.js');
+  const lines = [...reviewLines({ rounds: { limit: 12, scopes: [await budget(f)] } })];
+  assert.equal(lines.filter(line => line.includes(prompt.question)).length, 1);
+  assert.ok(lines.some(line => line.includes(prompt.subject)));
   assert.equal(calls(), 0);
   const decisions = await Promise.allSettled([f.answer(prompt.subject), f.answer(prompt.subject)]);
   assert.equal(decisions.filter(row => row.status === 'fulfilled').length, 1);
@@ -276,6 +282,8 @@ test('a disclosed equivalent rerun freezes the latest verification for both jobs
   const start = state.reviewRounds.at(-1);
   assert.equal(start.pairGrant, original.event.hash);
   assert.deepEqual(start.refresh, row.verificationRefresh);
+  const { reviewLines } = await import('../src/commands/current.js');
+  assert.ok([...reviewLines({ rounds: { limit: 12, scopes: [row] } })].some(line => line.includes(next.hash)));
   assert.equal(launched(), 2);
   for (const job of Object.values(state.jobs).filter(job => job.pairGrant))
     assert.deepEqual((await f.core.store.json(job.input)).consumed, [next]);
@@ -289,7 +297,7 @@ test('a disclosed equivalent rerun freezes the latest verification for both jobs
 test('legacy v2 permissions never gain refresh consent and can be replaced offline after restart', async t => {
   const f = await held(t);
   const { prompt } = await budget(f);
-  const { verification, refreshPolicy, ...pair } = prompt.pair;
+  const { verification, refreshPolicy, planning, ...pair } = prompt.pair;
   const prior = { kind: 'review-rounds', choice: 'continue', authority: human, reviewScope: scope,
     round: 6, nextRound: 7, nextRevision: prompt.nextRevision, pair };
   const old = await f.core.append((await f.core.state()).state, 'DECIDED', prior, { id: 'legacy', hash: identity(prior) });
@@ -789,4 +797,61 @@ test('a preflight PATH change leaves the approval unspent and recoverable', asyn
   assert.equal((await f.core.state()).state.reviewRounds.length, 0);
   await refresh(f, 'changed-environment');
   assert.ok((await budget(f)).prompt.pair.replaces);
+});
+
+test('a superseding implementation decision with identical commitments invalidates a proposed pair', async t => {
+  const f = await held(t);
+  const { subject } = await f.core.commitments();
+  await f.request('human.decide', { kind: 'amend', actions: ['authorize-implementation'], previousSubject: subject,
+    subject, authority: human, reason: 'Renew implementation', consequences: 'New candidate required' });
+  assert.equal((await budget(f)).prompt.pair, undefined);
+  await assert.rejects(f.answer(), /stale/i);
+});
+
+test('an intervening planning assessment blocks automatic refresh', async t => {
+  const f = await held(t);
+  const grant = await f.answer();
+  const { state } = await f.core.state();
+  const result = await f.core.store.putJson({ kind: 'planning-review', outcome: 'FAIL', findings: [] });
+  const payload = { artifact: 'spec', subject: state.specValidation.spec.hash, result, outcome: 'FAIL' };
+  await f.core.append(state, 'PLANNING_REVIEWED', payload, { id: 'later-planning', hash: identity(payload) });
+  await refresh(f, 'repeat-after-planning');
+  assert.equal((await budget(f)).prompt.pair.replaces, grant.event.hash);
+  await assert.rejects(f.request('review.execute', {}), /evidence changed/i);
+});
+
+test('a lost original receipt allows fresh verification but cannot silently carry approval', async t => {
+  const f = await held(t);
+  const grant = await f.answer();
+  await rm(join(f.core.store.area, 'objects', f.proof[0].hash.slice(7)));
+  const calls = await restart(f);
+  assert.equal((await budget(f)).prompt.pair, undefined);
+  await refresh(f, 'after-loss');
+  const { prompt } = await budget(f);
+  assert.equal(prompt.pair.replaces, grant.event.hash);
+  await f.answer(prompt.subject);
+  await f.request('review.execute', {}, 'after-loss-pair');
+  assert.equal(calls(), 2);
+});
+
+test('a previous supervised attempt reserves revision 12 without spending its later bounded approval', async t => {
+  const f = await prepared(t, false);
+  await seedRounds(f, 11, scope);
+  await assert.rejects(f.request('review.execute', {}), /round 12/i);
+  const { prompt } = await budget(f);
+  const grant = await f.request('human.decide', { kind: 'review-rounds', reviewScope: scope, choice: 'continue',
+    subject: prompt.subject, authority: human, reason: 'one pair', consequences: 'no retries' });
+  await verifyAgain(f);
+  const { state, events } = await f.core.state();
+  // Project an earlier non-substantive supervised attempt on the same revision.
+  const slot = { scope, round: 12, revision: prompt.nextRevision };
+  recordAttempt(state, slot);
+  const current = async () => (await reviewBudget(f.core, state, events, { goal: true })).scopes.find(row => row.scope === scope);
+  const row = await current();
+  assert.equal(row.prompt.pair.replaces, grant.event.hash);
+  assert.equal(row.prompt.nextRound, 12);
+  assert.equal(row.prompt.nextRevision, slot.revision);
+  assert.equal(state.reviewAttempts[scope][12], 1);
+  while (state.reviewAttempts[scope][12] < 12) recordAttempt(state, slot);
+  assert.deepEqual((await current()).prompt.choices, ['split', 'redesign']);
 });

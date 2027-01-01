@@ -1,5 +1,5 @@
 import { ProtocolError } from '../errors.js';
-import { requireThat, identity } from './contracts.js';
+import { requireThat, identity, latestImplementation } from './contracts.js';
 import { checkCandidate } from './evidence.js';
 import { codeHealthRequired, codeHealthWaiver, consumedCodeHealth } from './code-health.js';
 
@@ -95,6 +95,10 @@ export async function pairVerification(core, state) {
   requireThat(!Object.values(state.jobs).some(job => !job.finished && !job.abandoned),
     'Finish outstanding jobs before approving or starting a pair.');
   const candidate = await checkCandidate(core.store, core.context, state.candidate);
+  const authority = await core.check('implementation', state);
+  requireThat(authority.allowed, 'Restore current implementation evidence before approval. ' + authority.missing.join(', '));
+  requireThat(candidate.authorization.subject === authority.subject && candidate.authorization.event === latestImplementation(state)?.event,
+    'Candidate implementation authorization was superseded. Prepare and verify the current candidate.');
   const consumed = await consumedProof(core, state, candidate, { gates: ['review'] });
   requireThat(await consumedReceipts(core, { consumed }), 'Verification needs passing receipts on this candidate.');
   const reason = await codeHealthQualification(core, state, candidate, { consumed });
@@ -130,6 +134,17 @@ function afterDecision(events, grant) {
   return later;
 }
 
+// Planning assessments live outside state.results. Include starts as well
+// as publications so an interrupted assessment cannot disappear on replay.
+export const planningChange = event => ['PLANNING_REVIEW_STARTED', 'PLANNING_REVIEWED'].includes(event.type)
+  || event.type === 'WARREN_REVIEW_INTENT' && event.payload.kind === 'planning-review';
+export const planningTip = events => events.findLast(planningChange)?.hash ?? null;
+
+function refreshEligible(pins, added, verification, later) {
+  return pins.refreshPolicy === REFRESH_POLICY && pins.verification && verification.hash === added.at(-1).hash
+    && !later.some(event => event.type === 'JOB_ABANDONED' || planningChange(event));
+}
+
 // Legacy v2 grants pin only the result list. They may be replaced with
 // observed consent but cannot acquire a new interpretation retroactively.
 export async function pairEvidence(core, { state, events }, grant) {
@@ -137,7 +152,7 @@ export async function pairEvidence(core, { state, events }, grant) {
   const pins = grant.pair;
   const evidence = identity(state.results);
   if (pins.evidence === evidence) {
-    requireThat(!pins.verification || pins.verification.hash === verification.hash,
+    requireThat(!pins.verification || pins.planning === planningTip(events) && pins.verification.hash === verification.hash,
       'The approved verification is no longer current. Run verification again.');
     return { verification };
   }
@@ -146,10 +161,10 @@ export async function pairEvidence(core, { state, events }, grant) {
   requireThat(added.length && identity(state.results.slice(0, -added.length)) === pins.evidence
     && added.some(ref => ref.hash === verification.hash), 'Review evidence changed. Run fresh verification before replacing the unused approval.');
   const replace = { verification, replaces: grant.event };
-  if (pins.refreshPolicy !== REFRESH_POLICY || !pins.verification || verification.hash !== added.at(-1).hash
-    || later.some(event => event.type === 'JOB_ABANDONED')) return replace;
+  if (!refreshEligible(pins, added, verification, later)) return replace;
+  const original = state.results.slice(0, -added.length).find(ref => ref.hash === pins.verification.hash);
   try {
-    if (await equivalentPasses(core, state, candidate, [pins.verification, ...added]))
+    if (original && await equivalentPasses(core, state, candidate, [original, ...added]))
       return { verification, refresh: { policy: REFRESH_POLICY, previous: pins.verification, verification, evidence } };
   } catch { /* Lost or inapplicable prior proof cannot authorize an automatic refresh. */ }
   return replace;

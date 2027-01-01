@@ -191,7 +191,7 @@ export async function boundaryReviews(core, state, candidate, memo = new Map(), 
         if (schedule.handBack) qualification ??= schedule.handBack;
         const changes = result.mode === 'delta' ? changedPaths(await core.store.json(result.priorCandidate), candidate) : null;
         const incompleteDelta = Boolean(changes && (!changes.every(path => result.coverage.paths.includes(path)) || !result.coverage.interactions.length));
-        found = { ref, result, receipt, reviewer, qualification, ...obligations, incompleteDelta, outcome, demotedFindings: [...new Set(demoted)] };
+        found = { ref, result, receipt, reviewer, consumed: inputs.consumed, qualification, ...obligations, incompleteDelta, outcome, demotedFindings: [...new Set(demoted)] };
         break;
       } catch (error) {
         // Matching exact candidate results that fail qualification are a proof

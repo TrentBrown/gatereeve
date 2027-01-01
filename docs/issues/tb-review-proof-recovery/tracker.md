@@ -18,4 +18,4 @@
 
 ## Review Log
 
-Independent design and revised specification reviews passed. Local regression checks cover PATH, changed verification, historical grants, competing decisions and interrupted dispatch. Boundary assessment pending.
+Independent design and revised specification reviews passed. Local regression checks cover PATH, changed verification, historical grants, competing decisions and interrupted dispatch. Round 1 identified older writer compatibility, superseded implementation authority, intervening planning reviews, original receipt loss, final-round replacement and local test coverage. Repaired these paths and expanded verification. Reassessment pending.

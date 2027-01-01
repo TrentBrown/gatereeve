@@ -33,7 +33,9 @@ For reproducible tool selection, set a nonsecret absolute search path such as
 that includes the required package managers and helpers. Use the same profile
 when repeating checks. The implicit PATH drops absolute Codex temporary
 `.codex/tmp/arg0/codex-arg0…` and `.codex/tmp/arg0-linux/codex-arg0…`
-directories before both comparison and execution. Other entries, duplicates
+directories before both comparison and execution. For a custom `CODEX_HOME`
+outside this layout, use the explicit stable PATH above. This keeps similarly
+named directories in ordinary projects in scope. Other entries, duplicates
 and order remain significant. To require the exact shell PATH, add `PATH` to
 `inherit`. A public literal takes precedence. Neither explicit choice is filtered.
 An implicit path containing only excluded helpers is refused.
