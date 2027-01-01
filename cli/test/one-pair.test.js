@@ -859,3 +859,49 @@ test('a previous supervised attempt reserves revision 12 without spending its la
   while (state.reviewAttempts[scope][12] < 12) recordAttempt(state, slot);
   assert.deepEqual((await current()).prompt.choices, ['split', 'redesign']);
 });
+
+test('a new specification validation blocks automatic refresh even with unchanged documents', async t => {
+  const f = await held(t);
+  const grant = await f.answer();
+  await f.request('spec.validate', {}, 'new-validation');
+  await refresh(f, 'repeat-after-validation');
+  const row = await budget(f);
+  assert.equal(row.verificationRefresh, undefined);
+  assert.equal(row.prompt.pair.replaces, grant.event.hash);
+  await assert.rejects(f.request('review.execute', {}), /evidence changed/i);
+});
+
+async function changeDuringPreparation(t, change, expected) {
+  const f = await held(t);
+  await f.answer();
+  await refresh(f, 'repeat-before-change');
+  assert.ok((await budget(f)).verificationRefresh);
+  const calls = pairedAdapters(f);
+  const put = f.core.store.put.bind(f.core.store);
+  let injected = false;
+  f.core.store.put = async (bytes, ...args) => {
+    const ref = await put(bytes, ...args);
+    if (typeof bytes === 'string' && bytes.startsWith('{"kind":"boundary-review-baseline"')) {
+      injected = true;
+      await change(f);
+    }
+    return ref;
+  };
+  await assert.rejects(f.request('review.execute', {}, 'drift-during-preparation'), expected);
+  assert.ok(injected);
+  assert.equal(calls(), 0);
+  assert.equal((await f.core.state()).state.reviewRounds.length, 0);
+  assert.equal((await budget(f)).attempts.next, 0);
+  return f;
+}
+
+test('losing the original proof during preparation leaves the pair unused', async t => {
+  const f = await changeDuringPreparation(t, f => rm(join(f.core.store.area, 'objects', f.proof[0].hash.slice(7))), /evidence changed/i);
+  assert.ok((await budget(f)).prompt.pair.replaces);
+});
+
+test('editing an agent decision during preparation leaves the pair unused', async t => {
+  const f = await changeDuringPreparation(t, f => writeFile(join(f.home, 'scratchpad.md'),
+    '# Decisions\n\n## Approach\n\n**Answered by:** agent\n\nDuring preparation.\n'), /decisions changed/i);
+  assert.deepEqual((await budget(f)).prompt.choices, ['split', 'redesign']);
+});
