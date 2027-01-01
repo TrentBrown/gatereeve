@@ -735,6 +735,10 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
   original evidence until replaced. Before approval,
   the live checkout, current implementation approval, passing verification,
   local receipts, code-health requirement and outstanding jobs are checked.
+  The latest planning start in an open scope needs a matching publication.
+  An initial failed attempt may still be under repair. Wait for the result
+  or resolve that planning scope within its budget. Once the pair is
+  reserved, new planning reviews wait for its publication.
   Resolve missing evidence first. See [runner profiles](DELIVERY-EXECUTION.md#runner-profiles).
   To request new receipts despite a reusable PASS, supply top-level
   `forceVerification: true` with `gate.execute ["verification"]` and a new
@@ -746,8 +750,9 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
   appended result must be a current verification PASS with the identical
   retained input on the exact candidate, local alternative scope and equivalent
   receipts including output bytes. Timestamps and execution IDs may differ.
-  Only verification jobs and routine action, report and transition bookkeeping
-  may intervene. A new spec validation, planning assessment, other evidence,
+  Between passes, allow verification jobs, routine action, report and
+  transition bookkeeping, and human clearance of the same park. Clearance
+  may come before or after the rerun. Launch still requires an active goal. A new spec validation, planning assessment, other evidence,
   failure or abandoned job requires fresh consent. After reviewer preparation,
   admission checks the full sequence and agent decisions again before spending
   the pair. Status shows `verificationRefresh` and the

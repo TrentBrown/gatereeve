@@ -267,13 +267,16 @@ to exclude clients that could select an earlier verification. Reading
 status and re-verifying leave compatibility unchanged.
 
 1. Inspect `gatereeve status --json` and the affected scope in `rounds`.
-   Finish outstanding jobs. Restore the intended toolchain, check the
+   Finish outstanding jobs and settle any open planning review. Restore
+   the intended toolchain, check the
    candidate and run `gatereeve evaluate verification --configuration checks.json`.
    To force a fresh execution despite a cached pass, add `--force-verification`
    with a new operation ID. Confirm a current PASS with local receipts and
    the required code-health evidence before seeking approval.
 2. Read the scope again. If it shows `verificationRefresh`, the original
-   question covered this equivalent rerun. Proceed with the unused pair.
+   question covered this equivalent rerun. If still parked, obtain human
+   clearance through `run.continue` before dispatch. Clearing the same
+   park preserves the approval in either order. A new park invalidates it.
    The candidate, checks, environment and receipt contents must match,
    including log bytes. Times can differ. A failure followed by a PASS,
    a new spec validation or planning review, missing original proof or even

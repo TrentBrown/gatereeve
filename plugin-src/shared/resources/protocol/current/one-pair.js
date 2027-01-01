@@ -36,7 +36,7 @@ export async function currentPairPrompt(core, view, row, prompt, replaces) {
       return withhold(row, prompt, row.reserved ? 'Restore the reserved revision before requesting approval, or split or redesign.'
         : 'Request a fresh proposal for the current revision with review.execute before granting a pair, or split or redesign.');
     requireThat(state.reviewerSelection, 'Select reviewers before requesting a pair.');
-    const { verification } = await pairVerification(core, state);
+    const { verification } = await pairVerification(core, state, events);
     // Pin the digest, not an additional mandatory closure edge from every
     // future implementation check to this historical runner object.
     const pair = { ...prompt.pair, verification: { hash: verification.hash }, planning: planningTip(events), refreshPolicy: REFRESH_POLICY, ...(replaces ? { replaces } : {}) };
@@ -106,7 +106,15 @@ export async function pairStatus(core, view, scope, decisions) {
   }
 }
 
+function awaitingPublication(state, scope) {
+  const start = outstandingPair(state, scope)?.start;
+  return start && !publication(state, start);
+}
+
 export function assertPairSlot(state, slot, launch) {
+  if (slot.scope.startsWith('planning:'))
+    requireThat(!Object.keys(state.reviewScopes).some(scope => awaitingPublication(state, scope)),
+      'Finish the reserved pair before starting another planning review.');
   const pending = outstandingPair(state, slot.scope);
   if (!pending) return;
   requireThat(pending.grant.nextRound === slot.round && pending.grant.nextRevision === slot.revision,

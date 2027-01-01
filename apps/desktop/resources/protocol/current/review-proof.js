@@ -1,5 +1,6 @@
 import { ProtocolError } from '../errors.js';
 import { requireThat, identity, latestImplementation } from './contracts.js';
+import { scopeEpoch } from './round-policy.js';
 import { checkCandidate } from './evidence.js';
 import { codeHealthRequired, codeHealthWaiver, consumedCodeHealth } from './code-health.js';
 
@@ -89,9 +90,21 @@ export async function codeHealthQualification(core, state, candidate, inputs) {
   return health.outcome !== 'PASS' && !await codeHealthWaiver(core, state, candidate, health.outcome) ? health.summary : null;
 }
 
+// A planning start is outside state.jobs. Only the latest start per open
+// epoch can still publish. An initial failed attempt may be under repair.
+function checkPlanning(state, events) {
+  for (const [scope, hash] of Object.entries(state.planningStarts ?? {})) {
+    const start = events.findLast(row => row.hash === hash);
+    if (start?.payload.slot.epoch < scopeEpoch(state, scope)) continue;
+    requireThat(state.planningReviews.some(row => row.start === hash),
+      scope + ' has an unsettled planning review. Wait for publication or resolve that planning scope before approving a pair.');
+  }
+}
+
 // A bounded pair cannot retry. Check the same proof used by dispatch and
 // qualification before offering the operator a one-use decision.
-export async function pairVerification(core, state) {
+export async function pairVerification(core, state, events) {
+  checkPlanning(state, events);
   requireThat(!Object.values(state.jobs).some(job => !job.finished && !job.abandoned),
     'Finish outstanding jobs before approving or starting a pair.');
   const candidate = await checkCandidate(core.store, core.context, state.candidate);
@@ -145,6 +158,9 @@ export const planningTip = events => events.findLast(planningChange)?.hash ?? nu
 // Positive list for automatic carry. The results of every completed job
 // are checked below. A new kind of evidence defaults to fresh consent.
 function verificationStep({ type, payload }) {
+  // Clearing the same park adds no authority. A new PARKED event changes
+  // the pin and launch independently requires an active, unpaused goal.
+  if (type === 'RESUMED') return payload.authority?.kind === 'human-confirmed';
   if (type === 'JOB_STARTED') return payload.gates.length === 1 && payload.gates[0] === 'verification';
   return ['JOB_OUTCOME_READY', 'JOB_FINISHED', 'ACTION_CLAIMED', 'ACTION_RELEASED', 'REPORTED', 'TRANSITION_RECORDED'].includes(type);
 }
@@ -157,7 +173,7 @@ function refreshEligible(pins, added, verification, later) {
 // Legacy v2 grants pin only the result list. They may be replaced with
 // observed consent but cannot acquire a new interpretation retroactively.
 export async function pairEvidence(core, { state, events }, grant) {
-  const { candidate, verification } = await pairVerification(core, state);
+  const { candidate, verification } = await pairVerification(core, state, events);
   const pins = grant.pair;
   const evidence = identity(state.results);
   if (pins.evidence === evidence) {
