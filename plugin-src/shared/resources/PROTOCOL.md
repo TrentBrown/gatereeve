@@ -728,11 +728,35 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
   subject after parking. Before answering, ensure all clients of this store
   support the [store upgrade](RUN-STORES.md#store). A continue binds the
   candidate, reviewer selection, goal authority, latest park, evidence and
-  agent-authored decisions. A later park or change to those inputs invalidates
+  agent-authored decisions. Except for the equivalent refresh below, changes invalidate
   unused permission. An older client’s unused
-  approval without those bindings requires a fresh answer. A stale current
-  approval cannot be reused or replaced. Stop, split or redesign.
-  Supply a stable operation ID to `review.execute`. The start record spends
+  approval without those bindings requires a fresh answer. Before approval,
+  the live checkout, current passing review verification,
+  local receipts, code-health requirement and outstanding jobs are checked.
+  Resolve missing evidence first. See [runner profiles](DELIVERY-EXECUTION.md#runner-profiles).
+  To request new receipts despite a reusable PASS, supply top-level
+  `forceVerification: true` with `gate.execute ["verification"]` and a new
+  operation ID (CLI `evaluate verification --force-verification`). Replaying
+  the original ID still reconnects.
+- A new `prompt.pair` names the selected `verification` and discloses
+  `refreshPolicy: equivalent-local-verification/1`. Before reservation, a
+  sequence of equivalent local passes can retain that permission. Each
+  appended result must be a current verification PASS with the identical
+  retained input on the exact candidate, local alternative scope and equivalent
+  receipts including output bytes. Timestamps and execution IDs may differ.
+  An intervening failure, changed input, unrelated result or abandoned job
+  prevents automatic refresh. Status shows `verificationRefresh` and the
+  reservation records `refresh` with the previous and selected proof and
+  current evidence digest. Both reviewers must consume the selected proof.
+- For changed verification, including a pre-policy version 2 grant, inspect
+  `status.rounds.scopes[].prompt.pair.replaces`. It names the unused decision
+  that a fresh human `review-rounds` continue will withdraw and replace in
+  one `DECIDED` event. Use the new subject and record the actual instruction.
+  This requires unchanged scope, candidate, round, revision, selection, goal
+  authority, latest park and agent decisions. Retain the old event and counts.
+  A changed non-evidence binding or a spent pair cannot use this procedure.
+  If there is no replacement proposal, follow the current hold guidance.
+- Supply a stable operation ID to `review.execute`. The start record spends
   both positions before either launch, even if no result is counted. No
   individual launch, automatic retry, format repair or reused report can
   fill a position. If publication was interrupted, reconnect with the same

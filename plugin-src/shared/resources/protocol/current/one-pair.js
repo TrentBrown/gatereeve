@@ -3,6 +3,7 @@
 import { identity, requireThat } from './contracts.js';
 import { contentIdentity } from './evidence.js';
 import { boundaryScope, ROUND_CHOICES } from './round-policy.js';
+import { pairVerification, pairEvidence, REFRESH_POLICY } from './review-proof.js';
 import { agentDecisions } from './goal.js';
 import { needsBoundedGrant, PAIR_VERSION } from './goal-continuation-rule.js';
 
@@ -20,16 +21,29 @@ export function matchesPairRevision(candidate, scope, revision) {
   return boundaryScope(candidate) === scope && contentIdentity(candidate) === revision;
 }
 
-export async function currentPairPrompt(core, state, row, prompt) {
+function withhold(row, prompt, reason) {
+  row.handBack = reason;
+  return { subject: identity({ stale: prompt.subject }), nextRound: null, nextRevision: null,
+    choices: ROUND_CHOICES.slice(1), question: reason };
+}
+
+export async function currentPairPrompt(core, state, row, prompt, replaces) {
   if (!prompt?.pair) return prompt;
   try {
     const candidate = await core.store.json(state.candidate);
-    if (matchesPairRevision(candidate, row.scope, prompt.nextRevision)) return prompt;
-  } catch { /* Missing candidate evidence cannot support approval. */ }
-  row.handBack = row.reserved ? 'Restore the reserved revision before requesting approval, or split or redesign.'
-    : 'Request a fresh proposal for the current revision with review.execute before granting a pair, or split or redesign.';
-  return { subject: identity({ stale: prompt.subject }), nextRound: null, nextRevision: null,
-    choices: ROUND_CHOICES.slice(1), question: row.handBack };
+    if (!matchesPairRevision(candidate, row.scope, prompt.nextRevision))
+      return withhold(row, prompt, row.reserved ? 'Restore the reserved revision before requesting approval, or split or redesign.'
+        : 'Request a fresh proposal for the current revision with review.execute before granting a pair, or split or redesign.');
+    requireThat(state.reviewerSelection, 'Select reviewers before requesting a pair.');
+    const { verification } = await pairVerification(core, state);
+    const pair = { ...prompt.pair, verification, refreshPolicy: REFRESH_POLICY, ...(replaces ? { replaces } : {}) };
+    const action = replaces ? 'Withdraw the unused approval and replace it with one pair' : 'Authorize one pair';
+    const question = action + ' for ' + row.scope + ' round ' + prompt.nextRound + ' without retries? Equivalent clean local verification reruns retain this approval. Older clients cannot use this store.';
+    if (replaces) row.handBack = question;
+    return { ...prompt, pair, question, subject: identity({ proposal: prompt.subject, pair }) };
+  } catch (error) {
+    return withhold(row, prompt, 'Cannot approve this pair. ' + error.message + ' Check the candidate and rerun verification before answering.');
+  }
 }
 
 export function pairGrant(state, { scope, round }) {
@@ -73,13 +87,20 @@ export function outstandingPair(state, scope) {
   return waiting;
 }
 
-export function pairHold(state, scope, decisions) {
+export async function pairStatus(core, view, scope, decisions) {
+  const { state } = view;
   const pending = outstandingPair(state, scope);
-  if (!pending) return null;
-  if (pending.hold) return pending.hold;
+  if (!pending || pending.hold) return { hold: pending?.hold };
   const { grant } = pending;
   const live = pairPins(state, scope, grant.nextRevision, grant.nextRound, decisions);
-  return identity(live) === identity(grant.pair) ? null : 'The approved candidate, evidence or authority changed. Stop, split or redesign.';
+  const { verification: _proof, refreshPolicy: _policy, replaces: _prior, ...original } = grant.pair;
+  if (!live || identity({ ...live, evidence: original.evidence }) !== identity(original))
+    return { hold: 'The approved candidate or authority changed. Stop, split or redesign.' };
+  try {
+    return await pairEvidence(core, view, grant);
+  } catch (error) {
+    return { hold: 'Unused pair on hold. ' + error.message + ' Check the candidate and rerun verification.' };
+  }
 }
 
 export function assertPairSlot(state, slot, launch) {
@@ -91,15 +112,14 @@ export function assertPairSlot(state, slot, launch) {
 }
 
 function checkInputs(state, events, grant, start, launch) {
-  if (!start) {
-    requireThat(grant.pair.evidence === identity(state.results), 'Verification or review evidence changed after approval.');
-    requireThat(!Object.values(state.jobs).some(job => !job.finished && !job.abandoned), 'Finish outstanding jobs before starting the approved pair.');
-    return;
-  }
   requireThat(start.event === launch.round && (launch.attempt === 'initial' || launch.attempt === 'recovery' && launch.recovery),
     'Only reserved jobs or an explicitly approved provider recovery may launch.');
   // A faster peer may finish before the second job is admitted. Only its
   // progress belongs to the frozen pair. No unrelated result may slip in.
+  requireThat(!Object.values(state.jobs).some(job => !job.finished && !job.abandoned && job.pairGrant !== grant.event),
+    'Finish outstanding jobs before launching a reserved reviewer.');
+  const verification = start.refresh?.verification ?? grant.pair.verification;
+  requireThat(!verification || launch.consumed.some(ref => ref.hash === verification.hash), 'Reserved verification changed before launch.');
   const index = events.findIndex(row => row.hash === start.event);
   requireThat(index >= 0 && !events.slice(index + 1).some(row => row.type === 'JOB_FINISHED'
     && state.jobs[row.payload.jobId]?.pairGrant !== grant.event), 'Verification or review evidence changed after reservation.');
@@ -116,8 +136,11 @@ export async function admitPair(core, { state, events }, slot, launch) {
     && grant.pair.version === PAIR_VERSION && (launch.recovery || grant.pair.park === (state.lastPark ?? null)) && !state.park && !state.paused,
     'One pair requires the approved candidate, selection and active goal. Inspect the current scope.');
   requireThat(launch.begin ? !start : Boolean(start), 'One pair already spent or missing its reservation.');
-  checkInputs(state, events, grant, start, launch);
   requireThat(grant.pair.decisions === await decisionDigest(core, state), 'Agent decisions changed after approval.');
+  if (start) return checkInputs(state, events, grant, start, launch);
+  const proof = await pairEvidence(core, { state, events }, grant);
+  requireThat(!proof.replaces, 'Verification evidence changed after approval. Check status for a fresh replacement decision.');
+  return proof;
 }
 
 export function spentRevision(state, row) {

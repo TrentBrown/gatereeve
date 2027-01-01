@@ -45,3 +45,28 @@ test('ambiguous private literal values are rejected before a profile can be reta
   assert.throws(() => runnerEnvironment({environment:{values:{PASSWORD:'private'}}}), /inherit.*publicValues/);
   assert.equal(runnerEnvironment({environment:{publicValues:{NODE_ENV:'test'}}}).NODE_ENV, 'test');
 });
+
+test('only implicit Codex arg0 helpers disappear from both execution and comparison', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'controlled-path-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const context = { [RUN_STORE_DIRECTORY]: home };
+  const stable = '/opt/toolchain:/opt/project/tmp/arg0/codex-arg0A::/usr/bin:/bin';
+  const first = { PATH: '/home/user/.codex/tmp/arg0-linux/codex-arg0A:' + stable };
+  const later = { PATH: stable + ':/home/user/.codex/tmp/arg0/codex-arg0B' };
+  const observe = (env, environment = {}) => executionEnvironment(context, {}, { environment }, true, env);
+  const before = await observe(first);
+  assert.deepEqual(before, await observe(later));
+  assert.deepEqual(before, await observe({ PATH: stable }));
+  assert.notDeepEqual(before, await observe({ PATH: '/opt/other:' + stable }));
+  assert.notDeepEqual(before, await observe({ PATH: stable.replace('/usr/bin:/bin', '/bin:/usr/bin') }));
+  const child = await runCheckProcess({ command: process.execPath, args: ['-p', 'process.env.PATH'] },
+    {}, home, runnerEnvironment({}, first));
+  assert.equal(child.stdout.trim(), stable);
+  const explicit = { inherit: ['PATH'] };
+  assert.notDeepEqual(await observe(first, explicit), await observe(later, explicit));
+  assert.equal(runnerEnvironment({ environment: explicit }, first).PATH, first.PATH);
+  const pinned = { publicValues: { PATH: '/tools:/usr/bin' } };
+  assert.deepEqual(await observe(first, pinned), await observe(later, pinned));
+  assert.equal(runnerEnvironment({ environment: pinned }, first).PATH, pinned.publicValues.PATH);
+  assert.throws(() => runnerEnvironment({}, { PATH: '/home/me/.codex/tmp/arg0/codex-arg0X' }), /explicit runner PATH/);
+});

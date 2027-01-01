@@ -1,5 +1,6 @@
 import './helpers/private-scratch.js';
-import test from 'node:test';
+import { isolatedTests } from './helpers/isolated-tests.js';
+const test = isolatedTests(import.meta.url);
 import assert from 'node:assert/strict';
 import { delimiter, join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
@@ -32,10 +33,11 @@ async function prepared(t, codeHealth) {
   openPr(f, 'topic', 'main', head, 'Blocked.\n- Review needs a decision.\n');
   await f.request('candidate.ready', {});
   await f.request('gate.execute', { gates: ['dependency-scan'] });
-  const proof = await f.request('gate.execute', { gates: ['verification'], configuration: {
+  f.configuration = {
     validation: { kind: 'alternative', reason: 'Local fixture', scope: 'The approved criterion' },
     checks: [{ repository: 'app', command: process.execPath, args: ['-e', 'process.exit(0)'], purpose: 'Fixture verification' },
-      ...(codeHealth ? [{ repository: 'app', command: 'node', args: [], purpose: 'code-health' }] : [])] } });
+      ...(codeHealth ? [{ repository: 'app', command: 'node', args: [], purpose: 'code-health' }] : [])] };
+  const proof = await f.request('gate.execute', { gates: ['verification'], configuration: f.configuration });
   f.proof = proof.event.payload.results;
   await f.request('review.select', selection());
   f.firstHead = head;
@@ -199,17 +201,118 @@ test('approval preserves the protected store and a legacy contract cannot be mis
   await assert.rejects(f.core.resume({ runId: 'replacement', implementers: ['another'] }, {}), /Unsupported workflow database contract/);
 });
 
-test('a new verification result makes the old prompt and unspent permission stale', async t => {
+async function refresh(f, id, configuration = f.configuration) {
+  const result = await f.request('gate.execute', { gates: ['verification'], configuration, forceVerification: true }, id);
+  assert.ok(result.event);
+  return result.results[0];
+}
+
+test('changed verification needs a single fresh human replacement and preserves both decisions', async t => {
   const f = await held(t);
-  await f.answer();
-  const calls = pairedAdapters(f);
-  await f.request('gate.execute', { gates: ['verification'], configuration: {
-    validation: { kind: 'alternative', reason: 'More local checks', scope: 'Fixture' },
-    checks: [{ repository: 'app', command: process.execPath, args: ['-e', 'process.exit(0)'], purpose: 'Additional check' }] } });
+  const first = await f.answer();
+  await verifyAgain(f);
+  const calls = await restart(f);
   await assert.rejects(f.answer(), /stale/i);
   await assert.rejects(f.request('review.execute', {}), /evidence changed/iu);
-  assert.deepEqual((await budget(f)).prompt.choices, ['split', 'redesign']);
+  const { prompt, attempts } = await budget(f);
+  assert.equal(prompt.pair.replaces, first.event.hash);
+  assert.match(prompt.question, /withdraw.*replace/i);
   assert.equal(calls(), 0);
+  const decisions = await Promise.allSettled([f.answer(prompt.subject), f.answer(prompt.subject)]);
+  assert.equal(decisions.filter(row => row.status === 'fulfilled').length, 1);
+  await assert.rejects(f.answer(prompt.subject), /stale/i);
+  const row = await budget(f);
+  assert.deepEqual(row.attempts, attempts);
+  const granted = (await f.core.state()).state.reviewScopes[scope].decisions;
+  assert.deepEqual(granted.map(item => item.event), [first.event.hash, row.pending.event]);
+  assert.equal(granted[1].pair.replaces, first.event.hash);
+  await assert.rejects(f.request('review.execute', { consumed: f.proof }), /current approved verification/);
+  await f.request('review.execute', {}, 'replacement');
+  assert.equal(calls(), 2);
+  const { state } = await f.core.state();
+  assert.equal(state.reviewRounds.at(-1).pairGrant, row.pending.event);
+  assert.equal(state.reviewAttempts[scope][7], 2);
+  await assert.rejects(f.request('review.execute', {}, 'extra'), /spent/);
+});
+
+test('a real PATH change before the answer withholds consent until verification passes', async t => {
+  const f = await held(t);
+  const previous = process.env.PATH;
+  t.after(() => { process.env.PATH = previous; });
+  process.env.PATH = '/opt/new-tools:' + previous;
+  await assert.rejects(f.answer(), /stale/i);
+  let row = await budget(f);
+  assert.deepEqual(row.prompt.choices, ['split', 'redesign']);
+  assert.match(row.handBack, /rerun verification/i);
+  const failed = structuredClone(f.configuration);
+  failed.checks[0].args = ['-e', 'process.exit(1)'];
+  await refresh(f, 'failed', failed);
+  row = await budget(f);
+  assert.equal(row.prompt.pair, undefined);
+  await assert.rejects(f.answer(row.prompt.subject), /not passing/);
+  assert.equal((await f.core.state()).state.reviewScopes[scope].decisions.length, 0);
+  const fresh = await refresh(f, 'passing');
+  const { prompt } = await budget(f);
+  assert.match(prompt.question, /equivalent clean local/i);
+  assert.equal(prompt.pair.verification.hash, fresh.hash);
+  assert.deepEqual((await f.answer(prompt.subject)).event.payload.pair, prompt.pair);
+});
+
+test('a disclosed equivalent rerun freezes the latest verification for both jobs and provider recovery', async t => {
+  const f = await held(t);
+  const original = await f.answer();
+  await assert.rejects(f.request('gate.execute', { ...individual, forceVerification: true }), /verification only/);
+  const next = await refresh(f, 'repeat');
+  assert.notEqual(next.hash, f.proof[0].hash);
+  assert.equal((await refresh(f, 'repeat')).hash, next.hash);
+  const calls = await restart(f);
+  const row = await budget(f);
+  assert.equal(row.verificationRefresh?.verification.hash, next.hash, JSON.stringify(row.prompt));
+  await assert.rejects(f.request('review.execute', { consumed: f.proof }), /current approved verification/);
+  assert.equal(calls(), 0);
+  const launched = pairedAdapters(f, { unavailable: 'claude-code' });
+  await f.request('review.execute', {}, 'repeat-pair');
+  const { state } = await f.core.state();
+  const start = state.reviewRounds.at(-1);
+  assert.equal(start.pairGrant, original.event.hash);
+  assert.deepEqual(start.refresh, row.verificationRefresh);
+  assert.equal(launched(), 2);
+  for (const job of Object.values(state.jobs).filter(job => job.pairGrant))
+    assert.deepEqual((await f.core.store.json(job.input)).consumed, [next]);
+  const { provider, subject } = (await budget(f)).providerRecovery[0];
+  const later = await restart(f);
+  await f.request('review.recover', { provider, subject, authority: human }, 'recover');
+  assert.equal(later(), 1);
+  assert.equal((await f.core.state()).state.reviewAttempts[scope][7], 3);
+});
+
+test('legacy v2 permissions never gain refresh consent and can be replaced offline after restart', async t => {
+  const f = await held(t);
+  const { prompt } = await budget(f);
+  const { verification, refreshPolicy, ...pair } = prompt.pair;
+  const prior = { kind: 'review-rounds', choice: 'continue', authority: human, reviewScope: scope,
+    round: 6, nextRound: 7, nextRevision: prompt.nextRevision, pair };
+  const old = await f.core.append((await f.core.state()).state, 'DECIDED', prior, { id: 'legacy', hash: identity(prior) });
+  await refresh(f, 'legacy-repeat');
+  const calls = await restart(f);
+  await assert.rejects(f.request('review.execute', {}), /evidence changed/);
+  const replacement = (await budget(f)).prompt;
+  assert.equal(replacement.pair.replaces, old.event.hash);
+  await f.answer(replacement.subject);
+  await f.request('review.execute', {}, 'renewed');
+  assert.equal(calls(), 2);
+});
+
+test('an intervening failure precludes automatic refresh even after an identical clean pass', async t => {
+  const f = await held(t);
+  await f.answer();
+  const failed = structuredClone(f.configuration);
+  failed.checks[0].args = ['-e', 'process.exit(1)'];
+  await refresh(f, 'failure', failed);
+  assert.deepEqual((await budget(f)).prompt.choices, ['split', 'redesign']);
+  await refresh(f, 'clean');
+  assert.ok((await budget(f)).prompt.pair.replaces);
+  await assert.rejects(f.request('review.execute', {}), /evidence changed/);
 });
 
 test('a changed candidate needs a fresh proposal before it can receive a pair', async t => {
@@ -600,4 +703,90 @@ test('oversized provider recovery preserves the original grant, peer and remaini
   assert.equal(calls(),2);
   assert.equal((await f.core.state()).events.length,snapshot.events.length);
   assert.deepEqual((await budget(f)).providerRecovery,[option]);
+});
+
+test('verification wins a race with reservation and the losing request cannot spend the replacement', async t => {
+  const f = await held(t);
+  await f.answer();
+  const calls = pairedAdapters(f);
+  const append = f.core.append.bind(f.core);
+  f.core.append = async (...args) => {
+    if (args[1] === 'REVIEW_ROUND_STARTED') {
+      f.core.append = append;
+      await verifyAgain(f);
+    }
+    return append(...args);
+  };
+  await assert.rejects(f.request('review.execute', {}, 'racing'), /Concurrent update/);
+  assert.equal(calls(), 0);
+  const row = await budget(f);
+  assert.equal(row.attempts.next, 0);
+  assert.ok(row.prompt.pair.replaces);
+  await f.answer(row.prompt.subject);
+  await f.request('review.execute', {}, 'fresh-request');
+  assert.equal(calls(), 2);
+  assert.equal((await f.core.state()).state.reviewRounds.length, 1);
+});
+
+test('after one job starts a replacement cannot reopen either slot even across a crash and new verification', async t => {
+  const f = await held(t);
+  await f.answer();
+  const calls = pairedAdapters(f);
+  const append = f.core.append.bind(f.core);
+  let started = false;
+  f.core.append = async (...args) => {
+    if (args[1] === 'JOB_STARTED' && args[2].pairGrant) {
+      if (started) throw new Error('second slot interrupted');
+      started = true;
+    }
+    if (args[1] === 'BOUNDARY_REVIEWED') throw new Error('publication interrupted');
+    return append(...args);
+  };
+  await assert.rejects(f.request('review.execute', {}, 'half'), /publication interrupted/);
+  assert.equal(calls(), 1);
+  const later = await restart(f);
+  await verifyAgain(f);
+  const row = await budget(f);
+  assert.deepEqual(row.prompt.choices, ['split', 'redesign']);
+  await assert.rejects(f.answer(row.prompt.subject), /spent/i);
+  for (const id of ['half', 'another']) await assert.rejects(f.request('review.execute', {}, id), /spent/i);
+  const { state } = await f.core.state();
+  assert.equal(state.reviewAttempts[scope][7], 1);
+  assert.equal(state.reviewRounds.length, 1);
+  assert.equal(later(), 0);
+});
+
+test('changed output bytes on identical successful commands require a fresh decision', async t => {
+  const f = await prepared(t);
+  const output = join(f.root, 'check-output');
+  const configuration = structuredClone(f.configuration);
+  configuration.checks[0].args = ['-e', 'process.stdout.write(require("fs").readFileSync(process.argv[1]))', output];
+  await writeFile(output, 'one');
+  await refresh(f, 'before', configuration);
+  await seedRounds(f, 6, scope);
+  await refused(f);
+  await f.answer();
+  await writeFile(output, 'two');
+  await refresh(f, 'after', configuration);
+  assert.ok((await budget(f)).prompt.pair.replaces);
+  await assert.rejects(f.request('review.execute', {}), /evidence changed/);
+});
+
+test('a preflight PATH change leaves the approval unspent and recoverable', async t => {
+  const f = await held(t);
+  await f.answer();
+  const calls = pairedAdapters(f);
+  const previous = process.env.PATH;
+  t.after(() => { process.env.PATH = previous; });
+  const put = f.core.store.put.bind(f.core.store);
+  f.core.store.put = async (value, ...args) => {
+    const saved = await put(value, ...args);
+    if (String(value).includes('"kind":"boundary-review-baseline"')) process.env.PATH = '/opt/new-tools:' + previous;
+    return saved;
+  };
+  await assert.rejects(f.request('review.execute', {}, 'late-drift'), /verification/i);
+  assert.equal(calls(), 0);
+  assert.equal((await f.core.state()).state.reviewRounds.length, 0);
+  await refresh(f, 'changed-environment');
+  assert.ok((await budget(f)).prompt.pair.replaces);
 });

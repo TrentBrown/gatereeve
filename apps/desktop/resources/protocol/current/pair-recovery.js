@@ -12,7 +12,7 @@ function matchesSlot(state, scope, slot, grant) {
     && slot.revision === grant.nextRevision && !attemptsSpent(state, scope, slot.round);
 }
 
-function matchesInputs(state, pair, grant, decisions) {
+function matchesInputs(state, pair, grant, decisions, start) {
   const pins = grant.pair;
   if (state.candidate?.hash !== pins.candidate || pair.candidate.hash !== pins.candidate
     || state.reviewerSelection?.event !== pins.selection || state.dials.autonomy.event !== pins.autonomy
@@ -21,14 +21,14 @@ function matchesInputs(state, pair, grant, decisions) {
   if (jobs.some(job => !job.finished && !job.abandoned)) return false;
   const results = new Set(jobs.filter(job => job.pairGrant === grant.event)
     .flatMap(job => (job.results ?? []).map(ref => ref.hash)));
-  return identity(state.results.filter(ref => !results.has(ref.hash))) === pins.evidence;
+  return identity(state.results.filter(ref => !results.has(ref.hash))) === (start.refresh?.evidence ?? pins.evidence);
 }
 
 function pendingRecovery(state, scope, decisions) {
   const { grant, start } = outstandingPair(state, scope) ?? {};
   if (!start || grant.pair.version !== PAIR_VERSION || state.paused || state.park || state.unplacedReviews?.[scope]) return;
   const pair = state.boundaryReviewHistory.find(row => row.round === start.event);
-  if (!matchesSlot(state, scope, pair?.roundPolicy, grant) || !matchesInputs(state, pair, grant, decisions)) return;
+  if (!matchesSlot(state, scope, pair?.roundPolicy, grant) || !matchesInputs(state, pair, grant, decisions, start)) return;
   return { grant, start, pair };
 }
 

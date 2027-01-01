@@ -28,6 +28,21 @@ attempt; the same effective environment launches every declared check.
 }
 ```
 
+For reproducible tool selection, set a nonsecret absolute search path such as
+`"environment": {"publicValues": {"PATH": "/opt/project/bin:/usr/bin:/bin"}}`
+that includes the required package managers and helpers. Use the same profile
+when repeating checks. The implicit PATH drops absolute Codex temporary
+`.codex/tmp/arg0/codex-arg0…` and `.codex/tmp/arg0-linux/codex-arg0…`
+directories before both comparison and execution. Other entries, duplicates
+and order remain significant. To require the exact shell PATH, add `PATH` to
+`inherit`. A public literal takes precedence. Neither explicit choice is filtered.
+An implicit path containing only excluded helpers is refused.
+
+A script may invoke tools beyond its first executable, so comparing only
+that executable could hide a real change. This checks the declared environment
+and runtime, without inspecting installed program contents. Pin the tool
+installation separately and request fresh verification when it changes.
+
 Keep secrets out of literal `publicValues` and arguments; inherit named settings instead.
 Required missing values fail before launch. Environment identities use a private
 local comparison key; key loss requires refreshed proof. Logs redact named inherited

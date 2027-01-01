@@ -120,7 +120,12 @@ last approval, an amendment must pin it before milestones pass.
   autonomy or amendment. Only a human can authorize genuinely new work.
   For a scope prompt with `pair`, refresh the subject after parking and
   explain the store upgrade before seeking approval. Keep the operation ID
-  and inputs for `review.execute`. One start spends both reviewer slots.
+  and inputs for `review.execute`. Verify before seeking the decision.
+  Before reservation, `verificationRefresh` permits the equivalent local
+  rerun under the disclosed policy. A `prompt.pair.replaces` instead needs a
+  fresh human instruction on the new subject to withdraw and replace the
+  unused approval. Keep the original scope and counts. Omit stale explicit
+  proof. One start spends both reviewer slots.
   Keep agent-authored decisions and verification evidence stable during
   dispatch. Hold supplemental assessments until both reports are published.
   Returning to a prior passing revision cannot clear an unpublished pair.

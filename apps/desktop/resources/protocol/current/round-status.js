@@ -1,5 +1,5 @@
 import { describePairHold } from './pair-recovery.js';
-import { currentPairPrompt, decisionDigest, pairPins, pairHold, spentRevision } from './one-pair.js';
+import { currentPairPrompt, decisionDigest, pairPins, pairStatus, spentRevision } from './one-pair.js';
 import { identity, requireThat } from './contracts.js';
 import { needsBoundedGrant, projectRepairPause, GOAL_ROUND_CAP } from './goal-continuation-rule.js';
 import { planningStatus } from './planning-status.js';
@@ -82,10 +82,11 @@ function continuationStatus({ round, outcome, kind, reason, policy, event }) {
   return { round, outcome, kind, reason, cap: policy?.cap ?? GOAL_ROUND_CAP, event };
 }
 
-function requestedPrompt(state, entry, row, goal, decisions) {
+function requestedPrompt(state, entry, row, options, decisions) {
+  const { goal, replaces } = options;
   const waiting = row.continuation?.round === row.round + 1 && row.continuation.outcome === 'hand-back';
   const needsDecision = row.handBack || row.repairPause || row.round >= (goal ? GOAL_ROUND_CAP : HANDBACK_AT) || waiting;
-  return row.exhausted || (!row.pending && needsDecision) || state.reviewReservations?.[entry.scope] ? roundPrompt(state, entry, row, decisions) : null;
+  return replaces || row.exhausted || (!row.pending && needsDecision) || state.reviewReservations?.[entry.scope] ? roundPrompt(state, entry, row, decisions) : null;
 }
 
 function scopeStatus(state, entry, goal) {
@@ -160,6 +161,11 @@ function canPauseForRepairs(state, row, goal) {
   return goal && row.round + 1 >= HANDBACK_AT && !state.unplacedReviews?.[row.scope];
 }
 
+function applyRefresh(row, refresh, replaces) {
+  if (refresh) row.verificationRefresh = refresh;
+  if (replaces) row.pending = null;
+}
+
 // Derive the same handback after a restart without writing on status reads.
 export async function reviewBudget(core, state, events, options = {}) {
   const status = roundStatus(state, options);
@@ -167,18 +173,20 @@ export async function reviewBudget(core, state, events, options = {}) {
     ? await decisionDigest(core, state) : null;
   for (const row of status.scopes) {
     const rounds = await scopeRounds(core, state, events, row.scope);
-    const hold = pairHold(state, row.scope, decisions);
+    const { hold, replaces, refresh } = await pairStatus(core, { state, events }, row.scope, decisions);
+    applyRefresh(row, refresh, replaces);
     row.spentRevision = spentRevision(state, row);
     row.recent = rounds.slice(-2);
     const latest = row.recent.at(-1);
     if (attemptsSpent(state, row.scope, row.round) && !latest?.complete) row.exhausted = true;
     row.risk = outstandingRisk(row, latest);
     if (row.scope.startsWith('planning:')) await planningStatus(core, state, row, events);
-    if (!hold && canPauseForRepairs(state, row, options.goal))
+    if (!hold && !replaces && canPauseForRepairs(state, row, options.goal))
       projectRepairPause(row, rounds, events, state.reviewScopes[row.scope]);
     row.recovery = recoveryRevision(state, row, latest);
-    const prompt = requestedPrompt(state, budgetScope(state, row.scope), row, options.goal, decisions);
-    row.prompt = await currentPairPrompt(core, state, row, prompt);
+    const entry = budgetScope(state, row.scope);
+    const prompt = requestedPrompt(state, entry, row, { goal: options.goal, replaces }, decisions);
+    row.prompt = await currentPairPrompt(core, state, row, prompt, replaces);
     explainStop(state, row, latest);
     if (hold) describePairHold(row, state, decisions, hold, events.at(-1).hash);
   }
