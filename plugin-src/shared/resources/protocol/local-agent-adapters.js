@@ -117,6 +117,17 @@ function killIfSame({ pid, started }) {
 const spawnFailures = new WeakSet();
 export const nativeSpawnFailure = error => spawnFailures.has(error);
 
+function spawnReviewer(launch, cwd, env) {
+  try {
+    return spawn(launch.executable, launch.args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  } catch (error) {
+    // libuv can throw synchronously if the combined arguments and
+    // environment exceed ARG_MAX. Never infer failure from an exit code.
+    if (error.syscall === 'spawn' && error.code === 'E2BIG') spawnFailures.add(error);
+    throw error;
+  }
+}
+
 export async function runAgentProcess(executable, args, { cwd, input, env = process.env, timeoutSeconds, idleLock = null, inhibitor = systemIdleInhibitor, onSpawn = null, onOutput = null, diagnosticOutput = text => text, signal = null }) {
   signal?.throwIfAborted();
   const launch = await idleInhibitedLaunch(executable, args, idleLock, inhibitor);
@@ -143,11 +154,7 @@ export async function runAgentProcess(executable, args, { cwd, input, env = proc
     const startedAt = new Date();
     // The launch stays in the evaluator's process group, so an interrupt,
     // hangup or cancellation of the evaluator still reaches the reviewer.
-    const child = spawn(launch.executable, launch.args, {
-      cwd,
-      env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    const child = spawnReviewer(launch, cwd, env);
     let reported = false, marked = false;
     const report = () => { if (reported) return; reported = true; spawned = Promise.resolve().then(onSpawn); spawned.catch(() => { /* surfaced when the run settles */ }); };
     if (onSpawn && !marker) child.once('spawn', report);
@@ -218,7 +225,7 @@ export async function runAgentProcess(executable, args, { cwd, input, env = proc
     });
     child.on('error', error => {
       if (!child.pid && !reported && !cancelled && !timedOut && error.syscall === 'spawn ' + launch.executable
-        && ['ENOENT', 'EACCES', 'EAGAIN', 'EMFILE', 'ENFILE', 'ENOMEM'].includes(error.code)) spawnFailures.add(error);
+        && ['ENOENT', 'EACCES', 'EAGAIN', 'EMFILE', 'ENFILE', 'ENOMEM', 'E2BIG'].includes(error.code)) spawnFailures.add(error);
       signal?.removeEventListener('abort', abort);
       reject(error);
     });

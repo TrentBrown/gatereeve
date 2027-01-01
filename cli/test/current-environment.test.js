@@ -90,6 +90,11 @@ test('managed scratch fingerprints actual root, explicit settings and ordered ex
   assert.notDeepEqual(await observe(other, '/first'), await observe(other, '/second'));
   const root = process.env.GATEREEVE_SCRATCH_ROOT;
   try {
+    await symlink(home, join(home, 'alias'));
+    process.env.GATEREEVE_SCRATCH_ROOT = join(home, 'alias', 'managed');
+    const aliased = await observe(profile, '/first');
+    process.env.GATEREEVE_SCRATCH_ROOT = join(home, 'managed');
+    assert.deepEqual(await observe(profile, '/second'), aliased);
     process.env.GATEREEVE_SCRATCH_ROOT = home;
     assert.notDeepEqual(await observe(profile, '/first'), before);
   } finally { process.env.GATEREEVE_SCRATCH_ROOT = root; }

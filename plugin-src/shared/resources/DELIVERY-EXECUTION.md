@@ -54,8 +54,10 @@ commands and PATH stay ordered. Reverify on upgrade to the new runner policy.
 
 For an unused approval that discloses timing equivalence, add
 `"timing": "node-tap/1"` to an individual Node check using the TAP reporter.
-Only numeric duration_ms fields immediately following a TAP diagnostic
-delimiter and the final duration summary are compared as timing. Use this
+Only complete, flat, passing TAP 13 test records with a matching plan,
+counts and final duration qualify. GateReeve ignores numeric duration_ms
+in those diagnostics and the final summary. It compares malformed, nested,
+skipped or otherwise unfamiliar output byte for byte. Use this
 only for trusted TAP producers whose durations are informational. Keep
 performance assertions in separate, strict output. The original redacted
 logs remain available. stderr and other stdout text remain exact. The
@@ -103,7 +105,11 @@ An example local `validation` declaration follows.
 
 Both reviewers must pass on the shared local verification. After push, use
 ordinary ci runs with requiredChecks and the exact repository, run and
-attempt. Do not repeat classifications at that step. Exceptions cover only
+attempt. A supplemental run containing only reviewed classified jobs can
+declare an empty requiredChecks list. The repository must still supply
+another run covering its required checks. Each required stable label must
+match exactly once across all submitted runs. Do not repeat classifications
+at that step. Exceptions cover only
 completed failures with a unique matching label and a host-confirmed
 optional check on the sole open same-repository PR for this branch, target
 and head. Review `ciQualification.exceptions` for the reason and check ID.

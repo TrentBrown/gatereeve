@@ -36,7 +36,8 @@ function pendingRecovery(state, scope, decisions) {
 // Ignore bookkeeping only. Every unknown event invalidates the subject.
 const administrative = new Set(['ACTION_CLAIMED', 'ACTION_RELEASED', 'REPORTED', 'TRANSITION_RECORDED']);
 function recoveryTip(events) {
-  return events.findLast(event => !administrative.has(event.type)).hash;
+  return events.findLast(event => !administrative.has(event.type)
+    && !(event.type === 'DECISION_PENDING' && event.payload.asked === true)).hash;
 }
 
 function recoveryOptions(state, scope, decisions, events) {

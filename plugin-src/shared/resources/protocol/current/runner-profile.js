@@ -2,7 +2,8 @@ import { scratchRoot } from '../../storage/scratch.js';
 import { open, readFile, lstat, link, rm } from 'node:fs/promises';
 import { RUN_STORE_DIRECTORY } from './run-store.js';
 import { createHmac, randomBytes } from 'node:crypto';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
+import { realpathSync } from 'node:fs';
 import { requireThat } from './contracts.js';
 
 export const MANAGED_ROOT = Symbol('managed-scratch-root');
@@ -70,7 +71,9 @@ export function runnerEnvironment(configuration = {}, inherited = process.env) {
     for (const name of ['TMPDIR', 'TEMP', 'TMP'])
       if (!profile.inherit?.includes(name) && !profile.required?.includes(name) && !Object.hasOwn(values, name)) delete environment[name];
     // Pin the actual root independently of explicit declarations.
-    Object.defineProperty(environment, MANAGED_ROOT, { value: scratchRoot() });
+    // Match rootInfo. Resolve the parent, never a substituted root itself.
+    const root = resolve(scratchRoot());
+    Object.defineProperty(environment, MANAGED_ROOT, { value: join(realpathSync(dirname(root)), basename(root)) });
   }
   return Object.freeze(environment);
 }

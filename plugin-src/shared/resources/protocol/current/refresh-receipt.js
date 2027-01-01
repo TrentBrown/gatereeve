@@ -3,19 +3,44 @@ import { identity } from './contracts.js';
 // Only numeric duration fields of explicitly declared Node TAP stdout.
 // Preserve unmatched bytes (including CRLF), stderr and all raw refs.
 // This projection applies only to refresh of a newly disclosed grant.
-export function tapTiming(text) {
-  if (!text.startsWith('TAP version 13\n') || !/^# tests \d+$/mu.test(text)) return [text];
-  // Only the reserved test diagnostic (immediately after the YAML
-  // delimiter) and the final summary are timing. Keep segments separate
-  // so a literal placeholder can never masquerade as a numeric field.
-  const fields = /^(# duration_ms (?=\d+(?:\.\d+)?\n?(?![\s\S]))|( +)---\n\2duration_ms: )\d+(?:\.\d+)?$/gmu;
-  const parts = [];
-  let start = 0;
-  for (const match of text.matchAll(fields)) {
-    parts.push(text.slice(start, match.index + match[1].length));
-    start = match.index + match[0].length;
+const decimal = /^\d+(?:\.\d+)?$/u;
+function duration(lines, index, label) {
+  const value = lines[index];
+  if (!value?.startsWith(label) || !decimal.test(value.slice(label.length))) return false;
+  lines[index] = label;
+  return true;
+}
+
+// Recognize complete flat, successful Node test records only. A mismatch
+// anywhere restores the whole stream, including previously parsed numbers.
+function normalize(lines) {
+  if (lines[0] !== 'TAP version 13') return false;
+  let index = 1, count = 0;
+  while (lines[index]?.startsWith('# Subtest: ') || lines[index]?.startsWith('ok ')) {
+    const name = lines[index].startsWith('# Subtest: ') ? lines[index++].slice(11) : null;
+    const prefix = 'ok ' + (++count) + ' - ';
+    const result = lines[index++];
+    if (!result?.startsWith(prefix) || !result.slice(prefix.length) || (name !== null && result !== prefix + name)) return false;
+    if (lines[index++] !== '  ---' || !duration(lines, index++, '  duration_ms: ')) return false;
+    if (lines[index] === "  type: 'test'") index++;
+    if (lines[index++] !== '  ...') return false;
   }
-  return [...parts, text.slice(start)];
+  return count > 0 && summary(lines, index, count);
+}
+
+function summary(lines, index, count) {
+  const expected = ['1..' + count, '# tests ' + count];
+  const full = lines[index + 2] === '# suites 0';
+  if (full) expected.push('# suites 0');
+  expected.push('# pass ' + count, '# fail 0');
+  if (full) expected.push('# cancelled 0', '# skipped 0', '# todo 0');
+  for (const value of expected) if (lines[index++] !== value) return false;
+  return duration(lines, index++, '# duration_ms ') && index === lines.length - 1 && lines[index] === '';
+}
+
+export function tapTiming(text) {
+  const lines = text.split('\n');
+  return normalize(lines) ? lines : [text];
 }
 
 export async function refreshReceipt(core, runner, input) {

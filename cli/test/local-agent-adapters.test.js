@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { MAX_ARGUMENT_BYTES, MAX_OUTPUT_BYTES, assertArgumentSizes, codexShellEnvironmentArgs, claudeResultEnvelope, providerDiagnostic } from '../../plugin-src/shared/resources/protocol/local-agent-adapters.js';
+import { nativeSpawnFailure, MAX_ARGUMENT_BYTES, MAX_OUTPUT_BYTES, assertArgumentSizes, codexShellEnvironmentArgs, claudeResultEnvelope, providerDiagnostic } from '../../plugin-src/shared/resources/protocol/local-agent-adapters.js';
 import {
   createClaudeCodeAgentAdapter,
   createCodexAgentAdapter,
@@ -16,6 +16,15 @@ import {
   validateAgentWorkflowReceipt,
   validateAgentWorkflowStageResult,
 } from '../../plugin-src/shared/resources/protocol/index.js';
+
+test('aggregate spawn overflow is a native creation failure, a process exit is not', async () => {
+  const options = { cwd: process.cwd(), input: '', timeoutSeconds: 10 };
+  await assert.rejects(runAgentProcess(process.execPath, ['-v'], {
+    ...options, env: { LARGE: 'x'.repeat(4 * 1024 * 1024) },
+  }), error => error.code === 'E2BIG' && nativeSpawnFailure(error));
+  await assert.rejects(runAgentProcess(process.execPath, ['-e', 'process.exit(127)'], options),
+    error => !nativeSpawnFailure(error));
+});
 
 const digest = (character) => `sha256:${character.repeat(64)}`;
 

@@ -140,7 +140,7 @@ export function projectEvent(db, event) {
   const { runId, hash, type, payload, recordedAt } = event;
   // The human-confirmed grant and compatibility change commit together.
   // A previous current/8 writer cannot enforce the selected verification.
-  if (type === 'PLANNING_REVIEW_FAILED' || (type === 'DECIDED' && payload.pair?.refreshPolicy)
+  if ((type === 'OBSERVATION' && payload.terminalRepair) || type === 'PLANNING_REVIEW_FAILED' || (type === 'DECIDED' && payload.pair?.refreshPolicy)
     || (type === 'JOB_ABANDONED' && payload.basis === 'local-verification-owner-gone'))
     db.prepare("UPDATE metadata SET value=? WHERE key='review-admission'").run(CONTINUITY_MARKER);
   const kind = ({ STARTED: 'workflow', DECIDED: 'decision', DECISION_PENDING: 'pending-decision',

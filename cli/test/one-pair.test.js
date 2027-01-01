@@ -984,6 +984,8 @@ test('recovery subject tolerates a report but new evidence invalidates it', asyn
   const state = (await f.core.state()).state;
   await f.core.append(state, 'REPORTED', { summary: 'Progress' }, { id: 'progress-only', hash: identity({}) });
   assert.equal((await budget(f)).providerRecovery[0].subject, approval.subject);
+  await f.request('decision.ask', { kind: 'review-rounds', subject: approval.subject, question: 'Recover this provider?' });
+  assert.equal((await budget(f)).providerRecovery[0].subject, approval.subject);
   await f.request('spec.validate', {});
   await assert.rejects(f.request('review.recover', approval), /stale recovery/);
 });
@@ -1007,6 +1009,27 @@ test('resumption publishes the retained pair once with a non-default original re
   await resumeRun(f);
   const { events } = await f.core.state();
   assert.equal(events.filter(row => row.type === 'BOUNDARY_REVIEWED' && row.operation.id === 'publish-resume').length, 1);
+  assert.equal(later(), 0);
+});
+
+test('resumption leaves publication pending after a newer failed verification', async t => {
+  const f = await held(t);
+  await f.answer();
+  const calls = pairedAdapters(f);
+  const append = f.core.append.bind(f.core);
+  f.core.append = async (state, type, ...args) => {
+    if (type === 'BOUNDARY_REVIEWED') throw new Error('interrupted');
+    return append(state, type, ...args);
+  };
+  await assert.rejects(f.request('review.execute', {}, 'lost-publication'), /interrupted/);
+  assert.equal(calls(), 2);
+  const later = await restart(f);
+  const failed = structuredClone(f.configuration);
+  failed.checks[0].args = ['-e', 'process.exit(1)'];
+  await refresh(f, 'failed-on-resume', failed);
+  await resumeRun(f);
+  assert.equal((await f.core.state()).events.some(row => row.type === 'BOUNDARY_REVIEWED'
+    && row.operation.id === 'lost-publication'), false);
   assert.equal(later(), 0);
 });
 
@@ -1067,6 +1090,13 @@ test('only declared structured timing may change during equivalent refresh, and 
   assert.notEqual((await output(before)).hash, (await output(after)).hash);
   assert.ok((await budget(f)).verificationRefresh);
   const { tapTiming } = await import('../../plugin-src/shared/resources/protocol/current/refresh-receipt.js');
+  const valid = "TAP version 13\n# Subtest: abc\nok 1 - abc\n  ---\n  duration_ms: 4\n  type: 'test'\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 6\n";
+  const vary = text => text.replace('duration_ms: 4', 'duration_ms: 9').replace('duration_ms 6', 'duration_ms 2');
+  assert.deepEqual(tapTiming(valid), tapTiming(vary(valid)));
+  for (const broken of ['# Subtest: abc\nok 1 - abc\n', '  ...\n', '1..1\n', '# fail 0\n', '# tests 1\n']) {
+    const invalid = valid.replace(broken, '');
+    assert.notDeepEqual(tapTiming(invalid), tapTiming(vary(invalid)));
+  }
   assert.notDeepEqual(tapTiming('duration_ms: 123'), tapTiming('duration_ms: 125'));
   assert.notDeepEqual(tapTiming('TAP version 13\n# tests 1\n# pass 0'), tapTiming('TAP version 13\n# tests 1\n# pass 1'));
 });

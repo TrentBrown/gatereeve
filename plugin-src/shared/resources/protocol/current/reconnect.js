@@ -1,4 +1,5 @@
 import { identity, requireThat } from './contracts.js';
+import { VerificationRequiredError } from './review-proof.js';
 import { outstandingPair } from './one-pair.js';
 import { executeBoundaryReviews } from './boundary-review.js';
 
@@ -18,6 +19,11 @@ export async function reconnectPairs(core) {
     const operation = { id: start.request, hash: identity({ operation: 'review.execute', input: originalInput }) };
     requireThat(events.find(row => row.hash === start.event).operation.hash === identity({ operation }),
       'Retained review request differs from the reservation.');
-    await executeBoundaryReviews(core, originalInput, operation, true);
+    try { await executeBoundaryReviews(core, originalInput, operation, true); }
+    catch (error) {
+      // A later failed verification leaves the reservation spent. Resume
+      // the workspace for remediation without publishing or retrying it.
+      if (!(error instanceof VerificationRequiredError)) throw error;
+    }
   }
 }

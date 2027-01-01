@@ -229,7 +229,11 @@ export function project(events, retained = planningRequests(events)) {
         // even if recording the hand-back itself failed.
         if (state.dials.autonomy.value === 'delegated') state.delegationBlocked = state.dials.autonomy.event;
         break; }
-      case 'OBSERVATION': projectPlanningRequest(state, retained.get(event.hash ?? event)); break; // Agent memory; never grants authority.
+      case 'OBSERVATION':
+        projectPlanningRequest(state, retained.get(event.hash ?? event));
+        // Only the protocol can attach terminalRepair, never workflow.observe.
+        if (value.terminalRepair) (state.planningFailures ??= []).push({ ...value.terminalRepair, event: event.hash });
+        break;
       case 'WARREN_REVIEW_INTENT': projectPlanningRequest(state, retained.get(event.hash ?? event)); break; // Scoped host transport request, not a gate outcome.
       case 'WARREN_DELIVERY_READY': state.warrenHandoff={...value,event:event.hash,at:event.recordedAt}; break;
       // The verified Warren admission this run executes under (issue #220).

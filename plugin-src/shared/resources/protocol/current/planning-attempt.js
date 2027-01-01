@@ -105,7 +105,8 @@ export async function retainFailedPlanningAttempt(core, ctx, run, error) {
     failure: processFailure(error),
     summary: String(error?.message ?? error).slice(0, 2000), activity, ...(run.kind === 'repair' ? { attempt: 'repair' } : {}) });
   const note = { kind: 'artifact', reason: `Planning review ${run.kind === 'repair' ? 'repair ' : ''}attempt (${artifact}) ended without a review record; its retained review activity is linked`,
-    outcome: 'UNAVAILABLE', links: [record.hash] };
+    outcome: 'UNAVAILABLE', links: [record.hash],
+    ...(run.kind === 'repair' ? { terminalRepair: { start, outcome: 'UNAVAILABLE', activity: record } } : {}) };
   await core.append((await core.state()).state, 'OBSERVATION', note,
     { id: `activity_${run.kind === 'repair' ? 'repair_' : ''}${start.slice(7)}`, hash: identity(note) });
   await run.capture.finish({ outcome: 'UNAVAILABLE' });
@@ -135,7 +136,7 @@ export async function runPlanningAttempts(core, ctx) {
 export async function finishFailedPlanning(core, start, error) {
   const live = (await core.state()).state;
   const hash = start.event.hash;
-  if (!live.planningReviews.some(row => row.start === hash)) {
+  if (!live.planningReviews.some(row => row.start === hash) && !live.planningFailures?.some(row => row.start === hash)) {
     const failed = { start: hash, slot: start.event.payload.slot, outcome: 'UNAVAILABLE',
       activity: error.retainedActivity ?? null };
     await core.append(live, 'PLANNING_REVIEW_FAILED', failed,

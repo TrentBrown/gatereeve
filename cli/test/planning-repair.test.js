@@ -127,6 +127,10 @@ test('a failed initial attempt is pending during repair, then terminal without a
   assert.equal(requests.length, 2);
   const { state, events } = await f.core.state();
   assert.equal(state.planningFailures.length, 1);
+  const terminal = events.find(row => row.hash === state.planningFailures[0].event);
+  assert.equal(terminal.type, 'OBSERVATION', 'repair failure settles atomically with the retained activity');
+  assert.equal(terminal.payload.links[0], state.planningFailures[0].activity.hash);
+  await assert.rejects(f.request('workflow.observe', terminal.payload), /Unsupported workflow observation/);
   assert.equal(state.planningFailures[0].start, state.planningStarts['planning:spec']);
   assert.equal(state.planningFailures[0].outcome, 'UNAVAILABLE');
   assert.equal(events.filter(event => event.type === 'PLANNING_REVIEW_STARTED').length, 1);

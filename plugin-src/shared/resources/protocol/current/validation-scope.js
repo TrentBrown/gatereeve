@@ -1,4 +1,4 @@
-import { classificationPlan, stableJob, passingJob } from './ci-jobs.js';
+import { classificationPlan, stableJob, passingJob, matchesJob } from './ci-jobs.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { requireThat, text } from './contracts.js';
@@ -28,7 +28,7 @@ export async function validationScope(configuration, candidate, fetchRun = fetch
   for (const request of scope.runs) {
     const repo = candidate.repositories.find(repo => repo.alias === request.alias);
     requireThat(repo && !runs.some(run => run.alias===request.alias&&run.run===String(request.run)), 'CI scope needs distinct selected repository/run attempts');
-    requireThat(Array.isArray(request.requiredChecks) && request.requiredChecks.length && request.requiredChecks.every(name => typeof name === 'string' && name.trim()), 'Declare required broad CI checks');
+    requireThat(Array.isArray(request.requiredChecks) && request.requiredChecks.every(name => typeof name === 'string' && name.trim()), 'Declare required broad CI checks');
     const observed = await fetchRun(request.repository, request.run, request.attempt);
     // A CI run for a different tree is refused naming both trees (spec AC9);
     // the same tree on another commit is still not the exact candidate head.
@@ -50,14 +50,27 @@ export async function validationScope(configuration, candidate, fetchRun = fetch
       && observed.jobs.every(job => Number.isSafeInteger(job.id) && String(job.run_id) === String(request.run)
         && job.head_sha === repo.head && String(job.run_attempt) === String(request.attempt))
       && await repositoryOf(repo.alias) === request.repository.toLowerCase());
-    requireThat(!stable || bound, 'Stable CI checks require verified repository, run, attempt and workflow provenance');
+    requireThat((request.requiredChecks.length && !stable && !marked) || bound, 'Stable CI checks require verified repository, run, attempt and workflow provenance');
     const jobs = observed.jobs.map(job => ({ id: job.id, name: job.name, ...(job.check_run_url ? { checkUrl: job.check_run_url } : {}), status: job.status, conclusion: job.conclusion, startedAt: job.started_at, completedAt: job.completed_at, url: job.html_url }));
     requireThat(request.requiredChecks.every(name => passingJob({ workflow, jobs }, name)), 'Required CI scope is missing, skipped or unsuccessful');
     runs.push({ ...(bound ? { workflow, bound } : {}), alias: request.alias, repository: request.repository, run: String(request.run), attempt: String(request.attempt), head: observed.head_sha, tree: candidateTree,
       requiredChecks: request.requiredChecks, jobs, observedAt: new Date().toISOString() });
   }
-  requireThat(candidate.repositories.every(repo => runs.some(run => run.alias === repo.alias)), 'CI backstop must cover selected repositories or use an assessed alternative');
+  validateSelectors(runs);
+  requireThat(candidate.repositories.every(repo => runs.some(run => run.alias === repo.alias && run.requiredChecks.length)), 'CI backstop must cover selected repositories or use an assessed alternative');
   return { kind: 'ci', runs, assurance: 'Observed jobs; required scope is declared and independently assessed, not inferred from a green badge.' };
+}
+
+// A stable selector can cover a receipt even if the local plan did not
+// originally require it. Check uniqueness across every submitted run.
+function validateSelectors(runs) {
+  for (const run of runs) {
+    const same = runs.filter(other => other.alias === run.alias);
+    for (const name of run.requiredChecks.filter(stableJob)) {
+      const matches = same.flatMap(other => other.jobs.filter(job => matchesJob(other.workflow, job, name)));
+      requireThat(matches.length === 1, 'Ambiguous stable CI selector across runs');
+    }
+  }
 }
 
 function alternativeScope(scope, candidate) {

@@ -279,6 +279,15 @@ test('a reviewed advisory job needs exact live PR protection and cannot mask req
   assert.equal(first.exceptions[0].policy.check, 'check-22');
   await f.request('review.execute', {}, 'reuse-classified');
   assert.equal(calls(), 2);
+  // The reviewed job can also appear in a separate, purely advisory run.
+  const supplemental = { ...run, run: 8, requiredChecks: [] };
+  const split = async (_repository, id) => ({ ...observed, id, jobs: Number(id) === 7 ? [observed.jobs[0]]
+    : [{ ...observed.jobs[1], run_id: 8 }] });
+  f.core.runtime.fetchValidationRun = split;
+  await f.request('gate.execute', { gates: ['verification'], configuration: { checks: [],
+    validation: { kind: 'ci', runs: [run, supplemental] } } }, 'separate-advisory');
+  assert.equal((await qualification()).outcome, 'PASS');
+  f.core.runtime.fetchValidationRun = async () => observed;
   requiredByHost = true;
   assert.equal((await qualification()).outcome, 'FAIL');
   requiredByHost = null;
@@ -303,6 +312,10 @@ test('stable selectors reject ambiguous jobs, wrong repository, attempt, workflo
   for (const patch of [{ path: 'elsewhere' }, { run_attempt: 2 }, { repository: { full_name: 'other/project' } },
     { jobs: [...observed.jobs, { ...observed.jobs[0], id: 42 }] }]) await assert.rejects(validate(patch));
   await assert.rejects(validate({}, { ...scope, ciClassifications: [advisory] }));
+  await assert.rejects(validate({}, { ...scope, runs: [{ ...run, requiredChecks: [] }] }));
+  await assert.rejects(validationScope({ validation: { kind: 'ci', runs: [run, { ...run, run: 8, requiredChecks: [] }] } },
+    candidate, async (_, id) => ({ ...observed, id, jobs: observed.jobs.map(job => ({ ...job, run_id: id })) }),
+    async () => null, async () => run.repository), /Ambiguous stable CI selector/);
   const local = { kind: 'alternative', scope: 'suite', reason: 'local checks', ciRequiredChecks: [required] };
   const plan = row => validate({}, { ...local, ciClassifications: [row] });
   await assert.rejects(plan({ ...advisory, job: required }));
