@@ -72,3 +72,23 @@ The same three cases and the normal equivalent rerun after repair all passed.
 ℹ todo 0
 ℹ duration_ms 53115.647604
 ```
+
+## Before the third review repairs
+
+Production source at `25922e21`. The first case saw an approval prompt
+while the planning assessment was still running. The other two cases lost
+the refresh as soon as the human cleared the same park.
+
+```text
+✖ an open planning start blocks pair approval until its matching publication (4593.225703ms)
+✖ clearing the approved park preserves equivalent refresh with resume first (7544.428906ms)
+✖ clearing the approved park preserves equivalent refresh with verification first (9354.851017ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 0
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 21662.969378
+```

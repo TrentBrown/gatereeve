@@ -905,3 +905,63 @@ test('editing an agent decision during preparation leaves the pair unused', asyn
     '# Decisions\n\n## Approach\n\n**Answered by:** agent\n\nDuring preparation.\n'), /decisions changed/i);
   assert.deepEqual((await budget(f)).prompt.choices, ['split', 'redesign']);
 });
+
+test('an open planning start blocks pair approval until its matching publication', async t => {
+  const f = await held(t);
+  const { state } = await f.core.state();
+  const slot = { scope: 'planning:spec', round: 1, epoch: 0, revision: state.specValidation.spec.hash };
+  const payload = { slot, request: 'running' };
+  const start = await f.core.append(state, 'PLANNING_REVIEW_STARTED', payload, { id: 'planning-start', hash: identity(payload) });
+  const row = await budget(f);
+  assert.equal(row.prompt.pair, undefined);
+  assert.match(row.prompt.question, /planning:spec.*unsettled/i);
+  await assert.rejects(f.answer(), /stale/i);
+  const result = await f.core.store.putJson({ kind: 'planning-review', outcome: 'PASS', findings: [] });
+  const publish = { start: start.event.hash, slot, artifact: 'spec', subject: slot.revision, outcome: 'PASS', result };
+  await f.core.append(start.state, 'PLANNING_REVIEWED', publish, { id: 'running', hash: identity(publish) });
+  await f.answer((await budget(f)).prompt.subject);
+  assert.equal((await budget(f)).pending.nextRound, 7);
+});
+
+for (const first of ['resume', 'verification']) {
+  test('clearing the approved park preserves equivalent refresh with ' + first + ' first', async t => {
+    const f = await held(t);
+    await park(f);
+    const grant = await f.answer((await budget(f)).prompt.subject);
+    const resume = () => f.request('run.continue', { authority: human });
+    if (first === 'resume') await resume();
+    const latest = await refresh(f, 'park-verification');
+    if (first === 'verification') {
+      await assert.rejects(f.request('review.execute', {}), /active goal/iu);
+      await resume();
+    }
+    const calls = await restart(f);
+    assert.equal((await budget(f)).verificationRefresh?.verification.hash, latest.hash);
+    await f.request('review.execute', {}, 'after-resume');
+    const { state } = await f.core.state();
+    assert.equal(state.reviewRounds.at(-1).pairGrant, grant.event.hash);
+    assert.equal(calls(), 2);
+  });
+}
+
+test('planning admission waits only through publication of a reserved pair', async t => {
+  const f = await held(t);
+  await f.answer();
+  const calls = pairedAdapters(f);
+  const { checkAdmission } = await import('../../plugin-src/shared/resources/protocol/current/round-admission.js');
+  const slot = { scope: 'planning:spec', round: 1, epoch: 0, revision: 'spec' };
+  const append = f.core.append.bind(f.core);
+  let checked = false;
+  f.core.append = async (state, type, ...args) => {
+    const saved = await append(state, type, ...args);
+    if (type === 'REVIEW_ROUND_STARTED') {
+      await assert.rejects(checkAdmission(f.core, await f.core.state(), slot), /Finish the reserved pair/);
+      checked = true;
+    }
+    return saved;
+  };
+  await f.request('review.execute', {}, 'reserved-with-planning');
+  assert.ok(checked);
+  assert.equal(calls(), 2);
+  await checkAdmission(f.core, await f.core.state(), slot);
+});
