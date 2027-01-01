@@ -665,13 +665,17 @@ test('a new candidate record for the same revision keeps a completed final pair,
   const { state } = await f.core.state();
   const { checkPairEvidence } = await import('../../plugin-src/shared/resources/protocol/current/one-pair.js');
   const pair = state.boundaryReviewHistory.at(-1);
-  const members = pair.outcomes.map(row => ({ reviewer: { provider: row.provider }, ref: row.results[0] }));
   await candidate(f, 'FEATURE', f.firstHead, 'fresh-record');
   const { state: refreshed } = await f.core.state();
   assert.notEqual(refreshed.candidate.hash, state.candidate.hash);
   const { boundaryReviews } = await import('../../plugin-src/shared/resources/protocol/current/boundary-review.js');
   const result = await boundaryReviews(f.core, refreshed, await f.core.store.json(refreshed.candidate));
   assert.equal(result.outcome, 'PASS', result.summary);
+  const { members } = result;
+  const changed = structuredClone(members);
+  changed[0].consumed = [{ hash: identity('different proof') }];
+  checkPairEvidence(refreshed, pair.roundPolicy, changed);
+  assert.ok(changed.every(m => m.qualification));
   checkPairEvidence(refreshed, pair.roundPolicy, members);
   assert.ok(members.every(m => !m.qualification));
   checkPairEvidence(refreshed, { ...pair.roundPolicy, revision: identity('new content') }, members);
