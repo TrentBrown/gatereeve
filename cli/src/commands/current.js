@@ -84,6 +84,10 @@ function* recoveryLines(options = []) {
   for (const option of options)
     yield `  review.recover — ${option.provider} round ${option.round} only, with fresh human approval — subject ${option.subject}`;
 }
+function reviewPromptLine({ exhausted, handBack, prompt, scope }) {
+  const question = exhausted || prompt.question === handBack ? '' : prompt.question + ' ';
+  return `  ${question}--review-scope ${scope} --subject ${prompt.subject}`;
+}
 export function* reviewLines({ rounds, delivery }) {
   for (const row of rounds?.scopes ?? []) {
     yield `Review ${row.scope} — ${row.round} of ${rounds.limit} rounds used, ${row.remaining} remaining`;
@@ -94,7 +98,7 @@ export function* reviewLines({ rounds, delivery }) {
     if (row.pending) yield `  Authorized for round ${row.pending.nextRound} only` + revisionLabel(row.pending.nextRevision);
     if (row.verificationRefresh) yield `  Equivalent local verification — using ${row.verificationRefresh.verification.hash} under the unused approval`;
     yield* recoveryLines(row.providerRecovery);
-    if (row.prompt) yield `  ${row.exhausted || row.prompt.question === row.handBack ? '' : row.prompt.question} --review-scope ${row.scope} --subject ${row.prompt.subject}`;
+    if (row.prompt) yield reviewPromptLine(row);
   }
   if (delivery?.next) yield `Next — ${delivery.next.label}`;
 }
