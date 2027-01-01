@@ -184,11 +184,11 @@ async function saveOwner(path, owner) {
   await rename(pending, join(path, 'owner.json'));
 }
 
-export async function createScratch({ purpose, root = scratchRoot(), keepUntil = null } = {}) {
+export async function createScratch({ purpose, root = scratchRoot(), keepUntil = null, requireRegistered = false } = {}) {
   assert(typeof purpose === 'string' && purpose.length > 0 && purpose.length <= 200, 'Scratch purpose is required (maximum 200 characters)');
   assert(keepUntil === null || Number.isFinite(Date.parse(keepUntil)), 'Invalid retention expiry');
   // Inherited roots must already be registered by the supervising invocation.
-  const info = await rootInfo(root, root !== process.env.GATEREEVE_SCRATCH_ROOT, true);
+  const info = await rootInfo(root, !requireRegistered && root !== process.env.GATEREEVE_SCRATCH_ROOT, true);
   // Spec AC2 (D33): no global lock. The run name is unique and the owner record
   // is published by an atomic rename; until it exists cleanup sees the run as
   // uncertain and never removes it.

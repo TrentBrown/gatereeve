@@ -93,9 +93,17 @@ test('managed scratch fingerprints actual root, explicit settings and ordered ex
     await symlink(home, join(home, 'alias'));
     process.env.GATEREEVE_SCRATCH_ROOT = join(home, 'alias', 'managed');
     const aliased = await observe(profile, '/first');
+    const { DEPENDENCY_SCAN_CONFIGURATION: scan } = await import('../../plugin-src/shared/resources/protocol/current/dependency-scan.js');
+    const firstScan = await observe(scan, '/first');
+    assert.deepEqual(await observe(scan, '/second'), firstScan);
+    const check = { command: process.execPath, args: ['-v'] };
+    const refused = await runCheckProcess(check, profile, process.cwd(), runnerEnvironment(profile));
+    assert.equal(refused.outcome, 'UNAVAILABLE');
+    await assert.rejects(realpath(join(home, 'managed')), { code: 'ENOENT' });
     process.env.GATEREEVE_SCRATCH_ROOT = join(home, 'managed');
     assert.deepEqual(await observe(profile, '/second'), aliased);
     process.env.GATEREEVE_SCRATCH_ROOT = home;
     assert.notDeepEqual(await observe(profile, '/first'), before);
+    assert.notDeepEqual(await observe(scan, '/second'), firstScan);
   } finally { process.env.GATEREEVE_SCRATCH_ROOT = root; }
 });

@@ -57,7 +57,9 @@ For an unused approval that discloses timing equivalence, add
 Only complete, flat, passing TAP 13 test records with a matching plan,
 counts and final duration qualify. GateReeve ignores numeric duration_ms
 in those diagnostics and the final summary. It compares malformed, nested,
-skipped or otherwise unfamiliar output byte for byte. Use this
+skipped or otherwise unfamiliar redacted output exactly. A Unicode replacement
+character in either stream prevents automatic refresh because native capture
+may have replaced malformed UTF-8. Use this
 only for trusted TAP producers whose durations are informational. Keep
 performance assertions in separate, strict output. The original redacted
 logs remain available. stderr and other stdout text remain exact. The
@@ -116,6 +118,9 @@ and head. Review `ciQualification.exceptions` for the reason and check ID.
 Neither classification covers a local receipt. Required checks, uncovered
 receipts, ambiguous labels and unexpected failures still block. Missing
 protection data denies exceptions. Strict success needs no exception.
+A direct assessment of CI cannot excuse a failed job. The exception needs
+the previously assessed local plan. Identical entries repeated across local
+proofs count once. Conflicting entries still block.
 This mechanism applies to hosted Actions qualification. It does not change
 remote checks, branch protection or merge requirements.
 

@@ -1,6 +1,6 @@
 import './helpers/private-scratch.js';
 import assert from 'node:assert/strict';
-import { readFile, writeFile, mkdtemp, rm, chmod } from 'node:fs/promises';
+import { readFile, writeFile, mkdtemp, rm, chmod, symlink } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +16,15 @@ import {
   validateAgentWorkflowReceipt,
   validateAgentWorkflowStageResult,
 } from '../../plugin-src/shared/resources/protocol/index.js';
+
+test('a native symlink loop has a creation witness without a child', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'spawn-loop-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'loop');
+  await symlink(path, path);
+  await assert.rejects(runAgentProcess(path, [], { cwd: dir, input: '', timeoutSeconds: 10 }),
+    error => error.code === 'ELOOP' && nativeSpawnFailure(error));
+});
 
 test('aggregate spawn overflow is a native creation failure, a process exit is not', async () => {
   const options = { cwd: process.cwd(), input: '', timeoutSeconds: 10 };

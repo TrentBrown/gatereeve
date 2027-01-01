@@ -1,4 +1,4 @@
-import { classifyFailures, passingJob, stableJob, matchesJob } from './ci-jobs.js';
+import { classifyFailures, passingJob, stableJob, matchesJob, succeededOrSkipped } from './ci-jobs.js';
 import { requireThat } from './contracts.js';
 import { checkIdentity } from './coverage.js';
 import { CODE_HEALTH, codeHealthRequired, codeHealthWaiver, receiptVerdict } from './code-health.js';
@@ -55,6 +55,15 @@ export async function isCiVerification(core, ref) {
     const report = await core.store.json(ref);
     return report.gate === 'verification' && Boolean(report.runner) && (await core.store.json(report.runner)).validation?.kind === 'ci';
   } catch { return false; }
+}
+
+// Direct assessment of CI must never substitute for qualification of an
+// exception against a plan previously assessed on local evidence.
+export async function requiresCiQualification(core, ref, assessed) {
+  if (!await isCiVerification(core, ref)) return false;
+  if (!assessed) return true;
+  const runner = await core.store.json((await core.store.json(ref)).runner);
+  return runner.validation.runs.some(run => !run.requiredChecks.length || !run.jobs.every(succeededOrSkipped));
 }
 
 // Returns { policy, outcome, ci, consumed, trees, covered, uncovered, reason }.

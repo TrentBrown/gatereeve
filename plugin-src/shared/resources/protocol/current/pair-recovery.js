@@ -3,7 +3,7 @@
 // claim, including if execution or publication is later interrupted.
 import { authority, identity, requireThat } from './contracts.js';
 import { decisionDigest, outstandingPair } from './one-pair.js';
-import { planningChange } from './review-proof.js';
+import { planningChange, administrativeEvent } from './review-proof.js';
 import { PAIR_VERSION } from './goal-continuation-rule.js';
 import { attemptsSpent, ROUND_LIMIT, scopeEpoch } from './round-policy.js';
 
@@ -34,10 +34,8 @@ function pendingRecovery(state, scope, decisions) {
 }
 
 // Ignore bookkeeping only. Every unknown event invalidates the subject.
-const administrative = new Set(['ACTION_CLAIMED', 'ACTION_RELEASED', 'REPORTED', 'TRANSITION_RECORDED']);
 function recoveryTip(events) {
-  return events.findLast(event => !administrative.has(event.type)
-    && !(event.type === 'DECISION_PENDING' && event.payload.asked === true)).hash;
+  return events.findLast(event => !administrativeEvent(event)).hash;
 }
 
 function recoveryOptions(state, scope, decisions, events) {

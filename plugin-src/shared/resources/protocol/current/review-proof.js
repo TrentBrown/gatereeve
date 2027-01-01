@@ -156,6 +156,10 @@ export const planningChange = event => assessments.has(event.type)
   || event.type === 'WARREN_REVIEW_INTENT' && event.payload.kind === 'planning-review';
 export const planningTip = events => events.findLast(planningChange)?.hash ?? null;
 
+const administrative = new Set(['ACTION_CLAIMED', 'ACTION_RELEASED', 'REPORTED', 'REPORT_TARGET_SET', 'TRANSITION_RECORDED']);
+export const administrativeEvent = ({ type, payload }) =>
+  administrative.has(type) || (type === 'DECISION_PENDING' && payload.asked === true);
+
 // Positive list for automatic carry. The results of every completed job
 // are checked below. A new kind of evidence defaults to fresh consent.
 function verificationStep({ type, payload }) {
@@ -163,7 +167,7 @@ function verificationStep({ type, payload }) {
   // the pin and launch independently requires an active, unpaused goal.
   if (type === 'RESUMED') return payload.authority?.kind === 'human-confirmed';
   if (type === 'JOB_STARTED') return payload.gates.length === 1 && payload.gates[0] === 'verification';
-  return ['JOB_OUTCOME_READY', 'JOB_FINISHED', 'ACTION_CLAIMED', 'ACTION_RELEASED', 'REPORTED', 'TRANSITION_RECORDED'].includes(type);
+  return type === 'JOB_OUTCOME_READY' || type === 'JOB_FINISHED' || administrativeEvent({ type, payload });
 }
 
 function refreshEligible(pins, added, verification, later) {

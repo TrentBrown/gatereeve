@@ -55,7 +55,7 @@ function checkIdentity(check, id, run, job) {
     && check.status === 'completed' && check.conclusion === job.conclusion, 'CI check identity changed');
 }
 
-const succeededOrSkipped = job => job.status === 'completed' && ['success', 'skipped'].includes(job.conclusion);
+export const succeededOrSkipped = job => job.status === 'completed' && ['success', 'skipped'].includes(job.conclusion);
 const classificationConflict = (entries, claimed, unique) =>
   entries.length && (claimed || entries.length !== 1 || !unique(entries[0].job));
 const completedFailure = (run, job) => run.bound && job.status === 'completed' && job.conclusion === 'failure';
@@ -88,10 +88,11 @@ export async function observeOptional(core, candidate, run, job) {
 // classified local proof. A late declaration on a CI run grants nothing.
 export async function classifyFailures(core, candidate, runs, plans, planned) {
   const failed = [], exceptions = [];
+  const distinctPlans = [...new Map(plans.map(plan => [identity(plan), plan])).values()];
   const rows = runs.flatMap(run => run.jobs.map(job => ({ run, job })));
   for (const { run, job } of rows) {
     const match = name => matchesJob(run.workflow, job, name);
-    const entries = plans.filter(item => item.alias === run.alias && match(item.job));
+    const entries = distinctPlans.filter(item => item.alias === run.alias && match(item.job));
     const claimed = run.requiredChecks.some(match) || [...planned.get(run.alias)].some(match);
     const unique = name => rows.filter(row => row.run.alias === run.alias && matchesJob(row.run.workflow, row.job, name)).length === 1;
     if (!run.requiredChecks.length && !entries.length)

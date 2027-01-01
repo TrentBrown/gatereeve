@@ -31,7 +31,7 @@ import { captureStanding, applyStanding, standingValidity, standingReleaseRefusa
 import { followUpRecords, followUpSummary, decideFollowUps, renderFollowUps } from './follow-ups.js';
 import { publishReview, requirePublishedReview, checkSiblingPublications } from './publication.js';
 import { selectReviewers, executeBoundaryReviews, outcomeRow, boundaryReviews, pairWaiverReport } from './boundary-review.js';
-import { qualifyCi, isCiVerification } from './ci-qualification.js';
+import { qualifyCi, isCiVerification, requiresCiQualification } from './ci-qualification.js';
 import { countRound, closeScope, recordRoundDecision, recordAttempt, scopeEpoch, planningScope, ROUND_CHARGE, SUBSTANTIVE_ROWS } from './round-policy.js';
 import { projectPlanningRequest, planningRequests, noteAmendment, projectContinuation, retainedRounds, projectStart, sliceIntegrated } from './round-replay.js';
 import { matchesPairRevision } from './one-pair.js';
@@ -1428,7 +1428,7 @@ export class CurrentCore {
           for (const ref of (await this.store.json(member.result.input)).consumed ?? []) if (await same(ref)) return true;
           return false;
         }))).every(Boolean);
-        if (!assessed && await isCiVerification(this, verified.result)) {
+        if (await requiresCiQualification(this, verified.result, assessed)) {
           verified.ciQualification = await qualifyCi(this, state, candidate, verified.result, consumed, memo, reviewPair.members);
           if (verified.ciQualification.outcome !== 'PASS') verificationMissing(`verification: ${verified.ciQualification.reason}`);
         } else if (!assessed) verificationMissing('verification: the latest Verification is local evidence the converged reviews did not assess; record a ci Verification for the exact candidate head or review the new evidence');

@@ -277,6 +277,15 @@ test('a reviewed advisory job needs exact live PR protection and cannot mask req
   const first = await qualification();
   assert.equal(first?.outcome, 'PASS', JSON.stringify(first));
   assert.equal(first.exceptions[0].policy.check, 'check-22');
+  const { classifyFailures } = await import('../../plugin-src/shared/resources/protocol/current/ci-jobs.js');
+  const verifiedRun = { ...run, workflow, head, bound: true, jobs: observed.jobs.map(row => ({ ...row, checkUrl: row.check_run_url })) };
+  const plans = new Map([['app', new Set([required])]]);
+  const repeated = await classifyFailures(f.core, await f.core.store.json((await f.core.state()).state.candidate),
+    [verifiedRun], [advisory, structuredClone(advisory)], plans);
+  assert.deepEqual(repeated.failed, []);
+  assert.equal(repeated.exceptions.length, 1);
+  const conflict = await classifyFailures(f.core, {}, [verifiedRun], [advisory, { ...advisory, reason: 'different' }], plans);
+  assert.ok(conflict.failed.length);
   await f.request('review.execute', {}, 'reuse-classified');
   assert.equal(calls(), 2);
   // The reviewed job can also appear in a separate, purely advisory run.
@@ -301,6 +310,23 @@ test('a reviewed advisory job needs exact live PR protection and cannot mask req
   assert.equal(calls(), 2);
 });
 
+test('directly assessing failed supplemental CI cannot replace a previously reviewed plan', async t => {
+  const f = await fixture(t, { rigor: 'light', integration: 'main' });
+  const checks = [focusedCheck('Suite', { ciCheck: required })];
+  const head = await revise(f, { 'app.js': 'export const answer = 42;\n' }, 'direct', checks);
+  const observed = observedRun(head);
+  f.core.runtime.fetchValidationRun = async (_, id) => ({ ...observed, id,
+    jobs: Number(id) === 7 ? [observed.jobs[0]] : [{ ...observed.jobs[1], run_id: 8 }] });
+  const run = { alias: 'app', repository: 'fixture/project', run: 7, attempt: 1, requiredChecks: [required] };
+  const validation = { kind: 'ci', runs: [run, { ...run, run: 8, requiredChecks: [] }] };
+  await f.request('gate.execute', { gates: ['verification'], configuration: { validation, checks } }, 'direct-ci');
+  await f.request('review.select', selection(), 'select');
+  reviewers(f);
+  await f.request('review.execute', {}, 'direct-pair');
+  const check = await acceptance(f);
+  assert.ok(verificationMissing(check).some(text => text.includes('CI qualification failed')), JSON.stringify(check.missing));
+});
+
 test('stable selectors reject ambiguous jobs, wrong repository, attempt, workflow and late classifications', async () => {
   const { validationScope } = await import('../../plugin-src/shared/resources/protocol/current/validation-scope.js');
   const candidate = { repositories: [{ alias: 'app', head: 'abc' }] };
@@ -313,6 +339,10 @@ test('stable selectors reject ambiguous jobs, wrong repository, attempt, workflo
     { jobs: [...observed.jobs, { ...observed.jobs[0], id: 42 }] }]) await assert.rejects(validate(patch));
   await assert.rejects(validate({}, { ...scope, ciClassifications: [advisory] }));
   await assert.rejects(validate({}, { ...scope, runs: [{ ...run, requiredChecks: [] }] }));
+  const mirror = { ...run, run: 9, repository: 'mirror/project', requiredChecks: ['build'] };
+  await assert.rejects(validationScope({ validation: { kind: 'ci', runs: [run, mirror] } }, candidate,
+    async (_, id) => id === 9 ? { ...observed, id, jobs: [job('build')] } : observed,
+    async () => null, async () => run.repository), /Mixed CI repository/);
   await assert.rejects(validationScope({ validation: { kind: 'ci', runs: [run, { ...run, run: 8, requiredChecks: [] }] } },
     candidate, async (_, id) => ({ ...observed, id, jobs: observed.jobs.map(job => ({ ...job, run_id: id })) }),
     async () => null, async () => run.repository), /Ambiguous stable CI selector/);

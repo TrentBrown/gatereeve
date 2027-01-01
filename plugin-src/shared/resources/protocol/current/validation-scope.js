@@ -44,7 +44,7 @@ export async function validationScope(configuration, candidate, fetchRun = fetch
     requireThat(observed.jobs.length > 0, `CI run ${request.run} reported no CI checks for ${request.alias}; no CI checks is not passing CI. Use an explicit local alternative with agent-run receipts`);
     const workflow = observed.path;
     const stable = request.requiredChecks.some(stableJob);
-    const marked = observed.jobs.some(job => /^\[gr:/u.test(job.name));
+    const marked = repositoryOf && observed.jobs.some(job => /^\[gr:/u.test(job.name));
     const bound = Boolean((stable || marked) && repositoryOf && workflow && observed.repository?.full_name?.toLowerCase() === request.repository.toLowerCase()
       && String(observed.id) === String(request.run) && String(observed.run_attempt) === String(request.attempt)
       && observed.jobs.every(job => Number.isSafeInteger(job.id) && String(job.run_id) === String(request.run)
@@ -66,6 +66,8 @@ export async function validationScope(configuration, candidate, fetchRun = fetch
 function validateSelectors(runs) {
   for (const run of runs) {
     const same = runs.filter(other => other.alias === run.alias);
+    if (run.bound) requireThat(same.every(other => other.repository.toLowerCase() === run.repository.toLowerCase()),
+      'Mixed CI repository sources for a controlled alias');
     for (const name of run.requiredChecks.filter(stableJob)) {
       const matches = same.flatMap(other => other.jobs.filter(job => matchesJob(other.workflow, job, name)));
       requireThat(matches.length === 1, 'Ambiguous stable CI selector across runs');

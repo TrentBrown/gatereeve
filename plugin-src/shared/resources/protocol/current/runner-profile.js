@@ -66,7 +66,7 @@ export function runnerEnvironment(configuration = {}, inherited = process.env) {
   }
   for (const name of profile.required ?? []) requireThat(typeof environment[name] === 'string' && environment[name].length > 0,
     `Required environment setting is missing: ${name}`);
-  if (Array.isArray(configuration.checks)) {
+  if (Array.isArray(configuration.checks) || configuration.builtIn === 'dependency-scan/3') {
     // scratchEnvironment replaces these inside the supervised child.
     for (const name of ['TMPDIR', 'TEMP', 'TMP'])
       if (!profile.inherit?.includes(name) && !profile.required?.includes(name) && !Object.hasOwn(values, name)) delete environment[name];

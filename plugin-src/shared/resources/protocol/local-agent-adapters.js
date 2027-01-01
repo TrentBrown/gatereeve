@@ -117,13 +117,16 @@ function killIfSame({ pid, started }) {
 const spawnFailures = new WeakSet();
 export const nativeSpawnFailure = error => spawnFailures.has(error);
 
+const creationFailure = code => ['ENOENT', 'EACCES', 'EAGAIN', 'EMFILE', 'ENFILE', 'ENOMEM', 'E2BIG',
+  'ELOOP', 'ENOTDIR', 'ENAMETOOLONG', 'ETXTBSY', 'EPERM', 'ENOEXEC'].includes(code);
+
 function spawnReviewer(launch, cwd, env) {
   try {
     return spawn(launch.executable, launch.args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
   } catch (error) {
     // libuv can throw synchronously if the combined arguments and
     // environment exceed ARG_MAX. Never infer failure from an exit code.
-    if (error.syscall === 'spawn' && error.code === 'E2BIG') spawnFailures.add(error);
+    if (error.syscall === 'spawn' && creationFailure(error.code)) spawnFailures.add(error);
     throw error;
   }
 }
@@ -225,7 +228,7 @@ export async function runAgentProcess(executable, args, { cwd, input, env = proc
     });
     child.on('error', error => {
       if (!child.pid && !reported && !cancelled && !timedOut && error.syscall === 'spawn ' + launch.executable
-        && ['ENOENT', 'EACCES', 'EAGAIN', 'EMFILE', 'ENFILE', 'ENOMEM', 'E2BIG'].includes(error.code)) spawnFailures.add(error);
+        && creationFailure(error.code)) spawnFailures.add(error);
       signal?.removeEventListener('abort', abort);
       reject(error);
     });

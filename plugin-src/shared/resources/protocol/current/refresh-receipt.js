@@ -1,4 +1,4 @@
-import { identity } from './contracts.js';
+import { identity, requireThat } from './contracts.js';
 
 // Only numeric duration fields of explicitly declared Node TAP stdout.
 // Preserve unmatched bytes (including CRLF), stderr and all raw refs.
@@ -12,7 +12,8 @@ function duration(lines, index, label) {
 }
 
 function validResult(result, prefix, name) {
-  return result?.startsWith(prefix) && result.length > prefix.length && (name === null || result === prefix + name);
+  return result?.startsWith(prefix) && result.slice(prefix.length).trim().length > 0
+    && !result.includes('#') && (name === null || result === prefix + name);
 }
 
 // Recognize complete flat, successful Node test records only. A mismatch
@@ -51,10 +52,12 @@ export async function refreshReceipt(core, runner, input) {
   const receipts = [];
   for (const [index, receipt] of runner.receipts.entries()) {
     const { startedAt: _start, completedAt: _end, ...row } = receipt;
-    if (input.configuration.checks[index].timing === 'node-tap/1') {
-      const raw = await core.store.get(row.stdout);
-      row.stdout = { tap: identity(tapTiming(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw))) };
-    }
+    // Captured logs are redacted UTF-8. A replacement character may
+    // represent different malformed byte sequences. Never infer equality.
+    const decode = async ref => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await core.store.get(ref));
+    const stdout = await decode(row.stdout), stderr = await decode(row.stderr);
+    requireThat(!stdout.includes('\uFFFD') && !stderr.includes('\uFFFD'), 'Ambiguous runner encoding needs a new decision');
+    if (input.configuration.checks[index].timing === 'node-tap/1') row.stdout = { tap: identity(tapTiming(stdout)) };
     receipts.push(row);
   }
   return identity({ receipts, retainedCodeHealth: runner.retainedCodeHealth ?? null });

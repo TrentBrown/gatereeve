@@ -984,6 +984,7 @@ test('recovery subject tolerates a report but new evidence invalidates it', asyn
   const state = (await f.core.state()).state;
   await f.core.append(state, 'REPORTED', { summary: 'Progress' }, { id: 'progress-only', hash: identity({}) });
   assert.equal((await budget(f)).providerRecovery[0].subject, approval.subject);
+  await f.request('report.target', { target: 't3:thread', title: 'Recovery progress' });
   await f.request('decision.ask', { kind: 'review-rounds', subject: approval.subject, question: 'Recover this provider?' });
   assert.equal((await budget(f)).providerRecovery[0].subject, approval.subject);
   await f.request('spec.validate', {});
@@ -1012,7 +1013,8 @@ test('resumption publishes the retained pair once with a non-default original re
   assert.equal(later(), 0);
 });
 
-test('resumption leaves publication pending after a newer failed verification', async t => {
+for (const obstacle of ['missing receipt', 'failed verification'])
+test('resumption leaves publication pending after ' + obstacle, async t => {
   const f = await held(t);
   await f.answer();
   const calls = pairedAdapters(f);
@@ -1024,9 +1026,15 @@ test('resumption leaves publication pending after a newer failed verification', 
   await assert.rejects(f.request('review.execute', {}, 'lost-publication'), /interrupted/);
   assert.equal(calls(), 2);
   const later = await restart(f);
-  const failed = structuredClone(f.configuration);
-  failed.checks[0].args = ['-e', 'process.exit(1)'];
-  await refresh(f, 'failed-on-resume', failed);
+  if (obstacle === 'missing receipt') {
+    const job = Object.values((await f.core.state()).state.jobs).find(job => job.pairGrant && job.finished);
+    const result = await f.core.store.json(job.results[0]);
+    await rm(join(f.core.store.area, 'objects', result.receipt.hash.slice(7)));
+  } else {
+    const failed = structuredClone(f.configuration);
+    failed.checks[0].args = ['-e', 'process.exit(1)'];
+    await refresh(f, 'failed-on-resume', failed);
+  }
   await resumeRun(f);
   assert.equal((await f.core.state()).events.some(row => row.type === 'BOUNDARY_REVIEWED'
     && row.operation.id === 'lost-publication'), false);
@@ -1076,6 +1084,17 @@ test('resume settles only a confirmed local dead verification, fencing stale pro
   await assert.rejects(f.core.currentResult(f.proof[0], await f.core.store.json(state.candidate), next), /fresh verification/);
 });
 
+test('ambiguous captured encoding cannot carry approval even on apparently identical logs', async t => {
+  const f = await prepared(t);
+  f.configuration.checks[0].args = ['-e', 'process.stderr.write(Buffer.from([255]))'];
+  await refresh(f, 'invalid-utf8');
+  await seedRounds(f, 6, scope);
+  await refused(f);
+  await f.answer();
+  await refresh(f, 'another-invalid-utf8');
+  assert.ok((await budget(f)).prompt.pair.replaces);
+});
+
 test('only declared structured timing may change during equivalent refresh, and both raw logs survive', async t => {
   const f = await prepared(t);
   const check = f.configuration.checks[0];
@@ -1085,6 +1104,8 @@ test('only declared structured timing may change during equivalent refresh, and 
   await seedRounds(f, 6, scope);
   await refused(f);
   await f.answer();
+  await f.request('decision.ask', { kind: 'review-rounds', question: 'Check timing?' });
+  await f.request('report.target', { target: 't3:thread', title: 'Verification progress' });
   const after = await refresh(f, 'second-tap');
   const output = async ref => (await f.core.store.json((await f.core.store.json(ref)).runner)).receipts[0].stdout;
   assert.notEqual((await output(before)).hash, (await output(after)).hash);
@@ -1093,6 +1114,8 @@ test('only declared structured timing may change during equivalent refresh, and 
   const valid = "TAP version 13\n# Subtest: abc\nok 1 - abc\n  ---\n  duration_ms: 4\n  type: 'test'\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 6\n";
   const vary = text => text.replace('duration_ms: 4', 'duration_ms: 9').replace('duration_ms 6', 'duration_ms 2');
   assert.deepEqual(tapTiming(valid), tapTiming(vary(valid)));
+  const skip = valid.replace('# Subtest: abc\n', '').replace('abc', 'abc # SKIP disabled');
+  assert.notDeepEqual(tapTiming(skip), tapTiming(vary(skip)));
   for (const broken of ['# Subtest: abc\nok 1 - abc\n', '  ...\n', '1..1\n', '# fail 0\n', '# tests 1\n']) {
     const invalid = valid.replace(broken, '');
     assert.notDeepEqual(tapTiming(invalid), tapTiming(vary(invalid)));

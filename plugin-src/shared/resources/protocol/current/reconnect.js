@@ -27,7 +27,7 @@ export async function reconnectPairs(core) {
     catch (error) {
       // A later failed verification leaves the reservation spent. Resume
       // the workspace for remediation without publishing or retrying it.
-      if (!(error instanceof VerificationRequiredError)) throw error;
+      if (!(error instanceof VerificationRequiredError) && error.code !== 'ENOENT') throw error;
     }
   }
 }
