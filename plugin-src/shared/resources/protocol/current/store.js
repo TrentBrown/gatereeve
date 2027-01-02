@@ -2,7 +2,8 @@ import { constants } from 'node:fs';
 import { lstat, open, mkdir, readdir, link, unlink, realpath } from 'node:fs/promises';
 import { join, resolve, relative, sep, dirname, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { database, reviewUpgradeRequired, projectEvent, historyRow, inspectDatabase, earlierActivation } from './workflow-database.js';
+import { openClaimCount } from '../../storage/job-claims.js';
+import { DATABASE_NAME, database, reviewUpgradeRequired, projectEvent, historyRow, inspectDatabase, earlierActivation } from './workflow-database.js';
 import { CONTRACT, HASH, canonical, digest, identity, identifier, requireThat } from './contracts.js';
 
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -108,19 +109,9 @@ function guardReviewWrite(db, type, payload, spend, recovery) {
     requireThat(!db.prepare('SELECT body FROM jobs WHERE id=?').get(payload.jobId)?.body,
       'Retained outcome arrived during verification reconciliation. Resume again.');
   if (spend || recovery || (type === 'DECIDED' && payload.pair)) {
-    requireThat(!outstandingClaim(db),
+    requireThat(openClaimCount(db, DATABASE_NAME) === 0,
       'One pair requires settlement of all outstanding job claims.');
   }
-}
-
-// Retain the claim as a permanent deduplication key. Only an abandonment
-// matching a prior start in the same run can settle a result-free claim.
-function outstandingClaim(db) {
-  return db.prepare(`SELECT 1 FROM jobs j WHERE j.claimed=1 AND j.body IS NULL AND NOT EXISTS (
-    SELECT 1 FROM events s JOIN events a ON a.run_id=s.run_id AND a.sequence>s.sequence
-    WHERE json_extract(s.body,'$.type')='JOB_STARTED' AND json_extract(s.body,'$.payload.jobId')=j.id
-      AND json_extract(a.body,'$.type')='JOB_ABANDONED' AND json_extract(a.body,'$.payload.jobId')=j.id
-  ) LIMIT 1`).get();
 }
 
 export class CurrentStore {
@@ -264,7 +255,7 @@ export class CurrentStore {
       const last = db.prepare('SELECT body FROM events WHERE run_id=? ORDER BY sequence DESC LIMIT 1').get(state.runId);
       requireThat(active?.runId === state.runId && last && JSON.parse(last.body).hash === tip,
         'Workflow changed during upgrade. Inspect the current run and try again.');
-      requireThat(!outstandingClaim(db), 'Settle outstanding job claims before upgrading.');
+      requireThat(openClaimCount(db, DATABASE_NAME) === 0, 'Settle outstanding job claims before upgrading.');
       db.prepare("INSERT INTO metadata VALUES ('review-upgrade',?)").run(canonical({ runId: state.runId, tip, authority }));
     });
   }

@@ -487,6 +487,7 @@ test('a confirmed abandonment settles a claim without making its job launchable 
   await f.core.append(state, 'JOB_STARTED', job, { id: 'start_' + jobId, hash: identity(job) });
   assert.equal(await f.core.store.claimJob(jobId), true);
   await f.request('job.abandon', { jobId, reason: 'Fixture process exited' });
+  assert.equal((await f.core.store.inspect()).openJobs, 0);
   const calls = await restart(f);
   await f.answer((await budget(f)).prompt.subject);
   await f.request('review.execute', {});
@@ -1100,11 +1101,15 @@ test('resume settles only a confirmed local dead verification, fencing stale pro
     [2147483647, 'foreign', 'verification'], [2147483647, session, 'review']].entries()) {
     const jobId = String(index + 1).repeat(64);
     const job = { jobId, input: state.candidate, gates: [gate], owner: { processId: pid, processStartedAt: 'gone', session: witness } };
+    if (gate === 'verification') job.owner.verificationClaim = jobId;
     await f.core.append((await f.core.state()).state, 'JOB_STARTED', job, { id: 'start_' + jobId, hash: identity(job) });
   }
+  assert.equal((await f.core.store.inspect()).openJobs, 3);
   await resumeRun(f);
   const next = (await f.core.state()).state;
   assert.deepEqual(Object.values(next.jobs).filter(job => job.abandoned).map(job => job.jobId), ['1'.repeat(64)]);
+  assert.equal((await f.core.store.inspect()).openJobs, 2);
+  assert.equal(await f.core.store.claimJob('1'.repeat(64)), false);
   await assert.rejects(f.core.currentResult(f.proof[0], await f.core.store.json(state.candidate), next), /fresh verification/);
 });
 

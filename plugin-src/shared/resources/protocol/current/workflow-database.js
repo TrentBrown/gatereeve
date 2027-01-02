@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { lstat, open } from 'node:fs/promises';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
+import { openClaimCount } from '../../storage/job-claims.js';
 import { CONTRACT, canonical, requireThat } from './contracts.js';
 
 // One database per contract. An earlier contract's database (current/6 used
@@ -160,7 +161,7 @@ export async function inspectDatabase(directory) {
       active: JSON.parse(db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? 'null'),
       events: db.prepare('SELECT COUNT(*) AS count FROM events').get().count,
       history: db.prepare('SELECT kind, COUNT(*) AS count FROM history GROUP BY kind ORDER BY kind').all().map(row=>({...row})),
-      openJobs: db.prepare('SELECT COUNT(*) AS count FROM jobs WHERE claimed=1 AND body IS NULL').get().count }));
+      openJobs: openClaimCount(db, DATABASE_NAME) }));
     return value ? { path, exists: true, bytes: (await lstat(path)).size, ...value }
       : { path, exists: false, state: 'missing', recovery: 'Start or explicitly resume a fresh workflow; missing history grants no authority.' };
   } catch (error) { return { path, exists: true, state: 'unavailable', reason: error.message }; }

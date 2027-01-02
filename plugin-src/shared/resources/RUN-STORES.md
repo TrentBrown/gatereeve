@@ -241,6 +241,12 @@ A store is **removable** only when all of these hold:
   `.origin-<id>.pending` staging files), with 1 current-layout database;
 - its database records 0 open jobs.
 
+In current/8 a claim with no saved result stays open unless a single
+`JOB_STARTED` for its ID is followed by `JOB_ABANDONED` in that run.
+Inspection, migration, review admission and cleanup use the same rule.
+Abandonment preserves the claim against replay. It does not create a
+result or allow cleanup with a receipt from before the abandonment.
+
 A store's **last change** is the newest of:
 
 - its latest event `recordedAt` and history `recorded_at`;
