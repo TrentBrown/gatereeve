@@ -133,10 +133,12 @@ export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, mem
       // earlier version may not repeat it (spec AC11).
       const validation = (await core.store.json(report.runner)).validation;
       plan(validation?.ciRequiredChecks);
-      if (validation?.ciClassifications && validation.kind === 'alternative'
-        && reviewers.every(member => member.consumed?.some(item => item.hash === ref.hash))) {
-        const reviewedAt = await priorAssessments(core, ciRef, reviewers);
-        if (reviewedAt) classifications.push(...validation.ciClassifications.map(item => ({ ...item, reviewedAt })));
+      if (validation?.ciClassifications && validation.kind === 'alternative') {
+        // An exclusion always restricts credit. Its authority to excuse a
+        // failure is separate and requires matching prior local reviews.
+        const shared = reviewers.every(member => member.consumed?.some(item => item.hash === ref.hash));
+        const reviewedAt = shared ? await priorAssessments(core, ciRef, reviewers).catch(() => null) : null;
+        classifications.push(...validation.ciClassifications.map(item => ({ ...item, reviewedAt })));
       }
       plan((await core.store.json(report.input)).configuration?.validation?.ciRequiredChecks);
     } catch { /* unreadable consumed proof is reported below as uncovered */ }
@@ -149,7 +151,11 @@ export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, mem
   const passing = new Map();
   for(const run of runner.validation.runs){
     if(!passing.has(run.alias))passing.set(run.alias,new Set());
-    for(const name of run.requiredChecks)if(passingJob(run, name))passing.get(run.alias).add(name);
+    for (const name of run.requiredChecks) {
+      const excluded = run.jobs.some(job => matchesJob(run.workflow, job, name)
+        && classifications.some(row => row.alias === run.alias && matchesJob(run.workflow, job, row.job)));
+      if (!excluded && passingJob(run, name)) passing.get(run.alias).add(name);
+    }
   }
   const sameTree = new Set((runner.receipts ?? []).filter(item => item.outcome === 'PASS').map(checkIdentity));
   // A consumed code-health receipt is covered by a passing code-health

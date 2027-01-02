@@ -1396,7 +1396,7 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
   const adapter = role === 'independent' || role === 'assessment'
     ? reviewBaseline?.adapter ?? await prepareReviewer(core.runtime, configuration) : null;
   if (reviewBaseline?.recovery) await sizeReview({core,state,candidate,value,history,changes,priorities,adapter});
-  let prepared;
+  let prepared, claimed = false;
   while (true) {
     const live = await core.state(), starting = live.state;
     requireThat(starting.runId === state.runId && starting.candidate?.hash === state.candidate?.hash
@@ -1406,7 +1406,10 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
     try {
       // The owning process identity lets job.abandon verify the job can never finish (spec AC13).
       const owner = { processId: process.pid, processStartedAt: await processIdentity(process.pid) };
-      if (input.gates[0] === 'verification' && !starting.warren) owner.session = await localSession();
+      if (input.gates[0] === 'verification' && !starting.warren) {
+        owner.session = await localSession();
+        owner.verificationClaim = randomUUID();
+      }
       if (!reviewBaseline && (role === 'independent' || role === 'assessment')) {
         requireThat(!outstandingPair(starting, boundaryScope(candidate)), 'One pair outstanding. No extra reviewer jobs are permitted.');
       }
@@ -1415,12 +1418,17 @@ async function executeGatesPrepared(core, input, operation, preparationFinished,
       if (roundPolicy) await checkAdmission(core, live, roundPolicy, launch);
       // Persist once, after reuse, reconnection and admission checks.
       prepared ??= await core.store.putJson(value);
-      await core.append(starting, 'JOB_STARTED', { jobId, input: prepared, gates: input.gates, owner,
+      const { event } = await core.append(starting, 'JOB_STARTED', { jobId, input: prepared, gates: input.gates, owner,
         ...(grant ? { pairGrant: grant.event } : {}), ...(launch?.recovery ? { recovery: launch.recovery } : {}), ...(roundPolicy ? { slot: roundPolicy } : {}) }, { id: `start_${jobId}`, hash: identity({ jobId, prepared }) });
+      if (owner.verificationClaim) {
+        if (event.payload.owner?.verificationClaim !== owner.verificationClaim)
+          return { status: 'UNAVAILABLE', jobId, reason: 'Another verification owner reserved this job.' };
+        claimed = true;
+      }
       break;
     } catch (error) { if (!error.message.startsWith('Concurrent update;')) throw error; }
   }
-  if (!await core.store.claimJob(jobId)) return { status: 'UNAVAILABLE', jobId, reason: 'Execution is already claimed. Reconcile its retained outcome before retrying.' };
+  if (!claimed && !await core.store.claimJob(jobId)) return { status: 'UNAVAILABLE', jobId, reason: 'Execution is already claimed. Reconcile its retained outcome before retrying.' };
   await preparationFinished('PASS');
   const startedAt = new Date().toISOString();
   const artifacts = [];

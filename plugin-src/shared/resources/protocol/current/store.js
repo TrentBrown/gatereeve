@@ -374,6 +374,11 @@ export class CurrentStore {
       const previous = db.prepare('SELECT sequence,body FROM events WHERE run_id=? ORDER BY sequence DESC LIMIT 1').get(runId);
       requireThat((previous?.sequence ?? 0) === expected, 'Concurrent update; inspect current state and retry the same operation');
       guardReviewWrite(db, type, payload, spend, recovery);
+      // Publish the owner and the local verification claim atomically.
+      // A losing caller (including an older client) cannot take its slot.
+      if (type === 'JOB_STARTED' && payload.owner?.verificationClaim)
+        requireThat(db.prepare('INSERT OR IGNORE INTO jobs(id,claimed) VALUES (?,1)').run(payload.jobId).changes === 1,
+          'Verification is already claimed. Reconcile the retained job.');
       const event = { contract: CONTRACT, runId, sequence: expected + 1, previous: previous ? JSON.parse(previous.body).hash : null,
         type, payload, operation, recordedAt: new Date().toISOString() };
       const record = { ...event, hash: identity(event) };

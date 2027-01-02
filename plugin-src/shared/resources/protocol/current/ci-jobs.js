@@ -95,7 +95,7 @@ export async function classifyFailures(core, candidate, runs, plans, planned) {
     const entries = distinctPlans.filter(item => item.alias === run.alias && match(item.job));
     const claimed = run.requiredChecks.some(match) || [...planned.get(run.alias)].some(match);
     const unique = name => rows.filter(row => row.run.alias === run.alias && matchesJob(row.run.workflow, row.job, name)).length === 1;
-    if (!run.requiredChecks.length && !entries.length)
+    if (!run.requiredChecks.length && !entries.some(entry => entry.reviewedAt))
       failed.push(run.alias + ': supplemental CI job missing reviewed classification for ' + job.name);
     if (classificationConflict(entries, claimed, unique))
       failed.push(run.alias + ': conflicting CI classification for ' + job.name);

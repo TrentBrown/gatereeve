@@ -1070,6 +1070,27 @@ test('startup consent recovers only a proven native spawn failure once on its na
   assert.equal((await budget(f)).round, 7);
 });
 
+test('the verification start reserves its own execution before an identical caller can claim it', async t => {
+  const f = await prepared(t);
+  const append = f.core.append.bind(f.core);
+  let raced = false;
+  f.core.append = async (state, type, payload, operation) => {
+    if (type !== 'JOB_STARTED' || payload.gates[0] !== 'verification') return append(state, type, payload, operation);
+    const winner = { ...payload, owner: { ...payload.owner, verificationClaim: 'other-owner' } };
+    await append(state, type, winner, operation);
+    assert.equal(await f.core.store.claimJob(payload.jobId), false, 'old clients cannot acquire the live slot');
+    raced = true;
+    return append(state, type, payload, operation);
+  };
+  const result = await f.request('gate.execute', { gates: ['verification'], configuration: f.configuration,
+    forceVerification: true }, 'duplicate-owner');
+  assert.ok(raced);
+  assert.equal(result.status, 'UNAVAILABLE');
+  const job = (await f.core.state()).state.jobs[result.jobId];
+  assert.equal(job.owner.verificationClaim, 'other-owner');
+  assert.ok(!job.finished && !job.abandoned);
+});
+
 test('resume settles only a confirmed local dead verification, fencing stale proof', async t => {
   const f = await prepared(t);
   const { state } = await f.core.state();

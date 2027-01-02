@@ -351,6 +351,27 @@ test('directly assessing failed supplemental CI cannot replace a previously revi
   assert.ok(verificationMissing(check).some(text => text.includes('CI qualification failed')), JSON.stringify(check.missing));
 });
 
+for (const credited of [advisory.job, '[gr:perf] Measurements'])
+test('a green excluded job never earns joint-review credit via ' + credited, async t => {
+  const f = await fixture(t, { rigor: 'light', integration: 'main' });
+  const checks = [focusedCheck('Performance', { ciCheck: credited })];
+  const head = await revise(f, { 'app.js': 'export const answer = 42;\n' }, 'excluded', checks);
+  const local = { kind: 'alternative', scope: 'unit', reason: 'focused', ciRequiredChecks: [required],
+    ciClassifications: [{ ...advisory, classification: 'out-of-scope' }] };
+  const plan = await f.request('gate.execute', { gates: ['verification'], configuration: { checks, validation: local } }, 'local');
+  f.core.runtime.fetchValidationRun = async () => observedRun(head, 'success');
+  const run = { alias: 'app', repository: 'fixture/project', run: 7, attempt: 1, requiredChecks: [required, credited] };
+  const ci = await f.request('gate.execute', { gates: ['verification'], configuration: { checks: [], validation: { kind: 'ci', runs: [run] } } }, 'hosted');
+  await f.request('review.select', selection(), 'select');
+  reviewers(f);
+  await f.request('review.execute', { consumed: [plan.results[0], ci.results[0]] }, 'joint');
+  const result = (await acceptance(f)).outcomes.find(row => row.id === 'verification').ciQualification;
+  assert.equal(result.outcome, 'FAIL');
+  assert.match(result.reason, /conflicting CI classification/);
+  assert.equal(result.covered.length, 0);
+  assert.equal(result.uncovered.length, 1);
+});
+
 for (const scenario of ['late advisory', 'skipped required'])
 test('joint CI review refuses ' + scenario, async t => {
   const f = await fixture(t, { rigor: 'light', integration: 'main' });
