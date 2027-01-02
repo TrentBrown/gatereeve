@@ -18,7 +18,10 @@ export async function reconnectPairs(core) {
     if (!unpublished(state, start)) continue;
     const jobs = Object.values(state.jobs).filter(job => job.pairGrant === grant.event);
     if (jobs.length !== 2 || !jobs.every(job => job.finished && !job.abandoned && job.results?.length === 1)) continue;
-    const { originalInput } = await core.store.json(start.baseline);
+    const { originalInput } = await core.store.json(start.baseline).catch(error => {
+      if (error.code === 'ENOENT') return {};
+      throw error;
+    });
     if (!originalInput) continue; // Legacy reservations need an explicit reconnect.
     const operation = { id: start.request, hash: identity({ operation: 'review.execute', input: originalInput }) };
     requireThat(events.find(row => row.hash === start.event).operation.hash === identity({ operation }),

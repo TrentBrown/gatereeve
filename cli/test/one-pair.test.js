@@ -1013,7 +1013,7 @@ test('resumption publishes the retained pair once with a non-default original re
   assert.equal(later(), 0);
 });
 
-for (const obstacle of ['missing receipt', 'failed verification'])
+for (const obstacle of ['missing receipt', 'missing baseline', 'failed verification'])
 test('resumption leaves publication pending after ' + obstacle, async t => {
   const f = await held(t);
   await f.answer();
@@ -1026,7 +1026,10 @@ test('resumption leaves publication pending after ' + obstacle, async t => {
   await assert.rejects(f.request('review.execute', {}, 'lost-publication'), /interrupted/);
   assert.equal(calls(), 2);
   const later = await restart(f);
-  if (obstacle === 'missing receipt') {
+  if (obstacle === 'missing baseline') {
+    const { state } = await f.core.state();
+    await rm(join(f.core.store.area, 'objects', state.reviewRounds.at(-1).baseline.hash.slice(7)));
+  } else if (obstacle === 'missing receipt') {
     const job = Object.values((await f.core.state()).state.jobs).find(job => job.pairGrant && job.finished);
     const result = await f.core.store.json(job.results[0]);
     await rm(join(f.core.store.area, 'objects', result.receipt.hash.slice(7)));

@@ -73,7 +73,9 @@ export function runnerEnvironment(configuration = {}, inherited = process.env) {
     // Pin the actual root independently of explicit declarations.
     // Match rootInfo. Resolve the parent, never a substituted root itself.
     const root = resolve(scratchRoot());
-    Object.defineProperty(environment, MANAGED_ROOT, { value: join(realpathSync(dirname(root)), basename(root)) });
+    const managed = Object.freeze({ root: join(realpathSync(dirname(root)), basename(root)),
+      requireRegistered: Boolean(process.env.GATEREEVE_SCRATCH_ROOT) });
+    Object.defineProperty(environment, MANAGED_ROOT, { value: managed });
   }
   return Object.freeze(environment);
 }
@@ -109,6 +111,6 @@ export async function environmentIdentity(context, environment) {
   const key = await comparisonKey(context);
   const sign = value => createHmac('sha256', key).update(value).digest('hex');
   return { policy: environment[MANAGED_ROOT] ? ENVIRONMENT_POLICY : 'controlled-environment/2-managed-scratch', keyId: sign('gatereeve-environment-key'),
-    ...(environment[MANAGED_ROOT] ? { scratchRoot: sign(environment[MANAGED_ROOT]) } : {}),
+    ...(environment[MANAGED_ROOT] ? { scratchRoot: sign(JSON.stringify(environment[MANAGED_ROOT])) } : {}),
     variables: Object.fromEntries(Object.keys(environment).sort().map(name => [name, sign(JSON.stringify([name, environment[name]]))])) };
 }

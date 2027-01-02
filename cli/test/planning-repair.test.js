@@ -111,6 +111,8 @@ test('R3/R5: a provider timeout gets no repair and charges no round; a valid ans
   const requests = planner(f, () => { throw Object.assign(new Error('codex timed out'), { code: 'AGENT_PROVIDER_TIMEOUT' }); });
   await assert.rejects(review(f, 'timeout'), /timed out/);
   assert.equal(requests.length, 1, 'no repair of a timeout');
+  const { state, events } = await f.core.state();
+  assert.equal(events.find(row => row.hash === state.planningFailures[0].event).type, 'OBSERVATION');
   assert.equal(await round(f), 0, 'a provider failure charges no round');
   planner(f, (call, request, output) => ({ ...output, findings: [finding()] }));
   await review(f, 'valid');

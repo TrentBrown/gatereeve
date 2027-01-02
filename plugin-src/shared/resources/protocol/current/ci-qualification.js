@@ -59,11 +59,31 @@ export async function isCiVerification(core, ref) {
 
 // Direct assessment of CI must never substitute for qualification of an
 // exception against a plan previously assessed on local evidence.
-export async function requiresCiQualification(core, ref, assessed) {
+export async function requiresCiQualification(core, ref, assessed, consumed) {
   if (!await isCiVerification(core, ref)) return false;
   if (!assessed) return true;
+  // A joint review must meet every local plan even when CI is green.
+  for (const evidence of consumed) {
+    const report = await core.store.json(evidence);
+    if (report.gate === 'verification' && report.runner
+      && (await core.store.json(report.runner)).validation?.kind === 'alternative') return true;
+  }
   const runner = await core.store.json((await core.store.json(ref)).runner);
   return runner.validation.runs.some(run => !run.requiredChecks.length || !run.jobs.every(succeededOrSkipped));
+}
+
+// An exception is prospective. Both selected local assessments must have
+// completed before this CI verification started. Compare journal order,
+// never timestamps or the order of evidence in a reviewer request.
+async function priorAssessments(core, ciRef, reviewers) {
+  if (reviewers.length !== 2 || !reviewers.every(member => member.ref)) return false;
+  const { events } = await core.state();
+  const finished = events.filter(event => event.type === 'JOB_FINISHED');
+  const job = finished.find(event => event.payload.results.some(ref => ref.hash === ciRef.hash));
+  if (!job) return false;
+  const start = events.find(event => event.type === 'JOB_STARTED' && event.payload.jobId === job.payload.jobId);
+  return Boolean(start && reviewers.every(member => finished.some(event => event.sequence < start.sequence
+    && event.payload.results.some(ref => ref.hash === member.ref.hash))));
 }
 
 // Returns { policy, outcome, ci, consumed, trees, covered, uncovered, reason }.
@@ -95,7 +115,7 @@ export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, mem
       // earlier version may not repeat it (spec AC11).
       const validation = (await core.store.json(report.runner)).validation;
       plan(validation?.ciRequiredChecks);
-      if (validation?.kind === 'alternative' && reviewers.length === 2 && reviewers.every(member =>
+      if (validation?.ciClassifications && validation.kind === 'alternative' && await priorAssessments(core, ciRef, reviewers) && reviewers.every(member =>
         !member.qualification && member.result?.outcome === 'PASS' && member.consumed?.some(item => item.hash === ref.hash)))
         classifications.push(...validation.ciClassifications ?? []);
       plan((await core.store.json(report.input)).configuration?.validation?.ciRequiredChecks);

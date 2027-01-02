@@ -243,6 +243,22 @@ function observedRun(head, conclusion = 'failure') {
       check_run_url: 'https://api.github.com/repos/fixture/project/check-runs/' + (21 + i) })) };
 }
 
+function observeProtection(f, head, name, policy) {
+  const prior = f.core.runtime.gh;
+  f.core.runtime.gh = async (root, args) => {
+    if (args[1] === 'list') return JSON.stringify([{ number: 17, headRefName: 'topic', isCrossRepository: false }]);
+    if (args[1] === 'repos/fixture/project/check-runs/22')
+      return JSON.stringify({ id: 22, node_id: 'check-22', name, head_sha: head, status: 'completed', conclusion: 'failure' });
+    if (args[1] === 'graphql') {
+      const requiredByHost = policy();
+      if (requiredByHost === null) throw new Error('unreadable policy');
+      return JSON.stringify({ data: { repository: { pullRequest: { headRefOid: head, baseRefName: 'main', headRefName: 'topic',
+        state: 'OPEN', isCrossRepository: false } }, node: { id: 'check-22', name, status: 'COMPLETED', conclusion: 'FAILURE', isRequired: requiredByHost } } });
+    }
+    return prior(root, args);
+  };
+}
+
 test('a reviewed advisory job needs exact live PR protection and cannot mask required or unrelated failures', async t => {
   const f = await fixture(t, { rigor: 'light', integration: 'main' });
   const checks = [focusedCheck('Suite', { ciCheck: required })];
@@ -257,18 +273,7 @@ test('a reviewed advisory job needs exact live PR protection and cannot mask req
   const name = observed.jobs[1].name;
   let requiredByHost = false;
   f.core.runtime.fetchValidationRun = async () => observed;
-  const prior = f.core.runtime.gh;
-  f.core.runtime.gh = async (root, args) => {
-    if (args[1] === 'list') return JSON.stringify([{ number: 17, headRefName: 'topic', isCrossRepository: false }]);
-    if (args[1] === 'repos/fixture/project/check-runs/22')
-      return JSON.stringify({ id: 22, node_id: 'check-22', name, head_sha: head, status: 'completed', conclusion: 'failure' });
-    if (args[1] === 'graphql') {
-      if (requiredByHost === null) throw new Error('unreadable policy');
-      return JSON.stringify({ data: { repository: { pullRequest: { headRefOid: head, baseRefName: 'main', headRefName: 'topic',
-        state: 'OPEN', isCrossRepository: false } }, node: { id: 'check-22', name, status: 'COMPLETED', conclusion: 'FAILURE', isRequired: requiredByHost } } });
-    }
-    return prior(root, args);
-  };
+  observeProtection(f, head, name, () => requiredByHost);
   const run = { alias: 'app', repository: 'fixture/project', run: 7, attempt: 1, requiredChecks: [required] };
   const verify = id => f.request('gate.execute', { gates: ['verification'], forceVerification: true, configuration: {
     validation: { kind: 'ci', runs: [run] }, checks: [] } }, id);
@@ -325,6 +330,27 @@ test('directly assessing failed supplemental CI cannot replace a previously revi
   await f.request('review.execute', {}, 'direct-pair');
   const check = await acceptance(f);
   assert.ok(verificationMissing(check).some(text => text.includes('CI qualification failed')), JSON.stringify(check.missing));
+});
+
+for (const scenario of ['late advisory', 'skipped required'])
+test('joint CI review refuses ' + scenario, async t => {
+  const f = await fixture(t, { rigor: 'light', integration: 'main' });
+  const checks = [focusedCheck('Suite', { ciCheck: required })];
+  const head = await revise(f, { 'app.js': 'export const answer = 42;\n' }, 'joint', checks);
+  const late = scenario === 'late advisory';
+  observeProtection(f, head, observedRun(head).jobs[1].name, () => false);
+  const local = { kind: 'alternative', scope: 'unit', reason: 'focused', ciRequiredChecks: late ? [required] : [required, advisory.job],
+    ...(late ? { ciClassifications: [advisory] } : {}) };
+  const plan = await f.request('gate.execute', { gates: ['verification'], configuration: { checks, validation: local } }, 'plan');
+  f.core.runtime.fetchValidationRun = async () => observedRun(head, late ? 'failure' : 'skipped');
+  const run = { alias: 'app', repository: 'fixture/project', run: 7, attempt: 1, requiredChecks: [required] };
+  const ci = await f.request('gate.execute', { gates: ['verification'], configuration: { checks, validation: { kind: 'ci', runs: [run] } } }, 'ci');
+  await f.request('review.select', selection(), 'select');
+  reviewers(f);
+  await f.request('review.execute', { consumed: [plan.results[0], ci.results[0]] }, 'joint-pair');
+  const qualification = (await acceptance(f)).outcomes.find(row => row.id === 'verification').ciQualification;
+  assert.equal(qualification?.outcome, 'FAIL');
+  assert.match(qualification.reason, late ? /Measurements.*did not succeed/ : /planned CI check/);
 });
 
 test('stable selectors reject ambiguous jobs, wrong repository, attempt, workflow and late classifications', async () => {

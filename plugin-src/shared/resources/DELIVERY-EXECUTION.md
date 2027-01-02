@@ -119,7 +119,10 @@ Neither classification covers a local receipt. Required checks, uncovered
 receipts, ambiguous labels and unexpected failures still block. Missing
 protection data denies exceptions. Strict success needs no exception.
 A direct assessment of CI cannot excuse a failed job. The exception needs
-the previously assessed local plan. Identical entries repeated across local
+the previously assessed local plan. Both assessments must finish before
+the CI verification starts. Reviewing the plan and CI together still
+enforces all planned jobs and cannot grant a new exception.
+Identical entries repeated across local
 proofs count once. Conflicting entries still block.
 This mechanism applies to hosted Actions qualification. It does not change
 remote checks, branch protection or merge requirements.

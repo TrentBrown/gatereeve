@@ -615,7 +615,7 @@ export async function runCheckProcess(check, configuration, cwd, environment, { 
     'Check timeoutMs must be an integer from 0 through 2147483647; zero disables the timeout');
   try {
     const result = await runScratchCommand(check.command, check.args, {
-      purpose: 'validation-check', root: environment[MANAGED_ROOT], requireRegistered: Boolean(process.env.GATEREEVE_SCRATCH_ROOT), cwd, env: environment, capture: true, timeoutMs,
+      purpose: 'validation-check', ...environment[MANAGED_ROOT], cwd, env: environment, capture: true, timeoutMs,
       ...(input !== undefined ? { input } : {}),
     });
     return { outcome: 'PASS', exitCode: 0, timeoutMs, termination: null, stdout: result.stdout, stderr: result.stderr };
