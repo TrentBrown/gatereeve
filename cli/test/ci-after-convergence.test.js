@@ -280,13 +280,13 @@ test('a reviewed advisory job needs exact live PR protection and cannot mask req
   const verify = id => f.request('gate.execute', { gates: ['verification'], forceVerification: true, configuration: {
     validation: { kind: 'ci', runs: [run] }, checks: [] } }, id);
   const qualification = async () => (await acceptance(f)).outcomes.find(row => row.id === 'verification').ciQualification;
-  await verify('hosted');
+  const hosted = await verify('hosted');
   const first = await qualification();
   assert.equal(first?.outcome, 'PASS', JSON.stringify(first));
   assert.equal(first.exceptions[0].policy.check, 'check-22');
   const { state } = await f.core.state(), { members } = await pair(f);
   const extra = [...members[0].consumed, other.results[0]];
-  const disagreement = await qualifyCi(f.core, state, await f.core.store.json(state.candidate), first.ci, extra,
+  const disagreement = await qualifyCi(f.core, state, await f.core.store.json(state.candidate), hosted.results[0], extra,
     new Map(), [{ ...members[0], consumed: extra }, members[1]]);
   assert.equal(disagreement.outcome, 'FAIL');
   assert.equal(disagreement.exceptions, undefined);
