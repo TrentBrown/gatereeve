@@ -53,7 +53,7 @@ export async function validationScope(configuration, candidate, fetchRun = fetch
     requireThat((request.requiredChecks.length && !stable && !marked) || bound, 'Stable CI checks require verified repository, run, attempt and workflow provenance');
     const jobs = observed.jobs.map(job => ({ id: job.id, name: job.name, ...(job.check_run_url ? { checkUrl: job.check_run_url } : {}), status: job.status, conclusion: job.conclusion, startedAt: job.started_at, completedAt: job.completed_at, url: job.html_url }));
     requireThat(request.requiredChecks.every(name => passingJob({ workflow, jobs }, name)), 'Required CI scope is missing, skipped or unsuccessful');
-    runs.push({ ...(bound ? { workflow, bound } : {}), alias: request.alias, repository: request.repository, run: String(request.run), attempt: String(request.attempt), head: observed.head_sha, tree: candidateTree,
+    runs.push({ ...(bound ? { workflow, bound, startedAt: observed.run_started_at ?? null } : {}), alias: request.alias, repository: request.repository, run: String(request.run), attempt: String(request.attempt), head: observed.head_sha, tree: candidateTree,
       requiredChecks: request.requiredChecks, jobs, observedAt: new Date().toISOString() });
   }
   validateSelectors(runs);

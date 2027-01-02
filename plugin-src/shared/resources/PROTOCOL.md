@@ -736,8 +736,10 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
   the live checkout, current implementation approval, passing verification,
   local receipts, code-health requirement and outstanding jobs are checked.
   The latest planning start in an open scope needs a matching publication
-  or terminal `PLANNING_REVIEW_FAILED` after repair is finished. This failure
-  retains the charge and grants no approval.
+  or a terminal failure. For a failed final repair or nonrepairable launched
+  attempt, the retained activity `OBSERVATION.terminalRepair` settles the
+  start atomically. Otherwise look for `PLANNING_REVIEW_FAILED`. Either
+  record retains the charge and grants no approval.
   An initial failed attempt may still be under repair. Wait for the result
   or resolve that planning scope within its budget. Once the pair is
   reserved, new planning reviews wait for its publication.

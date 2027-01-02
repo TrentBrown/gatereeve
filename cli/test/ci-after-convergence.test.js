@@ -238,7 +238,7 @@ const required = workflow + '#suite';
 const advisory = { alias: 'app', job: workflow + '#perf', classification: 'advisory', reason: 'Report-only performance history' };
 function observedRun(head, conclusion = 'failure') {
   const names = ['[gr:suite] Renamed checks', '[gr:perf] Measurements'];
-  return { head_sha: head, id: 7, run_attempt: 1, repository: { full_name: 'fixture/project' }, path: workflow, status: 'completed',
+  return { head_sha: head, id: 7, run_attempt: 1, run_started_at: new Date(Date.now() + 60000).toISOString(), repository: { full_name: 'fixture/project' }, path: workflow, status: 'completed',
     jobs: names.map((name, i) => ({ ...job(name, i ? conclusion : 'success'), id: 21 + i, head_sha: head, run_id: 7, run_attempt: 1,
       check_run_url: 'https://api.github.com/repos/fixture/project/check-runs/' + (21 + i) })) };
 }
@@ -265,6 +265,8 @@ test('a reviewed advisory job needs exact live PR protection and cannot mask req
   const head = await revise(f, { 'app.js': 'export const answer = 42;\n' }, 'stable', checks);
   const validation = { kind: 'alternative', scope: 'All unit tests', reason: 'Local until convergence',
     ciRequiredChecks: [required], ciClassifications: [advisory] };
+  const different = { ...validation, ciClassifications: [{ ...advisory, classification: 'out-of-scope', reason: 'Another rationale' }] };
+  const other = await f.request('gate.execute', { gates: ['verification'], configuration: { validation: different, checks } }, 'other');
   await f.request('gate.execute', { gates: ['verification'], configuration: { validation, checks } }, 'planned');
   await f.request('review.select', selection(), 'select');
   const calls = reviewers(f);
@@ -282,11 +284,17 @@ test('a reviewed advisory job needs exact live PR protection and cannot mask req
   const first = await qualification();
   assert.equal(first?.outcome, 'PASS', JSON.stringify(first));
   assert.equal(first.exceptions[0].policy.check, 'check-22');
+  const { state } = await f.core.state(), { members } = await pair(f);
+  const extra = [...members[0].consumed, other.results[0]];
+  const disagreement = await qualifyCi(f.core, state, await f.core.store.json(state.candidate), first.ci, extra,
+    new Map(), [{ ...members[0], consumed: extra }, members[1]]);
+  assert.equal(disagreement.outcome, 'FAIL');
+  assert.equal(disagreement.exceptions, undefined);
   const { classifyFailures } = await import('../../plugin-src/shared/resources/protocol/current/ci-jobs.js');
-  const verifiedRun = { ...run, workflow, head, bound: true, jobs: observed.jobs.map(row => ({ ...row, checkUrl: row.check_run_url })) };
+  const verifiedRun = { ...run, startedAt: observed.run_started_at, workflow, head, bound: true, jobs: observed.jobs.map(row => ({ ...row, checkUrl: row.check_run_url })) };
   const plans = new Map([['app', new Set([required])]]);
   const repeated = await classifyFailures(f.core, await f.core.store.json((await f.core.state()).state.candidate),
-    [verifiedRun], [advisory, structuredClone(advisory)], plans);
+    [verifiedRun], [first.exceptions[0], structuredClone(first.exceptions[0])], plans);
   assert.deepEqual(repeated.failed, []);
   assert.equal(repeated.exceptions.length, 1);
   const conflict = await classifyFailures(f.core, {}, [verifiedRun], [advisory, { ...advisory, reason: 'different' }], plans);
@@ -302,6 +310,17 @@ test('a reviewed advisory job needs exact live PR protection and cannot mask req
     validation: { kind: 'ci', runs: [run, supplemental] } } }, 'separate-advisory');
   assert.equal((await qualification()).outcome, 'PASS');
   f.core.runtime.fetchValidationRun = async () => observed;
+  const started = observed.run_started_at;
+  observed.run_started_at = '2021-01-01T00:00:00Z';
+  await verify('old-attempt');
+  assert.equal((await qualification()).outcome, 'FAIL');
+  await verify('same-old-attempt');
+  assert.equal((await qualification()).outcome, 'FAIL');
+  delete observed.run_started_at;
+  await verify('unknown-time');
+  assert.equal((await qualification()).outcome, 'FAIL');
+  observed.run_started_at = started;
+  await verify('new-observation');
   requiredByHost = true;
   assert.equal((await qualification()).outcome, 'FAIL');
   requiredByHost = null;
@@ -351,6 +370,12 @@ test('joint CI review refuses ' + scenario, async t => {
   const qualification = (await acceptance(f)).outcomes.find(row => row.id === 'verification').ciQualification;
   assert.equal(qualification?.outcome, 'FAIL');
   assert.match(qualification.reason, late ? /Measurements.*did not succeed/ : /planned CI check/);
+  if (late) {
+    await f.request('gate.execute', { gates: ['verification'], configuration: { checks, validation: { kind: 'ci', runs: [run] } },
+      forceVerification: true }, 'repeat-same-attempt');
+    const repeated = (await acceptance(f)).outcomes.find(row => row.id === 'verification').ciQualification;
+    assert.equal(repeated?.outcome, 'FAIL');
+  }
 });
 
 test('stable selectors reject ambiguous jobs, wrong repository, attempt, workflow and late classifications', async () => {

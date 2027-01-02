@@ -102,6 +102,8 @@ export async function classifyFailures(core, candidate, runs, plans, planned) {
     if (succeededOrSkipped(job)) continue;
     if (entries.length === 1 && !claimed && unique(entries[0].job) && completedFailure(run, job)) {
       try {
+        requireThat(Date.parse(run.startedAt) > Date.parse(entries[0].reviewedAt),
+          'Optional CI attempt did not start after both assessments');
         const policy = await observeOptional(core, candidate, run, job);
         exceptions.push({ ...entries[0], run: run.run, attempt: run.attempt, id: job.id, name: job.name, conclusion: job.conclusion, policy });
         continue;

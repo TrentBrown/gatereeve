@@ -1,5 +1,5 @@
 import { classifyFailures, passingJob, stableJob, matchesJob, succeededOrSkipped } from './ci-jobs.js';
-import { requireThat } from './contracts.js';
+import { identity, requireThat } from './contracts.js';
 import { checkIdentity } from './coverage.js';
 import { CODE_HEALTH, codeHealthRequired, codeHealthWaiver, receiptVerdict } from './code-health.js';
 
@@ -72,18 +72,36 @@ export async function requiresCiQualification(core, ref, assessed, consumed) {
   return runner.validation.runs.some(run => !run.requiredChecks.length || !run.jobs.every(succeededOrSkipped));
 }
 
-// An exception is prospective. Both selected local assessments must have
-// completed before this CI verification started. Compare journal order,
-// never timestamps or the order of evidence in a reviewer request.
+// Only the same local evidence, independently passed by both providers,
+// can propose exceptions. Never union a peer's additional or conflicting
+// plan into that authority, or promote a joint CI review on a later read.
+async function sharedLocalEvidence(core, reviewers) {
+  if (reviewers.length !== 2 || !reviewers.every(member => member.ref && !member.qualification
+    && member.result?.outcome === 'PASS' && member.consumed?.length)) return false;
+  const fingerprint = member => identity(member.consumed.map(item => item.hash).sort());
+  if (fingerprint(reviewers[0]) !== fingerprint(reviewers[1])) return false;
+  for (const ref of reviewers[0].consumed) {
+    const report = await core.store.json(ref);
+    if (report.gate === 'verification' && (await core.store.json(report.runner)).validation?.kind !== 'alternative') return false;
+  }
+  return true;
+}
+
+// Journal order establishes the sequence locally. The hosted attempt's
+// own start must also postdate both reviews. A forced re-observation
+// cannot move that start. Missing or indistinguishable times stay strict.
 async function priorAssessments(core, ciRef, reviewers) {
-  if (reviewers.length !== 2 || !reviewers.every(member => member.ref)) return false;
+  if (!await sharedLocalEvidence(core, reviewers)) return null;
   const { events } = await core.state();
   const finished = events.filter(event => event.type === 'JOB_FINISHED');
-  const job = finished.find(event => event.payload.results.some(ref => ref.hash === ciRef.hash));
-  if (!job) return false;
+  const completion = ref => finished.find(event => event.payload.results.some(item => item.hash === ref.hash));
+  const job = completion(ciRef);
+  if (!job) return null;
   const start = events.find(event => event.type === 'JOB_STARTED' && event.payload.jobId === job.payload.jobId);
-  return Boolean(start && reviewers.every(member => finished.some(event => event.sequence < start.sequence
-    && event.payload.results.some(ref => ref.hash === member.ref.hash))));
+  const reviews = reviewers.map(member => completion(member.ref));
+  if (!start || !reviews.every(event => event && event.sequence < start.sequence)) return null;
+  const at = Math.max(...reviews.map(event => Date.parse(event.recordedAt)));
+  return Number.isFinite(at) ? new Date(at).toISOString() : null;
 }
 
 // Returns { policy, outcome, ci, consumed, trees, covered, uncovered, reason }.
@@ -115,9 +133,11 @@ export async function qualifyCi(core, state, candidate, ciRef, consumedRefs, mem
       // earlier version may not repeat it (spec AC11).
       const validation = (await core.store.json(report.runner)).validation;
       plan(validation?.ciRequiredChecks);
-      if (validation?.ciClassifications && validation.kind === 'alternative' && await priorAssessments(core, ciRef, reviewers) && reviewers.every(member =>
-        !member.qualification && member.result?.outcome === 'PASS' && member.consumed?.some(item => item.hash === ref.hash)))
-        classifications.push(...validation.ciClassifications ?? []);
+      if (validation?.ciClassifications && validation.kind === 'alternative'
+        && reviewers.every(member => member.consumed?.some(item => item.hash === ref.hash))) {
+        const reviewedAt = await priorAssessments(core, ciRef, reviewers);
+        if (reviewedAt) classifications.push(...validation.ciClassifications.map(item => ({ ...item, reviewedAt })));
+      }
       plan((await core.store.json(report.input)).configuration?.validation?.ciRequiredChecks);
     } catch { /* unreadable consumed proof is reported below as uncovered */ }
   }
