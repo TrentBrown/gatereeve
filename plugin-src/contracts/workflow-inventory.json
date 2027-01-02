@@ -265,6 +265,8 @@
       "current/contracts.js",
       "current/autonomous.js",
       "current/boundary-review.js",
+      "current/brief-html.js",
+      "current/brief-inline.js",
       "current/ci-qualification.js",
       "current/one-pair.js",
       "current/pair-recovery.js",
