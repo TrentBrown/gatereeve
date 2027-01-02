@@ -41,12 +41,12 @@ identity and exact input after an uncertain response. Conflicting reuse fails.
 | `slice.tag` | `checkpoint`, `repository`: annotate the exact accepted commit with a stable local tag; verify an existing tag on retry; never overwrite a conflicting tag. |
 | `slice.backup` | `checkpoint`, `repository`, `authority`: explicit human authorization to push the exact accepted commit to its own existing, observably unprotected GitHub feature branch. No branch creation, force push, tag push, release or development destination. Remote identity must match the checkpoint; a retry observes the exact commit. |
 | `gate.execute` | `gates: [id]` or `["code","spec"]`, explicit `configuration`, typed `consumed`, bounded `history`, labeled `claims`, optional `prior` for a delta. `["dependency-scan"]` takes no configuration (send none or `{}`) and an optional top-level `forceRescan: true` (CLI `gatereeve evaluate dependency-scan --force-rescan`); see Dependency scan. Read the outcome from `results`: each requested gate's latest result, in request order. A reviewer gate's contract-invalid or malformed verdict gets one automatic repair execution (see Format repair); the value then also carries `repairs` and `repairOf`, while `event` stays the original execution's `JOB_FINISHED` |
-| `job.abandon` | `jobId`, `reason`, optional `authority`: records `JOB_ABANDONED` for a pending verification or acceptance-assessment job that will never finish. An abandoned job no longer invalidates proof recorded before it, and neither source cleanup nor `delivery.resume` waits for it. A job with an owner record is abandoned only when its owning process is verifiably gone (its recorded process identity no longer matches), and `authority` is refused for it. A job without an owner record (started before owner records existed; issue #198) needs human-confirmed `authority` and a `JOB_STARTED` at least 24 hours old; its record adds `owner: null`, the authority, `startedAt` and `basis: "ownerless-age"`. Refused for a live process, a job with a retained outcome (reconcile it), and delivery (completion) jobs |
+| `job.abandon` | `jobId`, `reason`, optional `authority`: records `JOB_ABANDONED` for a pending verification or acceptance-assessment job that will never finish. A manually abandoned job no longer invalidates proof recorded before it, and neither source cleanup nor `delivery.resume` waits for it. A job with an owner record is abandoned only when its owning process is verifiably gone (its recorded process identity no longer matches), and `authority` is refused for it. A job without an owner record (started before owner records existed; issue #198) needs human-confirmed `authority` and a `JOB_STARTED` at least 24 hours old; its record adds `owner: null`, the authority, `startedAt` and `basis: "ownerless-age"`. Refused for a live process, a job with a retained outcome (reconcile it), and delivery (completion) jobs |
 | `milestone.check` | `name: implementation|acceptance|merge|completion`; reports missing proof/authority without writing |
 | `milestone.pass` | Record an allowed milestone; merge must use its protected action |
 | `merge.prepare` | `repository`, optional PR `number`, `method`; derive the exact source/target action, including `deliveryTarget: integration|release`, to present for authorization. Without `number` it selects the single open same-repository PR whose head is the checked-out delivery branch, and refuses none or several. The PR must be open; a draft and a PR ready for review are both accepted, and draft status is not part of the action (closed-PR delivery is retired; actions keep `keepClosed: false`). Rejects a PR whose candidate scope does not match its target (see Delivery targets). Without a workspace configuration it fails naming `workspace.configure` |
 | `review.select` | `observations`, exactly two `reviewers`, `reason`, optional developer `instruction` and replacement `previous` selection event. Record runtime discovery and daily-driver/high-effort choices after applying configured reviewer preferences |
-| `review.recover` | Retry one published unavailable provider once under fresh human authority. Supply `provider`, current `subject` from the scope’s `providerRecovery`, `authority` and the unchanged `originalInput` from `review.execute` (default `{}`). Use a new stable operation ID. |
+| `review.recover` | For a provider marked `preauthorized` in status, use only `provider`, `subject` and `preauthorized: true` to recover a proven startup failure once. Otherwise retry one published unavailable provider once under fresh human authority. Supply `provider`, current `subject` from the scope’s `providerRecovery`, `authority` and the unchanged `originalInput` from `review.execute` (default `{}`). Use a new stable operation ID. |
 | `review.execute` | Run the selected pair in parallel; optional `consumed`, bounded `history`/`claims`, `coverageClaims`, per-provider `prior` and shared non-identity `configuration`. Requires a current passing verification: order `candidate.prepare` → `gate.execute ["verification"]` → `review.execute`; without one it refuses with `VERIFICATION_REQUIRED` and records nothing (see Paired review outcomes). Individual `gate.execute review` results alone do not satisfy acceptance |
 | `review.adjudicate` | Autonomous authority (`mandated` or `goal`) only: exact `candidate` hash and `pair` identity, complete material-finding `dispositions`, `reason`, retained `evidence`, optional `stopReason`; preserves original reviewer outcomes |
 | `review.publish` | `repository`, optional PR `number` (default: the single open PR from the delivery branch, as for `merge.prepare`); write the current independent `review` summary for the candidate head into a delimited section of the open PR's description and record `REVIEW_PUBLISHED` (repository, number, head, candidate, review). Idempotent; refuses without a current qualifying review result, on a closed PR, or when the PR head differs from the candidate head |
@@ -726,13 +726,51 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
 - When a goal boundary has stopped on a proposed revision, a scope prompt
   with `pair` offers one attempt by each selected reviewer. Refresh the
   subject after parking. Before answering, ensure all clients of this store
-  support the [store upgrade](RUN-STORES.md#store). A continue binds the
-  candidate, reviewer selection, goal authority, latest park, evidence and
-  agent-authored decisions. A later park or change to those inputs invalidates
-  unused permission. An older client’s unused
-  approval without those bindings requires a fresh answer. A stale current
-  approval cannot be reused or replaced. Stop, split or redesign.
-  Supply a stable operation ID to `review.execute`. The start record spends
+  support the [store upgrade](RUN-STORES.md#store). Explain that the first
+  such approval permanently excludes clients without `pair-continuity/1`.
+  A continue binds the candidate, reviewer selection, goal authority, latest
+  park, evidence and agent-authored decisions. Except for the equivalent
+  refresh below, changes invalidate
+  unused permission. A pre-policy version 2 approval stays bound to its
+  original evidence until replaced. Before approval,
+  the live checkout, current implementation approval, passing verification,
+  local receipts, code-health requirement and outstanding jobs are checked.
+  The latest planning start in an open scope needs a matching publication
+  or a terminal failure. For a failed final repair or nonrepairable launched
+  attempt, the retained activity `OBSERVATION.terminalRepair` settles the
+  start atomically. Otherwise look for `PLANNING_REVIEW_FAILED`. Either
+  record retains the charge and grants no approval.
+  An initial failed attempt may still be under repair. Wait for the result
+  or resolve that planning scope within its budget. Once the pair is
+  reserved, new planning reviews wait for its publication.
+  Resolve missing evidence first. See [runner profiles](DELIVERY-EXECUTION.md#runner-profiles).
+  To request new receipts despite a reusable PASS, supply top-level
+  `forceVerification: true` with `gate.execute ["verification"]` and a new
+  operation ID (CLI `evaluate verification --force-verification`). Replaying
+  the original ID still reconnects.
+- A new `prompt.pair` names the selected `verification` and discloses
+  `refreshPolicy: equivalent-local-verification/2`. Before reservation, a
+  sequence of equivalent local passes can retain that permission. Each
+  appended result must be a current verification PASS with the identical
+  retained input on the exact candidate, local alternative scope and equivalent
+  receipts including output bytes except opt-in [TAP timing](DELIVERY-EXECUTION.md#runner-profiles). Timestamps and execution IDs may differ.
+  Between passes, allow verification jobs, routine action, report and
+  transition bookkeeping, and human clearance of the same park. Clearance
+  may come before or after the rerun. Launch still requires an active goal. A new spec validation, planning assessment, other evidence,
+  failure or abandoned job requires fresh consent. After reviewer preparation,
+  admission checks the full sequence and agent decisions again before spending
+  the pair. Status shows `verificationRefresh` and the
+  reservation records `refresh` with the previous and selected proof and
+  current evidence digest. Both reviewers must consume the selected proof.
+- For changed verification, including a pre-policy version 2 grant, inspect
+  `status.rounds.scopes[].prompt.pair.replaces`. It names the unused decision
+  that a fresh human `review-rounds` continue will withdraw and replace in
+  one `DECIDED` event. Use the new subject and record the actual instruction.
+  This requires unchanged scope, candidate, round, revision, selection, goal
+  authority, latest park and agent decisions. Retain the old event and counts.
+  A changed non-evidence binding or a spent pair cannot use this procedure.
+  If there is no replacement proposal, follow the current hold guidance.
+- Supply a stable operation ID to `review.execute`. The start record spends
   both positions before either launch, even if no result is counted. No
   individual launch, automatic retry, format repair or reused report can
   fill a position. If publication was interrupted, reconnect with the same
@@ -743,7 +781,27 @@ No cutoff grants a waiver, resolves findings, lowers rigor or authorizes a merge
   independent assessments in that boundary scope. Ordinary verification
   stays available. A new result from outside the pair before either job
   starts prevents that launch. Normal acceptance checks still apply.
-- A published unavailable result may offer `providerRecovery`. Use its
+- Explicit `run.resume-current` first reconciles saved outcomes. For new local
+  verification jobs only, a matching boot and process namespace, absent
+  owner and no retained result permit audited abandonment. A new passing
+  verification must start after that barrier. Unsupported hosts, legacy
+  jobs, other boots and live owners remain pending. Upgrade every client
+  first because this also commits the store marker. Resume also attempts
+  publication of a reserved local pair with both matching finished jobs
+  and the original request retained. No reviewer can launch on that path.
+  Older pairs still require the original operation ID and input.
+- Identical validated `review.select` requests retain the selected event.
+  Provider recovery subjects remain valid through confirmation, action
+  claim/release, transition and report bookkeeping. Other events invalidate
+  the old subject. Unchanged slot, authority and proof are rechecked.
+- For optional startup consent, present a named `prompt.startupOptions`
+  question. Only on explicit approval use that option's subject instead of
+  the ordinary continue subject. The resulting grant can authorize the
+  existing one recovery attempt for that provider after a proven native
+  spawn failure. No automatic recovery on timeouts, process exits, missing
+  results, ambiguous starts or prior ordinary grants. A preauthorized
+  option uses the retained request, with the same 1,800-second limit.
+- Otherwise a published unavailable result may offer `providerRecovery`. Use its
   provider and subject for recovery. The scope prompt has a different
   subject for split or redesign. Get explicit
   human approval for that provider, revision and round before using
@@ -882,7 +940,8 @@ Verification planned in `validation.ciRequiredChecks` (assessed by the
 reviewers during the rounds; a list applies to every selected repository, an
 object names jobs per repository alias) is a passing required check of that
 repository's run; every required check
-passed, every other job of the run succeeded or was skipped; and every local
+passed, every other job of the run succeeded, was skipped or met the
+[reviewed exception policy](DELIVERY-EXECUTION.md#reviewed-ci-jobs); and every local
 receipt the reviews
 consumed is covered, either because its `ciCheck` (else its `purpose`) is among
 the run's passing required checks, or because the final Verification carries a

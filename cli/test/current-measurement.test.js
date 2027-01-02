@@ -7,7 +7,7 @@ import './helpers/private-scratch.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, realpath } from 'node:fs/promises';
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -364,28 +364,20 @@ test('new operations are measured under their own labels', async t => {
   assert.equal((await store.put({ id: 'unknown', project: 'gatereeve', label: 'made.up', category: 'delivery', startedAt: Date.now(), durationMs: 1, outcome: 'PASS' })).label, 'delivery');
 });
 
-test('CLI, desktop, MCP and plugin copies match and use contract gatereeve/current/8', async t => {
+test('CLI resources match the plugin under gatereeve/current/8 and MCP returns the shared measurement', async t => {
   const canonical = join(repositoryRoot, 'plugin-src/shared/resources');
-  // Compare every copy this checkout ships. Partial images (the CI container copies
-  // only apps/desktop/scripts) omit the desktop app; wherever the desktop package
-  // is present its staged copy is required. cli/resources is generated, so it is
-  // compared whenever a build produced it.
-  const present = async path => { try { await readdir(path); return true; } catch { return false; } };
-  const desktopApp = await readFile(join(repositoryRoot, 'apps/desktop/package.json')).then(() => true, () => false);
-  const copies = [];
-  if (desktopApp) copies.push(join(repositoryRoot, 'apps/desktop/resources'));
-  else t.diagnostic('desktop app absent from this checkout; its staged copy is compared where it ships');
-  if (await present(join(repositoryRoot, 'cli/resources'))) copies.push(join(repositoryRoot, 'cli/resources'));
-  else t.diagnostic('cli/resources not generated in this checkout');
+  // npm pretest stages the CLI. Source-only runs can omit the generated tree.
+  const cli = join(repositoryRoot, 'cli/resources');
+  const staged = existsSync(cli);
   const files = async root => (await readdir(root, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name).slice(root.length + 1)).sort();
-  for (const directory of ['performance', 'protocol/current']) {
-    const expected = await files(join(canonical, directory));
-    for (const copy of copies) {
-      assert.deepEqual(await files(join(copy, directory)), expected, `${copy}/${directory}`);
-      for (const name of expected) assert.deepEqual(await readFile(join(copy, directory, name)), await readFile(join(canonical, directory, name)), `${copy}/${directory}/${name}`);
+  if (staged) {
+    for (const directory of ['performance', 'protocol/current']) {
+      const expected = await files(join(canonical, directory));
+      assert.deepEqual(await files(join(cli, directory)), expected, `${cli}/${directory}`);
+      for (const name of expected) assert.deepEqual(await readFile(join(cli, directory, name)), await readFile(join(canonical, directory, name)), `${cli}/${directory}/${name}`);
     }
-  }
-  for (const root of [canonical, ...copies]) {
+  } else t.diagnostic('cli/resources not generated in this checkout');
+  for (const root of staged ? [canonical, cli] : [canonical]) {
     const { CONTRACT } = await import(join(root, 'protocol/current/contracts.js'));
     assert.equal(CONTRACT, 'gatereeve/current/8', root);
   }

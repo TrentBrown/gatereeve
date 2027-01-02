@@ -9,7 +9,7 @@ import { deliveryBranches, configuredGit } from './authorization.js';
 import { checkCandidate } from './evidence.js';
 import { newView } from './source-views.js';
 import { localPath } from './store.js';
-import { runPlanningAttempts, retainFailedPlanningAttempt } from './planning-attempt.js';
+import { runPlanningAttempts, finishFailedPlanning, retainFailedPlanningAttempt } from './planning-attempt.js';
 import { HIGH_CAPABILITY_PROFILE, AGENT_WORKFLOW_PROTOCOL_VERSION, validateEvaluatorCapability } from '../agent-workflow.js';
 import { prepareReviewer } from './reviewer-runtime.js';
 import { allowedRunOutcome } from './autonomous.js';
@@ -323,6 +323,7 @@ export async function reviewPlanning(core, input, operation) {
       await retainFailedPlanningAttempt(core, { state, start: start.event.hash, artifact: input.artifact, subject, configuration, operation }, run, error)
         .catch(async cause => { error.activityRetention = cause.message; await run.capture.finish({ outcome: 'UNAVAILABLE' }).catch(() => {}); });
     }
+    if (start) await finishFailedPlanning(core, start, error);
     throw error;
   }
   finally { await view.close(); }

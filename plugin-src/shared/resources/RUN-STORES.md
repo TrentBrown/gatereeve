@@ -73,6 +73,20 @@ Names under `stores/` that start with `.` are never stores.
   creation transaction. The same guard covers supervised work with human
   planning approvals, delegated and goal work, and Warren. The file name,
   table layout and export contract remain unchanged.
+- The first human approval or replacement that names a verification and
+  permits equivalent reruns sets `metadata.review-admission` to
+  `{"admission":"pair-continuity/1"}`. Explain this permanent change
+  and update all clients of the feature before confirming. Previous clients
+  could select earlier proof, so even clients that support `review-cutoff/1`
+  cannot reopen the upgraded store. The grant and marker share one SQLite
+  transaction. A failed decision rolls both back. Reading status, running
+  verification leave the marker alone. Resumption that automatically
+  settles a dead local verification owner commits this same upgrade with
+  the abandonment, so older writers cannot reuse stale proof. Upgrade
+  every client before resuming. Recording a terminal failed planning attempt
+  also commits this marker because earlier clients cannot interpret the event.
+  Recovery of a migrated store on another
+  boot or host needs explicit reconciliation.
 - Earlier current/8 stores (version 1, `one-pair/1` and `one-pair/2`) can be
   inspected. Before switching, finish or abandon outstanding jobs using the
   original client, stop the old writers and confirm all clients for the
@@ -226,6 +240,12 @@ A store is **removable** only when all of these hold:
 - it holds only the entries listed above (plus `.pending-*` and
   `.origin-<id>.pending` staging files), with 1 current-layout database;
 - its database records 0 open jobs.
+
+In current/8 a claim with no saved result stays open unless a single
+`JOB_STARTED` for its ID is followed by `JOB_ABANDONED` in that run.
+Inspection, migration, review admission and cleanup use the same rule.
+Abandonment preserves the claim against replay. It does not create a
+result or allow cleanup with a receipt from before the abandonment.
 
 A store's **last change** is the newest of:
 

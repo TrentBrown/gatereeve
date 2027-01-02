@@ -119,15 +119,25 @@ last approval, an amendment must pin it before milestones pass.
   prompt to stop, split or redesign. Do not reset through a new run, changed
   autonomy or amendment. Only a human can authorize genuinely new work.
   For a scope prompt with `pair`, refresh the subject after parking and
-  explain the store upgrade before seeking approval. Keep the operation ID
-  and inputs for `review.execute`. One start spends both reviewer slots.
+  explain that approval permanently excludes older clients. Confirm all
+  clients support `pair-continuity/1` first. Keep the operation ID
+  and inputs for `review.execute`. Verify before seeking the decision.
+  Before reservation, `verificationRefresh` permits the equivalent local
+  rerun under the disclosed policy. A `prompt.pair.replaces` instead needs a
+  fresh human instruction on the new subject to withdraw and replace the
+  unused approval. Keep the original scope and counts. Omit stale explicit
+  proof. One start spends both reviewer slots.
   Keep agent-authored decisions and verification evidence stable during
   dispatch. Hold supplemental assessments until both reports are published.
   Returning to a prior passing revision cannot clear an unpublished pair.
   Reconnect the same request only to recover saved results. If a result
   is missing, preserve the evidence and park without retrying either slot.
   A published unavailable result can offer `providerRecovery` in the scope.
-  Only with fresh human approval for that provider, round and revision,
+  For an option explicitly marked `preauthorized`, use `review.recover`
+  with its provider, subject and `preauthorized: true` once. This requires
+  a native spawn failure and prior consent via the corresponding
+  `prompt.startupOptions` subject. Otherwise, only with fresh human
+  approval for that provider, round and revision,
   use `review.recover` with the current subject and original review input.
   This spends one extra attempt with a 30-minute timeout. Preserve the peer
   and stop on another failure. Never open a new round to retry an outage.

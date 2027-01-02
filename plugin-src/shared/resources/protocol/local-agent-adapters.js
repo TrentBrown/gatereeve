@@ -112,6 +112,25 @@ function killIfSame({ pid, started }) {
 // `diagnosticOutput` chooses which part of stdout a failed run's category is
 // read from: an event-stream provider passes its error and result events
 // only, never the transcript of what the reviewer read (issue #147).
+// Only child_process can supply this witness. No diagnostic text, provider
+// verdict, exit status or missing callback establishes a failed spawn.
+const spawnFailures = new WeakSet();
+export const nativeSpawnFailure = error => spawnFailures.has(error);
+
+const creationFailure = code => ['ENOENT', 'EACCES', 'EAGAIN', 'EMFILE', 'ENFILE', 'ENOMEM', 'E2BIG',
+  'ELOOP', 'ENOTDIR', 'ENAMETOOLONG', 'ETXTBSY', 'EPERM', 'ENOEXEC'].includes(code);
+
+function spawnReviewer(launch, cwd, env) {
+  try {
+    return spawn(launch.executable, launch.args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  } catch (error) {
+    // libuv can throw synchronously if the combined arguments and
+    // environment exceed ARG_MAX. Never infer failure from an exit code.
+    if (error.syscall === 'spawn' && creationFailure(error.code)) spawnFailures.add(error);
+    throw error;
+  }
+}
+
 export async function runAgentProcess(executable, args, { cwd, input, env = process.env, timeoutSeconds, idleLock = null, inhibitor = systemIdleInhibitor, onSpawn = null, onOutput = null, diagnosticOutput = text => text, signal = null }) {
   signal?.throwIfAborted();
   const launch = await idleInhibitedLaunch(executable, args, idleLock, inhibitor);
@@ -138,11 +157,7 @@ export async function runAgentProcess(executable, args, { cwd, input, env = proc
     const startedAt = new Date();
     // The launch stays in the evaluator's process group, so an interrupt,
     // hangup or cancellation of the evaluator still reaches the reviewer.
-    const child = spawn(launch.executable, launch.args, {
-      cwd,
-      env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    const child = spawnReviewer(launch, cwd, env);
     let reported = false, marked = false;
     const report = () => { if (reported) return; reported = true; spawned = Promise.resolve().then(onSpawn); spawned.catch(() => { /* surfaced when the run settles */ }); };
     if (onSpawn && !marker) child.once('spawn', report);
@@ -211,7 +226,12 @@ export async function runAgentProcess(executable, args, { cwd, input, env = proc
       if (kept) stderr.push(kept);
       if (marker && !marked && Buffer.concat(stderr).toString('utf8').includes(marker)) marked = true;
     });
-    child.on('error', error=>{signal?.removeEventListener('abort',abort);reject(error)});
+    child.on('error', error => {
+      if (!child.pid && !reported && !cancelled && !timedOut && error.syscall === 'spawn ' + launch.executable
+        && creationFailure(error.code)) spawnFailures.add(error);
+      signal?.removeEventListener('abort', abort);
+      reject(error);
+    });
     child.on('close', (code, exitSignal) => {
       if (marked && code !== 126 && code !== 127) report();
       clearTimeout(timer);

@@ -15,6 +15,7 @@ import {
   openStore, readOrigin, makeOrigin, writeOrigin, validateOrigin, storeFingerprint, databaseFingerprint, objectsFingerprint, objectNames,
   readReceipt, harvestState, receiptPath, fingerprintId, sameFingerprint, currentDatabase, storeKeyFor,
 } from './run-stores.js';
+import { openClaimCount, openClaimIds } from './job-claims.js';
 import { processIdentity } from './scratch.js';
 
 const run = promisify(execFile);
@@ -94,7 +95,7 @@ export async function openJobs(directory, { probe = processIdentity } = {}) {
     try {
       const table = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='jobs'").get();
       if (!table) continue;
-      const open = db.prepare('SELECT id FROM jobs WHERE claimed=1 AND body IS NULL').all().map(row => row.id);
+      const open = openClaimIds(db, name);
       if (!open.length) continue;
       const owners = new Map();
       const events = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='events'").get()
@@ -404,7 +405,7 @@ export async function describeStore(root, storeKey, { now = Date.now, database =
     const db = database ?? new DatabaseSync(join(snapshot, dbName), { readOnly: true });
     try {
       live = { fingerprintVersion: 1, databases: { [dbName]: databaseFingerprint(db) }, objects: objectsFingerprint(await objectNames(directory)) };
-      jobs = db.prepare('SELECT COUNT(*) AS n FROM jobs WHERE claimed=1 AND body IS NULL').get().n;
+      jobs = openClaimCount(db, dbName);
       // Only the active run decides completion: a store can retain an earlier,
       // superseded run that completed while the active one is still open.
       let activeRun = null;

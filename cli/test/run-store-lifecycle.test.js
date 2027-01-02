@@ -20,7 +20,7 @@ import {
   runStoreRoot, storeIdentity, storePath, readOrigin, storeFingerprint, receiptPath, ensureRoot, incomingPath, intentPath,
 } from '../../plugin-src/shared/resources/storage/run-stores.js';
 import {
-  migrateFeature, describeStore, previewStores, removeStore, sweepMaintenance, filesystem, STALE_DAYS,
+  migrateFeature, openJobs, describeStore, previewStores, removeStore, sweepMaintenance, filesystem, STALE_DAYS,
 } from '../../plugin-src/shared/resources/storage/run-store-lifecycle.js';
 import { migrateStores, sweepStores } from '../src/commands/store.js';
 
@@ -403,6 +403,55 @@ async function harvested(t, { complete = false, objectsSkipped = 0 } = {}) {
   return { ...w, store: w.store, runStore: store, origin, receipt };
 }
 const later = days => () => Date.now() + days * DAY;
+
+test('only a later same-run abandonment settles a claimed job for inspection and sweep', async t => {
+  const h = await harvested(t);
+  const { runStore, root, origin } = h;
+  const jobId = 'a'.repeat(64);
+  const job = { jobId, gates: ['verification'], owner: { verificationClaim: 'fixture' } };
+  const abandoned = { jobId, basis: 'local-verification-owner-gone' };
+  await runStore.append('old-run', 1, 'JOB_ABANDONED', abandoned, op('premature'));
+  await runStore.append('old-run', 2, 'JOB_STARTED', job, op('claim'));
+  for (let i = 0; i < 3; i++) await runStore.append('other-run', i, 'OBSERVATION', {}, op('pad-' + i));
+  await runStore.append('other-run', 3, 'JOB_ABANDONED', abandoned, op('other'));
+  await runStore.append('old-run', 3, 'JOB_ABANDONED', { ...abandoned, jobId: 'b'.repeat(64) }, op('different'));
+  const harvest = async () => {
+    const fingerprint = await storeFingerprint(h.store);
+    await writeFile(receiptPath(root, origin.storeKey), JSON.stringify({ ...h.receipt, fingerprint }));
+  };
+  await harvest();
+  const pending = await describeStore(root, origin.storeKey, { now: later(31) });
+  assert.deepEqual(pending.reasons, ['1 open job(s)']);
+  assert.equal((await runStore.inspect()).openJobs, 1);
+  assert.deepEqual((await openJobs(h.store)).map(row => row.jobId), [jobId]);
+  await runStore.append('old-run', 4, 'JOB_ABANDONED', abandoned, op('settle'));
+  await runStore.append('old-run', 5, 'MILESTONE', { name: 'completion' }, op('complete'));
+  assert.equal((await runStore.inspect()).openJobs, 0);
+  assert.deepEqual(await openJobs(h.store), []);
+  assert.equal(await runStore.claimJob(jobId), false, 'the original claim still prevents replay');
+  assert.equal(await runStore.job(jobId), null, 'no fabricated outcome');
+  assert.equal((await describeStore(root, origin.storeKey)).removable, false, 'harvest must cover settlement');
+  await harvest();
+  const ready = await describeStore(root, origin.storeKey);
+  assert.equal(ready.openJobs, 0);
+  assert.equal(ready.removable, true);
+  assert.equal((await removeStore(root, origin.storeKey, ready.fingerprintId)).outcome, 'removed');
+});
+
+test('missing or duplicate starts and earlier database layouts keep their claims open', async t => {
+  const h = await harvested(t);
+  const jobId = 'c'.repeat(64);
+  await h.runStore.claimJob(jobId);
+  await h.runStore.append('old-run', 1, 'JOB_ABANDONED', { jobId }, op('orphan'));
+  assert.equal((await h.runStore.inspect()).openJobs, 1);
+  await h.runStore.append('old-run', 2, 'JOB_STARTED', { jobId }, op('start-job'));
+  await h.runStore.append('old-run', 3, 'JOB_ABANDONED', { jobId }, op('end-job'));
+  assert.equal((await h.runStore.inspect()).openJobs, 0);
+  await cp(join(h.store, DATABASE_NAME), join(h.store, 'workflow.sqlite.current-7'));
+  assert.deepEqual((await openJobs(h.store)).map(row => row.database), ['workflow.sqlite.current-7']);
+  await h.runStore.append('other-run', 0, 'JOB_STARTED', { jobId }, op('duplicate'));
+  assert.equal((await h.runStore.inspect()).openJobs, 1);
+});
 
 test('R1 (review round 3): status fails on an unsafe root, naming the root and the reason', async t => {
   const w = await world(t);

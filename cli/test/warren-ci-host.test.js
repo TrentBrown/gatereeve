@@ -12,6 +12,11 @@ const args={repository:'example/project',alias:'app',candidate,run:1,attempt:2,b
 test('only exact-head, exact-attempt, complete assessed CI jobs cover documented receipts',async()=>{
   const result=await assessWarrenCiAttempt(args);
   assert.equal(result.blocker,null);assert.equal(result.uncovered.length,0);
+  const marked = { ...passed, id: 12, name: '[gr:perf] Measurements' };
+  const green = await assessWarrenCiAttempt({ ...args, observed: { ...observed, jobs: [passed, marked] } });
+  assert.equal(green.blocker, null);
+  const failed = await assessWarrenCiAttempt({ ...args, observed: { ...observed, jobs: [passed, { ...marked, conclusion: 'failure' }] } });
+  assert.match(failed.blocker, /did not succeed/);
   assert.equal(result.scope.runs[0].head,head);assert.equal(result.scope.runs[0].attempt,'2');
   await assert.rejects(assessWarrenCiAttempt({...args,observed:{...observed,head_sha:'b'.repeat(40)}}),/exact delivered head/);
   await assert.rejects(assessWarrenCiAttempt({...args,observed:{...observed,run_attempt:1}}),/exact delivered head/);

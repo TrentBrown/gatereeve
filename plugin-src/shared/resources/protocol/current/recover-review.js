@@ -11,7 +11,8 @@ export async function recoverReview(core, input, operation) {
   const candidate = await checkCandidate(core.store, core.context, state.candidate, { live: true });
   const { start, grant, pair, option } = await checkRecovery(core, view, boundaryScope(candidate), approval);
   const index = events.findIndex(event => event.hash === start.event);
-  const original = input.originalInput ?? {};
+  const retained = await core.store.json(start.baseline);
+  const original = approval.preauthorized ? retained.originalInput : input.originalInput ?? {};
   const request = { id: start.request, hash: identity({ operation: 'review.execute', input: original }) };
   requireThat(events[index].operation.hash === identity({ operation: request }), 'Supply the unchanged original review input.');
   const failed = pair.outcomes.find(row => row.provider === option.provider).results[0];
@@ -21,7 +22,8 @@ export async function recoverReview(core, input, operation) {
     && previous.configuration.provider === option.provider && previous.reviewRound === start.event
     && state.jobs[result.receipt.jobId]?.pairGrant === grant.event, 'Only a retained unavailable provider can be recovered.');
   await consumedProof(core, state, candidate, { gates: ['review'], consumed: previous.consumed });
-  const retained = await core.store.json(start.baseline);
+  if (approval.preauthorized) requireThat(result.result.spawnFailure && result.result.reviewerLaunched === false,
+    'Missing native process creation failure.');
   requireThat(retained.kind === 'boundary-review-baseline' && retained.state.runId === state.runId,
     'Invalid original boundary baseline.');
   const configuration = { ...previous.configuration, timeoutSeconds: option.timeoutSeconds };

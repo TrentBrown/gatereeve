@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { lstat, open } from 'node:fs/promises';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
+import { openClaimCount } from '../../storage/job-claims.js';
 import { CONTRACT, canonical, requireThat } from './contracts.js';
 
 // One database per contract. An earlier contract's database (current/6 used
@@ -18,8 +19,10 @@ const LEGACY_PAIR_MARKER = canonical({ admission: 'one-pair/1' });
 const PAIR_MARKER = canonical({ admission: 'one-pair/2' });
 
 const CUTOFF_MARKER = canonical({ admission: 'review-cutoff/1' });
+const VERIFICATION_MARKER = canonical({ admission: 'pair-verification/1' });
+const CONTINUITY_MARKER = canonical({ admission: 'pair-continuity/1' });
 const admission = db => db.prepare("SELECT value FROM metadata WHERE key='review-admission'").get()?.value;
-const protectedStore = db => admission(db) === CUTOFF_MARKER;
+const protectedStore = db => [CUTOFF_MARKER, VERIFICATION_MARKER, CONTINUITY_MARKER].includes(admission(db));
 export const reviewUpgradeRequired = db => !protectedStore(db);
 export const UPGRADE_REQUIRED = 'Upgrade all clients, settle outstanding work, then use run.resume-current with runId, implementers and human reviewUpgrade authority.';
 
@@ -53,7 +56,7 @@ function checkVersion(db, write) {
   const meta = db.prepare('SELECT value FROM metadata WHERE key=?');
   requireThat(meta.get('contract')?.value === CONTRACT, 'Unsupported workflow database contract; preserve it and explicitly start a new workflow');
   const marker = meta.get('review-admission')?.value;
-  requireThat(version === PAIRED_VERSION ? [LEGACY_PAIR_MARKER, PAIR_MARKER, CUTOFF_MARKER].includes(marker) : marker === undefined,
+  requireThat(version === PAIRED_VERSION ? [LEGACY_PAIR_MARKER, PAIR_MARKER, CUTOFF_MARKER, VERIFICATION_MARKER, CONTINUITY_MARKER].includes(marker) : marker === undefined,
     'Unsupported workflow database contract for review admission. Restore the intact store.');
 }
 
@@ -136,6 +139,11 @@ export function historyRow(db, { id, runId, kind, recordedAt, source, body }) {
 }
 export function projectEvent(db, event) {
   const { runId, hash, type, payload, recordedAt } = event;
+  // The human-confirmed grant and compatibility change commit together.
+  // A previous current/8 writer cannot enforce the selected verification.
+  if ((type === 'OBSERVATION' && payload.terminalRepair) || type === 'PLANNING_REVIEW_FAILED' || (type === 'DECIDED' && payload.pair?.refreshPolicy)
+    || (type === 'JOB_ABANDONED' && payload.basis === 'local-verification-owner-gone'))
+    db.prepare("UPDATE metadata SET value=? WHERE key='review-admission'").run(CONTINUITY_MARKER);
   const kind = ({ STARTED: 'workflow', DECIDED: 'decision', DECISION_PENDING: 'pending-decision',
     JOB_STARTED: 'execution-start', JOB_OUTCOME_READY: 'execution-outcome', JOB_FINISHED: 'execution-finish', JOB_ABANDONED: 'execution-abandoned',
     CANDIDATE: 'candidate', OBSERVATION: 'observation', MILESTONE: 'milestone', INTEGRATED: 'integration', LOCAL_SLICE_INTEGRATED: 'integration', LOCAL_SLICE_REFERENCE: 'integration' })[type] ?? 'workflow-event';
@@ -153,7 +161,7 @@ export async function inspectDatabase(directory) {
       active: JSON.parse(db.prepare("SELECT value FROM metadata WHERE key='active'").get()?.value ?? 'null'),
       events: db.prepare('SELECT COUNT(*) AS count FROM events').get().count,
       history: db.prepare('SELECT kind, COUNT(*) AS count FROM history GROUP BY kind ORDER BY kind').all().map(row=>({...row})),
-      openJobs: db.prepare('SELECT COUNT(*) AS count FROM jobs WHERE claimed=1 AND body IS NULL').get().count }));
+      openJobs: openClaimCount(db, DATABASE_NAME) }));
     return value ? { path, exists: true, bytes: (await lstat(path)).size, ...value }
       : { path, exists: false, state: 'missing', recovery: 'Start or explicitly resume a fresh workflow; missing history grants no authority.' };
   } catch (error) { return { path, exists: true, state: 'unavailable', reason: error.message }; }

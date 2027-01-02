@@ -111,8 +111,30 @@ test('R3/R5: a provider timeout gets no repair and charges no round; a valid ans
   const requests = planner(f, () => { throw Object.assign(new Error('codex timed out'), { code: 'AGENT_PROVIDER_TIMEOUT' }); });
   await assert.rejects(review(f, 'timeout'), /timed out/);
   assert.equal(requests.length, 1, 'no repair of a timeout');
+  const { state, events } = await f.core.state();
+  assert.equal(events.find(row => row.hash === state.planningFailures[0].event).type, 'OBSERVATION');
   assert.equal(await round(f), 0, 'a provider failure charges no round');
   planner(f, (call, request, output) => ({ ...output, findings: [finding()] }));
   await review(f, 'valid');
   assert.equal(await round(f), 1);
+});
+
+test('a failed initial attempt is pending during repair, then terminal without approval or another attempt', async t => {
+  const f = await fixture(t, { rigor: 'full' });
+  const requests = planner(f, async (call, request, output) => {
+    if (call === 2) assert.equal((await f.core.state()).state.planningFailures, undefined);
+    return { ...output, findings: [finding({ evidence: '' })] };
+  });
+  await assert.rejects(review(f, 'terminal-failure'));
+  assert.equal(requests.length, 2);
+  const { state, events } = await f.core.state();
+  assert.equal(state.planningFailures.length, 1);
+  const terminal = events.find(row => row.hash === state.planningFailures[0].event);
+  assert.equal(terminal.type, 'OBSERVATION', 'repair failure settles atomically with the retained activity');
+  assert.equal(terminal.payload.links[0], state.planningFailures[0].activity.hash);
+  await assert.rejects(f.request('workflow.observe', terminal.payload), /Unsupported workflow observation/);
+  assert.equal(state.planningFailures[0].start, state.planningStarts['planning:spec']);
+  assert.equal(state.planningFailures[0].outcome, 'UNAVAILABLE');
+  assert.equal(events.filter(event => event.type === 'PLANNING_REVIEW_STARTED').length, 1);
+  assert.equal(state.planningReviews.length, 0);
 });
