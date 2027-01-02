@@ -1,5 +1,5 @@
-import { classifyFailures, passingJob, stableJob, matchesJob, succeededOrSkipped } from './ci-jobs.js';
-import { identity, requireThat } from './contracts.js';
+import { priorAssessments, classifyFailures, passingJob, stableJob, matchesJob, succeededOrSkipped } from './ci-jobs.js';
+import { requireThat } from './contracts.js';
 import { checkIdentity } from './coverage.js';
 import { CODE_HEALTH, codeHealthRequired, codeHealthWaiver, receiptVerdict } from './code-health.js';
 
@@ -70,38 +70,6 @@ export async function requiresCiQualification(core, ref, assessed, consumed) {
   }
   const runner = await core.store.json((await core.store.json(ref)).runner);
   return runner.validation.runs.some(run => !run.requiredChecks.length || !run.jobs.every(succeededOrSkipped));
-}
-
-// Only the same local evidence, independently passed by both providers,
-// can propose exceptions. Never union a peer's additional or conflicting
-// plan into that authority, or promote a joint CI review on a later read.
-async function sharedLocalEvidence(core, reviewers) {
-  if (reviewers.length !== 2 || !reviewers.every(member => member.ref && !member.qualification
-    && member.result?.outcome === 'PASS' && member.consumed?.length)) return false;
-  const fingerprint = member => identity(member.consumed.map(item => item.hash).sort());
-  if (fingerprint(reviewers[0]) !== fingerprint(reviewers[1])) return false;
-  for (const ref of reviewers[0].consumed) {
-    const report = await core.store.json(ref);
-    if (report.gate === 'verification' && (await core.store.json(report.runner)).validation?.kind !== 'alternative') return false;
-  }
-  return true;
-}
-
-// Journal order establishes the sequence locally. The hosted attempt's
-// own start must also postdate both reviews. A forced re-observation
-// cannot move that start. Missing or indistinguishable times stay strict.
-async function priorAssessments(core, ciRef, reviewers) {
-  if (!await sharedLocalEvidence(core, reviewers)) return null;
-  const { events } = await core.state();
-  const finished = events.filter(event => event.type === 'JOB_FINISHED');
-  const completion = ref => finished.find(event => event.payload.results.some(item => item.hash === ref.hash));
-  const job = completion(ciRef);
-  if (!job) return null;
-  const start = events.find(event => event.type === 'JOB_STARTED' && event.payload.jobId === job.payload.jobId);
-  const reviews = reviewers.map(member => completion(member.ref));
-  if (!start || !reviews.every(event => event && event.sequence < start.sequence)) return null;
-  const at = Math.max(...reviews.map(event => Date.parse(event.recordedAt)));
-  return Number.isFinite(at) ? new Date(at).toISOString() : null;
 }
 
 // Returns { policy, outcome, ci, consumed, trees, covered, uncovered, reason }.
