@@ -46,3 +46,20 @@ Use a workflow path and a unique leading job token. Exclude only a named complet
 
 **Alternatives considered:**
 Name-only matching is brittle. A finalizer-supplied skip list could hide a failed required check.
+
+## [3] Limit CLI parity to supported core resources
+
+[x] **Promote**
+
+**Answered by:** human
+
+**Confidence:** HIGH
+
+**Blast Radius:** The copy comparison in the core CLI measurement suite.
+
+Remove the desktop package lookup and comparison from the CLI test. Retain staged CLI file and byte equality with the canonical resources, the current/8 contract assertion and the MCP report checks. Leave the desktop application, its own tests and hosted job definitions untouched. A stale desktop copy will no longer fail the core measurement suite.
+
+**Triggered by:** Both Ubuntu acceptance jobs on f5a9e510 failed only on the deprecated desktop copy. Trent asked, “Can we just remove the desktop parity check since we're deprecating the desktop app anyway?”
+
+**Alternatives considered:**
+Updating the deprecated copy would continue its maintenance. Skipping the whole test would lose core coverage.
